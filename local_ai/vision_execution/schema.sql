@@ -636,3 +636,35 @@ CREATE TABLE IF NOT EXISTS upload_outcome_creations (
   node_id TEXT,
   created_at TEXT NOT NULL
 );
+
+-- Temporal diagnosis proposals (Temporal Orchestration S4;
+-- governance registration, remediation S4, founder's ruling
+-- 2026-11-28 §6: the table may remain, with complete governance
+-- registration — register, don't migrate). The DDL below is
+-- identical to the lazy CREATE in temporal_diagnosis._ensure_table,
+-- which remains as a no-op safety net for databases that predate
+-- this registration; fresh databases get the table here. The
+-- store's governance record (provenance, retention, training
+-- eligibility, erasure/export coverage) is declared in
+-- temporal_diagnosis.GOVERNANCE_REGISTRATION.
+CREATE TABLE IF NOT EXISTS diagnosis_proposals (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  supersedes_id TEXT,
+  state TEXT NOT NULL DEFAULT 'pending',
+  diagnosis TEXT NOT NULL,
+  arrangement TEXT,
+  basis TEXT,
+  approved_subset TEXT,
+  external_gates TEXT,
+  establishment TEXT,
+  approval_decision_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  decided_at TEXT,
+  UNIQUE(user_id, project_id, version)
+);
+
+CREATE INDEX IF NOT EXISTS idx_diagnosis_proposals_user_project ON diagnosis_proposals (user_id, project_id, version);

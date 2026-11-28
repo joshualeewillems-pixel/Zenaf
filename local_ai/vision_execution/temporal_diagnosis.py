@@ -95,6 +95,55 @@ WITHDRAWAL = "temporal_withdrawal"
 #: champion). Diagnosis records carry it as their origin seat.
 DIAGNOSIS_SEAT = "champion"
 
+#: Governance registration for the diagnosis proposal store
+#: (remediation S4; founder's ruling 2026-11-28 §6: the diagnosis
+#: proposal table may remain, with complete governance registration
+#: — register, don't migrate). This record is the single declared
+#: statement of the store's governance posture, written to be found
+#: programmatically by future governance passes. Every field is an
+#: honest description of the CURRENT state, not an aspiration: the
+#: erasure and export fields in particular declare non-coverage,
+#: and tests/test_temporal_governance_s4.py asserts they still
+#: match reality (Scope S's store set and the takeout bundle), so
+#: extending either coverage without updating this record fails
+#: the suite. The table itself is registered in schema.sql with
+#: DDL identical to ``_ensure_table``'s lazy CREATE, which remains
+#: as a no-op safety net for databases that predate registration.
+GOVERNANCE_REGISTRATION: dict[str, Any] = {
+    "store": "diagnosis_proposals",
+    "database": "vision_execution",
+    "owner_module": "local_ai.vision_execution.temporal_diagnosis",
+    "purpose": (
+        "Retained, versioned diagnosis proposals for Temporal "
+        "Orchestration: a project's assembled diagnosis, its "
+        "computed arrangement and basis tuple, and the approval / "
+        "establishment lifecycle record. Proposal-class material — "
+        "possessed of no authority until established through the "
+        "canonical VE write paths."
+    ),
+    "provenance_fields": [
+        "user_id",
+        "basis (fold_seq, assumption_set_id, kernel_version, "
+        "algo_settings_hash, entity_version_vector, temporal_snapshot)",
+        "created_at",
+        "updated_at",
+        "decided_at",
+        "approval_decision_id",
+        "supersedes_id (supersedes chain)",
+    ],
+    "retention": "account lifetime; no independent TTL",
+    "training_eligibility": (
+        "not_eligible (default; purpose-specific future eligibility "
+        "requires a founder ruling)"
+    ),
+    "erasure_coverage": (
+        "not covered by Scope S coverage/1 (four-store: presence, "
+        "narrative, observations, identity); extension requires a "
+        "new ruled coverage statement"
+    ),
+    "export_coverage": "not included in takeout v1",
+}
+
 
 def single_person_id(user_id: str) -> str | None:
     """The capacity person when the record holds exactly one —
@@ -166,6 +215,11 @@ class DiagnosisConflict(Exception):
 
 
 def _ensure_table(conn) -> None:
+    # Governance registration (remediation S4): the table is
+    # declared in schema.sql with DDL identical to the CREATE
+    # below, so fresh databases arrive with it. This lazy path
+    # remains as a no-op safety net for databases that predate
+    # registration — never remove it without a migration story.
     conn.execute(
         """CREATE TABLE IF NOT EXISTS diagnosis_proposals (
           id TEXT PRIMARY KEY,

@@ -13,11 +13,15 @@ registration — register, don't migrate). Pins:
      compute → approve → supersede → establish, with reads).
   2. **The registration record** — ``GOVERNANCE_REGISTRATION``
      exists with the declared fields, and its erasure/export
-     fields match reality: Scope S still covers exactly its
-     four stores under coverage/1 with no diagnosis entry, and
-     a real takeout bundle is still v1 with no diagnosis content.
-     These tests FAIL if coverage is later extended without
-     updating the registration — that is their purpose.
+     fields match reality. As landed with the code-only half,
+     these tests pinned NON-coverage (four stores, coverage/1,
+     takeout v1) and were designed to fail the moment coverage
+     was extended; the S4 governance completion (founder's
+     rulings 2026-11-28: whole-VE-store erasure coverage under
+     coverage/2, takeout extended) has now landed, and the tests
+     pin the NEW truth with the same tripwire character: they
+     FAIL if coverage or export drifts again without the
+     registration being updated to say so.
   3. **Provenance completeness** — every persisted proposal
      carries user_id and created_at (NOT NULL, written by the
      single insert path); basis is NULL only in the
@@ -26,10 +30,6 @@ registration — register, don't migrate). Pins:
      basis fingerprint. (Audit result: no write path can persist
      a decided proposal missing basis — approval is the gate —
      so no fix was needed; these tests pin the invariant.)
-
-Erasure coverage extension and takeout extension are
-founder-reserved (a new ruled coverage statement; a takeout
-decision) and are deliberately NOT implemented here.
 
 Conventions mirror test_temporal_diagnosis: ALICE = "u1",
 kernel anchor 2026-11-02 (a Monday).
@@ -244,22 +244,32 @@ def test_registration_record_is_complete():
 
 
 def test_registration_erasure_claim_matches_reality():
-    """The registration declares Scope S non-coverage. If Scope S
-    is ever extended — a new store, a new coverage id, a diagnosis
-    entry — this fails until the registration is updated to say
-    so. (Extending coverage itself requires a new ruled coverage
-    statement and is not done here.)"""
+    """The registration declares Scope S coverage under the
+    five-store generation. This test originally pinned
+    NON-coverage and was designed to fail at exactly the moment
+    coverage was extended; the S4 governance completion extended
+    it (coverage/2, founder's ruling 2026-11-28), the
+    registration was updated in the same stroke, and this test
+    now pins the covered truth — it fails again if the store
+    set, the coverage id, or the VE table classification drifts
+    without the registration following."""
     reg = TD.GOVERNANCE_REGISTRATION
-    assert "diagnosis_proposals" not in erasure.SCOPE_S_STORES
     assert set(erasure.SCOPE_S_STORES) == {
         "presence",
         "narrative",
         "observations",
+        "vision_execution",
         "identity",
     }
-    assert erasure.COVERAGE_ID == "coverage/1"
-    assert "coverage/1" in reg["erasure_coverage"]
-    assert "not covered" in reg["erasure_coverage"]
+    assert erasure.COVERAGE_ID == "coverage/2"
+    assert "coverage/2" in reg["erasure_coverage"]
+    assert "not covered" not in reg["erasure_coverage"]
+    # The diagnosis table is a covered table of the VE store in
+    # the store's own classification — the registration's claim
+    # is the store's fact, not an aspiration.
+    from local_ai.vision_execution import storage as ve_storage
+
+    assert "diagnosis_proposals" in ve_storage.ERASURE_COVERED_TABLES
 
 
 class _EmptyPresenceStore:
@@ -272,25 +282,38 @@ class _EmptyPresenceStore:
         return []
 
 
-def test_registration_export_claim_matches_reality(tmp_path, monkeypatch):
-    """The registration declares takeout non-inclusion. A real
-    takeout bundle is still v1 and carries no diagnosis content;
-    if takeout is ever extended, this fails until the
-    registration is updated."""
+def test_registration_export_claim_matches_reality(
+    tmp_path, monkeypatch, ve_conn
+):
+    """The registration declares takeout v2 inclusion. This test
+    originally pinned non-inclusion in v1 and was designed to
+    fail when takeout was extended; the S4 governance completion
+    extended it (founder's ruling 2026-11-28), and the test now
+    pins the included truth against a real bundle carrying a
+    real diagnosis proposal — it fails again if the export
+    drifts without the registration following."""
     monkeypatch.setenv("ZENAF_DATA_DIR", str(tmp_path / "zenaf-data"))
+    world = _world()
+    proposal = TD.assemble_diagnosis(ALICE, world["tier2"]["id"])
     store = IdentityStore()
     try:
         ident.issue_license("tester", store=store)
         bundle = ident.build_takeout(
-            store=store, presence_store=_EmptyPresenceStore()
+            store=store,
+            presence_store=_EmptyPresenceStore(),
+            requesting_user_id=ALICE,
+            owner_resolver=lambda: ALICE,
         )
     finally:
         store.close()
-    assert bundle["takeout_version"] == 1
-    assert not any("diagnosis" in key for key in bundle)
-    assert not any("diagnosis" in key for key in bundle["counts"])
+    assert bundle["takeout_version"] == 2
+    section = bundle["vision_execution"]
+    exported = {p["id"] for p in section["diagnosis_proposals"]}
+    assert proposal["id"] in exported
+    assert bundle["counts"]["vision_execution"]["diagnosis_proposals"] == 1
     reg = TD.GOVERNANCE_REGISTRATION
-    assert reg["export_coverage"] == "not included in takeout v1"
+    assert "takeout v2" in reg["export_coverage"]
+    assert "not included" not in reg["export_coverage"]
 
 
 # ---------------------------------------------------------------------------

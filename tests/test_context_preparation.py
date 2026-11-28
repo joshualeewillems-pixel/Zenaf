@@ -619,8 +619,14 @@ def test_broken_source_degrades_without_failing_the_turn(
     monkeypatch.setattr(signals_storage, "list_signals", _boom_signals)
     project = _make_project(ALICE, "Season", status="Active")
     # The surroundings source degrades to absence; nothing raises.
+    # Remediation S3: a project subject still carries the
+    # capability-access advertisement — its own section, independent
+    # of the surroundings data — so the block is the advertisement
+    # alone, with no surroundings content in it.
     block = _prepare(conv_store, ALICE, "project", project["id"], conversation_id="live")
-    assert block is None
+    assert block is not None
+    assert "Recorded surroundings" not in block
+    assert "temporal.standing" in block
 
 
 def test_total_cap_holds_with_a_truncation_note(ve_conn, conv_store):

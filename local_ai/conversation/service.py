@@ -44,6 +44,14 @@ from .noting import (
     capture_enabled as _noting_capture_enabled,
     parse_noting_trailer,
 )
+from .capability_access import (
+    CAPABILITIES as CAPABILITY_NAMES,
+    execute_capability,
+    parse_capability_invocations,
+    refusal_record,
+    result_block as capability_result_block,
+    result_record,
+)
 from .reply import GENERATION_MANIFEST_KEY, VoiceReply, generate_voice_reply
 from .chalk_tail import ChalkParseResult, parse_chalk_tail
 from .declaration_tail import DeclarationParseResult, parse_declaration_tail
@@ -1096,37 +1104,22 @@ class ConversationService:
                 dev_material_ids = []
                 dev_state_id = None
 
-        voice_reply = generate_voice_reply(
-            user_id,
-            arch_id,
-            message,
-            history_turns,
-            mode=mode,
-            question=question,
-            context_hint=context_hint,
-            obligation_context=obligation_context,
-            evidence_context=evidence_context,
-            subject_context=subject_context,
-            preparation_context=preparation_context,
-            room_context=room_context,
-            invitation_context=invitation_context,
-            execution_context=execution_context,
-            round_context=round_context,
-            conversation_id=conversation_id,
-            thread_summary=thread_summary,
-            generate_fn=self._generate_fn,
-            timing_label="talk",
-            # Phase 2 steward context (Weaver only): prepared
-            # context travels as extra_instructions inside the
-            # existing prompt budget — no new generation, no
-            # second call. Other seats never receive it. The strand
-            # guidance block rides the same channel, after the
-            # steward block, for conductor turns in strand threads.
-            # Track A pilot (rev2 §4.1, Weaver only): the shared
-            # prompt + Weaver line ride the same channel, last —
-            # 1,170 chars against the 8,000-char cap in
-            # reply.build_voice_prompt.
-            extra_instructions="\n\n".join(
+        # Phase 2 steward context (Weaver only): prepared
+        # context travels as extra_instructions inside the
+        # existing prompt budget — no new generation, no
+        # second call. Other seats never receive it. The strand
+        # guidance block rides the same channel, after the
+        # steward block, for conductor turns in strand threads.
+        # Track A pilot (rev2 §4.1, Weaver only): the shared
+        # prompt + Weaver line ride the same channel, last —
+        # 1,170 chars against the 8,000-char cap in
+        # reply.build_voice_prompt.
+        # The joined text is hoisted into a local (byte-identical)
+        # because remediation S3's capability seam may run ONE
+        # follow-up generation with these same instructions plus
+        # the computed result appended.
+        extra_instructions_text = (
+            "\n\n".join(
                 block
                 for block in (
                     steward_block,
@@ -1181,12 +1174,46 @@ class ConversationService:
                 )
                 if block
             )
-            or None,
-            # Continuation background knowledge (demonstration spec
-            # §6): this seat's slice, resolved from the visitor's
-            # actual state — no intention line, no offer instruction.
-            capability_context=capability_context,
+            or None
         )
+
+        def _generate_turn_reply(
+            extra_instructions: str | None,
+        ) -> VoiceReply:
+            """This turn's voice generation, callable twice with
+            identical inputs: the capability seam (remediation S3)
+            may run ONE follow-up generation whose only difference
+            is the computed result appended to extra_instructions.
+            Every other input is this turn's own, unchanged."""
+            return generate_voice_reply(
+                user_id,
+                arch_id,
+                message,
+                history_turns,
+                mode=mode,
+                question=question,
+                context_hint=context_hint,
+                obligation_context=obligation_context,
+                evidence_context=evidence_context,
+                subject_context=subject_context,
+                preparation_context=preparation_context,
+                room_context=room_context,
+                invitation_context=invitation_context,
+                execution_context=execution_context,
+                round_context=round_context,
+                conversation_id=conversation_id,
+                thread_summary=thread_summary,
+                generate_fn=self._generate_fn,
+                timing_label="talk",
+                extra_instructions=extra_instructions,
+                # Continuation background knowledge (demonstration
+                # spec §6): this seat's slice, resolved from the
+                # visitor's actual state — no intention line, no
+                # offer instruction.
+                capability_context=capability_context,
+            )
+
+        voice_reply = _generate_turn_reply(extra_instructions_text)
 
         # Bonsai Bench Stage 1B — THE SEAM (Shape A §4.1, scope
         # §2.1 S2): for skeptic turns only, immediately after the
@@ -1293,9 +1320,167 @@ class ConversationService:
                 voice_reply.reply = "\n".join(kept).rstrip("\n")
                 noting_parsed = None
 
+        # Remediation S3 — capability access, THE SEAM (the noting
+        # seam's shape, immediately after it): parse the reply's
+        # invoke blocks and strip them before any other
+        # post-generation effect, so invocation markup can never
+        # reach persistence, the route response, or later history
+        # on any path. Strip-always, for every seat (shared
+        # faculties, founder's ruling §1): the parser runs whether
+        # or not an invocation was expected. At most ONE invocation
+        # executes per turn — the first well-formed trailer block
+        # naming a known capability; everything else is stripped
+        # and recorded as refused. An executed result returns
+        # through ONE follow-up generation (the same turn inputs,
+        # the result block appended to extra_instructions), and the
+        # follow-up reply REPLACES this one: its own noting trailer
+        # still parses (its notes join this turn's), its own invoke
+        # blocks are stripped and refused, never executed. A
+        # follow-up failure falls back to the first (stripped)
+        # reply. The records ride the assistant message's
+        # context_json at the request tail (below) — conversational
+        # retention + operational telemetry in the existing store,
+        # no new archive (ruling §2). Fully guarded like every
+        # other seam: capability machinery never breaks a turn, and
+        # on an unexpected error the fallback strips invoke spans
+        # line-wise, preserving the hygiene invariant.
+        capability_invocations: list[dict[str, Any]] = []
+        try:
+            cap_parsed = parse_capability_invocations(voice_reply.reply)
+            if cap_parsed.status != "absent":
+                voice_reply.reply = cap_parsed.body
+                executed: dict[str, Any] | None = None
+                for inv in cap_parsed.invocations:
+                    if not inv.in_trailer:
+                        capability_invocations.append(
+                            refusal_record(
+                                inv,
+                                arch_id,
+                                "refused: invocation not in trailer "
+                                "position — stripped, not executed",
+                            )
+                        )
+                    elif executed is not None:
+                        capability_invocations.append(
+                            refusal_record(
+                                inv,
+                                arch_id,
+                                "refused: over the per-turn limit of "
+                                "one invocation",
+                            )
+                        )
+                    elif inv.args_error is not None:
+                        capability_invocations.append(
+                            refusal_record(
+                                inv,
+                                arch_id,
+                                "refused: malformed invocation "
+                                f"({inv.args_error})",
+                            )
+                        )
+                    elif inv.capability not in CAPABILITY_NAMES:
+                        capability_invocations.append(
+                            refusal_record(
+                                inv,
+                                arch_id,
+                                "refused: unknown capability "
+                                f"'{inv.capability}'",
+                            )
+                        )
+                    else:
+                        executed = execute_capability(
+                            user_id, arch_id, inv.capability, inv.args
+                        )
+                        capability_invocations.append(
+                            result_record(executed, inv, arch_id)
+                        )
+                if executed is not None:
+                    try:
+                        block = capability_result_block(executed)
+                        followup_extra = (
+                            f"{extra_instructions_text}\n\n{block}"
+                            if extra_instructions_text
+                            else block
+                        )
+                        followup = _generate_turn_reply(followup_extra)
+                        # The follow-up's own invoke blocks are
+                        # stripped and recorded as refused — one
+                        # computation per turn, never a chain.
+                        fu_parsed = parse_capability_invocations(
+                            followup.reply
+                        )
+                        if fu_parsed.status != "absent":
+                            followup.reply = fu_parsed.body
+                            for inv in fu_parsed.invocations:
+                                capability_invocations.append(
+                                    refusal_record(
+                                        inv,
+                                        arch_id,
+                                        "refused: invocations are not "
+                                        "executed from a follow-up "
+                                        "reply (one computation per "
+                                        "turn)",
+                                    )
+                                )
+                        # The follow-up is a fresh generation under
+                        # the same instructions, so a seat-specific
+                        # bookkeeping tail could ride it too: the
+                        # skeptic's and maverick's pure tail parsers
+                        # strip it here (hygiene only — the carriage
+                        # seams above ran on the first generation,
+                        # and a follow-up tail drops whole, like a
+                        # malformed one). The champion's declaration
+                        # and the guardian's palace seams run AFTER
+                        # this seam on the final text, so their
+                        # tails meet their parsers below as usual.
+                        if arch_id == "skeptic":
+                            followup.reply = parse_sketch_tail(
+                                followup.reply
+                            ).body
+                        elif arch_id == "maverick":
+                            followup.reply = parse_chalk_tail(
+                                followup.reply
+                            ).body
+                        # The follow-up's own noting trailer still
+                        # parses; its notes join this turn's notes.
+                        if noting_on:
+                            fu_noting = parse_noting_trailer(followup.reply)
+                            followup.reply = fu_noting.body
+                            if noting_parsed is None:
+                                noting_parsed = fu_noting
+                            else:
+                                noting_parsed.notes = [
+                                    *noting_parsed.notes,
+                                    *fu_noting.notes,
+                                ]
+                                noting_parsed.diagnostics = [
+                                    *noting_parsed.diagnostics,
+                                    *fu_noting.diagnostics,
+                                ]
+                        voice_reply = followup
+                    except Exception:
+                        logger.exception(
+                            "capability seam: follow-up generation "
+                            "failed; the first (stripped) reply stands"
+                        )
+        except Exception:
+            logger.exception(
+                "capability seam: parse failed; hygiene fallback strip"
+            )
+            kept = []
+            for line in voice_reply.reply.split("\n"):
+                idx = line.find("[[invoke:")
+                if idx != -1:
+                    line = line[:idx].rstrip()
+                    if not line:
+                        continue
+                kept.append(line)
+            voice_reply.reply = "\n".join(kept).rstrip("\n")
+
         # Board declarations — THE SEAM (Board interaction pass,
         # 2026-11-25, the chalk seam's shape): for champion turns
-        # only, immediately after the noting seam and before any
+        # only, immediately after the capability seam (which
+        # follows the noting seam) and before any
         # other post-generation effect, parse the [[declare]] tail
         # and replace the reply text with the stripped body, so no
         # declaration markup can reach persistence, the route
@@ -1670,6 +1855,17 @@ class ConversationService:
             logger.exception(
                 "generation manifest: attach failed; turn persists without it"
             )
+
+        # Remediation S3: this turn's capability invocation records
+        # ride the assistant message's context_json — the manifest's
+        # own carriage, set after it so the server's record wins
+        # over any client-supplied key of the same name. Ordinary
+        # conversational retention + operational telemetry in the
+        # existing conversation store; no new archive (ruling §2).
+        # Absent entirely on turns with no invocation attempt, so
+        # ordinary turns persist byte-identically.
+        if capability_invocations:
+            context["capability_invocations"] = capability_invocations
 
         assistant_msg = self.store.append_message(
             user_id,

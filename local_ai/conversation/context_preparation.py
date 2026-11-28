@@ -72,6 +72,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from local_ai.conversation import capability_access as _cap_access
 from local_ai.conversation import subject_context as _sc
 
 logger = logging.getLogger(__name__)
@@ -505,6 +506,12 @@ def _surroundings_section(
     # temporal_recompute() below remains as the computation the
     # S3 invocation will call; it is deliberately unreachable from
     # seat context until then.
+    # Remediation S3: the wiring landed (capability_access.py; the
+    # service seam executes invoke trailers). The advertisement now
+    # rides as its own section in build_context_preparation (below),
+    # beside — not inside — these recorded surroundings, so the
+    # surroundings cap can never truncate the honesty mechanism
+    # itself.
 
     if not lines:
         return None
@@ -750,6 +757,91 @@ def temporal_recompute(
 
 
 # ---------------------------------------------------------------------------
+# source 5 — capability access (remediation S3): the advertisement
+# and the rehydration of this conversation's earlier invocations
+# ---------------------------------------------------------------------------
+
+
+def _capability_rehydration_line(
+    conversation_store: Any,
+    user_id: str,
+    conversation_id: str | None,
+    project_id: str,
+) -> str | None:
+    """One compact line rehydrating THIS conversation's most recent
+    capability invocation about this project: the capability, its
+    basis fold, and its headline (the record's bounded result
+    summary). Read from the assistant messages' own context
+    snapshots — the invocation records ride the message's
+    context_json (capability_access.invocation_record), and the
+    snapshot's entity names the subject the turn was about, which
+    is how "the same project" is known without storing raw args.
+    Absent when this conversation has computed nothing about this
+    project — an absent line, never filler."""
+    if conversation_store is None or not conversation_id:
+        return None
+    messages = conversation_store.history(
+        user_id, conversation_id, limit=MESSAGE_SCAN_LIMIT
+    )
+    for message in reversed(messages):  # history is oldest-first
+        if message.get("role") != "voice":
+            continue
+        context = message.get("context") or {}
+        if not isinstance(context, dict):
+            continue
+        if str(context.get("entity_type") or "").strip().lower() != "project":
+            continue
+        if str(context.get("entity_id") or "").strip() != project_id:
+            continue
+        invocations = context.get("capability_invocations") or []
+        if not invocations or not isinstance(invocations[-1], dict):
+            continue
+        record = invocations[-1]
+        capability = _clean(record.get("capability") or "")
+        headline = _clean(record.get("result_summary") or "")
+        if not capability or not headline:
+            return None
+        basis = record.get("basis") or {}
+        fold_seq = basis.get("fold_seq") if isinstance(basis, dict) else None
+        fold_part = f" (fold {_num(fold_seq)})" if fold_seq is not None else ""
+        if len(headline) > 220:
+            headline = headline[:220].rstrip() + " […]"
+        return (
+            f"- Earlier in this conversation, {capability} was "
+            f"invoked{fold_part}: {headline}"
+        )
+    return None
+
+
+def _capability_section(
+    user_id: str,
+    entity_type: str,
+    row: dict[str, Any],
+    *,
+    conversation_store: Any,
+    conversation_id: str | None,
+) -> list[str] | None:
+    """Capability access for project subjects (remediation S3):
+    the honest advertisement — every seat's faculties, the exact
+    invoke syntax, the discipline — plus the rehydration line for
+    this conversation's earlier invocations about this project.
+    The advertisement is seat-general by construction (this
+    assembler has no seat gate): shared faculties, distinctive
+    perspectives (founder's ruling §1). Non-project subjects get
+    no section: the S3 registry is temporal, and temporality
+    belongs to undertakings."""
+    if entity_type != "project":
+        return None
+    lines = [_cap_access.CAPABILITY_ADVERTISEMENT]
+    rehydrated = _capability_rehydration_line(
+        conversation_store, user_id, conversation_id, str(row["id"])
+    )
+    if rehydrated:
+        lines.append(rehydrated)
+    return lines
+
+
+# ---------------------------------------------------------------------------
 # the assembler
 # ---------------------------------------------------------------------------
 
@@ -845,6 +937,24 @@ def build_context_preparation(
             sections.extend(surroundings)
     except Exception:
         logger.exception("context preparation: surroundings source failed")
+
+    # Source 5 — capability access (remediation S3): the
+    # advertisement + rehydration, for project subjects. Its own
+    # section, after the recorded surroundings, so the
+    # surroundings cap cannot truncate it; the total preparation
+    # cap below remains the last-resort bound, as for every source.
+    try:
+        capability = _capability_section(
+            user_id,
+            entity_type,
+            row,
+            conversation_store=store,
+            conversation_id=conversation_id,
+        )
+        if capability:
+            sections.extend(capability)
+    except Exception:
+        logger.exception("context preparation: capability source failed")
 
     if not sections:
         return None

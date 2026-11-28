@@ -11,8 +11,10 @@ Founder rulings carried here:
   decisions store is not a simulation log.
 - **Independent temporal dimensions** (Refinement 4): every span record
   carries five orthogonal properties — origin, standing,
-  conditionality, confidence (derived from the effort representation +
-  basis + method), and temporal role. None implies another: a derived
+  conditionality, confidence label (derived from the effort
+  representation alone — it measures the precision of the effort
+  figure, NOT evidential confidence), and temporal role. None
+  implies another: a derived
   forecast may become a visitor-approved target without becoming an
   unconditional commitment.
 - **Canonical date fields stay reserved**: nothing here writes
@@ -64,7 +66,15 @@ Confidence is never free text: the fold derives ``confidence_label``
 from the effort representation (exact → "exact", interval → "bounded
 interval", lower-bound → "lower bound only", upper-bound → "upper
 bound only", unknown → "unknown"). Confidence is not standing, and
-neither establishes truth (Ruling §5).
+neither establishes truth (Ruling §5). The label describes how
+precise the effort representation is; it says nothing about how
+well-evidenced the underlying records are. Evidential confidence —
+the strength of the evidence behind a figure — is a separate
+property (carried on diagnosis proposals, remediation S1), never
+derived from this label: a span recovered from one stale date and
+one summed from fifty recorded actuals receive identical labels
+here, and that is honest, because this label is about the figure's
+form, not its evidence.
 
 **Fold materialization.** Current standing is DERIVED by folding the
 owner's decision rows in recorded order. The fold is materialized with
@@ -137,6 +147,10 @@ _EFFORT_KINDS = frozenset(
 
 #: The confidence label FOLLOWS from the effort representation
 #: (brief §2) — derived at fold time, never stored as free text.
+#: It names the effort representation's PRECISION only: an exact
+#: figure is precise, an unknown figure is not. It is NOT
+#: evidential confidence — the strength of evidence behind a
+#: record — and must never be read as such (remediation S1).
 CONFIDENCE_LABELS = {
     "exact": "exact",
     "interval": "bounded interval",

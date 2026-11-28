@@ -473,8 +473,10 @@ def _surroundings_section(
 
     # Capacity, for project subjects: the figures derived.py
     # computes and the Campaign Board reads — per person on this
-    # project, their recorded capacity against their committed
-    # hours across Ready/Active projects. Recorded material only.
+    # project, their recorded capacity against their estimated
+    # demand across Ready/Active projects, plus the temporal
+    # fold's established allocations for the current week.
+    # Recorded material only.
     if entity_type == "project":
         try:
             lines.extend(_capacity_lines(user_id, row))
@@ -518,6 +520,32 @@ def _num(value: Any) -> str:
         return _clean(value)
 
 
+def _established_hours_this_week(user_id: str, person_id: str) -> float | None:
+    """The person's established allocation hours for the current
+    week, from the temporal fold (remediation S1) — the committed
+    figure, distinct from estimated demand. None when the fold
+    holds no bucket for this person-week, or when the fold read
+    fails: the demand figures must not fall with it."""
+    from datetime import date, timedelta
+
+    from local_ai.vision_execution import temporal_standing as TS
+
+    try:
+        fold = TS.derive_temporal_standing(user_id)
+    except Exception:
+        return None
+    weeks = (
+        (fold.get("allocations") or {}).get(str(person_id), {}).get("weeks", {})
+    )
+    today = date.today()
+    monday = (today - timedelta(days=today.weekday())).isoformat()
+    bucket = weeks.get(monday)
+    if bucket is None:
+        return None
+    hours = bucket.get("established_hours")
+    return float(hours) if isinstance(hours, (int, float)) else None
+
+
 def _capacity_lines(user_id: str, row: dict[str, Any]) -> list[str]:
     from local_ai.vision_execution import service as ve_service
 
@@ -543,21 +571,42 @@ def _capacity_lines(user_id: str, row: dict[str, Any]) -> list[str]:
             if profile is None:
                 continue
             name = names.get(pid) or "A person on this project"
-            committed = profile.get("activeWeeklyHours")
+            # Committed vs demand (remediation S1): activeWeeklyHours
+            # is a sum of estimated_weekly_hours — estimated DEMAND,
+            # not commitment — and is labelled as such. The committed
+            # figure is the fold's established allocations for the
+            # current week, rendered separately when present. The
+            # two signals are never conflated (founder's ruling:
+            # estimated weekly demand is preserved as its own
+            # signal, separate from established allocation).
+            demand = profile.get("activeWeeklyHours")
             capacity = profile.get("weekly_capacity_hours")
             parts = [f"- Capacity — {name}:"]
-            if committed is not None:
+            if demand is not None:
                 parts.append(
-                    f"committed {_num(committed)}h/week across Ready/Active projects"
+                    f"estimated demand {_num(demand)}h/week across Ready/Active projects"
+                )
+            established = _established_hours_this_week(user_id, pid)
+            if established is not None:
+                parts.append(
+                    f"established allocations {_num(established)}h this week"
                 )
             if capacity is not None:
                 parts.append(f"recorded capacity {_num(capacity)}h/week")
                 delta = profile.get("capacityDelta")
                 if delta is not None:
                     if profile.get("overcapacity"):
-                        parts.append(f"over capacity by {_num(delta)}h")
+                        parts.append(
+                            f"estimated demand exceeds recorded capacity by {_num(delta)}h"
+                        )
                     else:
-                        parts.append("within recorded capacity")
+                        # Terse by necessity: the surroundings
+                        # section is char-capped and this line grew
+                        # with the demand relabel. In context —
+                        # directly after "recorded capacity Nh/week"
+                        # — "within capacity" names the same
+                        # comparison.
+                        parts.append("within capacity")
             if len(parts) > 1:
                 lines.append(" ".join(parts) + ".")
                 shown += 1
@@ -565,6 +614,36 @@ def _capacity_lines(user_id: str, row: dict[str, Any]) -> list[str]:
     if estimate is not None:
         lines.append(f"- This project is estimated at {_num(estimate)}h/week.")
     return lines
+
+
+def _verdict_line(sustainable: str, feasibility_class: Any) -> str:
+    """The sustainable verdict, rendered semantically (remediation
+    S1): the CLASS of the answer matters as much as the answer, and
+    the seat hears the meaning, not the bare status. A heuristic
+    failure is a search result, not a proof; horizon exhaustion
+    names the window that ran out; demonstrated infeasibility is
+    the only class that claims the constraints cannot be met.
+    Feasible and unknown verdicts (and arrangements computed
+    before the classification existed) keep the plain line."""
+    if feasibility_class == "heuristic_failure":
+        return (
+            "- Sustainable verdict: the scheduling search found no "
+            "sustainable arrangement — that is a search result, not "
+            "a proof that none exists."
+        )
+    if feasibility_class == "horizon_exhaustion":
+        return (
+            "- Sustainable verdict: no sustainable arrangement fits "
+            "within the planning horizon at the recorded capacity."
+        )
+    if feasibility_class == "demonstrated_infeasible":
+        return (
+            "- Sustainable verdict: the firm constraints "
+            "demonstrably cannot be met — a firm item's own effort "
+            "exceeds the capacity available to it before its "
+            "deadline."
+        )
+    return f"- Sustainable verdict: {sustainable}."
 
 
 def _temporal_lines(user_id: str, row: dict[str, Any]) -> list[str]:
@@ -620,7 +699,7 @@ def _temporal_lines(user_id: str, row: dict[str, Any]) -> list[str]:
         lines.append(" ".join(parts) + ".")
         sustainable = target.get("sustainable_status")
         if sustainable:
-            lines.append(f"- Sustainable verdict: {sustainable}.")
+            lines.append(_verdict_line(sustainable, target.get("feasibility_class")))
         displacement = arrangement.get("displacement") or {}
         moved = displacement.get("projects") or displacement.get("per_project") or {}
         if isinstance(moved, dict) and moved:

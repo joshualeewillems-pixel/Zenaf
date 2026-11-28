@@ -415,14 +415,11 @@ def _unknown_req_id(unknown_key: str) -> str:
 
 
 def _single_person_id(user_id: str) -> str | None:
-    """The capacity person when the record holds exactly one —
-    the founder's own person record is the ordinary case. More
-    than one (or none) is genuinely ambiguous and stays a named
-    question rather than a guess."""
-    persons = S.list_persons(user_id)
-    if len(persons) == 1:
-        return str(persons[0]["id"])
-    return None
+    """The capacity person when the record holds exactly one.
+    The helper lives in temporal_diagnosis (remediation S1:
+    diagnosis assembly shares the same resolution); this alias
+    keeps the scenario call sites unchanged."""
+    return TD.single_person_id(user_id)
 
 
 def propose_new_diagnosis(

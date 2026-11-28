@@ -1,0 +1,174 @@
+{
+  "name": "supersede-withdraw",
+  "description": "Supersede replaces, withdrawal removes, withdrawing an unknown id is a no-op, and a non-temporal decision still advances fold_seq.",
+  "generated_by": "frontend/src/vision-execution/fixtures/generate_temporal_fold_fixtures.py",
+  "rows": [
+    {
+      "seq": 1,
+      "id": "s-a",
+      "entity_type": "project",
+      "entity_id": "p1",
+      "decision_type": "temporal_span_recorded",
+      "final_values_snapshot": {
+        "start": "2026-10-20",
+        "end": "2026-12-10",
+        "origin": "evidence-recovered",
+        "standing": "evidence-recovered envelope",
+        "role": "window",
+        "effort": {
+          "kind": "exact",
+          "hours": 12
+        },
+        "basis": [
+          "recorded task due dates"
+        ],
+        "method": "evidence recovery"
+      },
+      "created_at": "2026-11-28T00:01:00"
+    },
+    {
+      "seq": 2,
+      "id": "x-note",
+      "entity_type": "project",
+      "entity_id": "p1",
+      "decision_type": "priority_change",
+      "final_values_snapshot": {
+        "priority": "high"
+      },
+      "created_at": "2026-11-28T00:02:00"
+    },
+    {
+      "seq": 3,
+      "id": "s-b",
+      "entity_type": "project",
+      "entity_id": "p1",
+      "decision_type": "temporal_span_recorded",
+      "final_values_snapshot": {
+        "start": "2026-10-20",
+        "end": "2026-12-17",
+        "origin": "evidence-recovered",
+        "standing": "evidence-recovered envelope",
+        "role": "window",
+        "effort": {
+          "kind": "exact",
+          "hours": 12
+        },
+        "basis": [
+          "recorded task due dates"
+        ],
+        "method": "evidence recovery",
+        "supersedes": "s-a"
+      },
+      "created_at": "2026-11-28T00:03:00"
+    },
+    {
+      "seq": 4,
+      "id": "w-b",
+      "entity_type": "project",
+      "entity_id": "p1",
+      "decision_type": "temporal_span_withdrawn",
+      "final_values_snapshot": {
+        "span_id": "s-b"
+      },
+      "created_at": "2026-11-28T00:04:00"
+    },
+    {
+      "seq": 5,
+      "id": "w-ghost",
+      "entity_type": "project",
+      "entity_id": "p1",
+      "decision_type": "temporal_span_withdrawn",
+      "final_values_snapshot": {
+        "span_id": "nope"
+      },
+      "created_at": "2026-11-28T00:05:00"
+    },
+    {
+      "seq": 6,
+      "id": "s-c",
+      "entity_type": "project",
+      "entity_id": "p2",
+      "decision_type": "temporal_span_recorded",
+      "final_values_snapshot": {
+        "start": "2026-10-20",
+        "end": "2026-12-01",
+        "origin": "evidence-recovered",
+        "standing": "evidence-recovered envelope",
+        "role": "window",
+        "effort": {
+          "kind": "exact",
+          "hours": 12
+        },
+        "basis": [
+          "recorded task due dates"
+        ],
+        "method": "evidence recovery"
+      },
+      "created_at": "2026-11-28T00:06:00"
+    }
+  ],
+  "expected": {
+    "fold_seq": 6,
+    "folded_decisions": 6,
+    "projects": {
+      "p2": {
+        "spans": [
+          {
+            "id": "s-c",
+            "project_id": "p2",
+            "start": "2026-10-20",
+            "end": "2026-12-01",
+            "origin": "evidence-recovered",
+            "standing": "evidence-recovered envelope",
+            "role": "window",
+            "conditionality": {
+              "kind": "unconditional"
+            },
+            "effort": {
+              "kind": "exact",
+              "hours": 12.0
+            },
+            "confidence_label": "exact",
+            "basis": [
+              "recorded task due dates"
+            ],
+            "method": "evidence recovery",
+            "supersedes": null,
+            "note": "",
+            "recorded_at": "2026-11-28T00:06:00"
+          }
+        ],
+        "spans_by_role": {
+          "window": [
+            {
+              "id": "s-c",
+              "project_id": "p2",
+              "start": "2026-10-20",
+              "end": "2026-12-01",
+              "origin": "evidence-recovered",
+              "standing": "evidence-recovered envelope",
+              "role": "window",
+              "conditionality": {
+                "kind": "unconditional"
+              },
+              "effort": {
+                "kind": "exact",
+                "hours": 12.0
+              },
+              "confidence_label": "exact",
+              "basis": [
+                "recorded task due dates"
+              ],
+              "method": "evidence recovery",
+              "supersedes": null,
+              "note": "",
+              "recorded_at": "2026-11-28T00:06:00"
+            }
+          ]
+        }
+      }
+    },
+    "allocations": {},
+    "allocation_series_version": 6
+  }
+}

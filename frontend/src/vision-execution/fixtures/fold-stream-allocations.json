@@ -1,0 +1,159 @@
+{
+  "name": "allocations",
+  "description": "The person-week allocation series: Monday normalization of a mid-week date, summation within a week, a withdrawal, a second person, and malformed records dropped (negative hours, bad date).",
+  "generated_by": "frontend/src/vision-execution/fixtures/generate_temporal_fold_fixtures.py",
+  "rows": [
+    {
+      "seq": 1,
+      "id": "a-1",
+      "entity_type": "person",
+      "entity_id": "per-1",
+      "decision_type": "temporal_allocation_recorded",
+      "final_values_snapshot": {
+        "week_start": "2026-12-02",
+        "hours": 2.5,
+        "project_id": "p1"
+      },
+      "created_at": "2026-11-28T00:01:00"
+    },
+    {
+      "seq": 2,
+      "id": "a-2",
+      "entity_type": "person",
+      "entity_id": "per-1",
+      "decision_type": "temporal_allocation_recorded",
+      "final_values_snapshot": {
+        "week_start": "2026-11-30",
+        "hours": 5,
+        "project_id": "p1"
+      },
+      "created_at": "2026-11-28T00:02:00"
+    },
+    {
+      "seq": 3,
+      "id": "a-3",
+      "entity_type": "person",
+      "entity_id": "per-1",
+      "decision_type": "temporal_allocation_recorded",
+      "final_values_snapshot": {
+        "week_start": "2026-12-07",
+        "hours": 8
+      },
+      "created_at": "2026-11-28T00:03:00"
+    },
+    {
+      "seq": 4,
+      "id": "w-a1",
+      "entity_type": "person",
+      "entity_id": "per-1",
+      "decision_type": "temporal_allocation_withdrawn",
+      "final_values_snapshot": {
+        "allocation_id": "a-1"
+      },
+      "created_at": "2026-11-28T00:04:00"
+    },
+    {
+      "seq": 5,
+      "id": "a-4",
+      "entity_type": "person",
+      "entity_id": "per-2",
+      "decision_type": "temporal_allocation_recorded",
+      "final_values_snapshot": {
+        "week_start": "2026-11-30",
+        "hours": 3.25,
+        "project_id": "p2"
+      },
+      "created_at": "2026-11-28T00:05:00"
+    },
+    {
+      "seq": 6,
+      "id": "a-bad-neg",
+      "entity_type": "person",
+      "entity_id": "per-1",
+      "decision_type": "temporal_allocation_recorded",
+      "final_values_snapshot": {
+        "week_start": "2026-11-30",
+        "hours": -1
+      },
+      "created_at": "2026-11-28T00:06:00"
+    },
+    {
+      "seq": 7,
+      "id": "a-bad-date",
+      "entity_type": "person",
+      "entity_id": "per-1",
+      "decision_type": "temporal_allocation_recorded",
+      "final_values_snapshot": {
+        "week_start": "not-a-date",
+        "hours": 1
+      },
+      "created_at": "2026-11-28T00:07:00"
+    },
+    {
+      "seq": 8,
+      "id": "w-ghost",
+      "entity_type": "person",
+      "entity_id": "per-1",
+      "decision_type": "temporal_allocation_withdrawn",
+      "final_values_snapshot": {
+        "allocation_id": "nope"
+      },
+      "created_at": "2026-11-28T00:08:00"
+    }
+  ],
+  "expected": {
+    "fold_seq": 8,
+    "folded_decisions": 8,
+    "projects": {},
+    "allocations": {
+      "per-1": {
+        "weeks": {
+          "2026-11-30": {
+            "established_hours": 5.0,
+            "entries": [
+              {
+                "id": "a-2",
+                "person_id": "per-1",
+                "week_start": "2026-11-30",
+                "hours": 5.0,
+                "project_id": "p1",
+                "recorded_at": "2026-11-28T00:02:00"
+              }
+            ]
+          },
+          "2026-12-07": {
+            "established_hours": 8.0,
+            "entries": [
+              {
+                "id": "a-3",
+                "person_id": "per-1",
+                "week_start": "2026-12-07",
+                "hours": 8.0,
+                "project_id": null,
+                "recorded_at": "2026-11-28T00:03:00"
+              }
+            ]
+          }
+        }
+      },
+      "per-2": {
+        "weeks": {
+          "2026-11-30": {
+            "established_hours": 3.25,
+            "entries": [
+              {
+                "id": "a-4",
+                "person_id": "per-2",
+                "week_start": "2026-11-30",
+                "hours": 3.25,
+                "project_id": "p2",
+                "recorded_at": "2026-11-28T00:05:00"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "allocation_series_version": 8
+  }
+}

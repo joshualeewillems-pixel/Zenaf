@@ -36,10 +36,7 @@ import { SEAT_COLORS } from '../council/colors'
 import championLogo from '../assets/seats/champion-logo.png'
 import { boardPreloader } from './boardPreload'
 import type { Project, Task } from '../vision-execution/types'
-import {
-  foldTemporalStanding,
-  type TemporalSpanRecord,
-} from '../vision-execution/temporalStanding'
+import type { TemporalSpanRecord } from '../vision-execution/temporalStandingAdapter'
 import { fetchBoardEntities, patchTaskDueDate, type BoardEntities } from './boardApi'
 import campaignMapArt from './assets/campaign-map.jpg'
 import spriteCamp from './assets/sprites/camp.webp'
@@ -183,13 +180,14 @@ export default function CampaignBoardView() {
   }, [load])
 
   const nowMs = useMemo(() => Date.now(), [entities])
-  // Temporal standing (S1) folds from the same decision rows as the
-  // declarations: span records the owner holds for each project,
-  // consumed by projectSpan ahead of every record derivation.
+  // Temporal standing (S1 records; the fold is server-side since
+  // Remediation S2) arrives with the entities from /temporal/standing:
+  // span records the owner holds for each project, consumed by
+  // projectSpan ahead of every record derivation.
   const standingByProject = useMemo(() => {
     const map = new Map<string, TemporalSpanRecord[]>()
     if (!entities) return map
-    for (const [projectId, standing] of foldTemporalStanding(entities.decisions).byProject) {
+    for (const [projectId, standing] of entities.temporalStanding.byProject) {
       map.set(projectId, standing.spans)
     }
     return map

@@ -1,0 +1,13 @@
+{
+  "name": "empty",
+  "description": "No decisions at all: the fold is the zero fold.",
+  "generated_by": "frontend/src/vision-execution/fixtures/generate_temporal_fold_fixtures.py",
+  "rows": [],
+  "expected": {
+    "fold_seq": 0,
+    "folded_decisions": 0,
+    "projects": {},
+    "allocations": {},
+    "allocation_series_version": 0
+  }
+}

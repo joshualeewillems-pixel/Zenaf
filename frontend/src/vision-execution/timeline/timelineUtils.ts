@@ -8,11 +8,10 @@
 import type { Initiative, Project, Task } from '../types'
 import type { TimelineRow, TimelineBarStatus } from './timelineTypes'
 import {
-  foldTemporalStanding,
   pickWindowSpan,
-  type TemporalDecisionRow,
   type TemporalSpanRecord,
-} from '../temporalStanding'
+  type TemporalStandingView,
+} from '../temporalStandingAdapter'
 
 function normalizeStatus(status: string, notes?: string | null): TimelineBarStatus {
   const s = status.toLowerCase()
@@ -221,11 +220,11 @@ export interface BuildTimelineRowsInput {
   projects: Project[]
   tasks: Task[]
   collapsedIds: Set<string>
-  /** The owner's decision rows (GET /decisions), when the caller has
-   *  them: temporal standing records fold from these and outrank
-   *  recorded dates in span resolution. Absent → record resolution
-   *  only, exactly as before S1. */
-  decisions?: TemporalDecisionRow[]
+  /** The owner's temporal standing (GET /temporal/standing, adapted),
+   *  when the caller has it: standing records come from the server
+   *  fold and outrank recorded dates in span resolution. Absent →
+   *  record resolution only, exactly as before S1. */
+  standing?: TemporalStandingView | null
 }
 
 export function buildTimelineRows({
@@ -233,12 +232,11 @@ export function buildTimelineRows({
   projects,
   tasks,
   collapsedIds,
-  decisions,
+  standing,
 }: BuildTimelineRowsInput): TimelineRow[] {
   const rows: TimelineRow[] = []
-  const standingFold = decisions ? foldTemporalStanding(decisions) : null
   const standingFor = (projectId: string) =>
-    standingFold?.byProject.get(projectId)?.spans
+    standing?.byProject.get(projectId)?.spans
   const tasksByProject = new Map<string, Task[]>()
   const orphanTasks: Task[] = []
   for (const t of tasks) {

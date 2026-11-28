@@ -10,7 +10,11 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { Project, Task } from '../types'
-import type { TemporalDecisionRow } from '../temporalStanding'
+import {
+  adaptTemporalStanding,
+  type TemporalSpanRecord,
+  type TemporalStandingView,
+} from '../temporalStandingAdapter'
 import {
   TIMELINE_ROW_HEIGHT_PX,
   buildTimelineRows,
@@ -60,6 +64,43 @@ function task(partial: Partial<Task>): Task {
   }
 }
 
+/** A span record in the SERVER fold's output shape, and a standing
+ *  view built from it through the adapter over an endpoint-shaped
+ *  payload — the timeline's standing derives from /temporal/standing,
+ *  never from decision rows (Remediation S2). */
+function envelopeSpan(over: Partial<TemporalSpanRecord> = {}): TemporalSpanRecord {
+  return {
+    id: 'd1',
+    project_id: 'p1',
+    start: '2026-10-20',
+    end: '2026-12-01',
+    origin: 'evidence-recovered',
+    standing: 'evidence-recovered envelope',
+    role: 'window',
+    conditionality: { kind: 'unconditional' },
+    effort: { kind: 'exact', hours: 12 },
+    confidence_label: 'exact',
+    basis: [],
+    method: '',
+    supersedes: null,
+    note: '',
+    recorded_at: '2026-11-28T00:00:00',
+    ...over,
+  }
+}
+
+function standingWith(spans: TemporalSpanRecord[]): TemporalStandingView {
+  const spans_by_role: Record<string, TemporalSpanRecord[]> = {}
+  for (const s of spans) (spans_by_role[s.role] ??= []).push(s)
+  return adaptTemporalStanding({
+    fold_seq: 7,
+    allocation_series_version: 7,
+    projects: { p1: { spans, spans_by_role } },
+    allocations: {},
+    persons: {},
+  })
+}
+
 describe('resolveProjectSpan — unified span resolution (S1)', () => {
   it('never invents a created_at + 28d window for an undated project', () => {
     // Regression: the Gantt used to manufacture a 4-week bar from the
@@ -90,29 +131,13 @@ describe('resolveProjectSpan — unified span resolution (S1)', () => {
   })
 
   it('a standing record outranks recorded dates and carries its standing', () => {
-    const decisions: TemporalDecisionRow[] = [
-      {
-        id: 'd1',
-        entity_type: 'project',
-        entity_id: 'p1',
-        decision_type: 'temporal_span_recorded',
-        final_values_snapshot: {
-          start: '2026-10-20',
-          end: '2026-12-01',
-          origin: 'evidence-recovered',
-          standing: 'evidence-recovered envelope',
-          role: 'window',
-          effort: { kind: 'exact', hours: 12 },
-        },
-        created_at: '2026-11-28T00:00:00',
-      },
-    ]
+    const standing = standingWith([envelopeSpan()])
     const rows = buildTimelineRows({
       initiatives: [],
       projects: [project({ start_date: '2026-06-01', end_date: '2026-06-19' })],
       tasks: [],
       collapsedIds: new Set(),
-      decisions,
+      standing,
     })
     const projectRow = rows.find((r) => r.kind === 'project')
     expect(projectRow?.start).toBe('2026-10-20')
@@ -123,29 +148,15 @@ describe('resolveProjectSpan — unified span resolution (S1)', () => {
   })
 
   it('an open-ended standing window resolves start-only — no end is invented', () => {
-    const decisions: TemporalDecisionRow[] = [
-      {
-        id: 'd1',
-        entity_type: 'project',
-        entity_id: 'p1',
-        decision_type: 'temporal_span_recorded',
-        final_values_snapshot: {
-          start: '2026-10-19',
-          end: null,
-          origin: 'evidence-recovered',
-          standing: 'evidence-recovered envelope',
-          role: 'window',
-          effort: { kind: 'unknown' },
-        },
-        created_at: '2026-11-28T00:00:00',
-      },
-    ]
+    const standing = standingWith([
+      envelopeSpan({ start: '2026-10-19', end: null, effort: { kind: 'unknown' }, confidence_label: 'unknown' }),
+    ])
     const rows = buildTimelineRows({
       initiatives: [],
       projects: [project({})],
       tasks: [],
       collapsedIds: new Set(),
-      decisions,
+      standing,
     })
     const projectRow = rows.find((r) => r.kind === 'project')
     expect(projectRow?.start).toBe('2026-10-19')
@@ -153,7 +164,7 @@ describe('resolveProjectSpan — unified span resolution (S1)', () => {
     expect(projectRow?.spanSource).toBe('standing')
   })
 
-  it('without decisions, rows resolve from records alone (pre-S1 behaviour minus the invention)', () => {
+  it('without standing, rows resolve from records alone (pre-S1 behaviour minus the invention)', () => {
     const rows = buildTimelineRows({
       initiatives: [],
       projects: [project({ created_at: '2026-01-01T00:00:00' })],

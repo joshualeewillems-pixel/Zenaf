@@ -33,7 +33,13 @@ persist nothing:
 * ``temporal.hypothetical`` — a what-if recomputation through
   ``context_preparation.temporal_recompute`` (effort / capacity /
   dependency / priority deltas and toggles); reserves nothing,
-  changes nothing.
+  changes nothing. When no diagnosis is recorded for the
+  undertaking, the recompute runs over a TRANSIENT in-memory
+  assembly of the current record (remediation S7) — the same
+  construction the durable path persists, held only for the
+  computation — so an unknown result can inform further inquiry
+  (provisional estimates as effort deltas, recomputed) instead
+  of terminating it. Still nothing persisted.
 
 Remediation S5 adds two WRITE capabilities — the diagnosis
 faculties. They create and correct diagnosis PROPOSALS only (the
@@ -137,7 +143,25 @@ CAPABILITY_ADVERTISEMENT = (
     "(a what-if recomputation — it reserves and changes nothing). "
     "The result returns to you, stamped with its fold and kernel, "
     "before your answer is delivered. Never present a figure as "
-    "computed unless a result came back this turn."
+    "computed unless a result came back this turn. "
+    # The inquiry discipline (remediation S7): an unknown is an
+    # inquiry target, and computing needs no recorded diagnosis.
+    "temporal.hypothetical also computes when no diagnosis is "
+    "recorded for the undertaking: it assembles one transiently "
+    "from the current record — computing records nothing, and "
+    "durable diagnosis remains separately gated. Treat an "
+    "unknown finish or unresolved tasks as inquiry targets, not "
+    "dead ends: the computation names the unresolved tasks — "
+    "develop provisional estimates for them from the "
+    "undertaking's own evidence (a task's scope and description, "
+    "comparable estimated tasks in the portfolio), state each "
+    "estimate's basis and its provisional standing, and recompute "
+    "on a later invocation by passing the estimates as effort "
+    'deltas ("deltas": {"effort": {"<task id>": <hours>}}). '
+    "Report what remains genuinely unknown. Never present a "
+    "provisional figure as established, and do not ask the "
+    "visitor to supply estimates you can reasonably develop "
+    "yourself."
 )
 
 #: The diagnosis-write advertisement (remediation S5): rendered
@@ -375,6 +399,60 @@ def _num(value: Any) -> str:
         return str(value)
 
 
+#: The identity bound (remediation S7): result detail names the
+#: computation's unresolved tasks (and the tasks a turn's
+#: provisional estimates cover) so inquiry can aim at them; the
+#: count fields always carry the full numbers.
+MAX_IDENTITIES = 12
+
+
+def _task_identities(
+    user_id: str,
+    task_ids: Any,
+    diagnosis: dict[str, Any] | None = None,
+) -> list[dict[str, str]]:
+    """Resolve computation task ids to ``{id, title}`` pairs
+    (remediation S7): diagnosis nodes first — they cover proposed
+    work the canonical record does not hold — then the record
+    itself. Capped at MAX_IDENTITIES; an id that resolves nowhere
+    keeps its id with an empty title rather than vanishing.
+    Never raises: titles are presentation, and a lookup failure
+    must not fail the computation's report."""
+    ids = [str(t) for t in (task_ids or [])]
+    titles: dict[str, str] = {}
+    if diagnosis:
+        for node in diagnosis.get("tasks") or []:
+            title = str(node.get("title") or "")
+            if not title:
+                continue
+            titles.setdefault(str(node.get("id")), title)
+            if node.get("ref_task_id"):
+                titles.setdefault(str(node["ref_task_id"]), title)
+    if any(tid not in titles for tid in ids):
+        try:
+            from local_ai.vision_execution import storage as S
+
+            for task in S.list_tasks(user_id):
+                titles.setdefault(
+                    str(task["id"]), str(task.get("title") or "")
+                )
+        except Exception:
+            pass
+    return [
+        {"id": tid, "title": titles.get(tid, "")}
+        for tid in ids[:MAX_IDENTITIES]
+    ]
+
+
+def _named(identities: list[dict[str, str]], cap: int = 3) -> str:
+    """Up to ``cap`` identity names for summary prose: the title
+    when known, else the bare id."""
+    return ", ".join(
+        f"'{i['title']}'" if i["title"] else i["id"]
+        for i in identities[:cap]
+    )
+
+
 def _temporal_standing(
     user_id: str,
     seat_id: str,
@@ -404,6 +482,12 @@ def _temporal_standing(
         arrangement = proposal.get("arrangement") or {}
         target = arrangement.get("target") or {}
         earliest = target.get("earliest_found") or {}
+        unresolved_ids = earliest.get("unresolved_task_ids") or []
+        # Unresolved identities (remediation S7): the names are
+        # the inquiry targets — an unknown the seat can aim at.
+        unresolved = _task_identities(
+            user_id, unresolved_ids, diagnosis=proposal.get("diagnosis")
+        )
         detail: dict[str, Any] = {
             "source": "diagnosis_proposal",
             "proposal_state": proposal.get("state"),
@@ -412,7 +496,8 @@ def _temporal_standing(
             "feasibility_class": target.get("feasibility_class"),
             "elapsed_weeks": earliest.get("elapsed_weeks"),
             "finish_boundary": earliest.get("finish_boundary"),
-            "unresolved_task_ids": len(earliest.get("unresolved_task_ids") or []),
+            "unresolved_task_ids": len(unresolved_ids),
+            "unresolved_tasks": unresolved,
         }
         parts = [
             "Recorded standing for this undertaking: diagnosis "
@@ -431,10 +516,13 @@ def _temporal_standing(
                 verdict += f" ({detail['feasibility_class']})"
             parts.append(verdict)
         if detail["unresolved_task_ids"]:
-            parts.append(
+            part = (
                 f"{detail['unresolved_task_ids']} tasks unresolved "
                 "(unknown effort or gated)"
             )
+            if unresolved:
+                part += f": {_named(unresolved)}"
+            parts.append(part)
         basis_out = {
             "fold_seq": basis.get("fold_seq", fold_seq),
             "kernel_version": basis.get("kernel_version"),
@@ -472,7 +560,11 @@ def _temporal_hypothetical(
 ) -> tuple[str, str, dict, dict | None]:
     """A what-if recomputation over the undertaking's latest
     diagnosis (context_preparation.temporal_recompute). Persists
-    nothing; a missing diagnosis is a failed computation the seat
+    nothing. With no diagnosis recorded, the recompute runs over
+    a transient in-memory assembly of the current record
+    (remediation S7) and the result says so plainly; a computation
+    that cannot run at all (the project is not on record, or no
+    capacity can be read for it) is a failed computation the seat
     can report honestly, not an exception."""
     if not project_id:
         return (
@@ -499,40 +591,89 @@ def _temporal_hypothetical(
     if result is None:
         return (
             "failed",
-            "The hypothetical was not computed: no diagnosis is "
-            "recorded for this undertaking (or the computation "
-            "failed). No figure was produced this turn.",
+            "The hypothetical was not computed: the computation "
+            "failed — the project may not be on record, or no "
+            "capacity can be read for it. No figure was produced "
+            "this turn.",
             {"source": "temporal_recompute"},
             None,
         )
+    transient = (result.get("base") or {}).get("kind") == "transient_assembly"
     target = result.get("target") or {}
     earliest = target.get("earliest_found") or {}
     applied = result.get("deltas_applied") or {}
     applied_names = sorted(k for k, v in applied.items() if v)
     displacement = result.get("displacement") or {}
     moved = displacement.get("projects") or displacement.get("per_project") or {}
+    # Identity resolution (remediation S7): the recorded path's
+    # diagnosis names proposed work the record does not hold; the
+    # transient path's tasks are all recorded, so the record
+    # alone resolves them.
+    diagnosis: dict[str, Any] | None = None
+    if not transient:
+        try:
+            from local_ai.vision_execution import temporal_diagnosis as TD
+
+            recorded = TD.latest_diagnosis_proposal(user_id, project_id)
+            if recorded:
+                diagnosis = recorded.get("diagnosis")
+        except Exception:
+            diagnosis = None
+    unresolved_ids = earliest.get("unresolved_task_ids") or []
+    unresolved = _task_identities(user_id, unresolved_ids, diagnosis=diagnosis)
+    # Provisional estimates (remediation S7): the tasks this
+    # turn's effort deltas supplied values for. Their figures are
+    # the seat's provisional estimates, distinct from every
+    # recorded figure the computation also used.
+    provisional = _task_identities(
+        user_id, applied.get("effort") or [], diagnosis=diagnosis
+    )
     detail = {
-        "source": "temporal_recompute",
+        "source": "transient_assembly" if transient else "temporal_recompute",
         "elapsed_weeks": earliest.get("elapsed_weeks"),
         "finish_boundary": earliest.get("finish_boundary"),
-        "unresolved_task_ids": len(earliest.get("unresolved_task_ids") or []),
+        "unresolved_task_ids": len(unresolved_ids),
+        "unresolved_tasks": unresolved,
+        "provisional_estimates": provisional,
         "sustainable_status": result.get("sustainable_status")
         or target.get("sustainable_status"),
         "feasibility_class": target.get("feasibility_class"),
         "deltas_applied": applied_names,
         "displaced_projects": len(moved) if isinstance(moved, dict) else 0,
     }
-    parts = ["Hypothetical recomputation (nothing persisted, nothing reserved)"]
+    if transient:
+        parts = [
+            "Hypothetical recomputation over a transient assembly "
+            "of the current record — no diagnosis is recorded for "
+            "this undertaking, so the computation is provisional "
+            "and nothing was recorded"
+        ]
+    else:
+        parts = ["Hypothetical recomputation (nothing persisted, nothing reserved)"]
     if detail["elapsed_weeks"] is not None:
         parts.append(
             "earliest found finish in "
             f"{_num(detail['elapsed_weeks'])} weeks under the stated settings"
         )
+        if unresolved:
+            parts.append(
+                f"{detail['unresolved_task_ids']} task(s) remain "
+                f"unresolved: {_named(unresolved)}"
+            )
     else:
-        parts.append(
+        part = (
             "finish unknown — "
             f"{detail['unresolved_task_ids']} tasks unresolved "
             "(unknown effort or gated)"
+        )
+        if unresolved:
+            part += f": {_named(unresolved)}"
+        parts.append(part)
+    if provisional:
+        parts.append(
+            "provisional estimates (supplied this turn, not "
+            f"recorded) applied to {_named(provisional)} — every "
+            "other figure is the record's"
         )
     if detail["sustainable_status"]:
         verdict = f"sustainable verdict: {detail['sustainable_status']}"
@@ -549,6 +690,8 @@ def _temporal_hypothetical(
         "fold_seq": result.get("fold_seq"),
         "kernel_version": result.get("kernel_version"),
     }
+    if transient:
+        basis_out["source"] = "transient_assembly"
     parts.append(
         f"stamped fold {_num(basis_out['fold_seq'])}, "
         f"kernel {basis_out['kernel_version']}"

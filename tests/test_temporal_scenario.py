@@ -24,7 +24,8 @@ one Draft project carrying only a provisional span):
     either mode; recompute persists nothing;
   - context preparation names the recompute capability for a
     diagnosed project and the seat-facing invocation runs through
-    it; an undiagnosed project gets neither;
+    it; an undiagnosed project recomputes over a transient
+    in-memory assembly of its record (remediation S7);
   - no model calls: the new module's imports are pinned clean.
 
 Conventions mirror test_temporal_diagnosis: ALICE = "u1" (owner).
@@ -631,8 +632,13 @@ def test_context_preparation_does_not_advertise_unwired_recompute(
     assert out["kind"] == "temporal_recompute"
     assert out["deltas_applied"]["capacity_changed"] is True
 
-    # A project with no diagnosis: no capability, no crash.
-    assert CP.temporal_recompute(ALICE, w["bet"]["id"]) is None
+    # A project with no diagnosis (remediation S7): the recompute
+    # assembles one transiently from the current record — it
+    # computes, and persists no proposal.
+    transient = CP.temporal_recompute(ALICE, w["bet"]["id"])
+    assert transient is not None
+    assert transient["base"]["kind"] == "transient_assembly"
+    assert TD.latest_diagnosis_proposal(ALICE, w["bet"]["id"]) is None
 
 
 # ---------------------------------------------------------------------------

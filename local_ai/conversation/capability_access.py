@@ -23,9 +23,9 @@ cases, and executed at most once per turn. The result returns to
 the seat through a follow-up generation (the service's work); this
 module owns the grammar, the registry, and the execution.
 
-The registry is code-declared and READ-ONLY in S3 — the two
-temporal capabilities read the deterministic temporal machinery
-and persist nothing:
+The registry is code-declared. S3's two capabilities are
+READ-ONLY — they read the deterministic temporal machinery and
+persist nothing:
 
 * ``temporal.standing`` — the undertaking's recorded standing:
   the latest diagnosis proposal's stored arrangement summary when
@@ -34,6 +34,38 @@ and persist nothing:
   ``context_preparation.temporal_recompute`` (effort / capacity /
   dependency / priority deltas and toggles); reserves nothing,
   changes nothing.
+
+Remediation S5 adds two WRITE capabilities — the diagnosis
+faculties. They create and correct diagnosis PROPOSALS only (the
+governance-registered proposal store): never a VE decision,
+never canonical tasks, never establishment — establishment
+remains the visitor's act (ruling §1):
+
+* ``temporal.diagnose`` — assemble/compute a scaffold diagnosis
+  for an undertaking (record-derived for a recorded project,
+  template-scaffolded for a new one). The scaffold and its
+  computation return to the seat, which may AUTHOR the diagnosis
+  in its follow-up reply via a ``[[diagnosis-patch: {...}]]``
+  trailer (see :func:`parse_diagnosis_patch`): the patch lands
+  as a new ``seat_authored`` version whose narrative is the
+  seat's reply text, verbatim.
+* ``temporal.correct`` — apply a correction patch as a
+  ``visitor_corrected`` version, the visitor's verbatim words
+  carried as evidence, distinct from the patch interpretation.
+
+THE ACCUMULATION GATE (founder's ruling, 2026-11-28 10:55 PT):
+durable diagnosis accumulation for ordinary visitors remains
+gated until the diagnosis governance work is complete
+(whole-VE-store erasure coverage + takeout extension — S4's
+completion). Both write capabilities therefore sit behind
+``ZENAF_DIAGNOSIS_ACCUMULATION``, CLOSED by default in every
+environment (the sketch/chalk flag pattern): with the gate
+closed they are refused with a plain recorded reason, the seat
+keeps its read capabilities and its prose, and nothing is
+created. The gate lives HERE, at the conversational write seam;
+the library functions (assemble / propose / edit) are unchanged.
+When the governance completion lands, opening the gate is an env
+setting, not a code change.
 
 Shared faculties (founder's ruling §1): the registry is not
 seat-gated. Every seat may invoke; jurisdiction shapes a seat's
@@ -48,7 +80,9 @@ operational telemetry), built by :func:`invocation_record` —
 capability, a HASH of the args (never the raw args), the seat, the
 status, the basis stamps, the duration, and a bounded result
 summary. Temporary computation itself persists nothing: neither
-capability writes a decision, a proposal, or a canonical record.
+read capability writes a decision, a proposal, or a canonical
+record; the write capabilities write proposal material only,
+under the accumulation gate above.
 
 This module never raises on text input (the parser) and isolates
 every execution failure into a ``failed`` result (the executor):
@@ -61,6 +95,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
 import time
 import uuid
@@ -104,6 +139,76 @@ CAPABILITY_ADVERTISEMENT = (
     "before your answer is delivered. Never present a figure as "
     "computed unless a result came back this turn."
 )
+
+#: The diagnosis-write advertisement (remediation S5): rendered
+#: into seat context ONLY while the accumulation gate is open —
+#: the S3 honesty rule (an advertisement ships only with the
+#: executable access behind it) applies to the gated faculties
+#: exactly as it did to the read ones.
+DIAGNOSIS_WRITE_ADVERTISEMENT = (
+    "- Diagnosis authorship: when this undertaking needs a "
+    "diagnosis, you may invoke ONE authorship act by ending your "
+    "reply with "
+    '[[invoke: temporal.diagnose {"project_id": "<id>", '
+    '"undertaking_kind": "<kind>"}]] '
+    "(for an undertaking not yet on record, add \"title\" and "
+    "\"goal_text\"). A scaffold diagnosis and its computed "
+    "arrangement return to you; you may then AUTHOR the diagnosis "
+    "by ending your follow-up reply with ONE trailer line of the "
+    "form [[diagnosis-patch: {...}]] — a valid patch is applied "
+    "as a new version authored by you, and your reply text is "
+    "stored verbatim as that version's narrative. When the "
+    "visitor corrects a diagnosis, invoke "
+    '[[invoke: temporal.correct {"project_id": "<id>", '
+    '"patch": {...}, "visitor_words": "<their exact words>"}]] '
+    "so the correction lands as a new version with their words "
+    "kept as evidence. A scaffold is a starting checklist, not a "
+    "conclusion: never present a scaffold as your own authored "
+    "diagnosis, and never claim authorship of a version you did "
+    "not author. A diagnosis proposal establishes nothing — "
+    "establishment is the visitor's act."
+)
+
+
+# ---------------------------------------------------------------------------
+# the accumulation gate — diagnosis writing, closed by default
+# ---------------------------------------------------------------------------
+
+#: The env flag gating the WRITE capabilities (founder's ruling,
+#: 2026-11-28 10:55 PT). What opens it: the diagnosis governance
+#: completion — whole-VE-store erasure coverage plus the takeout
+#: extension (S4's completion). Until then, durable diagnosis
+#: accumulation for ordinary visitors does not happen.
+DIAGNOSIS_ACCUMULATION_ENV = "ZENAF_DIAGNOSIS_ACCUMULATION"
+
+#: The capabilities that write durable proposal material.
+WRITE_CAPABILITIES = frozenset({"temporal.diagnose", "temporal.correct"})
+
+
+def diagnosis_accumulation_enabled() -> bool:
+    """The diagnosis accumulation gate, following the house
+    default-OFF flag pattern (``sketch_shaping_enabled``): an
+    explicit ``ZENAF_DIAGNOSIS_ACCUMULATION`` value wins
+    ("1"/"true"/"yes"/"on" = on; anything else = off), read per
+    call so tests can flip it with ``monkeypatch.setenv``;
+    otherwise OFF in every environment — local, staging, and
+    production."""
+    raw = os.environ.get(DIAGNOSIS_ACCUMULATION_ENV)
+    if raw is not None:
+        return raw.strip().lower() in ("1", "true", "yes", "on")
+    return False
+
+
+def _accumulation_gate_refusal(capability: str) -> str:
+    return (
+        f"{capability}: diagnosis writing is closed — durable "
+        "diagnosis accumulation is gated until its governance "
+        "coverage (whole-store erasure and export) is complete, "
+        "so no proposal was created or changed. The recorded "
+        "standing and hypothetical recomputation remain available, "
+        "and the undertaking can be discussed in prose; do not "
+        "say a diagnosis was recorded."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -270,10 +375,24 @@ def _num(value: Any) -> str:
         return str(value)
 
 
-def _temporal_standing(user_id: str, project_id: str) -> tuple[str, str, dict, dict | None]:
+def _temporal_standing(
+    user_id: str,
+    seat_id: str,
+    project_id: str | None,
+    args: dict[str, Any],
+    conversation_id: str | None,
+) -> tuple[str, str, dict, dict | None]:
     """The undertaking's recorded standing: the latest diagnosis
     proposal's stored arrangement summary when one exists, else
     the fold's spans for the project. Reads only."""
+    if not project_id:
+        return (
+            "refused",
+            "temporal.standing: a project_id is required — "
+            "nothing was computed.",
+            {},
+            None,
+        )
     from local_ai.vision_execution import temporal_diagnosis as TD
     from local_ai.vision_execution import temporal_standing as TS
 
@@ -345,12 +464,24 @@ def _temporal_standing(user_id: str, project_id: str) -> tuple[str, str, dict, d
 
 
 def _temporal_hypothetical(
-    user_id: str, project_id: str, args: dict[str, Any]
+    user_id: str,
+    seat_id: str,
+    project_id: str | None,
+    args: dict[str, Any],
+    conversation_id: str | None,
 ) -> tuple[str, str, dict, dict | None]:
     """A what-if recomputation over the undertaking's latest
     diagnosis (context_preparation.temporal_recompute). Persists
     nothing; a missing diagnosis is a failed computation the seat
     can report honestly, not an exception."""
+    if not project_id:
+        return (
+            "refused",
+            "temporal.hypothetical: a project_id is required — "
+            "nothing was computed.",
+            {},
+            None,
+        )
     # Lazy import: context_preparation imports this module for the
     # advertisement; the executor's read of its recompute entry
     # point stays function-level, as throughout the codebase.
@@ -425,15 +556,274 @@ def _temporal_hypothetical(
     return "ok", "; ".join(parts) + ".", detail, basis_out
 
 
+def _bound_block(text: str, cap: int) -> str:
+    """Bound a multi-line block without collapsing its lines
+    (``_bound`` is for one-line summaries)."""
+    text = str(text or "").strip()
+    if len(text) <= cap:
+        return text
+    return text[:cap].rstrip() + " […]"
+
+
+def _temporal_diagnose(
+    user_id: str,
+    seat_id: str,
+    project_id: str | None,
+    args: dict[str, Any],
+    conversation_id: str | None,
+) -> tuple[str, str, dict, dict | None]:
+    """Create a scaffold diagnosis and compute its arrangement
+    (remediation S5). A recorded project scaffolds from its own
+    record (``assemble_diagnosis``); an undertaking not yet on
+    record scaffolds from its template (``propose_new_diagnosis``)
+    and requires a ``title``. The scaffold + computation return
+    to the seat in the result's ``seat_text``; the seat may then
+    author the diagnosis from its follow-up reply (the
+    diagnosis-patch trailer). Writes proposal material only —
+    and only reaches here with the accumulation gate open (the
+    executor refuses earlier)."""
+    from local_ai.vision_execution import storage as S
+    from local_ai.vision_execution import temporal_diagnosis as TD
+    from local_ai.vision_execution import temporal_scenario as TS
+
+    project = S.get_project(project_id, user_id) if project_id else None
+    if project is not None:
+        proposal = TD.assemble_diagnosis(user_id, project_id)
+        scaffold_source = "the recorded undertaking"
+    else:
+        title = args.get("title")
+        if not isinstance(title, str) or not title.strip():
+            return (
+                "refused",
+                "temporal.diagnose: this undertaking is not on "
+                "record — name it with a 'title' so a scaffold can "
+                "be authored for it. Nothing was created.",
+                {},
+                None,
+            )
+        known_facts = args.get("known_facts")
+        if known_facts is not None and not isinstance(known_facts, dict):
+            return (
+                "refused",
+                "temporal.diagnose: 'known_facts' must be an "
+                "object. Nothing was created.",
+                {},
+                None,
+            )
+        proposal = TS.propose_new_diagnosis(
+            user_id,
+            title=title.strip(),
+            goal_text=str(args.get("goal_text") or ""),
+            undertaking_kind=str(args.get("undertaking_kind") or "generic"),
+            known_facts=known_facts,
+        )
+        project_id = proposal["project_id"]
+        scaffold_source = "the undertaking template"
+
+    computed: dict[str, Any] | None = None
+    compute_note: str | None = None
+    try:
+        computed = TD.compute_diagnosis_arrangement(user_id, proposal["id"])
+    except Exception as exc:  # capacity unavailable names itself
+        compute_note = str(exc) or exc.__class__.__name__
+
+    diagnosis = proposal["diagnosis"]
+    goal = diagnosis.get("goal") or {}
+    title_text = goal.get("title") or project_id
+    parts = [
+        f"Diagnosis scaffold v{proposal['version']} created for "
+        f"'{title_text}' from {scaffold_source} — a template "
+        "scaffold (a starting checklist), not yet any seat's "
+        "authored diagnosis"
+    ]
+    basis_out: dict[str, Any] | None = None
+    if computed is not None:
+        arrangement = computed.get("arrangement") or {}
+        target = arrangement.get("target") or {}
+        earliest = target.get("earliest_found") or {}
+        if earliest.get("elapsed_weeks") is not None:
+            parts.append(
+                "arrangement earliest found finish in "
+                f"{_num(earliest['elapsed_weeks'])} weeks"
+            )
+        else:
+            parts.append(
+                "arrangement computed; its finish is unknown "
+                "(unresolved tasks)"
+            )
+        if target.get("sustainable_status"):
+            verdict = f"sustainable verdict: {target['sustainable_status']}"
+            if target.get("feasibility_class"):
+                verdict += f" ({target['feasibility_class']})"
+            parts.append(verdict)
+        basis = computed.get("basis") or {}
+        basis_out = {
+            "fold_seq": basis.get("fold_seq"),
+            "kernel_version": basis.get("kernel_version"),
+        }
+    else:
+        parts.append(f"no arrangement could be computed yet: {compute_note}")
+    summary = "; ".join(parts) + "."
+
+    seat_lines = [
+        f"The scaffold's structure (proposal {proposal['id']}, "
+        f"project {project_id}):",
+        "Requirements:",
+    ]
+    for requirement in diagnosis.get("requirements") or []:
+        marker = " [unknown]" if requirement.get("unknown") else ""
+        seat_lines.append(
+            f"- {requirement['id']}: {requirement.get('title')}{marker}"
+        )
+    questions = diagnosis.get("unresolved_questions") or []
+    if questions:
+        seat_lines.append("Unresolved questions:")
+        for question in questions[:6]:
+            seat_lines.append(
+                f"- {question['id']}: {question.get('question')}"
+            )
+    seat_lines.append(
+        "You may now AUTHOR this diagnosis. If the scaffold is "
+        "wrong or incomplete — a requirement it never had, a "
+        "wrong goal, an assumption that does not hold — end your "
+        "reply with ONE trailer line:\n"
+        '[[diagnosis-patch: {"add_requirements": [{"id": '
+        '"req:prop:<name>", "title": "..."}], "goal": {"brief": '
+        '"..."}}]]\n'
+        "Patch operations: tasks / add_tasks / remove_tasks "
+        "(task nodes); add_requirements / requirements / "
+        "remove_requirements; goal {title, brief}; "
+        "add_assumptions / assumptions / remove_assumptions / "
+        "set_assumptions; questions_resolved. A valid patch is "
+        "applied as a new version authored by you, and your reply "
+        "text is stored verbatim as that version's narrative. If "
+        "you do not patch, the scaffold stands labeled as a "
+        "scaffold — present it as a starting checklist, never as "
+        "your own diagnosis."
+    )
+    detail: dict[str, Any] = {
+        "source": "diagnosis_proposal",
+        "proposal_id": proposal["id"],
+        "project_id": project_id,
+        "proposal_version": proposal["version"],
+        "scaffold": True,
+        "computed": computed is not None,
+        "seat_text": _bound_block("\n".join(seat_lines), 3500),
+    }
+    return "ok", summary, detail, basis_out
+
+
+def _temporal_correct(
+    user_id: str,
+    seat_id: str,
+    project_id: str | None,
+    args: dict[str, Any],
+    conversation_id: str | None,
+) -> tuple[str, str, dict, dict | None]:
+    """Apply a visitor correction to the undertaking's latest
+    diagnosis (remediation S5): the patch lands as a new
+    ``visitor_corrected`` version through the governed patch
+    path, with the visitor's verbatim words stored as evidence,
+    distinct from the patch interpretation. A validation refusal
+    returns to the seat in this result — plainly, with the
+    proposal unchanged."""
+    from local_ai.vision_execution import temporal_diagnosis as TD
+
+    if not project_id:
+        return (
+            "refused",
+            "temporal.correct: a project_id is required — "
+            "nothing was corrected.",
+            {},
+            None,
+        )
+    patch = args.get("patch")
+    if not isinstance(patch, dict):
+        return (
+            "refused",
+            "temporal.correct: 'patch' must be a JSON object — "
+            "nothing was corrected.",
+            {},
+            None,
+        )
+    visitor_words = args.get("visitor_words")
+    if not isinstance(visitor_words, str) or not visitor_words.strip():
+        return (
+            "refused",
+            "temporal.correct: the visitor's own words "
+            "('visitor_words') are required — a correction "
+            "carries its evidence. Nothing was corrected.",
+            {},
+            None,
+        )
+    proposal = TD.latest_diagnosis_proposal(user_id, project_id)
+    if proposal is None:
+        return (
+            "failed",
+            "No diagnosis is recorded for this undertaking — "
+            "there is nothing to correct.",
+            {"source": "diagnosis_proposal"},
+            None,
+        )
+    authorship = TD.authorship_record(
+        "visitor_corrected",
+        seat_id=seat_id,
+        conversation_id=conversation_id,
+        evidence=visitor_words,
+    )
+    try:
+        new_proposal = TD.edit_diagnosis_proposal(
+            user_id, proposal["id"], patch, authorship=authorship
+        )
+    except (
+        TD.DiagnosisPatchRefused,
+        TD.DiagnosisConflict,
+        TD.DiagnosisNotFound,
+    ) as exc:
+        return (
+            "refused",
+            f"temporal.correct: the correction was refused — {exc}",
+            {"source": "diagnosis_proposal", "proposal_id": proposal["id"]},
+            None,
+        )
+    basis = new_proposal.get("basis") or {}
+    basis_out = (
+        {
+            "fold_seq": basis.get("fold_seq"),
+            "kernel_version": basis.get("kernel_version"),
+        }
+        if basis
+        else None
+    )
+    if new_proposal.get("arrangement"):
+        landed = "its arrangement was recomputed under the correction"
+    else:
+        landed = "no arrangement is attached to the new version"
+    summary = (
+        f"Correction recorded as diagnosis v{new_proposal['version']} "
+        "for this undertaking (visitor-corrected; the visitor's "
+        f"words are kept as evidence on the version); {landed}."
+    )
+    detail = {
+        "source": "diagnosis_proposal",
+        "proposal_id": new_proposal["id"],
+        "project_id": project_id,
+        "proposal_version": new_proposal["version"],
+    }
+    return "ok", summary, detail, basis_out
+
+
 #: The code-declared registry (no table, no store): name ->
-#: (handler, one-line description for diagnostics). Handlers take
-#: (user_id, project_id, args) and return
-#: (status, summary_text, detail, basis).
+#: handler. Handlers take (user_id, seat_id, project_id, args,
+#: conversation_id) and return (status, summary_text, detail,
+#: basis). The write handlers (WRITE_CAPABILITIES) are reached
+#: only with the accumulation gate open — the executor refuses
+#: them earlier, in one place.
 _HANDLERS: dict[str, Callable[..., tuple[str, str, dict, dict | None]]] = {
-    "temporal.standing": lambda user_id, project_id, args: _temporal_standing(
-        user_id, project_id
-    ),
+    "temporal.standing": _temporal_standing,
     "temporal.hypothetical": _temporal_hypothetical,
+    "temporal.diagnose": _temporal_diagnose,
+    "temporal.correct": _temporal_correct,
 }
 
 #: The capability names, for the seam's known-capability check.
@@ -441,15 +831,23 @@ CAPABILITIES = frozenset(_HANDLERS)
 
 
 def execute_capability(
-    user_id: str, seat_id: str, capability: str, args: dict[str, Any] | None
+    user_id: str,
+    seat_id: str,
+    capability: str,
+    args: dict[str, Any] | None,
+    *,
+    conversation_id: str | None = None,
 ) -> dict[str, Any]:
-    """Execute one read-only capability, failure-isolated.
+    """Execute one capability, failure-isolated.
 
     Returns ``{capability, status, summary_text, detail, basis,
     duration_ms}`` with status ``ok`` | ``refused`` | ``failed``.
     Unknown capabilities and malformed args are refusals; handler
-    exceptions are failures with a plain reason. Never raises,
-    never writes.
+    exceptions are failures with a plain reason. Never raises.
+    The read capabilities never write; the write capabilities
+    (diagnosis authorship) write proposal material only, and only
+    with the accumulation gate open — the gate is checked HERE,
+    at the conversational write seam, before any handler runs.
     """
     started = time.perf_counter()
 
@@ -478,17 +876,19 @@ def execute_capability(
             {},
             None,
         )
-    project_id = args.get("project_id")
-    if not isinstance(project_id, str) or not project_id.strip():
+    if capability in WRITE_CAPABILITIES and not diagnosis_accumulation_enabled():
         return _result(
-            "refused",
-            f"{capability}: a project_id is required — nothing was computed.",
-            {},
-            None,
+            "refused", _accumulation_gate_refusal(capability), {}, None
         )
+    raw_project_id = args.get("project_id")
+    project_id = (
+        raw_project_id.strip()
+        if isinstance(raw_project_id, str) and raw_project_id.strip()
+        else None
+    )
     try:
         status, summary, detail, basis = handler(
-            user_id, project_id.strip(), args
+            user_id, seat_id, project_id, args, conversation_id
         )
     except Exception:
         logger.exception("capability access: %s failed", capability)
@@ -589,6 +989,12 @@ def result_block(result: dict[str, Any]) -> str:
         f"Status: {result['status']}",
         result["summary_text"],
     ]
+    seat_text = (result.get("detail") or {}).get("seat_text")
+    if seat_text:
+        # A handler's fuller brief for the seat (remediation S5:
+        # the diagnose scaffold's structure + the authorship
+        # invitation), riding the same follow-up channel.
+        lines.append(str(seat_text))
     basis = result.get("basis") or {}
     if basis.get("fold_seq") is not None or basis.get("kernel_version"):
         lines.append(
@@ -605,16 +1011,320 @@ def result_block(result: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+# ---------------------------------------------------------------------------
+# the diagnosis-patch trailer — the seat authors from its follow-up
+# ---------------------------------------------------------------------------
+
+#: The diagnosis-patch marker: the invoke marker's sibling for
+#: the diagnose follow-up. A reply to a successful
+#: ``temporal.diagnose`` execution may end with ONE line ::
+#:
+#:     [[diagnosis-patch: {"add_requirements": [...], ...}]]
+#:
+#: carrying a governed diagnosis patch (the patch grammar of
+#: ``temporal_diagnosis.edit_diagnosis_proposal``). Same trailer
+#: discipline as noting/invoke: parsed server-side at the service
+#: seam, stripped always, never visitor-visible, executed only in
+#: trailer position and only off this turn's diagnose execution.
+DIAGNOSIS_PATCH_MARKER = "[[diagnosis-patch:"
+
+_PATCH_SPAN_RE = re.compile(r"\[\[diagnosis-patch:\s*(.*?)\s*\]\]")
+
+
+@dataclass
+class DiagnosisPatchParseResult:
+    """The patch seam's outcome: the visible reply (every
+    diagnosis-patch span stripped), the candidate patch (the
+    FIRST span's JSON object, when it parsed as one), and whether
+    that span sat in trailer position."""
+
+    body: str
+    patch: dict[str, Any] | None = None
+    raw: str = ""
+    error: str | None = None
+    in_trailer: bool = False
+    status: str = "absent"  # "absent" | "ok" | "malformed"
+    diagnostics: list[str] = field(default_factory=list)
+
+
+def _patch_tail_is_spans(text: str, end: int) -> bool:
+    """True when nothing follows offset ``end`` but whitespace
+    and further trailer-family spans (invoke or diagnosis-patch,
+    complete or truncated) — the trailer test, shared grammar."""
+    tail = text[end:]
+    while True:
+        tail = tail.strip()
+        if not tail:
+            return True
+        match = _SPAN_RE.match(tail) or _PATCH_SPAN_RE.match(tail)
+        if match:
+            tail = tail[match.end():]
+            continue
+        if tail.startswith(INVOKE_MARKER) or tail.startswith(
+            DIAGNOSIS_PATCH_MARKER
+        ):
+            newline = tail.find("\n")
+            if newline == -1:
+                return True
+            tail = tail[newline + 1:]
+            continue
+        return False
+
+
+def parse_diagnosis_patch(text: str) -> DiagnosisPatchParseResult:
+    """Split a generation into (visible reply, diagnosis patch).
+
+    The strip is total, in the noting/invoke shape: every
+    ``[[diagnosis-patch:`` span — well-formed, malformed, glued
+    to prose, or truncated — is removed from the returned body.
+    The candidate patch is the FIRST span: its content must parse
+    as a JSON object, else the outcome is ``malformed`` and no
+    patch is offered for application. Further spans are stripped
+    and diagnosed (a reply carries ONE patch). Never raises on
+    text input.
+    """
+    if not text or DIAGNOSIS_PATCH_MARKER not in text:
+        return DiagnosisPatchParseResult(body=text or "", status="absent")
+    diagnostics: list[str] = []
+    kept_lines: list[str] = []
+    candidate: dict[str, Any] | None = None
+    candidate_raw = ""
+    candidate_error: str | None = None
+    candidate_in_trailer = False
+    seen_span = False
+    line_offset = 0
+    for line in text.split("\n"):
+        original_len = len(line)
+        removed_on_line = False
+        removed_before = 0
+        while DIAGNOSIS_PATCH_MARKER in line:
+            start = line.index(DIAGNOSIS_PATCH_MARKER)
+            end = line.find("]]", start)
+            if end == -1:
+                diagnostics.append("drop: unterminated diagnosis-patch span")
+                if not seen_span:
+                    seen_span = True
+                    candidate_error = "unterminated diagnosis-patch span"
+                line = line[:start]
+                removed_on_line = True
+                break
+            span = line[start:end + 2]
+            match = _PATCH_SPAN_RE.fullmatch(span)
+            if not seen_span:
+                seen_span = True
+                candidate_in_trailer = _patch_tail_is_spans(
+                    text, line_offset + removed_before + end + 2
+                )
+                if match is None:
+                    candidate_error = "malformed diagnosis-patch span"
+                else:
+                    candidate_raw = match.group(1).strip()
+                    try:
+                        parsed = json.loads(candidate_raw)
+                    except (json.JSONDecodeError, ValueError):
+                        candidate_error = "patch is not valid JSON"
+                    else:
+                        if isinstance(parsed, dict):
+                            candidate = parsed
+                        else:
+                            candidate_error = "patch must be a JSON object"
+            else:
+                diagnostics.append(
+                    "drop: extra diagnosis-patch span (one patch per reply)"
+                )
+            removed_before += (end + 2) - start
+            line = line[:start] + line[end + 2:]
+            removed_on_line = True
+        if removed_on_line:
+            line = line.rstrip()
+            if line.strip():
+                kept_lines.append(line)
+        else:
+            kept_lines.append(line)
+        line_offset += original_len + 1
+    body = "\n".join(kept_lines).rstrip("\n")
+    if candidate is not None:
+        status = "ok"
+    elif candidate_error is not None:
+        status = "malformed"
+    else:
+        status = "absent"
+    return DiagnosisPatchParseResult(
+        body=body,
+        patch=candidate,
+        raw=candidate_raw,
+        error=candidate_error,
+        in_trailer=candidate_in_trailer,
+        status=status,
+        diagnostics=diagnostics,
+    )
+
+
+def process_diagnosis_patch(
+    user_id: str,
+    seat_id: str,
+    conversation_id: str | None,
+    executed: dict[str, Any] | None,
+    text: str,
+) -> tuple[str, dict[str, Any] | None]:
+    """The service seam's diagnosis-patch step: strip any
+    diagnosis-patch trailer from ``text`` and, when this turn
+    executed ``temporal.diagnose`` successfully and a well-formed
+    patch rides in trailer position, apply it as a new
+    ``seat_authored`` version of that execution's proposal — the
+    stripped body becoming the version's authored narrative,
+    verbatim.
+
+    Returns ``(body, record)``: the visible reply and an
+    invocation-style record of the patch's outcome (applied,
+    refused, or failed), or None when no span was present.
+    Strip-always: a span on any other reply (no diagnose this
+    turn, a failed diagnose, a first generation) is stripped and
+    recorded refused. Never raises.
+    """
+
+    def _record(status: str, summary: str, patch: Any, raw: str) -> dict:
+        return invocation_record(
+            capability="temporal.diagnose",
+            args=patch if isinstance(patch, dict) else None,
+            raw_args=raw,
+            seat_id=seat_id,
+            status=status,
+            basis=None,
+            duration_ms=0,
+            result_summary=summary,
+        )
+
+    try:
+        parsed = parse_diagnosis_patch(text)
+    except Exception:
+        logger.exception("diagnosis patch: parse failed; hygiene strip")
+        kept = []
+        for line in str(text or "").split("\n"):
+            idx = line.find(DIAGNOSIS_PATCH_MARKER)
+            if idx != -1:
+                line = line[:idx].rstrip()
+                if not line:
+                    continue
+            kept.append(line)
+        return "\n".join(kept).rstrip("\n"), _record(
+            "refused",
+            "refused: diagnosis patch could not be parsed — "
+            "stripped, not applied",
+            None,
+            "",
+        )
+    if parsed.status == "absent":
+        return text, None
+    body = parsed.body
+    if parsed.patch is None:
+        return body, _record(
+            "refused",
+            f"refused: malformed diagnosis patch ({parsed.error}) — "
+            "stripped, not applied; the scaffold stands uncorrected",
+            None,
+            parsed.raw,
+        )
+    if (
+        executed is None
+        or executed.get("capability") != "temporal.diagnose"
+        or executed.get("status") != "ok"
+    ):
+        return body, _record(
+            "refused",
+            "refused: a diagnosis patch rides only on a successful "
+            "temporal.diagnose follow-up — stripped, not applied",
+            parsed.patch,
+            parsed.raw,
+        )
+    if not parsed.in_trailer:
+        return body, _record(
+            "refused",
+            "refused: diagnosis patch not in trailer position — "
+            "stripped, not applied",
+            parsed.patch,
+            parsed.raw,
+        )
+    proposal_id = (executed.get("detail") or {}).get("proposal_id")
+    if not proposal_id:
+        return body, _record(
+            "refused",
+            "refused: the diagnose execution named no proposal to "
+            "patch — stripped, not applied",
+            parsed.patch,
+            parsed.raw,
+        )
+    from local_ai.vision_execution import temporal_diagnosis as TD
+
+    authorship = TD.authorship_record(
+        "seat_authored", seat_id=seat_id, conversation_id=conversation_id
+    )
+    narrative = body.strip() or None
+    started = time.perf_counter()
+    try:
+        new_proposal = TD.edit_diagnosis_proposal(
+            user_id,
+            str(proposal_id),
+            parsed.patch,
+            authorship=authorship,
+            narrative=narrative,
+        )
+    except (
+        TD.DiagnosisPatchRefused,
+        TD.DiagnosisConflict,
+        TD.DiagnosisNotFound,
+    ) as exc:
+        return body, _record(
+            "refused",
+            f"diagnosis patch refused — {exc}; the scaffold "
+            "stands uncorrected",
+            parsed.patch,
+            parsed.raw,
+        )
+    except Exception:
+        logger.exception("diagnosis patch: application failed")
+        return body, _record(
+            "failed",
+            "diagnosis patch failed to apply; the scaffold "
+            "stands uncorrected",
+            parsed.patch,
+            parsed.raw,
+        )
+    record = invocation_record(
+        capability="temporal.diagnose",
+        args=parsed.patch,
+        raw_args=parsed.raw,
+        seat_id=seat_id,
+        status="ok",
+        basis=None,
+        duration_ms=int((time.perf_counter() - started) * 1000),
+        result_summary=(
+            f"Diagnosis patch applied: v{new_proposal['version']} "
+            f"authored by {seat_id} supersedes the scaffold; the "
+            "reply text is stored as its narrative."
+        ),
+    )
+    return body, record
+
+
 __all__ = [
     "CAPABILITIES",
     "CAPABILITY_ADVERTISEMENT",
+    "DIAGNOSIS_ACCUMULATION_ENV",
+    "DIAGNOSIS_PATCH_MARKER",
+    "DIAGNOSIS_WRITE_ADVERTISEMENT",
     "INVOKE_MARKER",
     "MAX_INVOCATIONS_PER_TURN",
+    "WRITE_CAPABILITIES",
     "CapabilityParseResult",
+    "DiagnosisPatchParseResult",
     "Invocation",
+    "diagnosis_accumulation_enabled",
     "execute_capability",
     "invocation_record",
     "parse_capability_invocations",
+    "parse_diagnosis_patch",
+    "process_diagnosis_patch",
     "refusal_record",
     "result_block",
     "result_record",

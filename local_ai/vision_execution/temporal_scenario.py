@@ -6,10 +6,10 @@ Temporal Orchestration, slice step S5 (brief
 anywhere in this module** — the seat conversation supplies the
 elicitation; this module supplies structure:
 
-1. **Authoring (§6, scenario 2).** ``propose_new_diagnosis``
-   creates a diagnosis proposal for an undertaking that does NOT
-   exist in VE yet. It infers the requirement categories the
-   undertaking type implies from a template (data, keyed by
+1. **Scaffolding (§6, scenario 2).** ``propose_new_diagnosis``
+   creates a SCAFFOLD diagnosis proposal for an undertaking that
+   does NOT exist in VE yet. It infers the requirement categories
+   the undertaking type implies from a template (data, keyed by
    ``undertaking_kind``, with a generic fallback), and emits a
    structured first-cut diagnosis in exactly the proposal-class
    shape S4 defined: goal → requirements → tasks, every node typed
@@ -23,8 +23,15 @@ elicitation; this module supplies structure:
    unchanged, and S4's establishment (extended minimally there)
    creates the project under that id as its first write. A fact
    the visitor already knows (``known_facts``, e.g. the platform
-   is chosen) resolves its unknown at authoring: no question is
+   is chosen) resolves its unknown at scaffolding: no question is
    emitted and the gated work keeps its template estimates.
+
+   The template is a SCAFFOLD, not a diagnosis (remediation S5):
+   its categories are a starting checklist a seat may depart
+   from, correct, or replace when it authors the diagnosis
+   proper through the governed patch path. Scaffold versions
+   carry ``template_scaffold`` authorship and must never be
+   presented as any seat's authored diagnosis.
 
 2. **Seat recompute (§7).** ``recompute_arrangement`` is the one
    deterministic capability the seats deliberate with: given a base
@@ -430,7 +437,7 @@ def propose_new_diagnosis(
     undertaking_kind: str,
     known_facts: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Author a first-cut diagnosis for a NEW undertaking and
+    """Scaffold a first-cut diagnosis for a NEW undertaking and
     persist it as a pending diagnosis proposal (brief §6).
 
     The undertaking has no VE project: the proposal is keyed by a
@@ -439,15 +446,17 @@ def propose_new_diagnosis(
     establishment treat it as a not-yet-created undertaking.
     ``known_facts`` is what the seat's elicitation already
     established — a fact matching an unknown's ``fact_key``
-    resolves that unknown at authoring, and ``person_id`` names
+    resolves that unknown at scaffolding, and ``person_id`` names
     whose capacity the undertaking draws on (defaulting to the
     owner's single person record when the record holds exactly
     one; otherwise capacity stays a named question, as in S4).
 
-    No model calls: the categories are inferred from the template
-    for ``undertaking_kind``; everything the template cannot know
-    is emitted as a named unknown or an unknown effort, never
-    filled in.
+    No model calls, and no authorship claimed: the categories are
+    inferred from the template for ``undertaking_kind``;
+    everything the template cannot know is emitted as a named
+    unknown or an unknown effort, never filled in. The result is
+    a scaffold (authorship ``template_scaffold``) — the starting
+    structure a seat authors from, not the diagnosis itself.
     """
     S._require_owner_id(user_id)
     known_facts = dict(known_facts or {})
@@ -625,6 +634,7 @@ def propose_new_diagnosis(
         "project_id": project_id,
         "person_id": person_id,
         "seat": TD.DIAGNOSIS_SEAT,
+        "authorship": TD.template_authorship(),
         "source": "authored_new_undertaking",
         "undertaking_kind": template["kind"],
         "title": title,

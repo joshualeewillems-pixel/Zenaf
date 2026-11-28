@@ -48,6 +48,7 @@ from .capability_access import (
     CAPABILITIES as CAPABILITY_NAMES,
     execute_capability,
     parse_capability_invocations,
+    process_diagnosis_patch,
     refusal_record,
     result_block as capability_result_block,
     result_record,
@@ -1346,6 +1347,16 @@ class ConversationService:
         # line-wise, preserving the hygiene invariant.
         capability_invocations: list[dict[str, Any]] = []
         try:
+            # Remediation S5: a diagnosis-patch trailer on the
+            # FIRST reply is stripped here (it can only ride a
+            # temporal.diagnose follow-up, below) and recorded
+            # refused — patch markup never reaches the record.
+            dp_body, dp_record = process_diagnosis_patch(
+                user_id, arch_id, conversation_id, None, voice_reply.reply
+            )
+            if dp_record is not None:
+                voice_reply.reply = dp_body
+                capability_invocations.append(dp_record)
             cap_parsed = parse_capability_invocations(voice_reply.reply)
             if cap_parsed.status != "absent":
                 voice_reply.reply = cap_parsed.body
@@ -1389,7 +1400,11 @@ class ConversationService:
                         )
                     else:
                         executed = execute_capability(
-                            user_id, arch_id, inv.capability, inv.args
+                            user_id,
+                            arch_id,
+                            inv.capability,
+                            inv.args,
+                            conversation_id=conversation_id,
                         )
                         capability_invocations.append(
                             result_record(executed, inv, arch_id)
@@ -1457,6 +1472,24 @@ class ConversationService:
                                     *noting_parsed.diagnostics,
                                     *fu_noting.diagnostics,
                                 ]
+                        # Remediation S5: the follow-up's
+                        # diagnosis-patch trailer — the seat's
+                        # authorship act on a temporal.diagnose
+                        # execution. Stripped always; applied only
+                        # off this turn's successful diagnose, as a
+                        # seat_authored version whose narrative is
+                        # the follow-up's own text. The outcome is
+                        # recorded with this turn's invocations.
+                        fu_body, fu_record = process_diagnosis_patch(
+                            user_id,
+                            arch_id,
+                            conversation_id,
+                            executed,
+                            followup.reply,
+                        )
+                        followup.reply = fu_body
+                        if fu_record is not None:
+                            capability_invocations.append(fu_record)
                         voice_reply = followup
                     except Exception:
                         logger.exception(
@@ -1469,9 +1502,16 @@ class ConversationService:
             )
             kept = []
             for line in voice_reply.reply.split("\n"):
-                idx = line.find("[[invoke:")
-                if idx != -1:
-                    line = line[:idx].rstrip()
+                cuts = [
+                    idx
+                    for idx in (
+                        line.find("[[invoke:"),
+                        line.find("[[diagnosis-patch:"),
+                    )
+                    if idx != -1
+                ]
+                if cuts:
+                    line = line[: min(cuts)].rstrip()
                     if not line:
                         continue
                 kept.append(line)

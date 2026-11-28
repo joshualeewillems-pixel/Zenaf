@@ -104,7 +104,7 @@ folds to nothing, never to a broken read.
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from local_ai.vision_execution import models as M
@@ -557,6 +557,58 @@ def current_fold_seq(user_id: str) -> int:
     )
     value = cur.fetchone()[0]
     return int(value) if value is not None else 0
+
+
+def persons_capacity_summary(
+    user_id: str, fold: dict[str, Any], *, today: date | None = None
+) -> dict[str, Any]:
+    """The per-person capacity headline over a fold: each person's
+    recorded weekly capacity, the CURRENT week's established
+    (reserved) allocation total, the free figure UNCLAMPED
+    (negative when over-allocated), and the over-allocation deficit
+    carried separately — preserved, never clamped away (founder's
+    ruling, 2026-11-28 §3).
+
+    One computation, two readers (remediation S2's endpoint and
+    remediation F1's conversational portfolio standing): the
+    ``/temporal/standing`` endpoint serves this summary and the
+    ``temporal.standing`` capability's portfolio form reports it,
+    so the figures agree by construction. Persons are those with
+    a capacity profile or any folded allocation; a person with no
+    profile carries ``capacity_hours: None`` and a zero deficit
+    (no recorded capacity to exceed)."""
+    profiles = {
+        str(row["person_id"]): row.get("weekly_capacity_hours")
+        for row in S.list_capacity_profiles(user_id)
+    }
+    today = today or date.today()
+    monday = (today - timedelta(days=today.weekday())).isoformat()
+    persons: dict[str, Any] = {}
+    for person_id in sorted(set(fold["allocations"]) | set(profiles)):
+        raw_capacity = profiles.get(person_id)
+        capacity = (
+            float(raw_capacity)
+            if isinstance(raw_capacity, (int, float))
+            and not isinstance(raw_capacity, bool)
+            else None
+        )
+        bucket = (
+            fold["allocations"].get(person_id, {}).get("weeks", {}).get(monday, {})
+        )
+        reserved = float(bucket.get("established_hours", 0.0))
+        persons[person_id] = {
+            "capacity_hours": capacity,
+            "reserved_hours_current_week": reserved,
+            "free_hours_current_week": (
+                round(capacity - reserved, 4) if capacity is not None else None
+            ),
+            "deficit_hours_current_week": (
+                round(max(0.0, reserved - capacity), 4)
+                if capacity is not None
+                else 0
+            ),
+        }
+    return persons
 
 
 # ---------------------------------------------------------------------------

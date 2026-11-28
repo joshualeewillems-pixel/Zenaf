@@ -5,7 +5,6 @@ Signals (Layer 1) via local_ai.signals.
 """
 import json
 import logging
-from datetime import date, timedelta
 from typing import Any, Callable, TypeVar
 
 from fastapi import APIRouter, Body, HTTPException, Query, Depends
@@ -1428,34 +1427,11 @@ def get_temporal_standing(
     if project_id is not None:
         projects = {project_id: projects[project_id]} if project_id in projects else {}
 
-    profiles = {
-        str(row["person_id"]): row.get("weekly_capacity_hours")
-        for row in S.list_capacity_profiles(user_id)
-    }
-    today = date.today()
-    monday = (today - timedelta(days=today.weekday())).isoformat()
-    persons: dict[str, Any] = {}
-    for person_id in sorted(set(fold["allocations"]) | set(profiles)):
-        raw_capacity = profiles.get(person_id)
-        capacity = (
-            float(raw_capacity)
-            if isinstance(raw_capacity, (int, float)) and not isinstance(raw_capacity, bool)
-            else None
-        )
-        bucket = (
-            fold["allocations"].get(person_id, {}).get("weeks", {}).get(monday, {})
-        )
-        reserved = float(bucket.get("established_hours", 0.0))
-        persons[person_id] = {
-            "capacity_hours": capacity,
-            "reserved_hours_current_week": reserved,
-            "free_hours_current_week": (
-                round(capacity - reserved, 4) if capacity is not None else None
-            ),
-            "deficit_hours_current_week": (
-                round(max(0.0, reserved - capacity), 4) if capacity is not None else 0
-            ),
-        }
+    # The capacity headline is one computation with two readers:
+    # this endpoint and the conversational portfolio standing
+    # (remediation F1) both serve temporal_standing's summary, so
+    # the figures agree by construction.
+    persons = TemporalStanding.persons_capacity_summary(user_id, fold)
     return {
         "fold_seq": fold["fold_seq"],
         "folded_decisions": fold["folded_decisions"],

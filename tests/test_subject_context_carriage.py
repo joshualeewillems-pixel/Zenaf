@@ -272,7 +272,17 @@ def test_unresolved_selection_is_byte_identical_to_no_selection(ve_conn, conv_st
     """Same seat, same words, same sheet: a selection hint naming an
     entity that does not resolve must change NOTHING beyond the
     pre-existing hint line (which named the reference before this
-    fix too)."""
+    fix too).
+
+    Remediation F1 note: a no-selection interface turn is no
+    longer block-free — it carries the capability advertisement
+    alone (the portfolio form's reachability). The pin's
+    protective core is restated exactly: the no-selection turn
+    and the unresolved turn differ ONLY by that advertisement
+    block — strip it from the no-selection prompt and the two
+    are byte-identical again, as before."""
+    from local_ai.conversation import context_preparation as CP
+
     plain = _turn_prompt(conv_store, ALICE, "mentor", {"sheet_type": "aria_atelier"})
     unresolved = _turn_prompt(
         conv_store,
@@ -280,7 +290,13 @@ def test_unresolved_selection_is_byte_identical_to_no_selection(ve_conn, conv_st
         "mentor",
         {"sheet_type": "aria_atelier", "entity_type": "task", "entity_id": "missing"},
     )
-    assert _without_hint_line(unresolved) == _without_hint_line(plain)
+    assert SC.BEGIN_FENCE not in plain
+    assert CP.BEGIN_FENCE in plain
+    assert "[[invoke: temporal.standing {}]]" in plain
+    start = plain.index(CP.BEGIN_FENCE)
+    end = plain.index(CP.END_FENCE) + len(CP.END_FENCE)
+    stripped = plain[:start].rstrip("\n") + plain[end:]
+    assert _without_hint_line(unresolved) == _without_hint_line(stripped)
 
 
 def test_non_interface_sheet_never_carries_the_block(ve_conn, conv_store):
@@ -524,18 +540,31 @@ def test_palace_building_and_table_subjects_ride(ve_conn):
 
 def test_palace_no_selection_is_byte_identical(ve_conn, conv_store):
     """Standing in the compound with nothing selected, a Palace
-    conversation assembles exactly as before — no block, and an
-    unresolved Palace selection changes nothing beyond the
-    pre-existing hint line (the same idiom as the other sheets)."""
+    conversation gains no SUBJECT block, and an unresolved Palace
+    selection changes nothing beyond the pre-existing hint line
+    (the same idiom as the other sheets).
+
+    Remediation F1 note: the no-selection Palace turn now carries
+    the capability advertisement alone in its preparation block
+    (the portfolio form's reachability — every interface sheet,
+    this one included). Strip that block and the byte-identity
+    with the unresolved turn holds exactly as before."""
+    from local_ai.conversation import context_preparation as CP
+
     palace = _turn_prompt(conv_store, ALICE, "guardian", {"sheet_type": "living_palace"})
     assert SC.BEGIN_FENCE not in palace
+    assert CP.BEGIN_FENCE in palace
+    assert "[[invoke: temporal.standing {}]]" in palace
     unresolved = _turn_prompt(
         conv_store,
         ALICE,
         "guardian",
         {"sheet_type": "living_palace", "entity_type": "task", "entity_id": "missing"},
     )
-    assert _without_hint_line(unresolved) == _without_hint_line(palace)
+    start = palace.index(CP.BEGIN_FENCE)
+    end = palace.index(CP.END_FENCE) + len(CP.END_FENCE)
+    stripped = palace[:start].rstrip("\n") + palace[end:]
+    assert _without_hint_line(unresolved) == _without_hint_line(stripped)
 
 
 def test_palace_other_owners_room_yields_no_block(ve_conn):

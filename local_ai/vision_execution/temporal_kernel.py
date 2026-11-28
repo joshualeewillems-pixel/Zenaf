@@ -890,8 +890,19 @@ class _Pass:
         # gate evaluation already reads them. (Remediation S1:
         # the scheduling loop previously allocated them hours
         # anyway, double-charging covered work.)
+        # Only RESOLVABLE pre-completed tasks seed here: a
+        # pre-completed task the resolver excluded (unknown effort,
+        # or gated behind unresolved work) has no hours_by_week
+        # entry and no place in this pass's completion accounting —
+        # it still counts toward project completion through the
+        # project_finish pre-completed path, exactly as it did
+        # before S1. (S1 follow-up: seeding the excluded ones
+        # crashed the results builder with a KeyError on real data —
+        # a Done task with no recorded estimate.)
         completed: set[str] = {
-            t["id"] for t in self.task_set if t["precompleted"]
+            t["id"]
+            for t in self.task_set
+            if t["precompleted"] and t["id"] in self.resolvable
         }
         for tid in completed:
             start_week[tid] = 0

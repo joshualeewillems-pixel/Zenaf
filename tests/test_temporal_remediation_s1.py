@@ -688,3 +688,38 @@ def test_capacity_lines_demand_established_and_never_committed(
     assert "estimated demand exceeds recorded capacity by 5" in block
     assert "committed" not in block
     assert "This project is estimated at 25h/week." in block
+
+
+# ---------------------------------------------------------------------------
+# 3b. S1 follow-up — pre-completed but unresolved tasks must not crash
+# ---------------------------------------------------------------------------
+
+
+def test_precompleted_unresolved_task_does_not_crash():
+    """Regression (found by the S1 real-data proof on staging,
+    2026-11-28): a Done task with unknown effort is pre-completed
+    AND unresolved — excluded from the pass's resolvable set. S1's
+    seeding put it in `completed` anyway and the results builder
+    crashed on its missing hours_by_week entry (KeyError). The
+    arrangement must complete; the Done task still counts toward
+    its project through the pre-completed path and demands no
+    capacity."""
+    result = K.compute_arrangement(
+        tasks=[
+            _task("done_unknown", "other", {"kind": "unknown"}, status="Done"),
+            _task("t1", "tgt", {"kind": "exact", "hours": 10}),
+        ],
+        capacity_hours_per_week=10,
+        target_project_id="tgt",
+        start_week=ANCHOR,
+    )
+    assert result["target"]["sustainable_status"] == "sustainable"
+    # The target's own work scheduled normally in the sustainable pass.
+    assert result["sustainable"]["target_finish"]["complete"] is True
+    assert "t1" in result["sustainable"]["target_placement"]
+    # The Done/unknown task is reported unresolved and never
+    # scheduled (pre-S1 semantics for unresolved work, unchanged:
+    # its project's completeness stays uncertified because the
+    # effort is unknown — the regression is the crash, not this).
+    assert "done_unknown" in result["baseline"]["unresolved_task_ids"]
+    assert "done_unknown" not in result["sustainable"]["target_placement"]

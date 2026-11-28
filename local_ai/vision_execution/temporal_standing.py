@@ -374,7 +374,7 @@ def parse_allocation_record(row: dict[str, Any]) -> dict[str, Any] | None:
     day = datetime.fromisoformat(week).date()
     monday = day - timedelta(days=day.weekday())
     project_id = snap.get("project_id")
-    return {
+    entry: dict[str, Any] = {
         "id": allocation_id,
         "person_id": person_id,
         "week_start": monday.isoformat(),
@@ -382,6 +382,24 @@ def parse_allocation_record(row: dict[str, Any]) -> dict[str, Any] | None:
         "project_id": project_id if isinstance(project_id, str) and project_id else None,
         "recorded_at": row.get("created_at"),
     }
+    # Per-task stamps (remediation S6): establishment records may
+    # attribute the bucket's hours to specific tasks via
+    # ``task_hours`` {task_id: hours}. The stamp rides the entry
+    # only when present and well-formed, so unstamped records fold
+    # exactly as they always have.
+    raw_stamps = snap.get("task_hours")
+    if isinstance(raw_stamps, dict):
+        stamps = {
+            str(task_id): float(value)
+            for task_id, value in raw_stamps.items()
+            if isinstance(task_id, str)
+            and task_id
+            and _is_number(value)
+            and value >= 0
+        }
+        if stamps:
+            entry["task_hours"] = stamps
+    return entry
 
 
 # ---------------------------------------------------------------------------

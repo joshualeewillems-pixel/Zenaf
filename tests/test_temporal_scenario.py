@@ -590,11 +590,11 @@ def test_recompute_adhoc_base(ve_conn):
 
 
 # ---------------------------------------------------------------------------
-# context preparation — the seat can invoke it
+# context preparation — remediation S0: no advertisement without access
 # ---------------------------------------------------------------------------
 
 
-def test_context_preparation_names_and_invokes_recompute(
+def test_context_preparation_does_not_advertise_unwired_recompute(
     ve_conn, tmp_path: Path
 ):
     w = _world()
@@ -614,7 +614,13 @@ def test_context_preparation_names_and_invokes_recompute(
     finally:
         store.close()
     assert block is not None
-    assert "Hypothetical recalculation" in block
+    # S0 (founder's ruling, 2026-11-28): the seat context must NOT
+    # claim a recompute capability the conversation path cannot
+    # execute. The advertisement returns only with S3's wired
+    # capability access. The computation machinery itself remains
+    # invocable here — it is the S3 foundation, not the claim.
+    assert "Hypothetical recalculation" not in block
+    assert "can recompute" not in block
 
     out = CP.temporal_recompute(
         ALICE,

@@ -492,18 +492,17 @@ def _surroundings_section(
         except Exception:
             logger.exception("context preparation: temporal read failed")
 
-    # Temporal recompute access, for project subjects (Temporal
-    # Orchestration S5): the seat can explore hypothetical
-    # recalculation over this undertaking's diagnosis while the
-    # visitor deliberates. The capability is named here so the
-    # seat knows it exists; the invocation is temporal_recompute()
-    # below and the computation lives in the VE layer — never
-    # recomputed in the seat layer, never persisted.
-    if entity_type == "project":
-        try:
-            lines.extend(_temporal_recompute_lines(user_id, row))
-        except Exception:
-            logger.exception("context preparation: temporal recompute read failed")
+    # Remediation S0 (founder's ruling, 2026-11-28): NO capability
+    # advertisement lives here. The S5 recompute advertisement told
+    # seats they could recompute live when no production invocation
+    # path existed — a seat capability claim is not a capability
+    # unless a verified, authorized workflow backs it. The
+    # advertisement returns only when remediation S3 wires
+    # executable capability access into the conversation path, and
+    # it returns as part of that wiring, not before it.
+    # temporal_recompute() below remains as the computation the
+    # S3 invocation will call; it is deliberately unreachable from
+    # seat context until then.
 
     if not lines:
         return None
@@ -636,31 +635,6 @@ def _temporal_lines(user_id: str, row: dict[str, Any]) -> list[str]:
                 f"fold {basis.get('fold_seq')}."
             )
     return lines
-
-
-def _temporal_recompute_lines(user_id: str, row: dict[str, Any]) -> list[str]:
-    """Hypothetical-recalculation access for this undertaking
-    (Temporal Orchestration S5, brief §7). Awareness only: the
-    line names the capability and the fold it would run against;
-    the computation itself is temporal_recompute() below, in the
-    VE layer, and persists nothing."""
-    from local_ai.vision_execution import temporal_diagnosis as TD
-    from local_ai.vision_execution import temporal_standing as TS
-
-    proposal = TD.latest_diagnosis_proposal(user_id, str(row["id"]))
-    if not proposal:
-        return []
-    fold_seq = TS.current_fold_seq(user_id)
-    return [
-        "- Hypothetical recalculation: you can recompute this "
-        "undertaking's arrangement live while the visitor explores "
-        "changed effort, capacity, dependencies, priority, or "
-        "competing commitments. Results are stamped (fold "
-        f"{fold_seq}, assumption set, kernel version), are "
-        "earliest-found under the stated settings, and reserve "
-        "nothing — provisional material joins only as a named "
-        "scenario layer when asked."
-    ]
 
 
 def temporal_recompute(

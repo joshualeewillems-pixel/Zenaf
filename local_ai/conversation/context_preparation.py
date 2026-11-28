@@ -675,6 +675,28 @@ def _temporal_lines(user_id: str, row: dict[str, Any]) -> list[str]:
         f"{len(requirements)} requirements, {len(tasks)} tasks, "
         f"{len(questions)} unresolved questions."
     ]
+    # Authorship (remediation S5): the rendering names whose work
+    # this version is, so a scaffold is never dressed as a seat's
+    # diagnosis and a seat's authored version is credited to it.
+    authorship = diagnosis.get("authorship") or {}
+    authorship_kind = authorship.get("kind")
+    if authorship_kind == "seat_authored":
+        lines.append(
+            "  - Authorship: authored by "
+            f"{authorship.get('seat_id') or 'a seat'} "
+            "(seat-authored version)."
+        )
+    elif authorship_kind == "visitor_corrected":
+        lines.append(
+            "  - Authorship: carries a visitor correction "
+            "(the visitor's words are kept as evidence on the "
+            "version)."
+        )
+    else:
+        lines.append(
+            "  - Authorship: template scaffold — machine-assembled "
+            "structure, not authored by any seat."
+        )
     for q in questions[:3]:
         text = _clean(q.get("question"))
         if text:
@@ -833,6 +855,12 @@ def _capability_section(
     if entity_type != "project":
         return None
     lines = [_cap_access.CAPABILITY_ADVERTISEMENT]
+    # Remediation S5: the diagnosis-write faculties are advertised
+    # only while the accumulation gate is open — an advertisement
+    # ships only with the executable access behind it (the S3
+    # honesty rule, applied to the gated writes).
+    if _cap_access.diagnosis_accumulation_enabled():
+        lines.append(_cap_access.DIAGNOSIS_WRITE_ADVERTISEMENT)
     rehydrated = _capability_rehydration_line(
         conversation_store, user_id, conversation_id, str(row["id"])
     )

@@ -145,6 +145,59 @@ GOVERNANCE_REGISTRATION: dict[str, Any] = {
 }
 
 
+# ---------------------------------------------------------------------------
+# Authorship (remediation S5; founder's ruling §5)
+#
+# Every proposal version carries an authorship record inside its
+# diagnosis payload — WHOSE words and judgment this version is, as
+# a fact distinct from account ownership (the row's user_id) and
+# from responsibility for execution. Three kinds:
+#
+# * ``template_scaffold`` — machine-assembled structure: record
+#   transcription (assemble_diagnosis) or a template first cut
+#   (propose_new_diagnosis). A scaffold is a starting checklist,
+#   not any seat's conclusion, and must never be presented as
+#   seat-authored.
+# * ``seat_authored`` — a seat authored this version (a conversational
+#   diagnosis patch, or a library correction through the diagnosis
+#   seat's own machinery). ``seat_id`` names the author; the
+#   version may also carry ``authored_narrative`` — the seat's own
+#   words, verbatim.
+# * ``visitor_corrected`` — the visitor corrected the diagnosis;
+#   the patch is the seat's structured interpretation and
+#   ``evidence`` holds the visitor's verbatim words, stored
+#   separately from that interpretation (the noting discipline:
+#   evidence and interpretation are different things).
+# ---------------------------------------------------------------------------
+
+AUTHORSHIP_KINDS = ("template_scaffold", "seat_authored", "visitor_corrected")
+
+
+def authorship_record(
+    kind: str,
+    *,
+    seat_id: str | None = None,
+    conversation_id: str | None = None,
+    evidence: str | None = None,
+) -> dict[str, Any]:
+    """Build one authorship record (see the section note above)."""
+    if kind not in AUTHORSHIP_KINDS:
+        raise ValueError(f"unknown authorship kind {kind!r}")
+    record: dict[str, Any] = {"kind": kind}
+    if seat_id is not None:
+        record["seat_id"] = seat_id
+    if conversation_id is not None:
+        record["conversation_id"] = conversation_id
+    if evidence is not None:
+        record["evidence"] = evidence
+    return record
+
+
+def template_authorship() -> dict[str, Any]:
+    """The authorship of a machine-assembled scaffold version."""
+    return authorship_record("template_scaffold")
+
+
 def single_person_id(user_id: str) -> str | None:
     """The capacity person when the record holds exactly one —
     the founder's own person record is the ordinary case. More
@@ -207,6 +260,15 @@ class DiagnosisConflict(Exception):
     """The proposal is in a state that refuses the requested
     transition (edit of an established version, approval of an
     already-decided proposal, establishment without approval)."""
+
+
+class DiagnosisPatchRefused(ValueError):
+    """A correction patch failed deterministic validation (brief
+    remediation S5): unknown operation, malformed shape, or a
+    namespacing/uniqueness violation. The refusal is whole — no
+    part of the patch was applied and no new version exists. A
+    ValueError subclass so pre-S5 callers catching ValueError from
+    the edit path (the add_tasks namespacing refusal) keep working."""
 
 
 # ---------------------------------------------------------------------------
@@ -400,6 +462,11 @@ def _create_next_version(
     # authored before the field existed (e.g. scenario-authored).
     diagnosis.setdefault("evidential_confidence", "unassessed")
     diagnosis.setdefault("evidential_basis", "")
+    # Authorship rides every version (remediation S5): creation
+    # paths stamp their own; setdefault only fills a diagnosis
+    # authored before the field existed, at the honest floor —
+    # machine-assembled, no seat's authorship claimed.
+    diagnosis.setdefault("authorship", template_authorship())
     conn = S.get_connection()
     _ensure_table(conn)
     with S.ve_write_transaction(conn, purpose="diagnosis_new_version"):
@@ -592,6 +659,9 @@ def assemble_diagnosis(user_id: str, project_id: str) -> dict[str, Any]:
         "project_id": project_id,
         "person_id": person_id,
         "seat": DIAGNOSIS_SEAT,
+        # Authorship (remediation S5): assembly is record
+        # transcription — a scaffold, not a seat's conclusion.
+        "authorship": template_authorship(),
         # Evidential confidence (remediation S1): the diagnosis's
         # own standing on the strength of its evidence, independent
         # of any effort representation's precision label. A fresh
@@ -696,43 +766,329 @@ _EDITABLE_NODE_FIELDS = (
     "completion_criteria",
 )
 
+#: Requirement fields a correction may set on an existing
+#: requirement (remediation S5: full correction reach).
+_EDITABLE_REQUIREMENT_FIELDS = (
+    "title",
+    "acceptance_criteria",
+    "effort",
+    "dependencies",
+    "unlock",
+)
 
-def edit_diagnosis_proposal(
-    user_id: str, proposal_id: str, patch: dict[str, Any]
-) -> dict[str, Any]:
-    """Apply a correction as a NEW proposal version.
+#: Assumption fields a correction may set on an existing
+#: assumption.
+_EDITABLE_ASSUMPTION_FIELDS = ("statement", "type")
 
-    ``patch`` shape::
+#: Goal fields a correction may set.
+_EDITABLE_GOAL_FIELDS = ("title", "brief")
 
-        {
-          "tasks": {"<node id>": {"effort": {...}, "title": "...", ...}},
-          "add_tasks": [{"id": "task:prop:<name>", "title": ...,
-                         "effort": {...}, "dependencies": [...]}],
-          "remove_tasks": ["<node id>", ...],
-          "questions_resolved": ["<question id>", ...]
-        }
+#: Every operation a diagnosis patch may carry. Anything outside
+#: this set is refused whole (deterministic validation, below).
+_PATCH_OPS = frozenset(
+    {
+        "tasks",
+        "add_tasks",
+        "remove_tasks",
+        "questions_resolved",
+        "goal",
+        "add_requirements",
+        "requirements",
+        "remove_requirements",
+        "add_assumptions",
+        "assumptions",
+        "remove_assumptions",
+        "set_assumptions",
+    }
+)
 
-    The edited row is superseded; the new version is pending and —
-    when the old one was approved — needs fresh approval before
-    anything establishes (the freeze rule, brief §1). A partially
-    established diagnosis is correctable the same way (brief §8: a
-    failed element leaves the proposal revisable; its established
-    elements stay established and are carried in the record).
-    Fully established versions are immutable history and refuse
-    edits outright.
-    """
-    proposal = _require_proposal(user_id, proposal_id)
-    if proposal["state"] not in ("pending", "approved", "partially_established"):
-        raise DiagnosisConflict(
-            f"Proposal is {proposal['state']}; only a pending, "
-            "approved, or partially established diagnosis can be "
-            "corrected into a new version"
-        )
-    import copy
 
-    diagnosis = copy.deepcopy(proposal["diagnosis"])
+def _refuse(reason: str) -> None:
+    raise DiagnosisPatchRefused(reason)
+
+
+def _check_str_list(value: Any, op: str) -> None:
+    if not isinstance(value, list) or not all(
+        isinstance(v, str) for v in value
+    ):
+        _refuse(f"patch op {op!r} must be a list of strings")
+
+
+def _check_effort(value: Any, where: str) -> None:
+    if not isinstance(value, dict) or "kind" not in value:
+        _refuse(f"{where}: effort must be an object with a 'kind'")
+
+
+def _validate_patch(patch: Any) -> None:
+    """Deterministic patch validation (remediation S5; founder's
+    ruling §6 — mandatory, not a preflight). Shape only: the patch
+    is a JSON object, every key is a known operation, and every
+    operation's value has the shape that operation consumes.
+    Any violation refuses the patch WHOLE — no part is applied
+    and no new version is created. Semantic checks that need the
+    diagnosis itself (unknown ids, collisions) run during
+    application against a deep copy, before anything persists,
+    so a refusal there is whole too."""
+    if not isinstance(patch, dict):
+        _refuse("a diagnosis patch must be a JSON object")
+    for key in patch:
+        if key not in _PATCH_OPS:
+            _refuse(
+                f"unknown patch operation {key!r}; a patch may carry "
+                f"only: {', '.join(sorted(_PATCH_OPS))}"
+            )
+    tasks = patch.get("tasks")
+    if tasks is not None:
+        if not isinstance(tasks, dict):
+            _refuse("patch op 'tasks' must be an object keyed by node id")
+        for node_id, fields in tasks.items():
+            if not isinstance(fields, dict):
+                _refuse(f"tasks[{node_id!r}] must be an object of fields")
+            for key in fields:
+                if key not in _EDITABLE_NODE_FIELDS:
+                    _refuse(
+                        f"tasks[{node_id!r}]: field {key!r} is not "
+                        "editable on a task node"
+                    )
+            if "effort" in fields:
+                _check_effort(fields["effort"], f"tasks[{node_id!r}]")
+            if "dependencies" in fields:
+                _check_str_list(fields["dependencies"], "tasks.dependencies")
+    add_tasks = patch.get("add_tasks")
+    if add_tasks is not None:
+        if not isinstance(add_tasks, list):
+            _refuse("patch op 'add_tasks' must be a list")
+        for raw in add_tasks:
+            if not isinstance(raw, dict):
+                _refuse("add_tasks entries must be objects")
+            node_id = raw.get("id")
+            if not isinstance(node_id, str) or not node_id.startswith(
+                "task:prop:"
+            ):
+                _refuse(
+                    "proposed task nodes need a namespaced id "
+                    "(task:prop:...)"
+                )
+            if "effort" in raw:
+                _check_effort(raw["effort"], f"add_tasks[{node_id!r}]")
+            if "dependencies" in raw:
+                _check_str_list(raw["dependencies"], "add_tasks.dependencies")
+    for op in ("remove_tasks", "questions_resolved", "remove_requirements",
+               "remove_assumptions"):
+        if patch.get(op) is not None:
+            _check_str_list(patch[op], op)
+    goal = patch.get("goal")
+    if goal is not None:
+        if not isinstance(goal, dict):
+            _refuse("patch op 'goal' must be an object")
+        for key, value in goal.items():
+            if key not in _EDITABLE_GOAL_FIELDS:
+                _refuse(f"goal: field {key!r} is not editable")
+            if not isinstance(value, str):
+                _refuse(f"goal[{key!r}] must be a string")
+    add_requirements = patch.get("add_requirements")
+    if add_requirements is not None:
+        if not isinstance(add_requirements, list):
+            _refuse("patch op 'add_requirements' must be a list")
+        for raw in add_requirements:
+            if not isinstance(raw, dict):
+                _refuse("add_requirements entries must be objects")
+            req_id = raw.get("id")
+            if not isinstance(req_id, str) or not req_id.startswith(
+                "req:prop:"
+            ):
+                _refuse(
+                    "proposed requirements need a namespaced id "
+                    "(req:prop:...)"
+                )
+            if not isinstance(raw.get("title"), str) or not raw[
+                "title"
+            ].strip():
+                _refuse(
+                    f"add_requirements[{req_id!r}]: a title is required"
+                )
+            if "effort" in raw:
+                _check_effort(raw["effort"], f"add_requirements[{req_id!r}]")
+            if "dependencies" in raw:
+                _check_str_list(
+                    raw["dependencies"], "add_requirements.dependencies"
+                )
+            if "task_node_ids" in raw:
+                _check_str_list(
+                    raw["task_node_ids"], "add_requirements.task_node_ids"
+                )
+    requirements = patch.get("requirements")
+    if requirements is not None:
+        if not isinstance(requirements, dict):
+            _refuse(
+                "patch op 'requirements' must be an object keyed "
+                "by requirement id"
+            )
+        for req_id, fields in requirements.items():
+            if not isinstance(fields, dict):
+                _refuse(f"requirements[{req_id!r}] must be an object")
+            for key in fields:
+                if key not in _EDITABLE_REQUIREMENT_FIELDS:
+                    _refuse(
+                        f"requirements[{req_id!r}]: field {key!r} is "
+                        "not editable on a requirement"
+                    )
+            if "effort" in fields:
+                _check_effort(fields["effort"], f"requirements[{req_id!r}]")
+            if "dependencies" in fields:
+                _check_str_list(
+                    fields["dependencies"], "requirements.dependencies"
+                )
+    for op in ("add_assumptions", "set_assumptions"):
+        entries = patch.get(op)
+        if entries is None:
+            continue
+        if not isinstance(entries, list):
+            _refuse(f"patch op {op!r} must be a list")
+        seen: set[str] = set()
+        for raw in entries:
+            if not isinstance(raw, dict):
+                _refuse(f"{op} entries must be objects")
+            aid = raw.get("id")
+            if not isinstance(aid, str) or not aid.strip():
+                _refuse(f"{op}: every assumption needs an id")
+            if aid in seen:
+                _refuse(f"{op}: assumption id {aid!r} appears twice")
+            seen.add(aid)
+            if not isinstance(raw.get("statement"), str) or not raw[
+                "statement"
+            ].strip():
+                _refuse(f"{op}[{aid!r}]: a statement is required")
+    assumptions = patch.get("assumptions")
+    if assumptions is not None:
+        if not isinstance(assumptions, dict):
+            _refuse(
+                "patch op 'assumptions' must be an object keyed "
+                "by assumption id"
+            )
+        for aid, fields in assumptions.items():
+            if not isinstance(fields, dict):
+                _refuse(f"assumptions[{aid!r}] must be an object")
+            for key, value in fields.items():
+                if key not in _EDITABLE_ASSUMPTION_FIELDS:
+                    _refuse(
+                        f"assumptions[{aid!r}]: field {key!r} is not "
+                        "editable on an assumption"
+                    )
+                if not isinstance(value, str):
+                    _refuse(f"assumptions[{aid!r}][{key!r}] must be a string")
+
+
+def _patch_is_computational(patch: dict[str, Any]) -> bool:
+    """True when the patch touches material the kernel consumes —
+    task/requirement efforts, dependencies and scheduling fields,
+    structure (added/removed nodes and requirements), or the
+    assumption set the basis fingerprint binds. A computational
+    patch recomputes the new version's arrangement so its basis
+    is fresh; a prose-only patch (goal text, titles, criteria,
+    resolved questions) leaves computation untouched."""
+    for op in (
+        "add_tasks",
+        "remove_tasks",
+        "add_requirements",
+        "remove_requirements",
+        "add_assumptions",
+        "remove_assumptions",
+        "set_assumptions",
+        "assumptions",
+    ):
+        if patch.get(op):
+            return True
+    for fields in (patch.get("tasks") or {}).values():
+        if any(
+            key in fields
+            for key in (
+                "effort",
+                "dependencies",
+                "due_date",
+                "timeframe_commitment",
+                "priority",
+            )
+        ):
+            return True
+    for fields in (patch.get("requirements") or {}).values():
+        if any(key in fields for key in ("effort", "dependencies")):
+            return True
+    return False
+
+
+def _apply_patch(
+    diagnosis: dict[str, Any], patch: dict[str, Any]
+) -> None:
+    """Mutate a deep-copied diagnosis by an already-validated
+    patch. Raises DiagnosisNotFound / DiagnosisConflict /
+    DiagnosisPatchRefused on semantic violations — the caller
+    persists only on success, so a raise here refuses the patch
+    whole."""
     nodes = {n["id"]: n for n in diagnosis.get("tasks", [])}
+    requirements = {r["id"]: r for r in diagnosis.get("requirements", [])}
+    assumptions = {a["id"]: a for a in diagnosis.get("assumptions", [])}
 
+    # -- goal ----------------------------------------------------
+    goal_patch = patch.get("goal")
+    if goal_patch:
+        goal = dict(diagnosis.get("goal") or {})
+        for key in _EDITABLE_GOAL_FIELDS:
+            if key in goal_patch:
+                goal[key] = goal_patch[key]
+        diagnosis["goal"] = goal
+
+    # -- requirements: remove, edit, add --------------------------
+    for req_id in patch.get("remove_requirements") or []:
+        removed = requirements.pop(req_id, None)
+        if removed is None:
+            continue
+        member_ids = set(removed.get("task_node_ids") or [])
+        for node in nodes.values():
+            if node["id"] in member_ids or node.get("requirement_id") == req_id:
+                node["requirement_id"] = None
+    for req_id, fields in (patch.get("requirements") or {}).items():
+        requirement = requirements.get(req_id)
+        if requirement is None:
+            raise DiagnosisNotFound(
+                f"Requirement {req_id!r} not in diagnosis"
+            )
+        for key in _EDITABLE_REQUIREMENT_FIELDS:
+            if key in fields:
+                requirement[key] = fields[key]
+        if "effort" in fields:
+            requirement["confidence_label"] = _effort_label(
+                requirement["effort"]
+            )
+    for raw in patch.get("add_requirements") or []:
+        req_id = str(raw["id"])
+        if req_id in requirements:
+            _refuse(f"Requirement {req_id!r} already exists")
+        effort = raw.get("effort") or {"kind": "unknown"}
+        member_ids = [str(n) for n in (raw.get("task_node_ids") or [])]
+        for node_id in member_ids:
+            if node_id not in nodes:
+                raise DiagnosisNotFound(
+                    f"Task node {node_id!r} not in diagnosis"
+                )
+        requirements[req_id] = {
+            "id": req_id,
+            "ref_task_id": None,
+            "title": str(raw["title"]),
+            "acceptance_criteria": raw.get("acceptance_criteria") or "",
+            "origin": "proposed",
+            "effort": effort,
+            "confidence_label": _effort_label(effort),
+            "dependencies": [str(d) for d in (raw.get("dependencies") or [])],
+            "unlock": raw.get("unlock") or "task",
+            "task_node_ids": member_ids,
+            "assumption_refs": [],
+        }
+        for node_id in member_ids:
+            nodes[node_id]["requirement_id"] = req_id
+    diagnosis["requirements"] = list(requirements.values())
+
+    # -- tasks: remove, edit, add (the pre-S5 surface, unchanged) --
     for node_id in patch.get("remove_tasks") or []:
         nodes.pop(node_id, None)
     for node_id, fields in (patch.get("tasks") or {}).items():
@@ -770,6 +1126,49 @@ def edit_diagnosis_proposal(
             "assumption_refs": [],
         }
     diagnosis["tasks"] = list(nodes.values())
+    # Keep requirement membership lists honest after task removals.
+    live_node_ids = set(nodes)
+    for requirement in diagnosis["requirements"]:
+        requirement["task_node_ids"] = [
+            nid
+            for nid in (requirement.get("task_node_ids") or [])
+            if nid in live_node_ids
+        ]
+
+    # -- assumptions: replace-all, or remove / edit / add ---------
+    if patch.get("set_assumptions") is not None:
+        diagnosis["assumptions"] = [
+            {
+                "id": str(raw["id"]),
+                "type": str(raw.get("type") or "general"),
+                "statement": str(raw["statement"]),
+            }
+            for raw in patch["set_assumptions"]
+        ]
+    else:
+        for aid in patch.get("remove_assumptions") or []:
+            assumptions.pop(aid, None)
+        for aid, fields in (patch.get("assumptions") or {}).items():
+            assumption = assumptions.get(aid)
+            if assumption is None:
+                raise DiagnosisNotFound(
+                    f"Assumption {aid!r} not in diagnosis"
+                )
+            for key in _EDITABLE_ASSUMPTION_FIELDS:
+                if key in fields:
+                    assumption[key] = fields[key]
+        for raw in patch.get("add_assumptions") or []:
+            aid = str(raw["id"])
+            if aid in assumptions:
+                _refuse(f"Assumption {aid!r} already exists")
+            assumptions[aid] = {
+                "id": aid,
+                "type": str(raw.get("type") or "general"),
+                "statement": str(raw["statement"]),
+            }
+        diagnosis["assumptions"] = list(assumptions.values())
+
+    # -- resolved questions ---------------------------------------
     resolved = set(patch.get("questions_resolved") or [])
     if resolved:
         diagnosis["unresolved_questions"] = [
@@ -777,6 +1176,91 @@ def edit_diagnosis_proposal(
             for q in diagnosis.get("unresolved_questions", [])
             if q["id"] not in resolved
         ]
+
+
+def edit_diagnosis_proposal(
+    user_id: str,
+    proposal_id: str,
+    patch: dict[str, Any],
+    *,
+    authorship: dict[str, Any] | None = None,
+    narrative: str | None = None,
+) -> dict[str, Any]:
+    """Apply a correction as a NEW proposal version.
+
+    ``patch`` shape (remediation S5 — full correction reach: a
+    correction may now reach requirements, the goal, and the
+    assumptions, not only tasks)::
+
+        {
+          "tasks": {"<node id>": {"effort": {...}, "title": "...", ...}},
+          "add_tasks": [{"id": "task:prop:<name>", "title": ...,
+                         "effort": {...}, "dependencies": [...]}],
+          "remove_tasks": ["<node id>", ...],
+          "questions_resolved": ["<question id>", ...],
+          "goal": {"title": "...", "brief": "..."},
+          "add_requirements": [{"id": "req:prop:<name>", "title": ...,
+                                "acceptance_criteria": ...,
+                                "effort": {...}, "task_node_ids": [...]}],
+          "requirements": {"<req id>": {"title": ..., "effort": {...}}},
+          "remove_requirements": ["<req id>", ...],
+          "add_assumptions": [{"id": ..., "statement": ...}],
+          "assumptions": {"<assumption id>": {"statement": ...}},
+          "remove_assumptions": ["<assumption id>", ...],
+          "set_assumptions": [{"id": ..., "statement": ...}, ...]
+        }
+
+    The patch is validated deterministically BEFORE anything is
+    applied (``_validate_patch``): an unknown operation or a
+    malformed shape refuses the patch whole. Application mutates
+    a deep copy and persists only through the version funnel, so
+    a semantic refusal (unknown id, collision) is whole too.
+
+    ``authorship`` stamps the new version's authorship record
+    (see ``authorship_record``); when omitted, the correction is
+    the diagnosis seat's own machinery at work — seat_authored
+    under the diagnosis's recorded seat. ``narrative``, when
+    given, is stored verbatim as the version's
+    ``authored_narrative`` (the seat's own words for the version
+    it authored).
+
+    The edited row is superseded; the new version is pending and —
+    when the old one was approved — needs fresh approval before
+    anything establishes (the freeze rule, brief §1). A partially
+    established diagnosis is correctable the same way (brief §8: a
+    failed element leaves the proposal revisable; its established
+    elements stay established and are carried in the record).
+    Fully established versions are immutable history and refuse
+    edits outright.
+
+    When the patch touches computational material, the new
+    version's arrangement is recomputed before returning, so its
+    basis is fresh; when computation is unavailable (no capacity
+    person or profile), the version stands without an arrangement
+    — the same honest position a fresh diagnosis holds — and the
+    refusal names itself when computation is next attempted.
+    """
+    _validate_patch(patch)
+    proposal = _require_proposal(user_id, proposal_id)
+    if proposal["state"] not in ("pending", "approved", "partially_established"):
+        raise DiagnosisConflict(
+            f"Proposal is {proposal['state']}; only a pending, "
+            "approved, or partially established diagnosis can be "
+            "corrected into a new version"
+        )
+    import copy
+
+    diagnosis = copy.deepcopy(proposal["diagnosis"])
+    _apply_patch(diagnosis, patch)
+    if authorship is not None:
+        diagnosis["authorship"] = authorship
+    else:
+        diagnosis["authorship"] = authorship_record(
+            "seat_authored",
+            seat_id=str(diagnosis.get("seat") or DIAGNOSIS_SEAT),
+        )
+    if narrative is not None:
+        diagnosis["authored_narrative"] = narrative
     new_proposal = _create_next_version(
         user_id,
         proposal["project_id"],
@@ -802,6 +1286,16 @@ def edit_diagnosis_proposal(
                 },
             )
         )
+    if _patch_is_computational(patch):
+        try:
+            return compute_diagnosis_arrangement(user_id, new_proposal["id"])
+        except Exception:
+            # Computation unavailable (no capacity person or
+            # profile recorded): the corrected version stands
+            # without an arrangement, exactly as a fresh diagnosis
+            # does; the refusal names itself when computation is
+            # next attempted. The correction itself has landed.
+            pass
     return new_proposal
 
 

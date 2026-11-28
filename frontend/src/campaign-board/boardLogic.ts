@@ -33,7 +33,7 @@ import {
   type TemporalOrigin,
   type TemporalSpanRecord,
   type TemporalStanding,
-} from '../vision-execution/temporalStanding'
+} from '../vision-execution/temporalStandingAdapter'
 
 export const DAY_MS = 86_400_000
 /** A working day, for converting estimated_hours into the prototype's
@@ -90,7 +90,8 @@ export interface BoardSpan {
 /**
  * The unified span resolution (Temporal Orchestration S1): a temporal
  * standing record for the project — folded from the owner's decisions
- * by temporalStanding.foldTemporalStanding — outranks the record
+ * by the server fold and served via /temporal/standing (Remediation
+ * S2) — outranks the record
  * derivations below, on the board and on the Gantt alike. A standing
  * window with both bounds is the span. An open-ended standing window
  * (a live project: start evidenced, no end recorded) contributes its

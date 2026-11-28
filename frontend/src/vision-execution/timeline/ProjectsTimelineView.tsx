@@ -10,7 +10,7 @@ import { defaultNestedCollapsedIds } from '../nestedVisibility'
 import type { TimelineZoom, TimelineRow } from './timelineTypes'
 import { TimelineTree } from './TimelineTree'
 import { TimelineGrid, getRange } from './TimelineGrid'
-import type { TemporalDecisionRow } from '../temporalStanding'
+import type { TemporalStandingView } from '../temporalStandingAdapter'
 
 export interface ProjectsTimelineViewProps {
   initiatives: Initiative[]
@@ -21,9 +21,10 @@ export interface ProjectsTimelineViewProps {
   onSelectProject: (id: string | null) => void
   onSelectTask: (id: string | null) => void
   onSelectInitiative?: (id: string | null) => void
-  /** The owner's decision rows, when the caller has them: temporal
-   *  standing records fold from these for span resolution (S1). */
-  decisions?: TemporalDecisionRow[]
+  /** The owner's temporal standing (server fold, adapted), when the
+   *  caller has it: standing records outrank recorded dates in span
+   *  resolution (S1; served by /temporal/standing since S2). */
+  standing?: TemporalStandingView | null
 }
 
 const ROW_HEIGHT = TIMELINE_ROW_HEIGHT_PX
@@ -37,7 +38,7 @@ export function ProjectsTimelineView({
   onSelectProject,
   onSelectTask,
   onSelectInitiative,
-  decisions,
+  standing,
 }: ProjectsTimelineViewProps) {
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set())
   const [zoom, setZoom] = useState<TimelineZoom>('month')
@@ -84,9 +85,9 @@ export function ProjectsTimelineView({
         projects,
         tasks,
         collapsedIds,
-        decisions,
+        standing,
       }),
-    [initiatives, projects, tasks, collapsedIds, decisions]
+    [initiatives, projects, tasks, collapsedIds, standing]
   )
 
   const { start: rangeStart, end: rangeEnd } = useMemo(

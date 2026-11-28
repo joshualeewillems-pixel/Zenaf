@@ -73,7 +73,6 @@ vi.mock('../chat/CouncilChat', async () => {
 const fetchLog: { url: string; method: string }[] = []
 
 import CampaignBoardView from './CampaignBoardView'
-import { assumptionSetId } from '../vision-execution/temporalStanding'
 /** The board door, controllable per test: warm by default;
  *  the door test holds it shut and releases it by hand. */
 const boardPreloadControl = vi.hoisted(() => ({
@@ -142,6 +141,13 @@ function stubFetch(overrides: Record<string, unknown> = {}) {
     '/vision-execution/signals?status_not=resolved,dismissed': [],
     '/vision-execution/capacity-profiles': [],
     '/vision-execution/decisions?entity_type=project&limit=500': [],
+    '/vision-execution/temporal/standing': {
+      fold_seq: 0,
+      allocation_series_version: 0,
+      projects: {},
+      allocations: {},
+      persons: {},
+    },
     ...overrides,
   }
   return vi.fn(async (url: string, options?: { method?: string; body?: string }) => {
@@ -834,52 +840,73 @@ describe('CampaignBoardView', () => {
       { ...base, id: 'ph', initiative_id: 'i1', title: 'Hypothesis work', status: 'Active' },
       { ...base, id: 'pu', initiative_id: null, title: 'Undated work', status: 'Draft' },
     ]
-    const spanRow = (
+    // Standing arrives as the SERVER fold's payload (Remediation S2):
+    // span records in folded shape, grouped by project — the board no
+    // longer folds decision rows itself.
+    const spanRecord = (
       id: string,
       projectId: string,
-      snapshot: Record<string, unknown>,
+      over: Record<string, unknown>,
     ) => ({
       id,
-      entity_type: 'project',
-      entity_id: projectId,
-      decision_type: 'temporal_span_recorded',
-      final_values_snapshot: snapshot,
-      created_at: '2026-11-28T00:00:00',
+      project_id: projectId,
+      start: null,
+      end: null,
+      origin: 'proposed',
+      standing: 'provisional',
+      role: 'window',
+      conditionality: { kind: 'unconditional' },
+      effort: { kind: 'unknown' },
+      confidence_label: 'unknown',
+      basis: [],
+      method: '',
+      supersedes: null,
+      note: '',
+      recorded_at: '2026-11-28T00:00:00',
+      ...over,
     })
-    const decisions = [
-      spanRow('span-pe', 'pe', {
-        start: '2026-10-20', end: '2026-12-01',
-        origin: 'evidence-recovered', standing: 'evidence-recovered envelope',
-        role: 'window', effort: { kind: 'unknown' },
-        basis: ['recorded task due dates'], method: 'evidence recovery',
-      }),
-      spanRow('span-pf', 'pf', {
-        start: '2026-11-05', end: '2026-12-10',
-        origin: 'derived', standing: 'derived forecast',
-        role: 'window', effort: { kind: 'exact', hours: 25 },
-        conditionality: {
-          kind: 'conditional',
-          assumption_set_id: assumptionSetId(['pf-allocation-holds']),
-          assumptions: [
-            { id: 'pf-allocation-holds', type: 'allocation', statement: 'the recorded allocation holds' },
-          ],
-        },
-        basis: ['recorded estimated hours'], method: 'sizing',
-      }),
-      spanRow('span-ph', 'ph', {
-        start: '2026-12-10', end: '2027-02-07',
-        origin: 'proposed', standing: 'provisional',
-        role: 'window', effort: { kind: 'unknown' },
-        basis: ['nominal sizing'], method: 'derivation',
-      }),
-    ]
+    const envelope = spanRecord('span-pe', 'pe', {
+      start: '2026-10-20', end: '2026-12-01',
+      origin: 'evidence-recovered', standing: 'evidence-recovered envelope',
+      basis: ['recorded task due dates'], method: 'evidence recovery',
+    })
+    const forecast = spanRecord('span-pf', 'pf', {
+      start: '2026-11-05', end: '2026-12-10',
+      origin: 'derived', standing: 'derived forecast',
+      effort: { kind: 'exact', hours: 25 },
+      confidence_label: 'exact',
+      conditionality: {
+        kind: 'conditional',
+        // sha256 of the sorted assumption ids, as the server fold stamps it.
+        assumption_set_id: '90d3cc90b763617cd86a6478bf5ffc91bae045571d213cecd27ec11f8cb88e5b',
+        assumptions: [
+          { id: 'pf-allocation-holds', type: 'allocation', statement: 'the recorded allocation holds' },
+        ],
+      },
+      basis: ['recorded estimated hours'], method: 'sizing',
+    })
+    const hypothesis = spanRecord('span-ph', 'ph', {
+      start: '2026-12-10', end: '2027-02-07',
+      basis: ['nominal sizing'], method: 'derivation',
+    })
+    const standingPayload = {
+      fold_seq: 3,
+      allocation_series_version: 3,
+      projects: {
+        pe: { spans: [envelope], spans_by_role: { window: [envelope] } },
+        pf: { spans: [forecast], spans_by_role: { window: [forecast] } },
+        ph: { spans: [hypothesis], spans_by_role: { window: [hypothesis] } },
+      },
+      allocations: {},
+      persons: {},
+    }
     vi.stubGlobal(
       'fetch',
       stubFetch({
         '/vision-execution/initiatives': [{ id: 'i1', title: 'Standing grounds' }],
         '/vision-execution/projects': projects,
         '/vision-execution/tasks': [],
-        '/vision-execution/decisions?entity_type=project&limit=500': decisions,
+        '/vision-execution/temporal/standing': standingPayload,
       }),
     )
     await act(async () => {

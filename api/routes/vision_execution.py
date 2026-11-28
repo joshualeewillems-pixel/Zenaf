@@ -5,6 +5,7 @@ Signals (Layer 1) via local_ai.signals.
 """
 import json
 import logging
+from datetime import date, timedelta
 from typing import Any, Callable, TypeVar
 
 from fastapi import APIRouter, Body, HTTPException, Query, Depends
@@ -16,6 +17,7 @@ logger = logging.getLogger(__name__)
 from local_ai import hosted_config
 from local_ai.vision_execution import models as M
 from local_ai.vision_execution import service as S
+from local_ai.vision_execution import temporal_standing as TemporalStanding
 from local_ai.vision_execution import storage as VEStorage
 from local_ai.signals import service as SigS
 from local_ai.signals.models import SignalCreate, SignalUpdate
@@ -1396,6 +1398,72 @@ def list_decisions(
         detail="Permission required: profile learning from usage.",
     )
     return S.list_decisions(current_user["id"], entity_type=entity_type, entity_id=entity_id, limit=limit)
+
+
+@router.get("/temporal/standing")
+def get_temporal_standing(
+    project_id: str | None = None,
+    current_user: dict = Depends(get_current_user),
+):
+    """The caller's authoritative temporal standing (Remediation S2).
+
+    The server fold (``temporal_standing.derive_temporal_standing``) is
+    the single temporal authority: spans and the person-week allocation
+    series are folded from the owner's FULL decision stream (rowid
+    order, no cap, no entity filter), and this endpoint serves that
+    fold directly — the client no longer re-derives standing from a
+    capped, project-filtered decisions fetch. ``persons`` adds the
+    current week's capacity picture per person: established (reserved)
+    hours against the capacity profile, with over-reservation
+    preserved as a negative free figure AND an explicit deficit —
+    never clamped away (founder's ruling, 2026-11-28 §3).
+
+    Owner-scoped exactly like the sibling decision routes: the fold
+    itself is keyed by the session user, so another owner's records
+    never appear. ``project_id`` narrows the projects map only.
+    """
+    user_id = current_user["id"]
+    fold = TemporalStanding.derive_temporal_standing(user_id)
+    projects = fold["projects"]
+    if project_id is not None:
+        projects = {project_id: projects[project_id]} if project_id in projects else {}
+
+    profiles = {
+        str(row["person_id"]): row.get("weekly_capacity_hours")
+        for row in S.list_capacity_profiles(user_id)
+    }
+    today = date.today()
+    monday = (today - timedelta(days=today.weekday())).isoformat()
+    persons: dict[str, Any] = {}
+    for person_id in sorted(set(fold["allocations"]) | set(profiles)):
+        raw_capacity = profiles.get(person_id)
+        capacity = (
+            float(raw_capacity)
+            if isinstance(raw_capacity, (int, float)) and not isinstance(raw_capacity, bool)
+            else None
+        )
+        bucket = (
+            fold["allocations"].get(person_id, {}).get("weeks", {}).get(monday, {})
+        )
+        reserved = float(bucket.get("established_hours", 0.0))
+        persons[person_id] = {
+            "capacity_hours": capacity,
+            "reserved_hours_current_week": reserved,
+            "free_hours_current_week": (
+                round(capacity - reserved, 4) if capacity is not None else None
+            ),
+            "deficit_hours_current_week": (
+                round(max(0.0, reserved - capacity), 4) if capacity is not None else 0
+            ),
+        }
+    return {
+        "fold_seq": fold["fold_seq"],
+        "folded_decisions": fold["folded_decisions"],
+        "allocation_series_version": fold["allocation_series_version"],
+        "projects": projects,
+        "allocations": fold["allocations"],
+        "persons": persons,
+    }
 
 
 @router.post("/coordination/client-checkpoint")

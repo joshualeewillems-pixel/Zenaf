@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CapacityProfile, Person, Project, Task } from '../vision-execution/types'
-import type { TemporalSpanRecord } from '../vision-execution/temporalStanding'
+import type { TemporalSpanRecord } from '../vision-execution/temporalStandingAdapter'
 import {
   buildOverview,
   buildRoutes,

@@ -1,0 +1,564 @@
+{
+  "name": "spans-standings-roles",
+  "description": "Spans of every standing and role, point-role normalization, an open-ended hold, a valid conditional forecast, and two records the fold must drop (unknown standing; forged assumption-set id).",
+  "generated_by": "frontend/src/vision-execution/fixtures/generate_temporal_fold_fixtures.py",
+  "rows": [
+    {
+      "seq": 1,
+      "id": "s-env",
+      "entity_type": "project",
+      "entity_id": "p1",
+      "decision_type": "temporal_span_recorded",
+      "final_values_snapshot": {
+        "start": "2026-10-20",
+        "end": "2026-12-01",
+        "origin": "evidence-recovered",
+        "standing": "evidence-recovered envelope",
+        "role": "window",
+        "effort": {
+          "kind": "exact",
+          "hours": 12
+        },
+        "basis": [
+          "recorded task due dates"
+        ],
+        "method": "evidence recovery"
+      },
+      "created_at": "2026-11-28T00:01:00"
+    },
+    {
+      "seq": 2,
+      "id": "s-fcst",
+      "entity_type": "project",
+      "entity_id": "p1",
+      "decision_type": "temporal_span_recorded",
+      "final_values_snapshot": {
+        "start": "2026-11-05",
+        "end": "2026-12-10",
+        "origin": "derived",
+        "standing": "derived forecast",
+        "role": "window",
+        "effort": {
+          "kind": "interval",
+          "low_hours": 20,
+          "high_hours": 30
+        },
+        "basis": [
+          "recorded task due dates"
+        ],
+        "method": "evidence recovery",
+        "conditionality": {
+          "kind": "conditional",
+          "assumption_set_id": "4fe51c63a8c38a9e87eb8aefe3d541618abd7c2219b93b87c8ffe1fa1c926a9c",
+          "assumptions": [
+            {
+              "id": "alloc-holds",
+              "type": "allocation",
+              "statement": "The recorded allocation holds."
+            },
+            {
+              "id": "no-new-work",
+              "type": "commitment",
+              "statement": "No new commitments land."
+            }
+          ]
+        }
+      },
+      "created_at": "2026-11-28T00:02:00"
+    },
+    {
+      "seq": 3,
+      "id": "s-deadline",
+      "entity_type": "project",
+      "entity_id": "p1",
+      "decision_type": "temporal_span_recorded",
+      "final_values_snapshot": {
+        "start": null,
+        "end": "2026-12-03",
+        "origin": "visitor-recorded",
+        "standing": "visitor target",
+        "role": "deadline",
+        "effort": {
+          "kind": "lower-bound",
+          "hours": 4
+        },
+        "basis": [
+          "recorded task due dates"
+        ],
+        "method": "evidence recovery"
+      },
+      "created_at": "2026-11-28T00:03:00"
+    },
+    {
+      "seq": 4,
+      "id": "s-milestone",
+      "entity_type": "project",
+      "entity_id": "p1",
+      "decision_type": "temporal_span_recorded",
+      "final_values_snapshot": {
+        "start": "2026-11-15",
+        "end": null,
+        "origin": "visitor-recorded",
+        "standing": "established commitment",
+        "role": "milestone",
+        "effort": {
+          "kind": "upper-bound",
+          "hours": 2
+        },
+        "basis": [
+          "recorded task due dates"
+        ],
+        "method": "evidence recovery"
+      },
+      "created_at": "2026-11-28T00:04:00"
+    },
+    {
+      "seq": 5,
+      "id": "s-hold",
+      "entity_type": "project",
+      "entity_id": "p1",
+      "decision_type": "temporal_span_recorded",
+      "final_values_snapshot": {
+        "start": "2026-11-20",
+        "end": null,
+        "origin": "visitor-recorded",
+        "standing": "historical observation",
+        "role": "hold",
+        "effort": {
+          "kind": "unknown"
+        },
+        "basis": [
+          "recorded task due dates"
+        ],
+        "method": "evidence recovery"
+      },
+      "created_at": "2026-11-28T00:05:00"
+    },
+    {
+      "seq": 6,
+      "id": "s-prov",
+      "entity_type": "project",
+      "entity_id": "p2",
+      "decision_type": "temporal_span_recorded",
+      "final_values_snapshot": {
+        "start": "2026-12-10",
+        "end": "2027-02-07",
+        "origin": "proposed",
+        "standing": "provisional",
+        "role": "window",
+        "effort": {
+          "kind": "unknown"
+        },
+        "basis": [
+          "recorded task due dates"
+        ],
+        "method": "evidence recovery"
+      },
+      "created_at": "2026-11-28T00:06:00"
+    },
+    {
+      "seq": 7,
+      "id": "s-bad",
+      "entity_type": "project",
+      "entity_id": "p1",
+      "decision_type": "temporal_span_recorded",
+      "final_values_snapshot": {
+        "start": "2026-10-20",
+        "end": "2026-12-01",
+        "origin": "evidence-recovered",
+        "standing": "whenever",
+        "role": "window",
+        "effort": {
+          "kind": "exact",
+          "hours": 12
+        },
+        "basis": [
+          "recorded task due dates"
+        ],
+        "method": "evidence recovery"
+      },
+      "created_at": "2026-11-28T00:07:00"
+    },
+    {
+      "seq": 8,
+      "id": "s-forged",
+      "entity_type": "project",
+      "entity_id": "p1",
+      "decision_type": "temporal_span_recorded",
+      "final_values_snapshot": {
+        "start": "2026-10-20",
+        "end": "2026-12-01",
+        "origin": "evidence-recovered",
+        "standing": "evidence-recovered envelope",
+        "role": "window",
+        "effort": {
+          "kind": "exact",
+          "hours": 12
+        },
+        "basis": [
+          "recorded task due dates"
+        ],
+        "method": "evidence recovery",
+        "conditionality": {
+          "kind": "conditional",
+          "assumption_set_id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "assumptions": [
+            {
+              "id": "alloc-holds",
+              "type": "allocation",
+              "statement": "The recorded allocation holds."
+            },
+            {
+              "id": "no-new-work",
+              "type": "commitment",
+              "statement": "No new commitments land."
+            }
+          ]
+        }
+      },
+      "created_at": "2026-11-28T00:08:00"
+    }
+  ],
+  "expected": {
+    "fold_seq": 8,
+    "folded_decisions": 8,
+    "projects": {
+      "p1": {
+        "spans": [
+          {
+            "id": "s-env",
+            "project_id": "p1",
+            "start": "2026-10-20",
+            "end": "2026-12-01",
+            "origin": "evidence-recovered",
+            "standing": "evidence-recovered envelope",
+            "role": "window",
+            "conditionality": {
+              "kind": "unconditional"
+            },
+            "effort": {
+              "kind": "exact",
+              "hours": 12.0
+            },
+            "confidence_label": "exact",
+            "basis": [
+              "recorded task due dates"
+            ],
+            "method": "evidence recovery",
+            "supersedes": null,
+            "note": "",
+            "recorded_at": "2026-11-28T00:01:00"
+          },
+          {
+            "id": "s-fcst",
+            "project_id": "p1",
+            "start": "2026-11-05",
+            "end": "2026-12-10",
+            "origin": "derived",
+            "standing": "derived forecast",
+            "role": "window",
+            "conditionality": {
+              "kind": "conditional",
+              "assumption_set_id": "4fe51c63a8c38a9e87eb8aefe3d541618abd7c2219b93b87c8ffe1fa1c926a9c",
+              "assumptions": [
+                {
+                  "id": "alloc-holds",
+                  "type": "allocation",
+                  "statement": "The recorded allocation holds."
+                },
+                {
+                  "id": "no-new-work",
+                  "type": "commitment",
+                  "statement": "No new commitments land."
+                }
+              ]
+            },
+            "effort": {
+              "kind": "interval",
+              "low_hours": 20.0,
+              "high_hours": 30.0
+            },
+            "confidence_label": "bounded interval",
+            "basis": [
+              "recorded task due dates"
+            ],
+            "method": "evidence recovery",
+            "supersedes": null,
+            "note": "",
+            "recorded_at": "2026-11-28T00:02:00"
+          },
+          {
+            "id": "s-milestone",
+            "project_id": "p1",
+            "start": "2026-11-15",
+            "end": "2026-11-15",
+            "origin": "visitor-recorded",
+            "standing": "established commitment",
+            "role": "milestone",
+            "conditionality": {
+              "kind": "unconditional"
+            },
+            "effort": {
+              "kind": "upper-bound",
+              "hours": 2.0
+            },
+            "confidence_label": "upper bound only",
+            "basis": [
+              "recorded task due dates"
+            ],
+            "method": "evidence recovery",
+            "supersedes": null,
+            "note": "",
+            "recorded_at": "2026-11-28T00:04:00"
+          },
+          {
+            "id": "s-hold",
+            "project_id": "p1",
+            "start": "2026-11-20",
+            "end": null,
+            "origin": "visitor-recorded",
+            "standing": "historical observation",
+            "role": "hold",
+            "conditionality": {
+              "kind": "unconditional"
+            },
+            "effort": {
+              "kind": "unknown"
+            },
+            "confidence_label": "unknown",
+            "basis": [
+              "recorded task due dates"
+            ],
+            "method": "evidence recovery",
+            "supersedes": null,
+            "note": "",
+            "recorded_at": "2026-11-28T00:05:00"
+          },
+          {
+            "id": "s-deadline",
+            "project_id": "p1",
+            "start": "2026-12-03",
+            "end": "2026-12-03",
+            "origin": "visitor-recorded",
+            "standing": "visitor target",
+            "role": "deadline",
+            "conditionality": {
+              "kind": "unconditional"
+            },
+            "effort": {
+              "kind": "lower-bound",
+              "hours": 4.0
+            },
+            "confidence_label": "lower bound only",
+            "basis": [
+              "recorded task due dates"
+            ],
+            "method": "evidence recovery",
+            "supersedes": null,
+            "note": "",
+            "recorded_at": "2026-11-28T00:03:00"
+          }
+        ],
+        "spans_by_role": {
+          "window": [
+            {
+              "id": "s-env",
+              "project_id": "p1",
+              "start": "2026-10-20",
+              "end": "2026-12-01",
+              "origin": "evidence-recovered",
+              "standing": "evidence-recovered envelope",
+              "role": "window",
+              "conditionality": {
+                "kind": "unconditional"
+              },
+              "effort": {
+                "kind": "exact",
+                "hours": 12.0
+              },
+              "confidence_label": "exact",
+              "basis": [
+                "recorded task due dates"
+              ],
+              "method": "evidence recovery",
+              "supersedes": null,
+              "note": "",
+              "recorded_at": "2026-11-28T00:01:00"
+            },
+            {
+              "id": "s-fcst",
+              "project_id": "p1",
+              "start": "2026-11-05",
+              "end": "2026-12-10",
+              "origin": "derived",
+              "standing": "derived forecast",
+              "role": "window",
+              "conditionality": {
+                "kind": "conditional",
+                "assumption_set_id": "4fe51c63a8c38a9e87eb8aefe3d541618abd7c2219b93b87c8ffe1fa1c926a9c",
+                "assumptions": [
+                  {
+                    "id": "alloc-holds",
+                    "type": "allocation",
+                    "statement": "The recorded allocation holds."
+                  },
+                  {
+                    "id": "no-new-work",
+                    "type": "commitment",
+                    "statement": "No new commitments land."
+                  }
+                ]
+              },
+              "effort": {
+                "kind": "interval",
+                "low_hours": 20.0,
+                "high_hours": 30.0
+              },
+              "confidence_label": "bounded interval",
+              "basis": [
+                "recorded task due dates"
+              ],
+              "method": "evidence recovery",
+              "supersedes": null,
+              "note": "",
+              "recorded_at": "2026-11-28T00:02:00"
+            }
+          ],
+          "milestone": [
+            {
+              "id": "s-milestone",
+              "project_id": "p1",
+              "start": "2026-11-15",
+              "end": "2026-11-15",
+              "origin": "visitor-recorded",
+              "standing": "established commitment",
+              "role": "milestone",
+              "conditionality": {
+                "kind": "unconditional"
+              },
+              "effort": {
+                "kind": "upper-bound",
+                "hours": 2.0
+              },
+              "confidence_label": "upper bound only",
+              "basis": [
+                "recorded task due dates"
+              ],
+              "method": "evidence recovery",
+              "supersedes": null,
+              "note": "",
+              "recorded_at": "2026-11-28T00:04:00"
+            }
+          ],
+          "hold": [
+            {
+              "id": "s-hold",
+              "project_id": "p1",
+              "start": "2026-11-20",
+              "end": null,
+              "origin": "visitor-recorded",
+              "standing": "historical observation",
+              "role": "hold",
+              "conditionality": {
+                "kind": "unconditional"
+              },
+              "effort": {
+                "kind": "unknown"
+              },
+              "confidence_label": "unknown",
+              "basis": [
+                "recorded task due dates"
+              ],
+              "method": "evidence recovery",
+              "supersedes": null,
+              "note": "",
+              "recorded_at": "2026-11-28T00:05:00"
+            }
+          ],
+          "deadline": [
+            {
+              "id": "s-deadline",
+              "project_id": "p1",
+              "start": "2026-12-03",
+              "end": "2026-12-03",
+              "origin": "visitor-recorded",
+              "standing": "visitor target",
+              "role": "deadline",
+              "conditionality": {
+                "kind": "unconditional"
+              },
+              "effort": {
+                "kind": "lower-bound",
+                "hours": 4.0
+              },
+              "confidence_label": "lower bound only",
+              "basis": [
+                "recorded task due dates"
+              ],
+              "method": "evidence recovery",
+              "supersedes": null,
+              "note": "",
+              "recorded_at": "2026-11-28T00:03:00"
+            }
+          ]
+        }
+      },
+      "p2": {
+        "spans": [
+          {
+            "id": "s-prov",
+            "project_id": "p2",
+            "start": "2026-12-10",
+            "end": "2027-02-07",
+            "origin": "proposed",
+            "standing": "provisional",
+            "role": "window",
+            "conditionality": {
+              "kind": "unconditional"
+            },
+            "effort": {
+              "kind": "unknown"
+            },
+            "confidence_label": "unknown",
+            "basis": [
+              "recorded task due dates"
+            ],
+            "method": "evidence recovery",
+            "supersedes": null,
+            "note": "",
+            "recorded_at": "2026-11-28T00:06:00"
+          }
+        ],
+        "spans_by_role": {
+          "window": [
+            {
+              "id": "s-prov",
+              "project_id": "p2",
+              "start": "2026-12-10",
+              "end": "2027-02-07",
+              "origin": "proposed",
+              "standing": "provisional",
+              "role": "window",
+              "conditionality": {
+                "kind": "unconditional"
+              },
+              "effort": {
+                "kind": "unknown"
+              },
+              "confidence_label": "unknown",
+              "basis": [
+                "recorded task due dates"
+              ],
+              "method": "evidence recovery",
+              "supersedes": null,
+              "note": "",
+              "recorded_at": "2026-11-28T00:06:00"
+            }
+          ]
+        }
+      }
+    },
+    "allocations": {},
+    "allocation_series_version": 8
+  }
+}

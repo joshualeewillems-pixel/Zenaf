@@ -853,6 +853,41 @@ def _capability_rehydration_line(
     return None
 
 
+def _subjectless_preparation() -> str | None:
+    """The preparation block for an interface conversation with
+    NO selection (remediation F1): the capability advertisement
+    alone, wrapped exactly as the assembler's blocks are wrapped.
+
+    A portfolio-level question ("how does everything I'm working
+    on stand, time-wise?") is asked exactly here — on an interface
+    surface with no single undertaking selected — and the
+    portfolio form of temporal.standing must be reachable from
+    it. No subject sources exist to prepare, so the advertisement
+    is the whole block. Failure-isolated like every source: a
+    broken advertisement degrades to no block, never a broken
+    turn."""
+    try:
+        body = "\n".join(
+            [
+                "Prepared context about the subject above, gathered from "
+                "this person's own records. It informs your understanding; "
+                "it does not prescribe the discussion."
+            ]
+            + [_cap_access.CAPABILITY_ADVERTISEMENT]
+        )
+    except Exception:
+        logger.exception(
+            "context preparation: subject-less capability block failed"
+        )
+        return None
+    if len(body) > PREPARATION_CHAR_CAP:
+        budget = PREPARATION_CHAR_CAP - len(_TRUNCATION_NOTE) - 1
+        cut = body.rfind("\n", 0, budget)
+        body = body[: cut if cut > 0 else budget].rstrip()
+        body = f"{body}\n{_TRUNCATION_NOTE}"
+    return f"{BEGIN_FENCE}\n{body}\n{END_FENCE}"
+
+
 def _capability_section(
     user_id: str,
     entity_type: str,
@@ -909,9 +944,14 @@ def build_context_preparation(
     interface surfaces AND the record resolves as the caller's own
     (exactly the subject block's gate); None otherwise — the
     section is absent and the conversation assembles byte-
-    identically to before. Each source is failure-isolated: a
-    failing source degrades to an absent section, never a broken
-    turn. Never raises.
+    identically to before. One exception (remediation F1): an
+    interface conversation with NO selection returns the
+    capability advertisement alone (see
+    :func:`_subjectless_preparation`), so the portfolio form of
+    temporal.standing is reachable where portfolio questions are
+    asked. Each source is failure-isolated: a failing source
+    degrades to an absent section, never a broken turn. Never
+    raises.
     """
     try:
         if not user_id or not context:
@@ -921,7 +961,19 @@ def build_context_preparation(
         entity_id = str(context.get("entity_id") or "").strip()
         if sheet_type not in _sc._INTERFACE_SHEET_TYPES:
             return None
-        if entity_type not in _sc._SUBJECT_TYPES or not entity_id:
+        if not entity_id:
+            # No selection (remediation F1): an interface
+            # conversation with nothing selected still carries
+            # the capability advertisement alone — the portfolio
+            # form of temporal.standing must be reachable where a
+            # portfolio-level question is asked, and that is here,
+            # with no single undertaking as its subject. A
+            # selection that was MADE but is not a VE subject, or
+            # does not resolve as the caller's own, keeps the
+            # silence below: nothing rides for a subject that is
+            # not the caller's own resolved record.
+            return _subjectless_preparation()
+        if entity_type not in _sc._SUBJECT_TYPES:
             return None
         row = _sc._resolve_subject(user_id, entity_type, entity_id)
         if not row:

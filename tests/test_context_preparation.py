@@ -535,14 +535,22 @@ def test_gate_matches_subject_carriage(ve_conn, conv_store):
             conversation_id="live", conversation_store=conv_store,
         )
         assert block is not None, sheet
-    # Non-interface sheets and missing pieces never prepare.
+    # Non-interface sheets never prepare; a missing context or
+    # caller never prepares.
     assert CP.build_context_preparation(
         ALICE, {"sheet_type": "today", **base},
         conversation_id="live", conversation_store=conv_store,
     ) is None
-    assert CP.build_context_preparation(
+    # No selection on an interface sheet (remediation F1): the
+    # capability advertisement alone rides, so the portfolio form
+    # of temporal.standing is reachable where portfolio questions
+    # are asked. No subject material rides with it.
+    subjectless = CP.build_context_preparation(
         ALICE, {"sheet_type": "bench"}, conversation_store=conv_store
-    ) is None
+    )
+    assert subjectless is not None
+    assert "[[invoke: temporal.standing {}]]" in subjectless
+    assert "Words." not in subjectless
     assert CP.build_context_preparation(ALICE, None) is None
     assert CP.build_context_preparation("", {"sheet_type": "bench", **base}) is None
 
@@ -557,12 +565,6 @@ def _turn_prompt(conv_store, user, arch_id, context, message="How should we proc
     svc = ConversationService(conv_store, generate_fn=_capture)
     svc.turn(user, arch_id, message, conversation_id=f"svc-{arch_id}-{id(context)}", context=context)
     return seen["prompt"]
-
-
-def _without_hint_line(prompt: str) -> str:
-    return "\n".join(
-        line for line in prompt.split("\n") if not line.startswith("Live context: ")
-    )
 
 
 def test_service_turn_carries_preparation_after_the_subject_block(ve_conn, conv_store):
@@ -582,16 +584,29 @@ def test_service_turn_carries_preparation_after_the_subject_block(ve_conn, conv_
     assert prompt.index(SC.BEGIN_FENCE) < prompt.index(CP.BEGIN_FENCE)
 
 
-def test_no_selection_service_turn_is_byte_identical(ve_conn, conv_store):
+def test_no_selection_service_turn_carries_the_advertisement_alone(
+    ve_conn, conv_store
+):
+    """Remediation F1 deliberately supersedes this test's old
+    byte-identity pin: a no-selection interface turn used to
+    assemble with no preparation block at all; it now carries
+    the capability advertisement alone, so a portfolio-level
+    question can reach the portfolio form of temporal.standing.
+    What does NOT change: no subject block rides (nothing is
+    selected), no subject material rides, and a selection that
+    does not resolve still yields no preparation at all."""
     _make_task(ALICE, "Existing work", status="Todo")
     plain = _turn_prompt(conv_store, ALICE, "mentor", {"sheet_type": "aria_atelier"})
     unresolved = _turn_prompt(
         conv_store, ALICE, "mentor",
         {"sheet_type": "aria_atelier", "entity_type": "task", "entity_id": "missing"},
     )
-    assert CP.BEGIN_FENCE not in plain
+    from local_ai.conversation import subject_context as SC
+
+    assert CP.BEGIN_FENCE in plain
+    assert "[[invoke: temporal.standing {}]]" in plain
+    assert SC.BEGIN_FENCE not in plain
     assert CP.BEGIN_FENCE not in unresolved
-    assert _without_hint_line(unresolved) == _without_hint_line(plain)
 
 
 def test_broken_source_degrades_without_failing_the_turn(
@@ -699,10 +714,17 @@ def test_preparation_serves_a_palace_selection(ve_conn, conv_store):
     assert "Before the first frost, I'll have it ready." in block
 
 
-def test_preparation_palace_no_selection_is_none(ve_conn, conv_store):
-    assert (
-        CP.build_context_preparation(
-            ALICE, {"sheet_type": "living_palace"}, conversation_store=conv_store
-        )
-        is None
+def test_preparation_palace_no_selection_carries_the_advertisement(
+    ve_conn, conv_store
+):
+    """Remediation F1 supersedes the old no-selection silence on
+    EVERY interface sheet, the Palace included: with nothing
+    selected, the capability advertisement alone is prepared (the
+    portfolio form's reachability) — no subject material, since
+    there is no subject."""
+    block = CP.build_context_preparation(
+        ALICE, {"sheet_type": "living_palace"}, conversation_store=conv_store
     )
+    assert block is not None
+    assert block.startswith(CP.BEGIN_FENCE)
+    assert "[[invoke: temporal.standing {}]]" in block

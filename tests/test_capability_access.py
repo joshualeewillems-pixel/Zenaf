@@ -197,7 +197,13 @@ def test_parser_trailer_only_and_strip_total():
 def test_execute_refusals_are_plain(ve_conn):
     unknown = CA.execute_capability(ALICE, "champion", "temporal.bogus", {})
     assert unknown["status"] == "refused"
-    missing = CA.execute_capability(ALICE, "champion", "temporal.standing", {})
+    # temporal.hypothetical stays project-scoped: no project_id
+    # is a plain refusal. (temporal.standing with no project_id
+    # is no longer refused — remediation F1 made it the portfolio
+    # form; test_temporal_portfolio_standing.py pins that.)
+    missing = CA.execute_capability(
+        ALICE, "champion", "temporal.hypothetical", {}
+    )
     assert missing["status"] == "refused"
     assert "project_id" in missing["summary_text"]
 

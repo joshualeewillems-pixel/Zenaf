@@ -912,8 +912,10 @@ class ConversationService:
         # turn writes to. The assembler gates on the interface
         # sheet types itself, isolates each source's failure, and
         # never raises — mirroring the subject call it sits next
-        # to. No selection (or an unresolved/foreign id) yields no
-        # block, and the prompt assembles byte-identically to
+        # to. An unresolved/foreign id yields no block; no
+        # selection yields the capability advertisement alone
+        # (remediation F1 — the portfolio form's reachability),
+        # and the prompt otherwise assembles byte-identically to
         # before.
         preparation_context = build_context_preparation(
             user_id,

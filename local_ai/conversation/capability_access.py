@@ -29,7 +29,11 @@ persist nothing:
 
 * ``temporal.standing`` — the undertaking's recorded standing:
   the latest diagnosis proposal's stored arrangement summary when
-  one exists, else the fold's spans for the project.
+  one exists, else the fold's spans for the project. With NO
+  project_id, the whole portfolio's recorded standing (remediation
+  F1): the fold's spans for every undertaking plus the capacity
+  headline — the same fold, and the same persons summary, the
+  ``/temporal/standing`` endpoint serves.
 * ``temporal.hypothetical`` — a what-if recomputation through
   ``context_preparation.temporal_recompute`` (effort / capacity /
   dependency / priority deltas and toggles); reserves nothing,
@@ -161,7 +165,19 @@ CAPABILITY_ADVERTISEMENT = (
     "Report what remains genuinely unknown. Never present a "
     "provisional figure as established, and do not ask the "
     "visitor to supply estimates you can reasonably develop "
-    "yourself."
+    "yourself. "
+    # The portfolio form (remediation F1): the same capability
+    # with no project_id reads the WHOLE portfolio's recorded
+    # standing — the fold's spans per undertaking plus the
+    # capacity headline. Recorded standing, not an arrangement.
+    "When no single undertaking is the subject — a question "
+    "about everything they are carrying — invoke "
+    "[[invoke: temporal.standing {}]] (no project_id) for the "
+    "whole portfolio's recorded standing: every undertaking's "
+    "spans by standing and the capacity headline. Portfolio "
+    "standing is the fold's recorded standing, not a computed "
+    "arrangement — present it as recorded standing, never as a "
+    "schedule, a finish, or a verdict."
 )
 
 #: The diagnosis-write advertisement (remediation S5): rendered
@@ -460,17 +476,17 @@ def _temporal_standing(
     args: dict[str, Any],
     conversation_id: str | None,
 ) -> tuple[str, str, dict, dict | None]:
-    """The undertaking's recorded standing: the latest diagnosis
-    proposal's stored arrangement summary when one exists, else
-    the fold's spans for the project. Reads only."""
+    """Recorded standing, in two scopes.
+
+    With a project_id: the undertaking's recorded standing — the
+    latest diagnosis proposal's stored arrangement summary when
+    one exists, else the fold's spans for the project.
+
+    Without one: the whole portfolio's recorded standing — the
+    fold's spans for every undertaking plus the capacity headline
+    (:func:`_portfolio_standing`). Reads only, either way."""
     if not project_id:
-        return (
-            "refused",
-            "temporal.standing: a project_id is required — "
-            "nothing was computed.",
-            {},
-            None,
-        )
+        return _portfolio_standing(user_id)
     from local_ai.vision_execution import temporal_diagnosis as TD
     from local_ai.vision_execution import temporal_standing as TS
 
@@ -549,6 +565,113 @@ def _temporal_standing(
         f"standing at fold {_num(fold_seq)}: {len(spans)} span(s) — {roles}."
     )
     return "ok", summary, detail, {"fold_seq": fold_seq, "kernel_version": None}
+
+
+def _portfolio_standing(
+    user_id: str,
+) -> tuple[str, str, dict, dict | None]:
+    """The whole portfolio's recorded standing (remediation F1):
+    the fold's per-project span standing plus the capacity
+    headline — the same fold the ``/temporal/standing`` endpoint
+    serves (S2), and the same persons summary that endpoint
+    returns (``temporal_standing.persons_capacity_summary``), so
+    the figures are the endpoint's figures by construction.
+    Recorded standing only: no diagnosis is consulted and no
+    arrangement is computed. Reads only."""
+    from local_ai.vision_execution import storage as S
+    from local_ai.vision_execution import temporal_standing as TS
+
+    fold = TS.derive_temporal_standing(user_id)
+    fold_seq = fold.get("fold_seq")
+    titles: dict[str, str] = {}
+    names: dict[str, str] = {}
+    try:
+        for project in S.list_projects(user_id):
+            titles[str(project["id"])] = str(project.get("title") or "")
+        for person in S.list_persons(user_id):
+            names[str(person["id"])] = str(person.get("name") or "")
+    except Exception:
+        pass
+    projects_detail: list[dict[str, Any]] = []
+    for pid, pdata in (fold.get("projects") or {}).items():
+        spans = pdata.get("spans") or []
+        by_standing: dict[str, int] = {}
+        for span in spans:
+            by_standing[str(span.get("standing"))] = (
+                by_standing.get(str(span.get("standing")), 0) + 1
+            )
+        projects_detail.append(
+            {
+                "project_id": pid,
+                "title": titles.get(pid, ""),
+                "span_count": len(spans),
+                "spans_by_standing": by_standing,
+            }
+        )
+    projects_detail.sort(
+        key=lambda d: (d["title"] or d["project_id"], d["project_id"])
+    )
+    persons = TS.persons_capacity_summary(user_id, fold)
+    detail: dict[str, Any] = {
+        "source": "standing_fold_portfolio",
+        "project_count": len(projects_detail),
+        "projects": projects_detail,
+        "persons": persons,
+    }
+    if not projects_detail and not persons:
+        return (
+            "ok",
+            "Portfolio standing at fold "
+            f"{_num(fold_seq)}: nothing is recorded yet — no spans, "
+            "no allocations, no capacity profile.",
+            detail,
+            {"fold_seq": fold_seq, "kernel_version": None},
+        )
+    parts = [
+        "Portfolio standing (the fold's recorded standing at fold "
+        f"{_num(fold_seq)}, not a computed arrangement): "
+        f"{len(projects_detail)} undertaking(s) with recorded spans."
+    ]
+    for person_id in sorted(persons):
+        entry = persons[person_id]
+        label = names.get(person_id) or person_id
+        if entry["capacity_hours"] is None:
+            parts.append(
+                f"Capacity — {label}: no capacity profile recorded; "
+                f"{_num(entry['reserved_hours_current_week'])} h "
+                "established this week."
+            )
+            continue
+        part = (
+            f"Capacity — {label}: {_num(entry['capacity_hours'])} "
+            "h/week recorded, "
+            f"{_num(entry['reserved_hours_current_week'])} h "
+            "established this week, "
+            f"{_num(entry['free_hours_current_week'])} h free"
+        )
+        if entry["deficit_hours_current_week"]:
+            part += (
+                " — over-allocated by "
+                f"{_num(entry['deficit_hours_current_week'])} h "
+                "(the deficit is preserved, not clamped)"
+            )
+        parts.append(part + ".")
+    for project in projects_detail:
+        label = project["title"] or project["project_id"]
+        standings = ", ".join(
+            f"{k} {v}"
+            for k, v in sorted(project["spans_by_standing"].items())
+        )
+        parts.append(
+            f"'{label}': {project['span_count']} span(s)"
+            + (f" — {standings}." if standings else ".")
+        )
+    return (
+        "ok",
+        " ".join(parts),
+        detail,
+        {"fold_seq": fold_seq, "kernel_version": None},
+    )
 
 
 def _temporal_hypothetical(

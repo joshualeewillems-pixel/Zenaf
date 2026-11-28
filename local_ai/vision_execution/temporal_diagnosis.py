@@ -1517,17 +1517,34 @@ def _assemble_world(
     # over every recorded week, and spent in record order — world
     # tasks first, then the target's. Non-exact efforts are never
     # auto-marked: coverage must be provable from the record.
+    #
+    # Per-task stamps (remediation S6): an entry may attribute its
+    # hours to specific tasks (``task_hours``). A stamped task is
+    # judged on its stamps alone — coverage is exact, never
+    # order-dependent — and stamped hours leave the project's
+    # legacy pool, so no hour is spent twice. Unstamped entries
+    # (every record written before S6) behave exactly as above.
     coverage_pools: dict[str, float] = {}
+    task_coverage: dict[str, float] = {}
     if person_series:
         for bucket in person_series["weeks"].values():
             for entry in bucket["entries"]:
                 entry_project = entry.get("project_id")
-                if entry_project:
-                    key = str(entry_project)
-                    coverage_pools[key] = coverage_pools.get(key, 0.0) + float(
-                        entry["hours"]
-                    )
-    if coverage_pools:
+                if not entry_project:
+                    continue
+                key = str(entry_project)
+                stamped = 0.0
+                for task_id, stamp_hours in (
+                    entry.get("task_hours") or {}
+                ).items():
+                    task_coverage[str(task_id)] = task_coverage.get(
+                        str(task_id), 0.0
+                    ) + float(stamp_hours)
+                    stamped += float(stamp_hours)
+                remainder = float(entry["hours"]) - stamped
+                if remainder > 1e-9:
+                    coverage_pools[key] = coverage_pools.get(key, 0.0) + remainder
+    if coverage_pools or task_coverage:
         for entry in world_tasks + target_tasks:
             if (entry.get("status") or "").strip().lower() in K._DONE_STATUSES:
                 continue
@@ -1535,6 +1552,10 @@ def _assemble_world(
             if effort.get("kind") != "exact":
                 continue
             hours = float(effort.get("hours") or 0.0)
+            if str(entry["id"]) in task_coverage:
+                if hours <= task_coverage[str(entry["id"])] + 1e-9:
+                    entry["established"] = True
+                continue
             pool = coverage_pools.get(str(entry["project_id"]), 0.0)
             if hours <= pool + 1e-9:
                 entry["established"] = True
@@ -2059,6 +2080,73 @@ def _same_feasibility(
     return (True, "")
 
 
+def _competing_changes_since_basis(
+    user_id: str,
+    diagnosis: dict[str, Any],
+    basis: dict[str, Any],
+    world: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Name the competing work the live world carries that the
+    basis world did not (remediation S6, verification §3 item 6).
+
+    The version vector names basis entities that changed or
+    vanished, and the temporal snapshot names span/allocation
+    drift — but neither can name an entity that did not exist
+    when the basis froze. This diff covers exactly that class:
+    tasks feeding the kernel from other projects, and competing
+    projects themselves, whose keys are absent from the basis
+    entity vector. The records feed both establishment outcomes:
+    as named offenders when recomputation no longer reproduces
+    the approved arrangement, and as the establishment record's
+    ``absorbed_competing_changes`` when it still does — absorbed
+    by slack is recorded, never silent."""
+    basis_vector = basis.get("entity_version_vector") or {}
+    target_pid = str(diagnosis["project_id"])
+    changes: list[dict[str, Any]] = []
+    for task in world["kernel_kwargs"]["tasks"]:
+        pid = str(task["project_id"])
+        if pid == target_pid:
+            continue
+        if f"task:{task['id']}" in basis_vector:
+            continue
+        row = S.get_task(str(task["id"]), user_id) or {}
+        changes.append(
+            {
+                "entity_type": "task",
+                "entity_id": str(task["id"]),
+                "project_id": pid,
+                "change": "added_since_basis",
+                "title": row.get("title") or "",
+                "detail": (
+                    "competing work the basis did not include: "
+                    f"task {task['id']!r} ({row.get('title') or ''!r}) "
+                    f"on project {pid!r}"
+                ),
+            }
+        )
+    for key in sorted(world["vector"]):
+        kind, _, entity_id = key.partition(":")
+        if kind != "project" or entity_id == target_pid:
+            continue
+        if key in basis_vector:
+            continue
+        row = S.get_project(entity_id, user_id) or {}
+        changes.append(
+            {
+                "entity_type": "project",
+                "entity_id": entity_id,
+                "project_id": entity_id,
+                "change": "added_since_basis",
+                "title": row.get("title") or "",
+                "detail": (
+                    "a competing project the basis did not include: "
+                    f"project {entity_id!r} ({row.get('title') or ''!r})"
+                ),
+            }
+        )
+    return changes
+
+
 def _topo_order(
     nodes: dict[str, dict], diagnosis: dict[str, Any], user_id: str
 ) -> list[str]:
@@ -2089,6 +2177,58 @@ def _topo_order(
         if nid not in order:
             order.append(nid)
     return order
+
+
+def _dependency_groups(
+    subset: dict[str, dict[str, Any]],
+    diagnosis: dict[str, Any],
+    user_id: str,
+    topo: list[str],
+) -> list[dict[str, Any]]:
+    """Partition the approved subset into dependency groups
+    (remediation S6): elements connected by in-subset dependency
+    edges — a proposed task and the proposed/existing elements
+    that depend on it, transitively — form one group, the unit
+    of atomic establishment. A group establishes whole or rolls
+    back whole; independent elements form singleton groups and
+    are unaffected by another group's failure.
+
+    Group identity is the root: the earliest member in
+    establishment (topo) order that carries no in-group
+    prerequisite — the element the group's chains hang from —
+    falling back to the earliest member when a cycle leaves no
+    such element. Groups are returned in establishment order
+    (by their earliest member), members in topo order."""
+    parent = {nid: nid for nid in subset}
+
+    def find(x: str) -> str:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    in_group_deps: dict[str, set[str]] = {nid: set() for nid in subset}
+    for nid, node in subset.items():
+        for dep in node.get("dependencies") or []:
+            kind, value = _resolve_dependency(user_id, diagnosis, str(dep))
+            if kind == "node" and value["id"] in subset and value["id"] != nid:
+                in_group_deps[nid].add(value["id"])
+                ra, rb = find(nid), find(value["id"])
+                if ra != rb:
+                    parent[rb] = ra
+
+    members_by_root: dict[str, list[str]] = {}
+    for nid in subset:
+        members_by_root.setdefault(find(nid), []).append(nid)
+
+    topo_index = {nid: i for i, nid in enumerate(topo)}
+    groups: list[dict[str, Any]] = []
+    for members in members_by_root.values():
+        members.sort(key=lambda nid: topo_index.get(nid, len(topo)))
+        roots = [m for m in members if not in_group_deps[m]] or members
+        groups.append({"root": roots[0], "members": members})
+    groups.sort(key=lambda g: topo_index.get(g["members"][0], len(topo)))
+    return groups
 
 
 def _resolved_dependency_ids(
@@ -2154,12 +2294,21 @@ def _establish_one(
         "detail": "",
         "created_task_id": None,
     }
-    # A dependency element that failed refuses this one too.
+    # A dependency element that failed refuses this one too. The
+    # check covers EVERY prerequisite element in the subset —
+    # a proposed node awaiting creation and an existing task
+    # awaiting its update alike (remediation S6: before this, only
+    # proposed prerequisites were checked, so a dependent could
+    # establish on top of a failed existing-task update).
     for dep in node.get("dependencies") or []:
         kind, value = _resolve_dependency(user_id, diagnosis, str(dep))
-        if kind == "node" and not value.get("ref_task_id"):
+        if kind == "node":
             prior = outcomes.get(value["id"])
-            if prior and prior["status"] in ("failed", "refused"):
+            if prior and prior["status"] in (
+                "failed",
+                "refused",
+                "rolled_back",
+            ):
                 base["failure_class"] = "dependency_failed"
                 base["detail"] = (
                     f"prerequisite node {value['id']!r} did not establish"
@@ -2335,9 +2484,15 @@ def establish_diagnosis_proposal(
     One transaction: basis revalidation (entity vector + fold
     content + kernel version), feasibility recomputation under the
     frozen settings, then per-element canonical writes. Drift
-    aborts everything and is reported with offenders enumerated;
-    element failures are per-element outcomes and leave the
-    proposal partially established and revisable.
+    aborts everything and is reported with offenders enumerated —
+    including, since remediation S6, the named competing work
+    (colliders) the basis did not include; competing change the
+    recomputation absorbs is named in the record's
+    ``absorbed_competing_changes`` rather than passing silently.
+    Element writes are atomic per dependency group (S6): a group
+    establishes whole or rolls back whole, independent groups
+    still commit, and the proposal is left partially established
+    and revisable when any group rolls back.
     """
     proposal = _require_proposal(user_id, proposal_id)
     if proposal["state"] not in ("approved", "partially_established"):
@@ -2394,6 +2549,9 @@ def establish_diagnosis_proposal(
                 raise _EstablishmentAbort(offenders)
 
             world = _assemble_world(user_id, diagnosis)
+            competing_changes = _competing_changes_since_basis(
+                user_id, diagnosis, basis, world
+            )
             result = K.compute_arrangement(
                 start_week=basis["start_week"],
                 horizon_weeks=basis["horizon_weeks"],
@@ -2402,21 +2560,38 @@ def establish_diagnosis_proposal(
             )
             same, why = _same_feasibility(proposal.get("arrangement"), result)
             if not same:
-                raise _EstablishmentAbort(
-                    [
+                offenders = [
+                    {
+                        "failure_class": "feasibility_changed",
+                        "entity_type": "arrangement",
+                        "entity_id": diagnosis["project_id"],
+                        "field": "feasibility",
+                        "from": "the approved arrangement",
+                        "to": why,
+                        "detail": "recomputation under the frozen "
+                        "settings no longer reproduces the approved "
+                        "arrangement",
+                    }
+                ]
+                # Name the colliders (remediation S6): competing
+                # work the basis did not include is the one input
+                # class neither the version vector nor the temporal
+                # snapshot can enumerate. When it is present it is
+                # named as an offender in its own right, beside the
+                # generic feasibility_changed it likely caused.
+                for change in competing_changes:
+                    offenders.append(
                         {
-                            "failure_class": "feasibility_changed",
-                            "entity_type": "arrangement",
-                            "entity_id": diagnosis["project_id"],
-                            "field": "feasibility",
-                            "from": "the approved arrangement",
-                            "to": why,
-                            "detail": "recomputation under the frozen "
-                            "settings no longer reproduces the approved "
-                            "arrangement",
+                            "failure_class": "competing_change",
+                            "entity_type": change["entity_type"],
+                            "entity_id": change["entity_id"],
+                            "field": None,
+                            "from": None,
+                            "to": "present",
+                            "detail": change["detail"],
                         }
-                    ]
-                )
+                    )
+                raise _EstablishmentAbort(offenders)
 
             # S5 extension: a newly authored undertaking
             # (temporal_scenario) establishes its project first,
@@ -2450,40 +2625,109 @@ def establish_diagnosis_proposal(
                 )
                 created_project_id = diagnosis["project_id"]
 
+            # Dependency-group establishment (remediation S6):
+            # the subset is partitioned into dependency-connected
+            # groups, and each group is attempted under its own
+            # savepoint inside the establishment transaction. A
+            # group whose every member establishes releases its
+            # savepoint and stands; a group with any failed or
+            # refused member rolls back to its savepoint — none
+            # of its writes stand — while independent groups in
+            # the same establishment still commit. Elements an
+            # earlier (partial) establishment already committed
+            # keep their recorded outcomes: they are history, not
+            # this run's writes, and are never rolled back.
             created: dict[str, str] = {}
             outcomes: dict[str, dict[str, Any]] = {}
-            for node_id in _topo_order(
-                {nid: nodes[nid] for nid in approved if nid in nodes},
-                diagnosis,
-                user_id,
-            ):
-                node = nodes[node_id]
-                if node_id in gated:
-                    outcomes[node_id] = {
-                        "element_id": node_id,
-                        "kind": "task_create"
-                        if not node.get("ref_task_id")
-                        else "task_existing",
-                        "status": "refused",
-                        "failure_class": "external_gate",
-                        "detail": "an unapproved or missing prerequisite "
-                        "gates this element; it is unschedulable until "
-                        "the gate exists",
-                        "created_task_id": None,
+            subset = {nid: nodes[nid] for nid in approved if nid in nodes}
+            topo = _topo_order(subset, diagnosis, user_id)
+            group_records: list[dict[str, Any]] = []
+            for group in _dependency_groups(subset, diagnosis, user_id, topo):
+                members = group["members"]
+                attempted: list[str] = []
+                savepoint = f"est_group_{len(group_records)}"
+                conn.execute(f"SAVEPOINT {savepoint}")
+                for node_id in members:
+                    node = nodes[node_id]
+                    if node_id in gated:
+                        outcomes[node_id] = {
+                            "element_id": node_id,
+                            "kind": "task_create"
+                            if not node.get("ref_task_id")
+                            else "task_existing",
+                            "status": "refused",
+                            "failure_class": "external_gate",
+                            "detail": "an unapproved or missing prerequisite "
+                            "gates this element; it is unschedulable until "
+                            "the gate exists",
+                            "created_task_id": None,
+                        }
+                        attempted.append(node_id)
+                        continue
+                    prior_outcome = prior_outcomes.get(node_id)
+                    if prior_outcome and prior_outcome.get("status") in (
+                        "established",
+                        "updated",
+                        "already_canonical",
+                    ):
+                        outcomes[node_id] = prior_outcome
+                        if prior_outcome.get("created_task_id"):
+                            created[node_id] = prior_outcome["created_task_id"]
+                        continue
+                    outcomes[node_id] = _establish_one(
+                        conn, user_id, proposal, node, created, outcomes
+                    )
+                    attempted.append(node_id)
+                failing = next(
+                    (
+                        outcomes[nid]
+                        for nid in members
+                        if nid in attempted
+                        and outcomes[nid]["status"] in ("failed", "refused")
+                    ),
+                    None,
+                )
+                if failing is None:
+                    conn.execute(f"RELEASE SAVEPOINT {savepoint}")
+                    group_records.append(
+                        {
+                            "root": group["root"],
+                            "members": list(members),
+                            "status": "established",
+                            "failure": None,
+                        }
+                    )
+                    continue
+                conn.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+                conn.execute(f"RELEASE SAVEPOINT {savepoint}")
+                for nid in attempted:
+                    outcome = outcomes[nid]
+                    if outcome["status"] in ("established", "updated"):
+                        # This element's write stood a moment ago;
+                        # the group's rollback undid it, and the
+                        # outcome must say so. (already_canonical
+                        # wrote nothing and keeps its outcome.)
+                        outcomes[nid] = {
+                            **outcome,
+                            "status": "rolled_back",
+                            "failure_class": "group_rolled_back",
+                            "detail": "rolled back with its dependency "
+                            f"group: element {failing['element_id']!r} "
+                            f"failed ({failing['failure_class']})",
+                            "created_task_id": None,
+                        }
+                        created.pop(nid, None)
+                group_records.append(
+                    {
+                        "root": group["root"],
+                        "members": list(members),
+                        "status": "rolled_back",
+                        "failure": {
+                            "element_id": failing["element_id"],
+                            "failure_class": failing["failure_class"],
+                            "detail": failing["detail"],
+                        },
                     }
-                    continue
-                prior_outcome = prior_outcomes.get(node_id)
-                if prior_outcome and prior_outcome.get("status") in (
-                    "established",
-                    "updated",
-                    "already_canonical",
-                ):
-                    outcomes[node_id] = prior_outcome
-                    if prior_outcome.get("created_task_id"):
-                        created[node_id] = prior_outcome["created_task_id"]
-                    continue
-                outcomes[node_id] = _establish_one(
-                    conn, user_id, proposal, node, created, outcomes
                 )
             elements = [outcomes[nid] for nid in approved if nid in outcomes]
 
@@ -2547,14 +2791,51 @@ def establish_diagnosis_proposal(
                                 final_values_snapshot=span_payload,
                             )
                     by_week: dict[int, float] = {}
-                    for info in placement.values():
+                    # Per-task stamps (remediation S6): the week's
+                    # hours are also keyed to the canonical task
+                    # they were computed for — the created task for
+                    # a proposed node, the recorded task itself
+                    # otherwise — so later allocation-coverage
+                    # derivation attributes them exactly instead
+                    # of spending a per-project pool in record
+                    # order. Placement entries whose task cannot
+                    # be resolved to a canonical record (an
+                    # unapproved node the pass still placed) stay
+                    # unstamped; their hours remain in the bucket.
+                    task_hours_by_week: dict[int, dict[str, float]] = {}
+                    for tid, info in placement.items():
+                        canonical = created.get(tid)
+                        if canonical is None and S.get_task(tid, user_id):
+                            canonical = tid
                         for w, h in (info.get("hours_by_week") or {}).items():
-                            by_week[int(w)] = by_week.get(int(w), 0.0) + float(h)
+                            w = int(w)
+                            by_week[w] = by_week.get(w, 0.0) + float(h)
+                            if canonical is not None and float(h) > 0:
+                                per_task = task_hours_by_week.setdefault(w, {})
+                                per_task[canonical] = (
+                                    per_task.get(canonical, 0.0) + float(h)
+                                )
                     person_id = basis["person_id"]
                     for w in sorted(by_week):
                         hours = round(by_week[w], 4)
                         if hours <= 0:
                             continue
+                        snapshot: dict[str, Any] = {
+                            "week_start": (
+                                anchor + timedelta(weeks=w)
+                            ).isoformat(),
+                            "hours": hours,
+                            "project_id": diagnosis["project_id"],
+                        }
+                        stamps = {
+                            tid: round(h, 4)
+                            for tid, h in sorted(
+                                task_hours_by_week.get(w, {}).items()
+                            )
+                            if h > 0
+                        }
+                        if stamps:
+                            snapshot["task_hours"] = stamps
                         allocation_ids.append(
                             _insert_decision_in_txn(
                                 conn,
@@ -2562,13 +2843,7 @@ def establish_diagnosis_proposal(
                                 entity_type="person",
                                 entity_id=str(person_id),
                                 decision_type=T.ALLOCATION_RECORDED,
-                                final_values_snapshot={
-                                    "week_start": (
-                                        anchor + timedelta(weeks=w)
-                                    ).isoformat(),
-                                    "hours": hours,
-                                    "project_id": diagnosis["project_id"],
-                                },
+                                final_values_snapshot=snapshot,
                             )
                         )
 
@@ -2578,6 +2853,12 @@ def establish_diagnosis_proposal(
                 "proposal_id": proposal_id,
                 "version": proposal["version"],
                 "elements": elements,
+                "groups": group_records,
+                # Competing work the basis did not include, named
+                # even though the arrangement still reproduced —
+                # absorbed by slack is recorded, never silent
+                # (remediation S6).
+                "absorbed_competing_changes": competing_changes,
                 "pass_used": pass_used,
                 "span_id": span_id,
                 "allocation_ids": allocation_ids,

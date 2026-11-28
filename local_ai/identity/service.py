@@ -7,10 +7,12 @@ Ownership model:
 - build_takeout() exports everything; delete_all() deletes the owner's
   deletable footprint and returns a signed receipt. The wired
   (route) path runs the Steward D2 Scope S erasure — presence data,
-  the narrative steward record, and fellowship observations, each
-  verified by recount and provenance check. Scope S is a
-  partial-footprint erasure: it does not reach the activity log's
-  contents, conversations, meetings, projects, claims, backups, or
+  the narrative steward record, fellowship observations, and (under
+  the five-store generation, S4 governance completion) the owner's
+  vision execution record, each verified by recount and provenance
+  check. Scope S is a partial-footprint erasure: it does not reach
+  the activity log's contents, conversations, meetings, claims,
+  account infrastructure (until account closure), backups, or
   snapshots, and no surface may describe it as deleting everything
   Zenaf retains (packet §8.5).
 
@@ -229,6 +231,192 @@ def legacy_scope_inventory(
     }
 
 
+def _empty_ve_takeout_section(owner_id: str | None) -> dict[str, Any]:
+    """The takeout v2 vision_execution section with no VE material:
+    the shape is stable whether or not a VE database exists."""
+    return {
+        "owner_id": owner_id,
+        "initiatives": [],
+        "initiative_seats": [],
+        "projects": [],
+        "tasks": [],
+        "checklist_items": [],
+        "checklist_item_dependencies": [],
+        "persons": [],
+        "capacity_profiles": [],
+        "assets": [],
+        "ideas": [],
+        "decisions": [],
+        "diagnosis_proposals": [],
+        "temporal_standing": {"fold_seq": 0, "standing": None},
+        "node_vitality": [],
+        "node_judgment_history": [],
+        "arc_detection_candidates": [],
+        "council_stream_runs": [],
+        "user_council_workspace": [],
+    }
+
+
+def _ve_takeout_section(owner_id: str) -> dict[str, Any]:
+    """The owner's Vision Execution material for takeout v2 (S4
+    governance completion, founder's ruling 2026-11-28: the
+    visitor's accumulated intelligence remains portable).
+
+    Entities carry their ids and relationships; the decisions log
+    is exported in full, in seq order (the provenance spine);
+    diagnosis proposals carry their complete version history,
+    authorship, and basis; the temporal standing snapshot is the
+    fold at export time with its fold_seq, so a re-import can
+    verify standing against the exported log. Developmental
+    trajectories (vitality, judgment history, arc candidates) and
+    the council material ride along. Export eligibility is
+    independent of training eligibility: VE material is included
+    regardless of training-signal approval — portability is the
+    takeout right; training stays governed by the signal path.
+    """
+    import json as _json
+
+    from local_ai.vision_execution import storage as ve_storage
+    from local_ai.vision_execution import temporal_standing as TS
+
+    conn = ve_storage.get_connection()
+
+    def rows(sql: str, params: tuple = ()) -> list[dict[str, Any]]:
+        return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+    section = _empty_ve_takeout_section(owner_id)
+    section["initiatives"] = rows(
+        "SELECT * FROM initiatives WHERE user_id = ? ORDER BY created_at, id",
+        (owner_id,),
+    )
+    initiative_ids = [r["id"] for r in section["initiatives"]]
+    if initiative_ids:
+        marks = ",".join("?" for _ in initiative_ids)
+        section["initiative_seats"] = rows(
+            f"SELECT * FROM initiative_seats WHERE initiative_id IN ({marks}) "
+            "ORDER BY initiative_id, created_at, id",
+            tuple(initiative_ids),
+        )
+    section["projects"] = rows(
+        "SELECT * FROM projects WHERE user_id = ? ORDER BY created_at, id",
+        (owner_id,),
+    )
+    section["tasks"] = rows(
+        "SELECT * FROM tasks WHERE user_id = ? ORDER BY created_at, id",
+        (owner_id,),
+    )
+    section["ideas"] = rows(
+        "SELECT * FROM ideas WHERE user_id = ? ORDER BY created_at, id",
+        (owner_id,),
+    )
+    # Checklist structure hangs off the owner's ideas: items are
+    # exported by idea as well as by user stamp, so a legacy
+    # NULL-stamped item on the owner's idea is not orphaned from
+    # its own checklist.
+    idea_ids = [r["id"] for r in section["ideas"]]
+    if idea_ids:
+        marks = ",".join("?" for _ in idea_ids)
+        section["checklist_items"] = rows(
+            "SELECT * FROM checklist_items WHERE user_id = ? "
+            f"OR idea_id IN ({marks}) ORDER BY created_at, id",
+            (owner_id, *idea_ids),
+        )
+    else:
+        section["checklist_items"] = rows(
+            "SELECT * FROM checklist_items WHERE user_id = ? "
+            "ORDER BY created_at, id",
+            (owner_id,),
+        )
+    item_ids = [r["id"] for r in section["checklist_items"]]
+    if item_ids:
+        marks = ",".join("?" for _ in item_ids)
+        section["checklist_item_dependencies"] = rows(
+            "SELECT * FROM checklist_item_dependencies "
+            f"WHERE item_id IN ({marks}) ORDER BY item_id, depends_on_item_id",
+            tuple(item_ids),
+        )
+    section["persons"] = rows(
+        "SELECT * FROM persons WHERE user_id = ? ORDER BY created_at, id",
+        (owner_id,),
+    )
+    person_ids = [r["id"] for r in section["persons"]]
+    if person_ids:
+        marks = ",".join("?" for _ in person_ids)
+        section["capacity_profiles"] = rows(
+            f"SELECT * FROM capacity_profiles WHERE person_id IN ({marks}) "
+            "ORDER BY person_id",
+            tuple(person_ids),
+        )
+    section["assets"] = rows(
+        "SELECT * FROM assets WHERE user_id = ? ORDER BY created_at, id",
+        (owner_id,),
+    )
+    # The decisions log in full, in seq order: rowid IS the fold's
+    # sequence stamp, exported as ``seq`` so the log and the
+    # standing snapshot below speak the same numbering.
+    decisions = rows(
+        "SELECT rowid AS seq, * FROM decisions WHERE user_id = ? "
+        "ORDER BY rowid",
+        (owner_id,),
+    )
+    section["decisions"] = decisions
+    # Diagnosis proposals: complete version history. The stored
+    # JSON fields are parsed back into structures — authorship
+    # rides inside the diagnosis payload (remediation S5), the
+    # basis fingerprint is its own field.
+    proposals = rows(
+        "SELECT * FROM diagnosis_proposals WHERE user_id = ? "
+        "ORDER BY project_id, version",
+        (owner_id,),
+    )
+    for proposal in proposals:
+        for field in (
+            "diagnosis",
+            "arrangement",
+            "basis",
+            "approved_subset",
+            "external_gates",
+            "establishment",
+        ):
+            raw = proposal.get(field)
+            if isinstance(raw, str) and raw:
+                try:
+                    proposal[field] = _json.loads(raw)
+                except ValueError:
+                    pass
+    section["diagnosis_proposals"] = proposals
+    standing = TS.derive_temporal_standing(owner_id)
+    section["temporal_standing"] = {
+        "fold_seq": standing.get("fold_seq", 0),
+        "standing": standing,
+    }
+    section["node_vitality"] = rows(
+        "SELECT * FROM node_vitality WHERE user_id = ? "
+        "ORDER BY entity_type, entity_id",
+        (owner_id,),
+    )
+    section["node_judgment_history"] = rows(
+        "SELECT * FROM node_judgment_history WHERE user_id = ? "
+        "ORDER BY created_at, id",
+        (owner_id,),
+    )
+    section["arc_detection_candidates"] = rows(
+        "SELECT * FROM arc_detection_candidates WHERE user_id = ? "
+        "ORDER BY created_at, id",
+        (owner_id,),
+    )
+    section["council_stream_runs"] = rows(
+        "SELECT * FROM council_stream_runs WHERE user_id = ? "
+        "ORDER BY created_at, id",
+        (owner_id,),
+    )
+    section["user_council_workspace"] = rows(
+        "SELECT * FROM user_council_workspace WHERE user_id = ?",
+        (owner_id,),
+    )
+    return section
+
+
 def build_takeout(
     *,
     store: IdentityStore | None = None,
@@ -242,6 +430,14 @@ def build_takeout(
     must exist. The bundle includes the signed license, the full consent
     ledger, all approved training signals, and import-session summaries.
 
+    Takeout v2 (S4 governance completion) adds the owner's Vision
+    Execution material as a ``vision_execution`` section —
+    entities, the full decisions log, diagnosis version history,
+    a temporal standing snapshot, and developmental trajectories.
+    The v1 sections are unchanged. VE material is exported
+    regardless of training-signal approval: export eligibility and
+    training eligibility are independent axes.
+
     When ``requesting_user_id`` is given (the wired route path), it
     must resolve to the installation owner (§9.1, security
     correction D-14): the bundle is by construction the owner's, so
@@ -251,6 +447,7 @@ def build_takeout(
     unchanged by the check.
     """
     store = store or IdentityStore()
+    owner_id: str | None = None
     if requesting_user_id is not None:
         from .erasure import ErasureRefused, _default_owner_resolver
 
@@ -265,6 +462,19 @@ def build_takeout(
     lic = store.get_license()
     if lic is None:
         raise LicenseRequired()
+
+    if owner_id is None:
+        # Direct (unwired) calls: the bundle is the license owner's,
+        # and the VE section is composed for the installation owner
+        # resolved from the VE store — but only when a VE database
+        # already exists. An export must never create one.
+        from .erasure import _default_owner_resolver
+        from local_ai.vision_execution import storage as _ve_storage
+
+        if owner_resolver is not None:
+            owner_id = owner_resolver()
+        elif _ve_storage.resolved_vision_execution_db_path().exists():
+            owner_id = _default_owner_resolver()
 
     # Lazy import: presence_ingest must never import identity at module level
     # in a way that cycles back. identity -> presence_ingest stays one-way
@@ -283,18 +493,31 @@ def build_takeout(
         if _close_pstore:
             presence_store.close()
 
+    ve_section = (
+        _ve_takeout_section(owner_id)
+        if owner_id
+        else _empty_ve_takeout_section(None)
+    )
+    ve_counts = {
+        key: len(value)
+        for key, value in ve_section.items()
+        if isinstance(value, list)
+    }
+
     return {
-        "takeout_version": 1,
+        "takeout_version": 2,
         "exported_at": datetime.now(timezone.utc).isoformat(),
         "license": lic.model_dump(mode="json"),
         "signature_valid": verify_mapping(_license_payload(lic), lic.signature),
         "scope_ledger": [e.model_dump(mode="json") for e in store.list_scope_events()],
         "training_signals": [s.model_dump(mode="json") for s in signals],
         "import_sessions": [s.model_dump(mode="json") for s in sessions],
+        "vision_execution": ve_section,
         "counts": {
             "scope_events": len(store.list_scope_events()),
             "approved_signals": len(signals),
             "import_sessions": len(sessions),
+            "vision_execution": ve_counts,
         },
     }
 
@@ -406,6 +629,8 @@ def delete_all(
     requesting_user_id: str | None = None,
     narrative_store: Any = None,
     observation_store: Any = None,
+    ve_connection: Any = None,
+    ve_db_path: Path | None = None,
     log_path: Path | str | None = None,
     owner_resolver: Any = None,
 ) -> DeletionReceipt:
@@ -421,8 +646,10 @@ def delete_all(
       (packet §§8.2/9.1/9.4/9.5). The session user must resolve to
       the bootstrapped owner; a signed operation record fixes the
       boundary before anything is deleted; presence data, the
-      narrative steward record, and fellowship observations are
-      erased in that order, then the consent ledger is cleared and
+      narrative steward record, fellowship observations, and —
+      under the five-store generation (S4 governance completion,
+      coverage/2) — the owner's vision execution record are erased
+      in that order, then the consent ledger is cleared and
       the license tombstoned; each store is verified by independent
       recount and by a provenance check of what remains, and the
       receipt is composed from those verifications. Partial failure
@@ -458,6 +685,8 @@ def delete_all(
             presence_store=presence_store,
             presence_upload_root=presence_upload_root,
             presence_db_path=presence_db_path,
+            ve_connection=ve_connection,
+            ve_db_path=ve_db_path,
             log_path=log_path,
             owner_resolver=owner_resolver,
         )

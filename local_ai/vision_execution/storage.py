@@ -10578,3 +10578,480 @@ def count_unread_workspace_messages(user_id: str) -> int:
         (user_id,),
     ).fetchone()
     return int(row["n"] or 0) if row else 0
+
+
+# ======================================================================
+# Scope S erasure support — S4 governance completion (founder's
+# ruling 2026-11-28: bring the entire VE record architecture within
+# the existing erasure governance, rather than treating any one
+# table as an isolated exception).
+#
+# The identity erasure flow (local_ai/identity/erasure.py) owns the
+# protocol and the transaction boundary; these are the VE store's
+# own census / wipe / survivor-audit primitives, composed by that
+# flow exactly as the narrative store's erase operation is. NONE of
+# these functions commits or rolls back: the caller owns the
+# boundary (boundary.py semantics), and a wipe whose recount is not
+# zero is the caller's rollback signal.
+#
+# Classification is COMPLETE over the live schema: every table in
+# this database is COVERED (owner-scoped wipe in the VE step), a
+# named account-infrastructure EXCLUSION (governed by account
+# closure, not by this operation — wiping sessions or credentials
+# mid-operation would destroy the authenticated context the
+# operation's own resumption depends on), or a named
+# installation-global EXCLUSION (operational state with no
+# owner-scoped rows at all). The governance-completion tests assert
+# this classification against sqlite_master on a fresh database, so
+# a future table cannot silently become an ungoverned copy.
+# ======================================================================
+
+#: Account infrastructure: excluded from the VE erasure step and
+#: named as exclusions in coverage/2. The owner row itself lives in
+#: ``users`` — account closure remains the identity step's business.
+ERASURE_EXCLUDED_ACCOUNT_TABLES: tuple[str, ...] = (
+    "sessions",
+    "user_llm_profile",
+    "user_llm_provider_credentials",
+    "user_notification_settings",
+    "users",
+)
+
+#: Installation-global operational state: no owner dimension exists
+#: to scope a wipe by (a single global migration-pause row; global
+#: studio settings). Named exclusions, like the account tables.
+ERASURE_EXCLUDED_GLOBAL_TABLES: tuple[str, ...] = (
+    "migration_pause",
+    "studio_system_settings",
+)
+
+#: The covered record architecture: every remaining table in the
+#: live schema, including the analytic/derivative tables (a
+#: derivative left behind would be an ungoverned copy of the erased
+#: material) and the C1a node store + migration lineage tables
+#: (wiped by erased-subtree reference).
+ERASURE_COVERED_TABLES: tuple[str, ...] = (
+    "arc_detection_candidates",
+    "aspiration_inference_log",
+    "aspiration_profile",
+    "aspiration_proposals",
+    "assets",
+    "capability_offers",
+    "checklist_item_dependencies",
+    "checklist_items",
+    "content_briefs",
+    "core_profiles",
+    "council_stream_runs",
+    "council_teacher_runs",
+    "decisions",
+    "diagnosis_proposals",
+    "execution_steps",
+    "flip_attempts",
+    "ideas",
+    "initiative_seats",
+    "initiatives",
+    "ledger_exceptions",
+    "ledger_history",
+    "material_offers",
+    "material_requests",
+    "migration_ledger",
+    "node_bullets",
+    "node_judgment_history",
+    "node_seats",
+    "node_vitality",
+    "nodes",
+    "pause_releases",
+    "persons",
+    "projects",
+    "prompt_signals",
+    "seat_requests",
+    "seat_unlocks",
+    "signals",
+    "strand_weightings",
+    "task_proposals",
+    "tasks",
+    "upload_outcome_creations",
+    "user_council_workspace",
+    "user_permission_stance_history",
+    "user_permissions_settings",
+    "workspace_messages",
+    "capacity_profiles",
+)
+
+#: Reference columns per covered table: columns whose values are
+#: Vision Execution entity ids. Used for the classification closure
+#: (a row that references — or is referenced by — an erased entity
+#: through the owner's own material joins the target set) and for
+#: the survivor provenance audit (no surviving covered row may
+#: reference an erased entity id). JSON-embedded id lists inside a
+#: row's own content are not reference columns: the row itself is
+#: the unit of ownership, and it is wiped or kept whole.
+_ERASURE_REF_COLUMNS: dict[str, tuple[str, ...]] = {
+    "arc_detection_candidates": ("source_entity_id",),
+    "aspiration_inference_log": (),
+    "aspiration_profile": (),
+    "aspiration_proposals": (),
+    "assets": ("owner_id",),
+    "capability_offers": (),
+    "checklist_item_dependencies": ("item_id", "depends_on_item_id"),
+    "checklist_items": ("idea_id", "parent_id", "person_id", "asset_id"),
+    "content_briefs": (),
+    "core_profiles": (),
+    "council_stream_runs": (),
+    "council_teacher_runs": (),
+    "decisions": ("entity_id",),
+    "diagnosis_proposals": ("project_id", "supersedes_id", "approval_decision_id"),
+    "execution_steps": ("scope_id",),
+    "flip_attempts": ("subtree_id",),
+    "ideas": (),
+    "initiative_seats": ("initiative_id", "assigned_person_id"),
+    "initiatives": ("source_idea_id", "owner_id"),
+    "ledger_exceptions": ("subtree_id",),
+    "ledger_history": ("subtree_id",),
+    "material_offers": (),
+    "material_requests": (),
+    "migration_ledger": ("subtree_id",),
+    "node_bullets": ("node_id",),
+    "node_judgment_history": (
+        "entity_id",
+        "council_stream_run_id",
+        "decision_id",
+    ),
+    "node_seats": ("node_id", "assigned_person_id"),
+    "node_vitality": ("entity_id",),
+    "nodes": ("parent_id", "origin_decision_id"),
+    "pause_releases": ("subtree_id",),
+    "persons": (),
+    "projects": ("initiative_id", "owner_id"),
+    "prompt_signals": ("entity_id",),
+    "seat_requests": ("context_id",),
+    "seat_unlocks": (),
+    "signals": ("linked_initiative_id", "linked_project_id", "linked_task_id"),
+    "strand_weightings": ("entity_id",),
+    "task_proposals": ("parent_task_id", "created_task_id"),
+    "tasks": ("project_id", "parent_task_id", "assignee_id", "origin_decision_id"),
+    "upload_outcome_creations": ("ve_id", "node_id"),
+    "user_council_workspace": (),
+    "user_permission_stance_history": (),
+    "user_permissions_settings": (),
+    "workspace_messages": (),
+    "capacity_profiles": ("person_id",),
+}
+
+#: Wipe order: dependents and derivatives before the entities they
+#: reference (foreign keys are not enforced on VE connections, so
+#: this is hygiene, not necessity — the boundary is the guarantee).
+_ERASURE_WIPE_ORDER: tuple[str, ...] = (
+    "checklist_item_dependencies",
+    "node_bullets",
+    "node_seats",
+    "initiative_seats",
+    "checklist_items",
+    "execution_steps",
+    "task_proposals",
+    "upload_outcome_creations",
+    "diagnosis_proposals",
+    "node_judgment_history",
+    "node_vitality",
+    "arc_detection_candidates",
+    "strand_weightings",
+    "capacity_profiles",
+    "signals",
+    "prompt_signals",
+    "tasks",
+    "decisions",
+    "projects",
+    "initiatives",
+    "nodes",
+    "assets",
+    "persons",
+    "ideas",
+    "core_profiles",
+    "content_briefs",
+    "seat_requests",
+    "capability_offers",
+    "material_requests",
+    "material_offers",
+    "council_stream_runs",
+    "council_teacher_runs",
+    "user_council_workspace",
+    "aspiration_inference_log",
+    "aspiration_proposals",
+    "aspiration_profile",
+    "seat_unlocks",
+    "user_permissions_settings",
+    "user_permission_stance_history",
+    "workspace_messages",
+    "flip_attempts",
+    "ledger_exceptions",
+    "ledger_history",
+    "pause_releases",
+    "migration_ledger",
+)
+
+_ERASURE_KEY_SEP = "\x1f"
+
+
+def erasure_table_classification(conn: sqlite3.Connection) -> dict[str, str]:
+    """Every live table in this database, classified: ``covered``,
+    ``excluded_account``, ``excluded_global``, or ``unclassified``
+    (a table no classification names — the governance tests treat
+    any appearance of it as a failure)."""
+    live = {
+        str(r[0])
+        for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name NOT LIKE 'sqlite_%'"
+        )
+    }
+    out: dict[str, str] = {}
+    for table in sorted(live):
+        if table in ERASURE_COVERED_TABLES:
+            out[table] = "covered"
+        elif table in ERASURE_EXCLUDED_ACCOUNT_TABLES:
+            out[table] = "excluded_account"
+        elif table in ERASURE_EXCLUDED_GLOBAL_TABLES:
+            out[table] = "excluded_global"
+        else:
+            out[table] = "unclassified"
+    return out
+
+
+def _erasure_pk_columns(conn: sqlite3.Connection, table: str) -> list[str]:
+    info = conn.execute(f"PRAGMA table_info({table})").fetchall()
+    keyed = [r for r in info if r[5]]
+    return [str(r[1]) for r in sorted(keyed, key=lambda r: r[5])]
+
+
+def _erasure_columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {
+        str(r[1]) for r in conn.execute(f"PRAGMA table_info({table})")
+    }
+
+
+def _erasure_user_column(conn: sqlite3.Connection, table: str) -> str | None:
+    """The column that scopes a table's rows to an account. Almost
+    every covered table carries ``user_id``; workspace_messages is
+    scoped by authorship (the sender's records are the sender's —
+    a message addressed to the erased owner remains the sender's
+    record, exactly as conversations remain outside Scope S)."""
+    if table == "workspace_messages":
+        return "from_user_id"
+    return "user_id" if "user_id" in _erasure_columns(conn, table) else None
+
+
+def _erasure_row_key(
+    row: sqlite3.Row, pk_columns: list[str]
+) -> str:
+    return _ERASURE_KEY_SEP.join(
+        "" if row[c] is None else str(row[c]) for c in pk_columns
+    )
+
+
+def ve_erasure_targets(
+    conn: sqlite3.Connection, user_id: str
+) -> dict[str, list[str]]:
+    """The classification read set for the VE step: per covered
+    table, the sorted row keys targeted for erasure.
+
+    Phase 1 targets rows scoped to the owner by the table's user
+    column. The closure then runs to a fixpoint: a row whose own
+    scope is the owner or unscoped (NULL) joins the target set when
+    it references an already-targeted entity, or when an
+    already-targeted row references it (a constituent of the
+    owner's record — e.g. a NULL-stamped person an erased project
+    names as its owner). A row scoped to ANOTHER user never joins:
+    owner scoping is absolute, and a surviving foreign reference to
+    an erased entity is the survivor audit's failure to report,
+    never this function's licence to delete.
+    """
+    tables = [
+        t for t in ERASURE_COVERED_TABLES if t in _erasure_columns_present(conn)
+    ]
+    rows_by_table: dict[str, list[sqlite3.Row]] = {}
+    keys_by_table: dict[str, dict[str, sqlite3.Row]] = {}
+    pk_by_table: dict[str, list[str]] = {}
+    user_col_by_table: dict[str, str | None] = {}
+    for table in tables:
+        rows = conn.execute(f"SELECT * FROM {table}").fetchall()
+        pk = _erasure_pk_columns(conn, table)
+        pk_by_table[table] = pk
+        user_col_by_table[table] = _erasure_user_column(conn, table)
+        rows_by_table[table] = rows
+        keys_by_table[table] = {_erasure_row_key(r, pk): r for r in rows}
+
+    targeted: dict[str, set[str]] = {t: set() for t in tables}
+    erased_ids: set[str] = set()
+
+    def _scope_ok(table: str, row: sqlite3.Row) -> bool:
+        col = user_col_by_table[table]
+        if col is None:
+            return True
+        return row[col] is None or row[col] == user_id
+
+    def _add(table: str, key: str) -> bool:
+        if key in targeted[table]:
+            return False
+        targeted[table].add(key)
+        pk = pk_by_table[table]
+        if pk == ["id"]:
+            erased_ids.add(key)
+        return True
+
+    for table in tables:
+        col = user_col_by_table[table]
+        if col is None:
+            continue
+        for key, row in keys_by_table[table].items():
+            if row[col] == user_id:
+                _add(table, key)
+
+    changed = True
+    while changed:
+        changed = False
+        # Ids the targeted set references (reverse-closure source).
+        referenced: set[str] = set()
+        for table in tables:
+            for key in targeted[table]:
+                row = keys_by_table[table][key]
+                for ref in _ERASURE_REF_COLUMNS.get(table, ()):
+                    value = row[ref]
+                    if value:
+                        referenced.add(str(value))
+        for table in tables:
+            pk = pk_by_table[table]
+            for key, row in keys_by_table[table].items():
+                if key in targeted[table] or not _scope_ok(table, row):
+                    continue
+                refs = _ERASURE_REF_COLUMNS.get(table, ())
+                forward = any(
+                    row[ref] and str(row[ref]) in erased_ids for ref in refs
+                )
+                reverse = pk == ["id"] and key in referenced
+                if forward or reverse:
+                    changed = _add(table, key) or changed
+    return {t: sorted(targeted[t]) for t in tables}
+
+
+def _erasure_columns_present(conn: sqlite3.Connection) -> set[str]:
+    return {
+        str(r[0])
+        for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        )
+    }
+
+
+def ve_erasure_census(
+    conn: sqlite3.Connection, user_id: str
+) -> dict[str, int]:
+    """Per-table counts of the owner's targeted rows (read-only —
+    the classifier's census for the VE step)."""
+    targets = ve_erasure_targets(conn, user_id)
+    return {t: len(targets.get(t, [])) for t in ERASURE_COVERED_TABLES}
+
+
+def ve_erasure_recount(
+    conn: sqlite3.Connection, user_id: str
+) -> dict[str, int]:
+    """The verification recount: identical in form to the census,
+    taken after the wipe. Zero everywhere is the step's proof."""
+    return ve_erasure_census(conn, user_id)
+
+
+def ve_erasure_wipe(
+    conn: sqlite3.Connection, user_id: str
+) -> dict[str, int]:
+    """Delete exactly the targeted rows, dependents first. Never
+    commits — the caller owns the boundary, and a nonzero recount
+    afterwards is the caller's rollback signal. Returns per-table
+    deleted counts."""
+    targets = ve_erasure_targets(conn, user_id)
+    counts: dict[str, int] = {}
+    for table in _ERASURE_WIPE_ORDER:
+        keys = targets.get(table) or []
+        counts[table] = 0
+        if not keys:
+            continue
+        pk = _erasure_pk_columns(conn, table)
+        where = " AND ".join(f"{c} = ?" for c in pk)
+        params = [
+            tuple(k.split(_ERASURE_KEY_SEP)) for k in keys
+        ]
+        conn.executemany(f"DELETE FROM {table} WHERE {where}", params)
+        # The deletes target exactly the classified keys; the
+        # caller's in-boundary recount is the proof they landed.
+        counts[table] = len(keys)
+    return counts
+
+
+def ve_erasure_audit_survivors(
+    conn: sqlite3.Connection, user_id: str, erased_ids: set[str]
+) -> dict[str, Any]:
+    """The VE step's provenance audit of the survivors: no
+    surviving covered row may reference an erased entity id.
+
+    A surviving row scoped to the owner or unscoped that references
+    an erased entity is an ineligible survivor — a derivative the
+    classification closure missed — and is deleted here (the
+    bounded mop-up the flow drives). A surviving row scoped to
+    ANOTHER user that references an erased entity is reported as a
+    failure and never deleted: owner scoping is absolute, and the
+    honest outcome is an incomplete erasure, not another user's
+    data destroyed.
+    """
+    checked = 0
+    removed = 0
+    failures: list[str] = []
+    if not erased_ids:
+        return {"checked": 0, "removed": 0, "failures": []}
+    present = _erasure_columns_present(conn)
+    for table in ERASURE_COVERED_TABLES:
+        if table not in present:
+            continue
+        refs = _ERASURE_REF_COLUMNS.get(table, ())
+        if not refs:
+            continue
+        pk = _erasure_pk_columns(conn, table)
+        user_col = _erasure_user_column(conn, table)
+        rows = conn.execute(f"SELECT * FROM {table}").fetchall()
+        for row in rows:
+            checked += 1
+            if not any(row[ref] and str(row[ref]) in erased_ids for ref in refs):
+                continue
+            key = _erasure_row_key(row, pk)
+            if user_col is None or row[user_col] is None or row[user_col] == user_id:
+                where = " AND ".join(f"{c} = ?" for c in pk)
+                conn.execute(
+                    f"DELETE FROM {table} WHERE {where}",
+                    tuple(key.split(_ERASURE_KEY_SEP)),
+                )
+                removed += 1
+            else:
+                failures.append(f"{table}:{key}")
+    if removed:
+        # The audit is a verification-phase act (the narrative
+        # audit's store methods commit internally, the same way);
+        # the wipe above it never does — that boundary is the
+        # caller's.
+        conn.commit()
+    return {"checked": checked, "removed": removed, "failures": failures}
+
+
+def ve_erasure_erased_ids(
+    conn: sqlite3.Connection, user_id: str
+) -> set[str]:
+    """The entity-id set a census targets: single-``id``-keyed
+    targeted rows contribute their ids. The covered user's own id
+    is never an erased entity id (the account row is excluded
+    infrastructure and survives until account closure)."""
+    targets = ve_erasure_targets(conn, user_id)
+    ids: set[str] = set()
+    present = _erasure_columns_present(conn)
+    for table, keys in targets.items():
+        if table not in present:
+            continue
+        if _erasure_pk_columns(conn, table) == ["id"]:
+            ids.update(keys)
+    ids.discard(user_id)
+    return ids

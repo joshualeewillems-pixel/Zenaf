@@ -21,6 +21,7 @@ from local_ai.fellowship.observations import ObservationStore
 from local_ai.identity import service as identity_service
 from local_ai.identity.erasure import (
     COVERAGE_STATEMENT,
+    COVERAGE_STATEMENT_V2,
     ErasureRefused,
     _save_operation_row,
 )
@@ -208,6 +209,7 @@ def test_01_all_five_origins_erased_including_over_100_threads(env):
         "presence": "verified",
         "narrative": "verified",
         "observations": "verified",
+        "vision_execution": "verified",
         "identity": "verified",
     }
     after = env.nstore.erasure_recount(USER)
@@ -553,7 +555,10 @@ def test_09_retry_resumes_same_operation(env, monkeypatch):
     state["fail"] = False
     second = env.delete()
     assert second.summary["stores"]["observations"] == "verified"
-    assert second.summary["coverage"] == COVERAGE_STATEMENT
+    # Fresh operations bind the five-store statement (coverage/2,
+    # S4 governance completion); coverage/1 is the four-store
+    # generations' text and no longer what a fresh receipt carries.
+    assert second.summary["coverage"] == COVERAGE_STATEMENT_V2
     # Same boundary, same operation, license still terminated.
     assert env.nstore.get_erasure_tombstone(USER)["erased_at"] == tombstone_t
     op_rows = [
@@ -581,7 +586,7 @@ def test_12_truthful_receipts(env):
     blob = json.dumps(receipt.summary)
     assert marker not in blob
     assert thread.id not in blob
-    assert receipt.summary["coverage"] == COVERAGE_STATEMENT
+    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V2
     # The receipt's signature verifies over its own payload.
     from local_ai.identity.service import _receipt_payload
     from local_ai.identity.signing import verify_mapping
@@ -599,21 +604,23 @@ def test_12_truthful_receipts(env):
 def test_13_file_hygiene_anti_overclaim(env):
     """§8.7 test 13 / §8.5: the coverage language never claims
     backups, snapshots, Scope F stores, or the future; the receipt
-    names only the four Scope S stores."""
+    names only the five Scope S stores (five since the S4
+    governance completion added vision_execution under
+    coverage/2)."""
     _thread_with_material(env.nstore)
     receipt = env.delete()
     coverage = receipt.summary["coverage"]
     assert "backups or snapshots, which this action cannot reach" in coverage
     assert "everything" not in coverage.lower()
     assert set(receipt.summary["stores"]) == {
-        "presence", "narrative", "observations", "identity",
+        "presence", "narrative", "observations", "vision_execution", "identity",
     }
     # The route surface carries the same statement, not the old
     # "Delete everything" summary.
     from api.routes.identity_routes import router
 
     delete_route = next(r for r in router.routes if r.path == "/identity/delete")
-    assert delete_route.description == COVERAGE_STATEMENT
+    assert delete_route.description == COVERAGE_STATEMENT_V2
     assert "everything" not in (delete_route.summary or "").lower()
 
 

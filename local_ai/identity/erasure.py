@@ -57,6 +57,34 @@ activated anywhere:
   rendered by id from COVERAGE_STATEMENTS after hash
   verification. Legacy records carry no bindings and gain none;
   their replays are labelled reproductions (FPC §7).
+
+S4 governance completion (founder's ruling 2026-11-28) layers the
+five-store generation onto the same protocol — no parallel
+subsystem:
+
+- Fresh operations open under ``delete:execute/1.2`` binding the
+  five-store manifest (presence, narrative, observations,
+  vision_execution, identity — the VE step fourth, identity last
+  because receipts and sealing live there) and coverage/2. The
+  four-store generations (the landed legacy token and
+  ``delete:execute/1.1``) keep classifying, executing, resuming,
+  and replaying under their own bindings; a standing record's
+  token fixes its generation for its whole life.
+- The VE step is composed like the other store steps: census =
+  per-table counts of the resolved owner's rows across the VE
+  record architecture, captured in classification under the
+  bracketed source fingerprint; wipe = the VE store's own
+  primitives inside its caller-owned ``BEGIN IMMEDIATE`` boundary;
+  verification = recount + a provenance audit of the survivors
+  (no surviving covered row references the owner or an erased
+  entity id), with the bounded mop-up loop. Owner scoping is
+  absolute — the VE database is multi-user, and another user's
+  rows are never the step's targets. The account-infrastructure
+  tables in the same database (users, sessions, credentials,
+  notification settings) are named exclusions, governed by
+  account closure: the owner row lives there, and wiping
+  credentials mid-operation would break the operation's own
+  authenticated resumption.
 """
 
 from __future__ import annotations
@@ -69,7 +97,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from .boundary import BoundaryRefused, StoreBoundary
+from .boundary import BoundaryRefused, BoundaryState, StoreBoundary
 from .models import DeletionReceipt
 from .scopes import require_scope
 from .service import (
@@ -103,11 +131,52 @@ COVERAGE_STATEMENT = (
 )
 
 #: The stores Scope S covers, in the protocol's fixed step order.
+#: This is the CURRENT (five-store) manifest, bound by fresh
+#: operations under coverage/2 (S4 governance completion,
+#: founder's ruling 2026-11-28).
 SCOPE_S_STORES: tuple[str, ...] = (
     "presence",
     "narrative",
     "observations",
+    "vision_execution",
     "identity",
+)
+
+#: The four-store manifest the legacy and /1.1 generations bind,
+#: in their fixed step order.
+SCOPE_S_STORES_V1: tuple[str, ...] = (
+    "presence",
+    "narrative",
+    "observations",
+    "identity",
+)
+
+#: The five-store coverage statement (S4 governance completion):
+#: coverage/1's register and structure, extended to enumerate the
+#: whole vision execution record architecture and to name the
+#: account-infrastructure exclusion plainly. Selective erasure is
+#: a separate governed operation under its own future token and
+#: coverage statement (Gemini correction, adopted 2026-11-28);
+#: this statement claims complete-erasure coverage only.
+COVERAGE_STATEMENT_V2 = (
+    "Erased: your narrative record (threads, readings, evidence, "
+    "interpretations, and derived relationships held by the narrative "
+    "steward), your fellowship observations, and your vision "
+    "execution record (initiatives, projects, tasks, checklists, "
+    "persons and capacity profiles, assets, ideas, decisions — "
+    "including temporal spans and allocations — signals, council "
+    "workspaces and stream runs, and diagnoses with their version "
+    "history), verified by recount and by a provenance check of "
+    "the records that remain. "
+    "A content-free marker remains so the erased material cannot be "
+    "silently re-derived from older records. Not erased by this "
+    "action: your account infrastructure (sessions, credentials, "
+    "and settings, which remain until account closure), the "
+    "activity log's contents (under separate review), your "
+    "conversations, meetings, and claims, and anything held in "
+    "backups or snapshots, which this action cannot reach. "
+    "Material you create after this erasure is new and is not "
+    "covered by it."
 )
 
 #: The coverage statement registry (amendment §4; Gate B
@@ -115,26 +184,78 @@ SCOPE_S_STORES: tuple[str, ...] = (
 #: Append-only — entries are never edited in place; a wording
 #: change is a new id, approved as ruled text. ``coverage/1`` is
 #: the landed four-store statement, preserved verbatim: the
-#: COVERAGE_STATEMENT constant IS this entry.
+#: COVERAGE_STATEMENT constant IS this entry. ``coverage/2`` is
+#: the five-store statement above.
 COVERAGE_STATEMENTS: dict[str, str] = {
     "coverage/1": COVERAGE_STATEMENT,
+    "coverage/2": COVERAGE_STATEMENT_V2,
 }
 
-#: The coverage id every four-store operation binds.
-COVERAGE_ID = "coverage/1"
+#: The coverage id every fresh (five-store) operation binds.
+COVERAGE_ID = "coverage/2"
 
-#: Protocol generation for new four-store operations (footprint
-#: §3.5, founder's compatibility correction 2026-11-15): a distinct
-#: versioned token over the SAME four-store manifest. The landed
-#: ``delete:execute`` token is preserved for historical records
-#: only; a legacy binary refuses a ``delete:execute/1.1`` operation
-#: as an unbound token (conflict, zero writes) instead of resuming
-#: it without its classification, work record, and transaction
-#: requirements. The grant scope in scopes.py is unchanged — the
-#: token is the operation record's binding, not the grant.
-OPERATION_TOKEN = "delete:execute/1.1"
-OPERATION_SCOPE_VERSION = "1.1"
+#: The coverage id the four-store generations bound.
+COVERAGE_ID_V1 = "coverage/1"
+
+#: Protocol generation for new operations (footprint §3.5,
+#: founder's compatibility correction 2026-11-15; S4 governance
+#: completion 2026-11-28): a distinct versioned token over its
+#: generation's manifest. The landed ``delete:execute`` token is
+#: preserved for historical records only; a legacy binary refuses
+#: a ``delete:execute/1.1`` operation as an unbound token
+#: (conflict, zero writes) instead of resuming it without its
+#: classification, work record, and transaction requirements —
+#: and the same holds, one generation up, for a /1.1 binary facing
+#: a ``delete:execute/1.2`` five-store operation. The grant scope
+#: in scopes.py is unchanged — the token is the operation
+#: record's binding, not the grant.
+OPERATION_TOKEN = "delete:execute/1.2"
+OPERATION_SCOPE_VERSION = "1.2"
+OPERATION_TOKEN_V1_1 = "delete:execute/1.1"
+OPERATION_SCOPE_VERSION_V1_1 = "1.1"
 LEGACY_OPERATION_TOKEN = "delete:execute"
+
+#: Protocol generations this build binds: token → (scope_version,
+#: store manifest in fixed step order, coverage id operations of
+#: that generation bind). A standing record's token fixes its
+#: generation for the operation's whole life — its rows keep
+#: binding its own token, version, manifest, and coverage, and
+#: its steps run over its own store set.
+_GENERATIONS: dict[
+    str, tuple[str | None, tuple[str, ...], str | None]
+] = {
+    LEGACY_OPERATION_TOKEN: (None, SCOPE_S_STORES_V1, None),
+    OPERATION_TOKEN_V1_1: (
+        OPERATION_SCOPE_VERSION_V1_1,
+        SCOPE_S_STORES_V1,
+        COVERAGE_ID_V1,
+    ),
+    OPERATION_TOKEN: (OPERATION_SCOPE_VERSION, SCOPE_S_STORES, COVERAGE_ID),
+}
+
+
+def _generation_stores(token: str | None) -> tuple[str, ...]:
+    """The store manifest (fixed step order) a generation binds."""
+    generation = _GENERATIONS.get(token or "")
+    return generation[1] if generation else SCOPE_S_STORES_V1
+
+
+def _is_classified_generation(token: str | None) -> bool:
+    """True for the generations that run the classification
+    protocol (/1.1 four-store, /1.2 five-store) — as opposed to
+    the landed legacy generation, for which no classification is
+    ever invented (FPC §7)."""
+    generation = _GENERATIONS.get(token or "")
+    return bool(generation and generation[0] is not None)
+
+
+#: The VE store's boundary participation state. VE storage's write
+#: paths do not route commits through the boundary helper (its own
+#: transaction discipline is ve_write_transaction), so this state
+#: is the token the erasure flow's StoreBoundary stands on while
+#: it runs the VE store's wipe primitives — raw statements on the
+#: store's own connection, which never commit mid-step.
+_VE_BOUNDARY_STATE = BoundaryState("vision_execution")
 
 #: The label a legacy (pre-registry) operation's replay carries
 #: (FPC §7): its coverage text is reproduced from the preserved
@@ -176,6 +297,31 @@ def _default_owner_resolver() -> str | None:
     from local_ai.vision_execution import storage as ve_storage
 
     return ve_storage.get_owner_user_id()
+
+
+def _resolve_ve_connection(ve_db_path: Path | None = None):
+    """The VE store's connection for the erasure steps, or None
+    when no VE database exists.
+
+    Counting must not resurrect the database by constructing it
+    (the presence discipline): a missing file means an empty VE
+    store, whose census is zero and whose step verifies as
+    nothing-to-erase. An explicit path opens that file directly;
+    the default path is the store's own thread-local connection,
+    resolved only when its file already exists.
+    """
+    from local_ai.vision_execution import storage as ve_storage
+
+    if ve_db_path is not None:
+        path = Path(ve_db_path)
+        if not path.exists():
+            return None
+        return ve_storage.open_sqlite_with_ve_pragmas(
+            path, check_same_thread=False
+        )
+    if not ve_storage.resolved_vision_execution_db_path().exists():
+        return None
+    return ve_storage.get_connection()
 
 
 def _save_operation_row(
@@ -244,7 +390,7 @@ def _save_operation_row(
 
 def _coverage_binding() -> tuple[str, str]:
     """The (coverage_id, coverage_sha256) a fresh operation binds:
-    the registry's current four-store text, hashed over its exact
+    the registry's current text, hashed over its exact
     UTF-8 bytes (amendment §4.2)."""
     text = COVERAGE_STATEMENTS[COVERAGE_ID]
     return COVERAGE_ID, hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -285,11 +431,34 @@ def _user_receipt(
     return receipt
 
 
-def _incomplete_coverage(unverified: list[str], verified: list[str]) -> str:
+def _incomplete_coverage(
+    unverified: list[str],
+    verified: list[str],
+    *,
+    five_store: bool = False,
+) -> str:
     """The incomplete attempt's coverage statement (§8.2): says
     the erasure is incomplete and names the unverified stores —
-    store names and counts only, no completion language."""
+    store names and counts only, no completion language. The
+    not-erased tail speaks the operation's own generation: a
+    five-store operation does not claim projects survive it."""
     verified_text = ", ".join(verified) if verified else "none"
+    if five_store:
+        not_erased = (
+            "your account infrastructure (sessions, credentials, "
+            "and settings, which remain until account closure), "
+            "the activity log's contents (under separate "
+            "review), your conversations, meetings, and claims, "
+            "and anything held in backups or snapshots, which "
+            "this action cannot reach."
+        )
+    else:
+        not_erased = (
+            "the activity log's contents (under separate "
+            "review), your conversations, meetings, projects, and "
+            "claims, and anything held in backups or snapshots, "
+            "which this action cannot reach."
+        )
     return (
         "This erasure is INCOMPLETE. Verified as erased: "
         f"{verified_text}. Not verified as erased: "
@@ -297,10 +466,7 @@ def _incomplete_coverage(unverified: list[str], verified: list[str]) -> str:
         "those stores were deleted. The operation can be resumed by "
         "invoking deletion again — it continues under its original "
         "boundary and never widens. Not erased by this action in "
-        "any case: the activity log's contents (under separate "
-        "review), your conversations, meetings, projects, and "
-        "claims, and anything held in backups or snapshots, which "
-        "this action cannot reach."
+        f"any case: {not_erased}"
     )
 
 
@@ -330,6 +496,7 @@ def _store_readset(
     presence_store: Any,
     presence_upload_root: Path | None,
     presence_db_path: Path | None,
+    ve_connection: Any = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
     """One landed store's classifier read set: (entries, counts,
     fingerprint payload). READ-ONLY — the target enumeration the
@@ -393,6 +560,38 @@ def _store_readset(
             {"observations": len(rows)},
             {"observations": sorted(row.id for row in rows)},
         )
+    if name == "vision_execution":
+        from local_ai.vision_execution import storage as ve_storage
+
+        covered = ve_storage.ERASURE_COVERED_TABLES
+        if ve_connection is None:
+            # No VE database exists: the census is zero, and
+            # counting has not resurrected the file (the presence
+            # discipline, one store over).
+            counts = {table: 0 for table in covered}
+            return [], {"total": 0, "tables": counts}, {
+                "counts": counts,
+                "ids": {table: [] for table in covered},
+            }
+        targets = ve_storage.ve_erasure_targets(ve_connection, user)
+        counts = {
+            table: len(targets.get(table, [])) for table in covered
+        }
+        entries = [
+            {
+                "id": key,
+                "kind": table,
+                "disposition": "erase",
+                "group": "",
+            }
+            for table in covered
+            for key in targets.get(table, [])
+        ]
+        payload = {
+            "counts": counts,
+            "ids": {table: targets.get(table, []) for table in covered},
+        }
+        return entries, {"total": sum(counts.values()), "tables": counts}, payload
     if name == "identity":
         events = identity_store.list_scope_events()
         lic = identity_store.get_license()
@@ -425,22 +624,25 @@ def _store_readset(
 
 
 def _capture_classification(
-    user: str, **readset: Any
+    user: str, stores: tuple[str, ...], **readset: Any
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Capture the union classification + per-store fingerprint
-    over the four landed stores. No writes to any store."""
+    over the operation generation's stores. No writes to any
+    store."""
     classification: dict[str, Any] = {}
     fingerprint: dict[str, str] = {}
-    for name in SCOPE_S_STORES:
+    for name in stores:
         entries, counts, payload = _store_readset(name, user, **readset)
         classification[name] = {"entries": entries, "counts": counts}
         fingerprint[name] = _fingerprint_portion(payload)
     return classification, fingerprint
 
 
-def _compute_fingerprint(user: str, **readset: Any) -> dict[str, str]:
+def _compute_fingerprint(
+    user: str, stores: tuple[str, ...], **readset: Any
+) -> dict[str, str]:
     """The per-store source fingerprint over current state."""
-    return _capture_classification(user, **readset)[1]
+    return _capture_classification(user, stores, **readset)[1]
 
 
 def _classification_sha256(classification: dict[str, Any]) -> str:
@@ -461,6 +663,7 @@ def _run_classification_phase(
     bound_fingerprint: dict[str, str],
     binding: dict[str, Any],
     readset: dict[str, Any],
+    stores: tuple[str, ...],
 ) -> str:
     """The no-writes classification phase, bracketed (closure
     note §1): the fingerprint is recomputed and required to equal
@@ -477,7 +680,7 @@ def _run_classification_phase(
     (persist→bind, FPC §1): no interleaving is observable.
     Returns the classification hash.
     """
-    pre = _compute_fingerprint(covered_user, **readset)
+    pre = _compute_fingerprint(covered_user, stores, **readset)
     if pre != bound_fingerprint:
         raise ErasureRefused(
             "Deletion refused: the source state no longer matches "
@@ -486,8 +689,10 @@ def _run_classification_phase(
             "authorization. Nothing was deleted; the operation "
             "remains opened and unclassified."
         )
-    classification, mid = _capture_classification(covered_user, **readset)
-    post = _compute_fingerprint(covered_user, **readset)
+    classification, mid = _capture_classification(
+        covered_user, stores, **readset
+    )
+    post = _compute_fingerprint(covered_user, stores, **readset)
     if mid != bound_fingerprint or post != bound_fingerprint:
         raise ErasureRefused(
             "Deletion refused: the source state changed during "
@@ -544,6 +749,8 @@ def _already_executed(
         return counts.get("total", 1) == 0
     if name == "observations":
         return counts.get("observations", 1) == 0
+    if name == "vision_execution":
+        return counts.get("total", 1) == 0
     if name == "identity":
         lic = payload.get("license")
         return (
@@ -585,6 +792,8 @@ def run_erasure_flow(
     presence_store: Any = None,
     presence_upload_root: Path | None = None,
     presence_db_path: Path | None = None,
+    ve_connection: Any = None,
+    ve_db_path: Path | None = None,
     owner_resolver: Any = None,
     log_path: Path | str | None = None,
 ) -> DeletionReceipt:
@@ -625,6 +834,15 @@ def run_erasure_flow(
 
         observation_store = ObservationStore()
 
+    # The VE store's connection, resolved once for the whole run:
+    # an explicit connection wins, then an explicit path, then the
+    # store's own connection — and only when its database already
+    # exists (a missing file is an empty store, never a reason to
+    # create one).
+    ve_conn = ve_connection
+    if ve_conn is None:
+        ve_conn = _resolve_ve_connection(ve_db_path)
+
     records = read_operation_records(identity_store, user)
     if records.conflict:
         raise ErasureRefused(
@@ -633,10 +851,19 @@ def run_erasure_flow(
     lic = identity_store.get_license()
     license_id = lic.license_id if lic is not None else "none"
 
+    # The operation's store manifest: fresh operations bind the
+    # current five-store generation; a standing record's token
+    # fixes its own generation's manifest for its whole life
+    # (reset in the standing branch below, before any use).
+    op_stores: tuple[str, ...] = SCOPE_S_STORES
     stores_status: dict[str, str] = {
-        name: "not-attempted" for name in SCOPE_S_STORES
+        name: "not-attempted" for name in op_stores
     }
     counts: dict[str, Any] = {}
+    # Entity ids the VE step erases (this run's census, or the
+    # standing classification's entries on a resume where the step
+    # already executed): the survivor audit's reference set.
+    ve_erased_ids: set[str] = set()
 
     # Gate B Increment 1: generation + lifecycle tracking. A
     # standing record's token fixes its operation's generation for
@@ -657,6 +884,7 @@ def run_erasure_flow(
         presence_store=presence_store,
         presence_upload_root=presence_upload_root,
         presence_db_path=presence_db_path,
+        ve_connection=ve_conn,
     )
 
     if records.standing is not None:
@@ -672,8 +900,15 @@ def run_erasure_flow(
         license_id = records.standing.license_id or license_id
         standing = records.standing
         latest_status = standing.status
-        if standing.scope == OPERATION_TOKEN:
-            # New-generation resume: lifecycle-aware (FPC §1).
+        # The standing record's generation governs the resume:
+        # its own manifest, its own binding — never the current
+        # generation's.
+        op_stores = _generation_stores(standing.scope)
+        stores_status = {
+            name: "not-attempted" for name in op_stores
+        }
+        if _is_classified_generation(standing.scope):
+            # Classified-generation resume: lifecycle-aware (FPC §1).
             bound_fingerprint = dict(standing.source_fingerprint)
             if not bound_fingerprint:
                 raise ErasureRefused(
@@ -683,8 +918,11 @@ def run_erasure_flow(
                     "was deleted."
                 )
             binding = dict(
-                scope_token=OPERATION_TOKEN,
-                scope_version=OPERATION_SCOPE_VERSION,
+                scope_token=standing.scope,
+                scope_version=(
+                    standing.scope_version
+                    or _GENERATIONS[standing.scope][0]
+                ),
                 coverage_id=standing.coverage_id,
                 coverage_sha256=standing.coverage_sha256,
                 source_fingerprint=bound_fingerprint,
@@ -708,6 +946,7 @@ def run_erasure_flow(
                     bound_fingerprint=bound_fingerprint,
                     binding=binding,
                     readset=readset,
+                    stores=op_stores,
                 )
                 latest_status = "classified"
             elif lifecycle in ("classified", "executing"):
@@ -733,6 +972,21 @@ def run_erasure_flow(
                         "was deleted."
                     )
                 classification_sha = standing.classification_sha256
+                # A resume whose VE step already executed in an
+                # earlier invocation finds an empty census; the
+                # survivor audit's reference set comes from the
+                # bound classification's own VE entries instead.
+                ve_section = (
+                    (payload.get("classification") or {}).get(
+                        "vision_execution"
+                    )
+                    or {}
+                )
+                for entry in ve_section.get("entries") or []:
+                    entry_id = entry.get("id")
+                    if entry_id:
+                        ve_erased_ids.add(str(entry_id))
+                ve_erased_ids.discard(user)
             else:  # pragma: no cover — standing implies the above
                 raise ErasureRefused(
                     f"Deletion refused: the standing operation's "
@@ -772,7 +1026,10 @@ def run_erasure_flow(
                     identity_store,
                     license_id=completed.license_id or license_id,
                     counts=completed.counts,
-                    stores={name: "verified" for name in SCOPE_S_STORES},
+                    stores={
+                        name: "verified"
+                        for name in _generation_stores(completed.scope)
+                    },
                     coverage=rendered,
                 )
             # Legacy completion: the coverage text is reproduced
@@ -783,7 +1040,10 @@ def run_erasure_flow(
                 identity_store,
                 license_id=completed.license_id or license_id,
                 counts=completed.counts,
-                stores={name: "verified" for name in SCOPE_S_STORES},
+                stores={
+                    name: "verified"
+                    for name in _generation_stores(completed.scope)
+                },
                 coverage=COVERAGE_STATEMENT,
                 extra={"coverage_note": LEGACY_REPLAY_LABEL},
             )
@@ -829,7 +1089,7 @@ def run_erasure_flow(
         # immediately, before any barrier or content step.
         operation_id = f"op-{uuid4().hex[:12]}"
         boundary = _utcnow()
-        bound_fingerprint = _compute_fingerprint(user, **readset)
+        bound_fingerprint = _compute_fingerprint(user, op_stores, **readset)
         cov_id, cov_sha = _coverage_binding()
         binding = dict(
             scope_token=OPERATION_TOKEN,
@@ -859,6 +1119,7 @@ def run_erasure_flow(
             bound_fingerprint=bound_fingerprint,
             binding=binding,
             readset=readset,
+            stores=op_stores,
         )
         latest_status = "classified"
 
@@ -872,8 +1133,8 @@ def run_erasure_flow(
     # destructive writes anywhere; the operation stays classified
     # and its exits are resume (state settled) or abandonment.
     if new_generation:
-        current = _compute_fingerprint(user, **readset)
-        for name in SCOPE_S_STORES:
+        current = _compute_fingerprint(user, op_stores, **readset)
+        for name in op_stores:
             if current.get(name) != bound_fingerprint.get(
                 name
             ) and not _already_executed(name, user, readset):
@@ -1073,6 +1334,64 @@ def run_erasure_flow(
     except Exception as exc:  # noqa: BLE001
         failures["observations"] = str(exc)
         stores_status["observations"] = "incomplete"
+    if "vision_execution" in op_stores:
+        # The VE step (S4 governance completion): composed like
+        # the other store steps — the gate check, the wipe, and
+        # the step's own recount inside one caller-owned BEGIN
+        # IMMEDIATE boundary on the VE store's own connection.
+        # The wipe is the VE store's own primitive over the
+        # classified target set (the owner's rows across the
+        # record architecture; another user's rows are never
+        # targets), and a nonzero recount inside the boundary
+        # marks it rollback-only, refusing the whole step.
+        try:
+            if ve_conn is None:
+                # No VE database exists: nothing to erase, and
+                # the step has not created one.
+                counts["vision_execution_rows"] = 0
+                stores_status["vision_execution"] = "deleted"
+            else:
+                from local_ai.vision_execution import (
+                    storage as ve_storage,
+                )
+
+                ve_erased_ids.update(
+                    ve_storage.ve_erasure_erased_ids(ve_conn, user)
+                )
+                with StoreBoundary(
+                    _VE_BOUNDARY_STATE,
+                    ve_conn,
+                    gate=(
+                        (
+                            lambda: _store_gate(
+                                "vision_execution",
+                                user,
+                                bound_portion=bound_fingerprint.get(
+                                    "vision_execution", ""
+                                ),
+                                readset=readset,
+                            )
+                        )
+                        if new_generation
+                        else None
+                    ),
+                    on_refusal=_refusal_recorder("vision_execution"),
+                ) as ve_boundary:
+                    wiped = ve_storage.ve_erasure_wipe(ve_conn, user)
+                    recount = ve_storage.ve_erasure_recount(
+                        ve_conn, user
+                    )
+                    if any(recount.values()):
+                        ve_boundary.mark_rollback_only(
+                            "vision execution recount inside the "
+                            "boundary is not zero after the wipe"
+                        )
+                    ve_boundary.assert_intact()
+                counts["vision_execution_rows"] = sum(wiped.values())
+                stores_status["vision_execution"] = "deleted"
+        except Exception as exc:  # noqa: BLE001
+            failures["vision_execution"] = str(exc)
+            stores_status["vision_execution"] = "incomplete"
     try:
         with StoreBoundary(
             identity_store.boundary_state,
@@ -1196,6 +1515,38 @@ def run_erasure_flow(
                 "observations",
                 "recount/provenance audit did not converge to zero",
             )
+    if stores_status.get("vision_execution") == "deleted":
+        if ve_conn is None:
+            stores_status["vision_execution"] = "verified"
+        else:
+            from local_ai.vision_execution import storage as ve_storage
+
+            audit_v: dict[str, Any] = {
+                "checked": 0,
+                "removed": 0,
+                "failures": [],
+            }
+            verified = False
+            for _ in range(_MAX_VERIFICATION_PASSES):
+                audit_v = ve_storage.ve_erasure_audit_survivors(
+                    ve_conn, user, ve_erased_ids
+                )
+                recount = ve_storage.ve_erasure_recount(ve_conn, user)
+                if sum(recount.values()) == 0 and not audit_v["failures"]:
+                    verified = True
+                    break
+                if audit_v["removed"] == 0:
+                    break
+            counts["vision_execution_audit_checked"] = audit_v["checked"]
+            counts["vision_execution_audit_removed"] = audit_v["removed"]
+            if verified:
+                stores_status["vision_execution"] = "verified"
+            else:
+                stores_status["vision_execution"] = "incomplete"
+                failures.setdefault(
+                    "vision_execution",
+                    "recount/provenance audit did not converge to zero",
+                )
     if stores_status["identity"] == "deleted":
         lic_after = identity_store.get_license()
         if not identity_store.list_scope_events() and (
@@ -1219,10 +1570,19 @@ def run_erasure_flow(
             if stores_status[name] == "verified":
                 stores_status[name] = "incomplete"
             failures.setdefault(name, f"VACUUM failed: {exc}")
+    if ve_conn is not None and "vision_execution" in op_stores:
+        try:
+            ve_conn.execute("VACUUM")
+        except Exception as exc:  # noqa: BLE001
+            if stores_status["vision_execution"] == "verified":
+                stores_status["vision_execution"] = "incomplete"
+            failures.setdefault(
+                "vision_execution", f"VACUUM failed: {exc}"
+            )
 
     # -- Receipts (§8.2 step 6): composed last, from the recounts.
     complete = all(
-        stores_status[name] == "verified" for name in SCOPE_S_STORES
+        stores_status[name] == "verified" for name in op_stores
     )
     if failures:
         logger.warning(
@@ -1283,7 +1643,8 @@ def run_erasure_flow(
                         stores=stores_status,
                         coverage=_incomplete_coverage(
                             ["the coverage statement binding"],
-                            list(SCOPE_S_STORES),
+                            list(op_stores),
+                            five_store="vision_execution" in op_stores,
                         ),
                     )
                 return _user_receipt(
@@ -1312,10 +1673,10 @@ def run_erasure_flow(
                 coverage=COVERAGE_STATEMENT,
             )
     unverified = [
-        name for name in SCOPE_S_STORES if stores_status[name] != "verified"
+        name for name in op_stores if stores_status[name] != "verified"
     ]
     verified_names = [
-        name for name in SCOPE_S_STORES if stores_status[name] == "verified"
+        name for name in op_stores if stores_status[name] == "verified"
     ]
     _save_operation_row(
         identity_store,
@@ -1334,7 +1695,11 @@ def run_erasure_flow(
         license_id=license_id,
         counts=counts,
         stores=stores_status,
-        coverage=_incomplete_coverage(unverified, verified_names),
+        coverage=_incomplete_coverage(
+            unverified,
+            verified_names,
+            five_store="vision_execution" in op_stores,
+        ),
     )
 
 
@@ -1379,7 +1744,7 @@ def abandon_operation(
             "Abandonment refused: no operation stands open for "
             "the covered user. Nothing was changed."
         )
-    if standing.scope != OPERATION_TOKEN:
+    if not _is_classified_generation(standing.scope):
         raise ErasureRefused(
             "Abandonment refused: the standing operation is a "
             "legacy-generation record; abandonment is a "
@@ -1395,8 +1760,10 @@ def abandon_operation(
             "execution begins. Nothing was changed."
         )
     binding = dict(
-        scope_token=OPERATION_TOKEN,
-        scope_version=OPERATION_SCOPE_VERSION,
+        scope_token=standing.scope,
+        scope_version=(
+            standing.scope_version or _GENERATIONS[standing.scope][0]
+        ),
         coverage_id=standing.coverage_id,
         coverage_sha256=standing.coverage_sha256,
         source_fingerprint=dict(standing.source_fingerprint),
@@ -1411,7 +1778,10 @@ def abandon_operation(
             status="abandoned",
             covered_user=owner_id,
             erased_at=standing.erased_at,
-            stores={name: "not-attempted" for name in SCOPE_S_STORES},
+            stores={
+                name: "not-attempted"
+                for name in _generation_stores(standing.scope)
+            },
             counts={},
             classification_sha256=standing.classification_sha256,
             **binding,

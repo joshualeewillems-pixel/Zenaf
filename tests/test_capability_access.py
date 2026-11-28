@@ -21,8 +21,9 @@ Pinned here, at the service level with an injected generate_fn:
      no invocation record;
   3. malformed blocks and unknown capabilities are stripped,
      recorded refused, and never trigger a follow-up generation;
-  4. an execution failure (no diagnosis) still runs the follow-up
-     with a failed result the seat can report honestly;
+  4. an execution failure (a project whose capacity cannot be
+     read) still runs the follow-up with a failed result the seat
+     can report honestly;
   5. invocation turns persist nothing: decision counts and
      diagnosis proposal counts are identical before and after;
   6. a second block in one reply and a block in the follow-up
@@ -375,7 +376,22 @@ def test_unknown_capability_stripped_recorded_no_followup(ve_conn, conv_store):
 
 def test_execution_failure_followup_reports_honestly(ve_conn, conv_store):
     w = _world()
-    undiagnosed_id = w["active"]["id"]  # no diagnosis assembled for it
+    # A project whose capacity cannot be read — its person has no
+    # capacity profile — is the genuine failure case (remediation
+    # S7): an undiagnosed project no longer fails, it computes
+    # over a transient assembly.
+    no_capacity = ve_service.create_person(
+        M.PersonCreate(name="No Capacity"), ALICE
+    )
+    uncomputable = ve_service.create_project(
+        M.ProjectCreate(
+            title="Uncomputable",
+            status="Active",
+            owner_id=no_capacity["id"],
+        ),
+        ALICE,
+    )
+    undiagnosed_id = uncomputable["id"]
     invoke = (
         "Let me check.\n"
         f'[[invoke: temporal.hypothetical {{"project_id": "{undiagnosed_id}"}}]]'
@@ -385,7 +401,7 @@ def test_execution_failure_followup_reports_honestly(ve_conn, conv_store):
         if call == 1:
             return invoke
         assert "Status: failed" in prompt
-        return "I could not compute that — no diagnosis is recorded for it."
+        return "I could not compute that — no capacity can be read for it."
 
     gen = _Scripted(handler)
     svc = _svc(conv_store, gen)
@@ -398,7 +414,7 @@ def test_execution_failure_followup_reports_honestly(ve_conn, conv_store):
     )
     assert len(gen.prompts) == 2
     assert result.reply.reply == (
-        "I could not compute that — no diagnosis is recorded for it."
+        "I could not compute that — no capacity can be read for it."
     )
     records = _records(result)
     assert len(records) == 1

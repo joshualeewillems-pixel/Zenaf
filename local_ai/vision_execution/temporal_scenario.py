@@ -35,8 +35,10 @@ elicitation; this module supplies structure:
 
 2. **Seat recompute (§7).** ``recompute_arrangement`` is the one
    deterministic capability the seats deliberate with: given a base
-   (a retained diagnosis proposal, or an ad-hoc hypothetical task
-   set), scenario **deltas** (effort, capacity, dependencies,
+   (a retained diagnosis proposal, an ad-hoc hypothetical task
+   set, or — remediation S7 — a transient in-memory diagnosis
+   assembled from the current record when none is retained),
+   scenario **deltas** (effort, capacity, dependencies,
    priority, competing commitments — added/removed windows and
    allocation changes) and **toggles** (the provisional layer,
    firm-only mode, target-advances), it assembles the world from
@@ -825,8 +827,12 @@ def recompute_arrangement(
 
     ``base`` is ``{"proposal_id": ...}`` (a retained diagnosis —
     pending, approved, or established; a hypothetical never needs
-    the freeze's permission) or ``{"tasks": [...], "person_id":
-    ..., "target_project_id": ...}`` for an ad-hoc set.
+    the freeze's permission), ``{"tasks": [...], "person_id":
+    ..., "target_project_id": ...}`` for an ad-hoc set, or
+    ``{"diagnosis": ...}`` — an in-memory diagnosis built from the
+    current record (remediation S7's transient assembly:
+    ``temporal_diagnosis.build_diagnosis_from_record``), computed
+    through the identical world assembly with nothing persisted.
 
     ``deltas`` (all optional): ``effort`` / ``dependencies`` /
     ``priority`` map task ids (canonical, diagnosis-node, or
@@ -862,6 +868,16 @@ def recompute_arrangement(
             "proposal_id": proposal["id"],
             "version": proposal["version"],
             "project_id": proposal["project_id"],
+        }
+    elif base.get("diagnosis") is not None:
+        # Transient assembly (remediation S7): an in-memory
+        # diagnosis built from the current record — the same world
+        # assembly and kernel as a retained proposal, with nothing
+        # persisted: no proposal row, no decision, no write.
+        diagnosis = base["diagnosis"]
+        base_ref = {
+            "kind": "transient_assembly",
+            "project_id": diagnosis["project_id"],
         }
     elif base.get("tasks") is not None:
         diagnosis = _adhoc_diagnosis(user_id, base)

@@ -755,9 +755,21 @@ def temporal_recompute(
     """The seat-facing invocation of hypothetical recalculation
     (Temporal Orchestration S5): recompute the latest diagnosis
     for ``project_id`` under scenario ``deltas`` / ``toggles``
-    through the VE layer's deterministic recompute. Returns the
-    stamped summary, or None when the project has no diagnosis or
-    the computation fails — failure-isolated, like every other
+    through the VE layer's deterministic recompute.
+
+    Transient assembly (remediation S7): when NO diagnosis is
+    recorded for the project, one is built in memory from the
+    current record (``build_diagnosis_from_record`` — the same
+    construction the durable path persists) and the recompute
+    runs over that transient base. Nothing is persisted — no
+    proposal, no decision — and the result's base kind
+    (``transient_assembly``) names the source so the seat can
+    present the figures as provisional. A kernel ``unknown``
+    thus informs further inquiry instead of terminating it.
+
+    Returns the stamped summary, or None when the project is not
+    on record or the computation fails (e.g. no capacity can be
+    read for it) — failure-isolated, like every other
     context-preparation source, so a failed hypothetical degrades
     to no hypothetical, never a broken turn."""
     try:
@@ -765,11 +777,17 @@ def temporal_recompute(
         from local_ai.vision_execution import temporal_scenario as TS
 
         proposal = TD.latest_diagnosis_proposal(user_id, str(project_id))
-        if not proposal:
-            return None
+        if proposal:
+            return TS.recompute_arrangement(
+                user_id,
+                base={"proposal_id": proposal["id"]},
+                deltas=deltas,
+                toggles=toggles,
+            )
+        diagnosis = TD.build_diagnosis_from_record(user_id, str(project_id))
         return TS.recompute_arrangement(
             user_id,
-            base={"proposal_id": proposal["id"]},
+            base={"diagnosis": diagnosis},
             deltas=deltas,
             toggles=toggles,
         )

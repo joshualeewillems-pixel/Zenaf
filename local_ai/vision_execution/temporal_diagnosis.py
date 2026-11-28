@@ -517,13 +517,20 @@ def _question(qid: str, question: str, discovery: str, gates: list[str]) -> dict
     }
 
 
-def assemble_diagnosis(user_id: str, project_id: str) -> dict[str, Any]:
-    """Assemble a diagnosis for one project from the owner's VE
-    records and persist it as the next pending proposal version.
+def build_diagnosis_from_record(
+    user_id: str, project_id: str
+) -> dict[str, Any]:
+    """Assemble the diagnosis dict for one project from the owner's
+    VE records WITHOUT persisting anything.
 
-    Read-side only against the canonical record: assembly creates a
-    PROPOSAL, never canonical tasks and never a decision (brief §1).
-    A prior pending/approved version is superseded by the new one.
+    This is the construction :func:`assemble_diagnosis` persists as
+    a proposal version, factored out (remediation S7) so the
+    transient hypothetical path computes over the very same
+    diagnosis when no proposal is recorded: one construction, two
+    standings — durable (a proposal, under the accumulation gate's
+    own paths) and transient (in memory only; no proposal row, no
+    decision, no canonical write of any kind). Read-side only
+    against the canonical record.
     """
     S._require_owner_id(user_id)
     project = S.get_project(project_id, user_id)
@@ -696,7 +703,20 @@ def assemble_diagnosis(user_id: str, project_id: str) -> dict[str, Any]:
     }
     if gap_inventory:
         diagnosis["gap_inventory_text"] = gap_inventory["text"]
+    return diagnosis
 
+
+def assemble_diagnosis(user_id: str, project_id: str) -> dict[str, Any]:
+    """Assemble a diagnosis for one project from the owner's VE
+    records and persist it as the next pending proposal version.
+
+    Read-side only against the canonical record: assembly creates a
+    PROPOSAL, never canonical tasks and never a decision (brief §1).
+    A prior pending/approved version is superseded by the new one.
+    The construction itself is :func:`build_diagnosis_from_record`;
+    this function adds only the persistence.
+    """
+    diagnosis = build_diagnosis_from_record(user_id, project_id)
     prior = latest_diagnosis_proposal(user_id, project_id)
     supersedes = (
         prior["id"]

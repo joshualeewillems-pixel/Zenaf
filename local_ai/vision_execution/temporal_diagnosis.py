@@ -95,6 +95,20 @@ WITHDRAWAL = "temporal_withdrawal"
 #: champion). Diagnosis records carry it as their origin seat.
 DIAGNOSIS_SEAT = "champion"
 
+
+def single_person_id(user_id: str) -> str | None:
+    """The capacity person when the record holds exactly one —
+    the founder's own person record is the ordinary case. More
+    than one (or none) is genuinely ambiguous and stays a named
+    question rather than a guess. (Moved here from
+    temporal_scenario in remediation S1 so diagnosis assembly
+    shares the same resolution; the scenario module imports it
+    back, keeping its call sites unchanged.)"""
+    persons = S.list_persons(user_id)
+    if len(persons) == 1:
+        return str(persons[0]["id"])
+    return None
+
 _PROPOSAL_STATES = (
     "pending",
     "approved",
@@ -326,6 +340,12 @@ def _create_next_version(
     """Insert the next version as pending and mark the superseded
     row (when given) — the version discipline of brief §1: edits
     never mutate a version in place."""
+    # Evidential confidence rides every version (remediation S1):
+    # edits deep-copy the prior diagnosis, so the standing is
+    # preserved by construction; setdefault only fills a diagnosis
+    # authored before the field existed (e.g. scenario-authored).
+    diagnosis.setdefault("evidential_confidence", "unassessed")
+    diagnosis.setdefault("evidential_basis", "")
     conn = S.get_connection()
     _ensure_table(conn)
     with S.ve_write_transaction(conn, purpose="diagnosis_new_version"):
@@ -381,7 +401,18 @@ def assemble_diagnosis(user_id: str, project_id: str) -> dict[str, Any]:
     if project is None:
         raise DiagnosisNotFound("Project not found")
     tasks = S.list_tasks(user_id, project_id=project_id)
-    person_id = project.get("owner_id") or None
+    # Person resolution (remediation S1): the project's recorded
+    # owner, else the account's single person when it holds
+    # exactly one. Real projects commonly carry owner_id NULL
+    # (account ownership is keyed by user_id), and owner-only
+    # resolution made every real arrangement fail. When neither
+    # resolves, the diagnosis STILL assembles and persists with
+    # person_id None — the absence of an assigned responsible
+    # person must not prevent a diagnosis from existing (founder's
+    # ruling, 2026-11-28); the missing capacity person becomes a
+    # named unresolved question below, and only the capacity
+    # computation refuses (see _assemble_world).
+    person_id = project.get("owner_id") or single_person_id(user_id)
 
     by_id = {str(t["id"]): t for t in tasks}
     children: dict[str, list[dict]] = {}
@@ -478,8 +509,9 @@ def assemble_diagnosis(user_id: str, project_id: str) -> dict[str, Any]:
         questions.append(
             _question(
                 "q:capacity",
-                "The project has no recorded owner, so no capacity "
-                "profile can be read for it.",
+                "No capacity person is recorded for this "
+                "undertaking, so no capacity profile can be read "
+                "for it.",
                 "Name the person whose capacity this undertaking "
                 "draws on.",
                 [n["id"] for n in task_nodes],
@@ -506,6 +538,13 @@ def assemble_diagnosis(user_id: str, project_id: str) -> dict[str, Any]:
         "project_id": project_id,
         "person_id": person_id,
         "seat": DIAGNOSIS_SEAT,
+        # Evidential confidence (remediation S1): the diagnosis's
+        # own standing on the strength of its evidence, independent
+        # of any effort representation's precision label. A fresh
+        # diagnosis is unassessed; nothing derives this from
+        # effort kinds.
+        "evidential_confidence": "unassessed",
+        "evidential_basis": "",
         "goal": {
             "title": project.get("title") or "",
             "brief": project.get("brief") or "",
@@ -764,9 +803,11 @@ def _assemble_world(
     person_id = diagnosis.get("person_id")
     if not person_id:
         raise ValueError(
-            "Diagnosis has no person: the target project has no "
-            "recorded owner, so no capacity can be read (see the "
-            "diagnosis's unresolved questions)."
+            "Capacity computation is unavailable: this diagnosis "
+            "names no capacity person, so no capacity can be read. "
+            "The diagnosis itself stands — name the person whose "
+            "capacity this undertaking draws on (see its unresolved "
+            "questions) and the arrangement can be computed."
         )
     profile = S.get_capacity_profile(str(person_id), user_id)
     if profile is None:
@@ -817,7 +858,19 @@ def _assemble_world(
         pid = str(p["id"])
         if pid == project_id:
             continue
-        if p.get("owner_id") != person_id:
+        # Competing work (remediation S1): a project competes for
+        # this person's capacity when the person owns it, supports
+        # it, or it has no recorded owner at all. Real records
+        # commonly carry owner_id NULL (account ownership lives on
+        # user_id); the previous owner-equality filter excluded
+        # every such project, emptying the world on real data.
+        owner_id = p.get("owner_id")
+        supporting = {str(s) for s in (p.get("supporting_owner_ids") or [])}
+        if not (
+            owner_id is None
+            or str(owner_id) == str(person_id)
+            or str(person_id) in supporting
+        ):
             continue
         if (p.get("status") or "") not in ("Ready", "Active"):
             continue
@@ -873,7 +926,16 @@ def _assemble_world(
             span_fingerprints[span["id"]] = _span_fingerprint(span)
             if pid not in involved:
                 continue
-            if span["role"] == "deadline" and span.get("end"):
+            # Deadline standing (remediation S1): only a deadline
+            # span whose standing is an established commitment
+            # binds as a kernel deadline. A visitor target or a
+            # provisional span is an aspiration; letting role alone
+            # promote it gave tentative dates firm authority.
+            if (
+                span["role"] == "deadline"
+                and span.get("standing") == "established commitment"
+                and span.get("end")
+            ):
                 windows.append(
                     {
                         "kind": "deadline",
@@ -895,6 +957,40 @@ def _assemble_world(
     if person_series:
         for week, bucket in person_series["weeks"].items():
             allocation_snapshot[week] = bucket["established_hours"]
+
+    # Allocation coverage (remediation S1 — the double-count fix).
+    # Allocation records already pre-consume their hours from
+    # capacity through the established_allocations series above.
+    # A not-done task whose exact effort is covered by its own
+    # project's recorded allocations is therefore marked
+    # established: the kernel treats it as pre-completed and it
+    # demands no second charge against free capacity. Pools are
+    # per project (allocation entries carry project_id), summed
+    # over every recorded week, and spent in record order — world
+    # tasks first, then the target's. Non-exact efforts are never
+    # auto-marked: coverage must be provable from the record.
+    coverage_pools: dict[str, float] = {}
+    if person_series:
+        for bucket in person_series["weeks"].values():
+            for entry in bucket["entries"]:
+                entry_project = entry.get("project_id")
+                if entry_project:
+                    key = str(entry_project)
+                    coverage_pools[key] = coverage_pools.get(key, 0.0) + float(
+                        entry["hours"]
+                    )
+    if coverage_pools:
+        for entry in world_tasks + target_tasks:
+            if (entry.get("status") or "").strip().lower() in K._DONE_STATUSES:
+                continue
+            effort = entry.get("effort") or {}
+            if effort.get("kind") != "exact":
+                continue
+            hours = float(effort.get("hours") or 0.0)
+            pool = coverage_pools.get(str(entry["project_id"]), 0.0)
+            if hours <= pool + 1e-9:
+                entry["established"] = True
+                coverage_pools[str(entry["project_id"])] = pool - hours
 
     return {
         "kernel_kwargs": {

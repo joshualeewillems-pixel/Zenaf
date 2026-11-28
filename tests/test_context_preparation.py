@@ -501,9 +501,13 @@ def test_capacity_figures_ride_for_a_project_subject(ve_conn, conv_store):
     block = _prepare(conv_store, ALICE, "project", project["id"], conversation_id="live")
     assert block is not None
     assert "Capacity — Sam Reyes:" in block
-    assert "committed 25" in block
+    # Remediation S1: the derived sum of estimated_weekly_hours is
+    # estimated DEMAND, never "committed"; the over-capacity clause
+    # speaks of demand vs capacity.
+    assert "estimated demand 25" in block
+    assert "committed" not in block
     assert "recorded capacity 20" in block
-    assert "over capacity by 5" in block
+    assert "estimated demand exceeds recorded capacity by 5" in block
     assert "This project is estimated at 25h/week." in block
 
 

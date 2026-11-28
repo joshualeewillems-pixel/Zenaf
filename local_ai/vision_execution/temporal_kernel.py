@@ -883,7 +883,19 @@ class _Pass:
         hours_by_week: dict[str, dict[int, float]] = {tid: {} for tid in self.resolvable}
         start_week: dict[str, int] = {}
         finish_week: dict[str, int] = {}
-        completed: set[str] = set()
+        # Pre-completed tasks (established / Done) are never
+        # scheduled and demand no capacity — their hours already
+        # sit in the established allocation buckets (module
+        # docstring). They complete at boundary 0, which is where
+        # gate evaluation already reads them. (Remediation S1:
+        # the scheduling loop previously allocated them hours
+        # anyway, double-charging covered work.)
+        completed: set[str] = {
+            t["id"] for t in self.task_set if t["precompleted"]
+        }
+        for tid in completed:
+            start_week[tid] = 0
+            finish_week[tid] = 0
         due_eff = self._effective_due()
 
         def gates_met(task: dict[str, Any], week: int) -> bool:
@@ -1329,6 +1341,21 @@ def compute_arrangement(
             )
         base_free.append(max(0.0, free))
 
+    # Over-allocation deficit (remediation S1): established
+    # allocations + protected reductions can exceed a week's
+    # capacity. base_free clamps at zero for scheduling, but the
+    # deficit itself is preserved — computed here and reported in
+    # the sustainable verdict's constraint set. An over-committed
+    # week is a fact about the record, not something to clamp away.
+    over_allocation_deficit: dict[int, float] = {}
+    for w in range(horizon):
+        deficit = (
+            alloc_by_week.get(w, 0.0) + protected_by_week.get(w, 0.0)
+            - capacity_by_week[w]
+        )
+        if deficit > _EPS:
+            over_allocation_deficit[w] = round(deficit, 4)
+
     # -- labels -----------------------------------------------------------------
     algo_settings: dict[str, Any] = {
         "algorithm": ALGORITHM,
@@ -1457,6 +1484,7 @@ def compute_arrangement(
                 alloc_by_week=alloc_by_week,
                 protected_by_week=protected_by_week,
                 horizon=horizon,
+                over_allocation_deficit_by_week=over_allocation_deficit,
             )
         runs[bound] = run_out
 
@@ -1504,6 +1532,9 @@ def _target_summary(
             "label": "earliest found under the stated settings",
         },
         "sustainable_status": (runs["low"].get("sustainable") or {}).get("status"),
+        "feasibility_class": (runs["low"].get("sustainable") or {}).get(
+            "feasibility_class"
+        ),
     }
     if dual:
         high_earliest = runs["high"].get("earliest_found") or {}
@@ -1517,6 +1548,56 @@ def _target_summary(
     return summary
 
 
+def _feasibility_class(
+    *,
+    status: str,
+    blocking: list[dict[str, Any]],
+    all_tasks: list[dict[str, Any]],
+    capacity_by_week: list[float],
+    horizon: int,
+) -> str:
+    """The feasibility classification of a sustainable verdict
+    (remediation S1). The bare status conflates unlike answers;
+    this names WHICH kind of answer the verdict is:
+
+    - ``feasible`` — the verdict is sustainable.
+    - ``unknown`` — the verdict itself is unknown (uncertifiable).
+    - ``demonstrated_infeasible`` — PROVABLE infeasibility: one
+      firm task's own exact effort exceeds the total capacity in
+      the window between its release week and its due week, so no
+      schedule, however clever, can meet it. This is the only
+      blocking class that is a proof.
+    - ``horizon_exhaustion`` — every blocker is the horizon: the
+      work does not fit inside the planning window.
+    - ``heuristic_failure`` — the greedy search found no
+      arrangement. A search result, NOT a proof that none exists.
+    """
+    if status == "sustainable":
+        return "feasible"
+    if status == "unknown":
+        return "unknown"
+    for task in all_tasks:
+        if not task["firm"] or task["due_week"] is None:
+            continue
+        effort = task["effort"]
+        if effort["kind"] != "exact":
+            continue
+        due = task["due_week"]
+        if due >= horizon:
+            # The window extends past the modeled horizon; what
+            # lies beyond it is unmodeled, so no proof is claimed.
+            continue
+        release = max(0, task["release_week"])
+        window_capacity = sum(
+            capacity_by_week[w] for w in range(release, due + 1)
+        )
+        if effort["hours"] > window_capacity + _EPS:
+            return "demonstrated_infeasible"
+    if blocking and all(b["constraint"] == "horizon" for b in blocking):
+        return "horizon_exhaustion"
+    return "heuristic_failure"
+
+
 def _sustainable_verdict(
     *,
     sustainable_run: dict[str, Any],
@@ -1528,6 +1609,7 @@ def _sustainable_verdict(
     alloc_by_week: dict[int, float],
     protected_by_week: dict[int, float],
     horizon: int,
+    over_allocation_deficit_by_week: dict[int, float] | None = None,
 ) -> dict[str, Any]:
     """The sustainable verdict against the named constraint set.
     Capacity and firm deadlines are checked against the composed
@@ -1606,8 +1688,25 @@ def _sustainable_verdict(
             {"constraint": "capacity_ceiling", "weeks": capacity_violations}
         )
 
+    if over_allocation_deficit_by_week is None:
+        # Direct callers get the same preserved deficit the
+        # arrangement path computes (remediation S1).
+        over_allocation_deficit_by_week = {}
+        for w in range(horizon):
+            deficit = (
+                alloc_by_week.get(w, 0.0) + protected_by_week.get(w, 0.0)
+                - capacity_by_week[w]
+            )
+            if deficit > _EPS:
+                over_allocation_deficit_by_week[w] = round(deficit, 4)
+
     constraint_set = {
         "capacity_ceiling_respected_every_week": not capacity_violations,
+        "over_allocation_deficit_hours_by_week": {
+            str(w): round(h, 4)
+            for w, h in sorted(over_allocation_deficit_by_week.items())
+            if h > _EPS
+        },
         "protected_time_intact": True,  # reductions pre-consumed, never allocated into
         "protected_hours_by_week": {
             str(w): round(h, 4) for w, h in sorted(protected_by_week.items()) if h > _EPS
@@ -1638,6 +1737,13 @@ def _sustainable_verdict(
 
     return {
         "status": status,
+        "feasibility_class": _feasibility_class(
+            status=status,
+            blocking=blocking,
+            all_tasks=all_tasks,
+            capacity_by_week=capacity_by_week,
+            horizon=horizon,
+        ),
         "constraint_set": constraint_set,
         "blocking_constraints": blocking,
         "unknowns": unknowns,

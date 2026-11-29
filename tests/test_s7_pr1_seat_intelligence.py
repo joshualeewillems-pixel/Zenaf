@@ -122,7 +122,7 @@ def test_advertisement_states_the_division_of_labour():
     # feasibility belongs to its gloss.
     assert "the only capability that derives a finish or feasibility" in text
     # The syntax examples and the rest of the advertisement stand.
-    assert '[[invoke: temporal.standing {"project_id": "<id>"}]]' in text
+    assert '[[invoke: temporal.standing {"project_id": "<id or name>"}]]' in text
     assert "[[invoke: temporal.standing {}]]" in text
     assert "provisional estimates" in text
 

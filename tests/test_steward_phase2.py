@@ -778,6 +778,12 @@ def _route_client(tmp_path, monkeypatch, narrative_store, perm_conn):
 
     gen = _CapturingGen()
     monkeypatch.setattr(reply_mod, "_default_generate", gen)
+    # S7 PR4: the reply builder's default dispatch is the with-usage
+    # twin — fake that seam with the same capture (usage unreported).
+    monkeypatch.setattr(
+        reply_mod, "_default_generate_with_usage",
+        lambda prompt, **kw: (gen(prompt, **kw), None),
+    )
     provider = _weaver_provider(narrative_store, perm_conn)
     monkeypatch.setattr(voice_routes, "weaver_context_provider", lambda: provider)
     cstore = ConversationStore(db_path=tmp_path / "route-conv.db")

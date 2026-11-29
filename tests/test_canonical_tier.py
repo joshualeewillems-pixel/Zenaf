@@ -222,6 +222,12 @@ def test_demo_end_to_end_byte_identical(tmp_path, monkeypatch, arch):
         return "Fake reply."
 
     monkeypatch.setattr(reply_mod, "_default_generate", _capture_demo)
+    # S7 PR4: the reply builder's default dispatch is the with-usage
+    # twin — fake that seam with the same capture (usage unreported).
+    monkeypatch.setattr(
+        reply_mod, "_default_generate_with_usage",
+        lambda prompt, **kw: (_capture_demo(prompt, **kw), None),
+    )
     app = FastAPI()
     app.include_router(voice_routes.router)
     app.dependency_overrides[get_current_user] = lambda: ALICE

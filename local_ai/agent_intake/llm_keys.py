@@ -72,6 +72,25 @@ def _provider_env_key(pid: str) -> str | None:
     return None
 
 
+def _resolve_dispatch(
+    provider_id: str | None,
+    api_key: str | None,
+    user_id: str | None,
+    operation: str,
+) -> tuple[str, str]:
+    """Resolve (provider_id, key) for one generation, exactly as
+    generate() always has: the caller's key first, then the
+    metered per-user/server resolution. Raises RuntimeError when
+    no key is usable."""
+    from local_ai.llm.provider_registry import normalize_provider_id
+
+    pid = normalize_provider_id(provider_id or resolve_intake_provider())
+    key = (api_key or "").strip() or resolve_key(pid, user_id, operation)
+    if not key:
+        raise RuntimeError(f"No API key for intake provider '{pid}'")
+    return pid, key
+
+
 def generate(
     prompt: str,
     *,
@@ -82,12 +101,7 @@ def generate(
     timeout: int = 120,
 ) -> str:
     """Generate text via the intake provider. Raises RuntimeError when unusable."""
-    from local_ai.llm.provider_registry import normalize_provider_id
-
-    pid = normalize_provider_id(provider_id or resolve_intake_provider())
-    key = (api_key or "").strip() or resolve_key(pid, user_id, operation)
-    if not key:
-        raise RuntimeError(f"No API key for intake provider '{pid}'")
+    pid, key = _resolve_dispatch(provider_id, api_key, user_id, operation)
     if pid == "anthropic":
         from local_ai.providers import anthropic as provider
 
@@ -101,6 +115,78 @@ def generate(
 
         return provider.generate(key, prompt, timeout=timeout)
     raise RuntimeError(f"Intake provider '{pid}' is not wired for generation")
+
+
+def _normalize_usage(usage: object) -> dict | None:
+    """Map a provider's raw usage block onto the shared field names.
+
+    OpenAI-shaped blocks (meta, openai) report prompt_tokens /
+    completion_tokens / total_tokens; Anthropic reports
+    input_tokens / output_tokens and no total. The normalized dict
+    carries only the fields the provider actually reported, under
+    prompt_tokens / completion_tokens / total_tokens — a total is
+    never computed here, and no figure is ever estimated. Returns
+    None when the provider reported no usage (or no recognizable
+    token fields), so "not reported" stays distinguishable from a
+    zero count.
+    """
+    if not isinstance(usage, dict):
+        return None
+
+    def _take(*names: str) -> int | None:
+        for name in names:
+            value = usage.get(name)
+            if isinstance(value, bool):
+                continue
+            if isinstance(value, (int, float)):
+                return int(value)
+        return None
+
+    normalized: dict[str, int] = {}
+    prompt_tokens = _take("prompt_tokens", "input_tokens")
+    if prompt_tokens is not None:
+        normalized["prompt_tokens"] = prompt_tokens
+    completion_tokens = _take("completion_tokens", "output_tokens")
+    if completion_tokens is not None:
+        normalized["completion_tokens"] = completion_tokens
+    total_tokens = _take("total_tokens")
+    if total_tokens is not None:
+        normalized["total_tokens"] = total_tokens
+    return normalized or None
+
+
+def generate_with_usage(
+    prompt: str,
+    *,
+    provider_id: str | None = None,
+    api_key: str | None = None,
+    user_id: str | None = None,
+    operation: str = "intake",
+    timeout: int = 120,
+) -> tuple[str, dict | None]:
+    """generate()'s twin: identical dispatch, plus reported usage.
+
+    Returns (text, usage-or-None) where usage is the provider's own
+    usage block normalized by :func:`_normalize_usage`. Providers
+    that report no usage yield None — never a synthesized figure.
+    Raises RuntimeError when unusable, exactly like generate().
+    """
+    pid, key = _resolve_dispatch(provider_id, api_key, user_id, operation)
+    if pid == "anthropic":
+        from local_ai.providers import anthropic as provider
+
+        text, usage = provider.generate_with_usage(key, prompt, timeout=timeout)
+    elif pid == "meta":
+        from local_ai.providers import meta as provider
+
+        text, usage = provider.generate_with_usage(key, prompt, timeout=timeout)
+    elif pid == "openai":
+        from local_ai.providers import openai as provider
+
+        text, usage = provider.generate_with_usage(key, prompt, timeout=timeout)
+    else:
+        raise RuntimeError(f"Intake provider '{pid}' is not wired for generation")
+    return text, _normalize_usage(usage)
 
 
 def _log_usage(user_id: str, provider: str, source: str, operation: str) -> None:

@@ -75,6 +75,14 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(conv_routes, "_service", lambda: svc)
     monkeypatch.setattr(voice_routes, "_conversation_store", lambda: store)
     monkeypatch.setattr(reply_mod, "_default_generate", _fake_generate)
+    # S7 PR4: the reply builder's default dispatch is the with-usage
+    # twin of llm_keys.generate — fake that seam too (no usage
+    # reported, so manifests on this path record the absence).
+    monkeypatch.setattr(
+        reply_mod,
+        "_default_generate_with_usage",
+        lambda prompt, **kw: (_fake_generate(prompt, **kw), None),
+    )
     monkeypatch.setattr(
         sugg_mod,
         "generate_suggestions",
@@ -141,6 +149,10 @@ def test_voice_chat_conversation_id_uses_server_history(client, monkeypatch):
         reply_mod, "_default_generate",
         lambda prompt, **kw: prompts.append(prompt) or "Fake reply.",
     )
+    monkeypatch.setattr(
+        reply_mod, "_default_generate_with_usage",
+        lambda prompt, **kw: (prompts.append(prompt) or "Fake reply.", None),
+    )
     r = c.post(
         "/voice/chat",
         json={
@@ -165,6 +177,10 @@ def test_voice_chat_without_conversation_id_unchanged(client, monkeypatch):
     monkeypatch.setattr(
         reply_mod, "_default_generate",
         lambda prompt, **kw: prompts.append(prompt) or "Fake reply.",
+    )
+    monkeypatch.setattr(
+        reply_mod, "_default_generate_with_usage",
+        lambda prompt, **kw: (prompts.append(prompt) or "Fake reply.", None),
     )
     r = c.post(
         "/voice/chat",

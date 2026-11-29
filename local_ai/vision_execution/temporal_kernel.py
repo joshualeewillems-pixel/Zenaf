@@ -106,6 +106,13 @@ dicts/lists as a caller would assemble them from VE rows:
   True): target tasks are served before non-firm work within the
   non-firm class. Firm constraints and immovables are never
   overridden by it.
+- ``project_weekly_caps``: ``{project_id: hours}`` — a maximum
+  weekly draw for the named project within this arrangement
+  (remediation S7 rate extension). A cap limits only that
+  project's draw from the shared pool in every pass; it reserves
+  nothing, guarantees nothing, and unspent draw is not banked.
+  Scenario state only: nothing derives a cap from recorded
+  estimated weekly demand, and no cap is persisted anywhere.
 - ``priority_dimensions``: dimension order when a task's priority is
   a dict (default: the dict's sorted keys).
 - ``horizon_weeks``: scheduling horizon (default 104).
@@ -648,6 +655,7 @@ class _Pass:
         project_deadlines: dict[str, int],
         frozen: dict[str, dict[int, float]] | None = None,
         seed_boundaries: dict[str, int] | None = None,
+        project_weekly_caps: dict[str, float] | None = None,
     ):
         self.all_by_id = {t["id"]: t for t in all_tasks}
         self.task_set = task_set
@@ -661,6 +669,15 @@ class _Pass:
         self.project_deadlines = project_deadlines
         self.frozen = frozen or {}
         self.capacity_by_week = capacity_by_week
+        # Maximum weekly draw per named project (remediation S7
+        # rate extension): a cap on how much of the shared pool
+        # that project's tasks may take in any one week of THIS
+        # pass. It holds nothing aside — capacity the cap leaves
+        # unused stays in the pool for every other project.
+        self.project_weekly_caps: dict[str, float] = {
+            str(pid): float(hours)
+            for pid, hours in (project_weekly_caps or {}).items()
+        }
 
         # Free capacity: base free minus frozen (baseline) placements.
         self.free: list[float] = []
@@ -985,7 +1002,22 @@ class _Pass:
                     finish_week[tid] = boundary
                     completed.add(tid)
                     changed = True
-            # Allocate this week's free capacity.
+            # Allocate this week's free capacity. A capped
+            # project's draw this week is tracked alongside: once
+            # its weekly draw reaches the cap, its tasks leave the
+            # ready set for this week (the cap is one more min()
+            # term on the take — precedence of gates, holds,
+            # protected time and established allocations is
+            # untouched, and the pool the cap leaves behind stays
+            # available to every other project).
+            cap_used: dict[str, float] = {}
+
+            def cap_room(project_id: str) -> float:
+                cap = self.project_weekly_caps.get(project_id)
+                if cap is None:
+                    return math.inf
+                return cap - cap_used.get(project_id, 0.0)
+
             while self.free[week] > _EPS:
                 ready = [
                     task
@@ -995,13 +1027,22 @@ class _Pass:
                     and remaining[task["id"]] > _EPS
                     and task["release_week"] <= week
                     and gates_met(task, week)
+                    and cap_room(task["project_id"]) > _EPS
                 ]
                 if not ready:
                     break
                 ready.sort(key=lambda t: selection_key(t, week))
                 task = ready[0]
                 tid = task["id"]
-                take = min(remaining[tid], self.free[week])
+                take = min(
+                    remaining[tid],
+                    self.free[week],
+                    cap_room(task["project_id"]),
+                )
+                if task["project_id"] in self.project_weekly_caps:
+                    cap_used[task["project_id"]] = (
+                        cap_used.get(task["project_id"], 0.0) + take
+                    )
                 hours_by_week[tid][week] = hours_by_week[tid].get(week, 0.0) + take
                 if tid not in start_week:
                     start_week[tid] = week
@@ -1124,7 +1165,7 @@ class _Pass:
         residual = {
             str(w): round(self.free[w], 4) for w in range(last_busy + 1)
         }
-        return {
+        run_result: dict[str, Any] = {
             "task_weeks": task_weeks,
             "project_finish": project_finish,
             "residual_free_hours_by_week": residual,
@@ -1134,6 +1175,31 @@ class _Pass:
             "beyond_horizon_task_ids": beyond_horizon,
             "firm_violations": firm_violations,
         }
+        if self.project_weekly_caps:
+            # Placed-draw evidence for capped projects, read off
+            # the pass's own allocation ledger (hours_by_week
+            # covers every resolvable task, including ones the
+            # horizon left partially placed — task_weeks above
+            # carries completed placements only, so evidence read
+            # from it would understate what was accommodated).
+            placed: dict[str, dict[int, float]] = {}
+            for tid in self.resolvable:
+                pid = self.all_by_id[tid]["project_id"]
+                if pid not in self.project_weekly_caps:
+                    continue
+                for w, h in hours_by_week[tid].items():
+                    if h > _EPS:
+                        by_week = placed.setdefault(pid, {})
+                        by_week[w] = by_week.get(w, 0.0) + h
+            run_result["weekly_rate_placement"] = {
+                pid: {
+                    "accommodated_hours_total": round(sum(by_week.values()), 4),
+                    "max_weekly_draw_observed": round(max(by_week.values()), 4),
+                    "weeks_used": len(by_week),
+                }
+                for pid, by_week in placed.items()
+            }
+        return run_result
 
 
 # ---------------------------------------------------------------------------
@@ -1212,6 +1278,7 @@ def compute_arrangement(
     start_week: str | None = None,
     horizon_weeks: int = 104,
     target_advances: bool = True,
+    project_weekly_caps: dict[str, float] | None = None,
     priority_dimensions: list[str] | None = None,
     fold_seq: int | None = None,
     assumption_set_id: str | None = None,
@@ -1228,6 +1295,27 @@ def compute_arrangement(
         raise ValueError("horizon_weeks must be a positive int")
     horizon = horizon_weeks
     anchor = _Anchor(start_week)
+
+    # Weekly draw caps (remediation S7 rate extension): scenario
+    # state naming a maximum weekly draw per project. A cap for a
+    # project absent from the input simply never binds — the
+    # scenario layer reports it as not applied; the kernel records
+    # what it was given in inputs_summary either way.
+    weekly_caps: dict[str, float] = {}
+    if project_weekly_caps is not None:
+        if not isinstance(project_weekly_caps, dict):
+            raise ValueError("project_weekly_caps must map project ids to hours")
+        for cap_pid, cap_hours in project_weekly_caps.items():
+            if not isinstance(cap_pid, str) or not cap_pid:
+                raise ValueError(
+                    f"project_weekly_caps key must be a project id: {cap_pid!r}"
+                )
+            if not _is_number(cap_hours) or cap_hours <= 0:
+                raise ValueError(
+                    "project_weekly_caps hours must be a number > 0: "
+                    f"{cap_pid!r}"
+                )
+            weekly_caps[cap_pid] = float(cap_hours)
 
     if assumption_set_id is None and assumption_ids is not None:
         assumption_set_id = _assumption_set_id(assumption_ids)
@@ -1434,6 +1522,7 @@ def compute_arrangement(
             target_project_id=None,
             target_advances=False,
             project_deadlines=project_deadlines,
+            project_weekly_caps=weekly_caps,
         )
         baseline = baseline_pass.run()
         run_out: dict[str, Any] = {"baseline": baseline}
@@ -1452,6 +1541,7 @@ def compute_arrangement(
                 target_project_id=target_project_id,
                 target_advances=target_advances,
                 project_deadlines=project_deadlines,
+                project_weekly_caps=weekly_caps,
             )
             earliest = earliest_pass.run()
             run_out["earliest_found"] = earliest
@@ -1483,6 +1573,7 @@ def compute_arrangement(
                 project_deadlines=project_deadlines,
                 frozen=frozen,
                 seed_boundaries=seed_boundaries,
+                project_weekly_caps=weekly_caps,
             )
             sustainable_run = sustainable_pass.run()
             run_out["sustainable"] = _sustainable_verdict(
@@ -1496,10 +1587,20 @@ def compute_arrangement(
                 protected_by_week=protected_by_week,
                 horizon=horizon,
                 over_allocation_deficit_by_week=over_allocation_deficit,
+                project_weekly_caps=weekly_caps,
             )
         runs[bound] = run_out
 
     headline = runs["low"]
+    inputs_summary: dict[str, Any] = {
+        "world_tasks": len(world_tasks),
+        "scenario_tasks": len(scenario),
+        "projects": len(project_tasks),
+        "milestones": len(milestone_members),
+        "dual_bound_runs": dual,
+    }
+    if weekly_caps:
+        inputs_summary["project_weekly_caps"] = dict(weekly_caps)
     result: dict[str, Any] = {
         "status": "ok",
         "rejection": None,
@@ -1511,17 +1612,62 @@ def compute_arrangement(
         "sustainable": headline.get("sustainable"),
         "displacement": headline.get("displacement"),
         "over_committed_weeks": over_committed,
-        "inputs_summary": {
-            "world_tasks": len(world_tasks),
-            "scenario_tasks": len(scenario),
-            "projects": len(project_tasks),
-            "milestones": len(milestone_members),
-            "dual_bound_runs": dual,
-        },
+        "inputs_summary": inputs_summary,
     }
     if target_project_id is not None:
         result["target"] = _target_summary(runs, target_project_id, dual)
+    if weekly_caps:
+        # Accommodated evidence (remediation S7 rate extension):
+        # the rate REQUESTED stays distinct from the effort the
+        # arrangement actually ACCOMMODATED, per capped project,
+        # read off the headline (low-bound) earliest pass — the
+        # pass the target summary reports. With no target, the
+        # baseline is the only arrangement and is read instead.
+        task_project = {t["id"]: t["project_id"] for t in all_tasks}
+        evidence_run = headline.get("earliest_found") or headline["baseline"]
+        rates_evidence = {
+            pid: _weekly_rate_evidence(
+                evidence_run, pid, requested, task_project
+            )
+            for pid, requested in weekly_caps.items()
+        }
+        result["weekly_rates"] = rates_evidence
+        if target_project_id is not None and target_project_id in rates_evidence:
+            result["target"]["weekly_rate"] = rates_evidence[target_project_id]
     return result
+
+
+def _weekly_rate_evidence(
+    run: dict[str, Any],
+    project_id: str,
+    requested: float,
+    task_project: dict[str, str],
+) -> dict[str, Any]:
+    """What one pass actually accommodated for a capped project:
+    the total hours placed, the largest single-week draw, and how
+    many weeks carried any of the project's work. Requested and
+    accommodated are reported side by side so a cap the horizon
+    could not honor reads as partial accommodation, never as the
+    rate having been met."""
+    placed = (run.get("weekly_rate_placement") or {}).get(project_id)
+    if placed is not None:
+        return {"requested_hours_per_week": float(requested), **placed}
+    by_week: dict[int, float] = {}
+    total = 0.0
+    for tid, info in (run.get("task_weeks") or {}).items():
+        if task_project.get(tid) != project_id:
+            continue
+        for week, hours in (info.get("hours_by_week") or {}).items():
+            by_week[int(week)] = by_week.get(int(week), 0.0) + float(hours)
+            total += float(hours)
+    return {
+        "requested_hours_per_week": float(requested),
+        "accommodated_hours_total": round(total, 4),
+        "max_weekly_draw_observed": (
+            round(max(by_week.values()), 4) if by_week else 0.0
+        ),
+        "weeks_used": sum(1 for h in by_week.values() if h > _EPS),
+    }
 
 
 def _target_summary(
@@ -1621,6 +1767,7 @@ def _sustainable_verdict(
     protected_by_week: dict[int, float],
     horizon: int,
     over_allocation_deficit_by_week: dict[int, float] | None = None,
+    project_weekly_caps: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """The sustainable verdict against the named constraint set.
     Capacity and firm deadlines are checked against the composed
@@ -1746,7 +1893,12 @@ def _sustainable_verdict(
     else:
         status = "sustainable"
 
-    return {
+    placement = {
+        tid: info
+        for tid, info in sustainable_run["task_weeks"].items()
+        if not info.get("frozen_from_baseline")
+    }
+    verdict: dict[str, Any] = {
         "status": status,
         "feasibility_class": _feasibility_class(
             status=status,
@@ -1758,12 +1910,43 @@ def _sustainable_verdict(
         "constraint_set": constraint_set,
         "blocking_constraints": blocking,
         "unknowns": unknowns,
-        "target_placement": {
-            tid: info
-            for tid, info in sustainable_run["task_weeks"].items()
-            if not info.get("frozen_from_baseline")
-        },
+        "target_placement": placement,
         "target_finish": target_finish,
         "unresolved": sustainable_run["unresolved"],
         "firm_violations": sustainable_run["firm_violations"],
     }
+    target_cap = (project_weekly_caps or {}).get(target_project_id)
+    if target_cap is not None:
+        # The sustainable pass's own accommodated evidence for the
+        # capped target (remediation S7 rate extension): what this
+        # pass placed under the rate — distinct from the earliest
+        # pass's evidence and from the rate requested. The pass's
+        # placement ledger is preferred (it counts partially
+        # placed work too); the verdict's placement is the
+        # fallback for a run dict that carries no ledger.
+        placed = (sustainable_run.get("weekly_rate_placement") or {}).get(
+            target_project_id
+        )
+        if placed is not None:
+            verdict["weekly_rate"] = {
+                "requested_hours_per_week": float(target_cap),
+                **placed,
+            }
+        else:
+            by_week: dict[int, float] = {}
+            total = 0.0
+            for info in placement.values():
+                for week, hours in (info.get("hours_by_week") or {}).items():
+                    by_week[int(week)] = (
+                        by_week.get(int(week), 0.0) + float(hours)
+                    )
+                    total += float(hours)
+            verdict["weekly_rate"] = {
+                "requested_hours_per_week": float(target_cap),
+                "accommodated_hours_total": round(total, 4),
+                "max_weekly_draw_observed": (
+                    round(max(by_week.values()), 4) if by_week else 0.0
+                ),
+                "weeks_used": sum(1 for h in by_week.values() if h > _EPS),
+            }
+    return verdict

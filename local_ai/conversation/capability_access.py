@@ -187,22 +187,22 @@ _SPAN_RE = re.compile(r"\[\[invoke:\s*([A-Za-z][A-Za-z0-9_.-]*)\s*(.*?)\s*\]\]")
 #: the exact syntax, and the honesty discipline.
 CAPABILITY_ADVERTISEMENT = (
     "- Temporal capability access: when a computed figure would "
-    "inform your answer, end your reply with lines of the form "
+    "inform your answer, end your reply with "
     '[[invoke: temporal.standing {"project_id": "<id or name>"}]] '
     "(a stored arrangement replayed if a diagnosis is recorded, "
-    "otherwise its recorded spans — it computes nothing, and "
+    "else its recorded spans — it computes nothing, "
     "cannot answer feasibility for an undertaking with no "
     "recorded diagnosis) or "
     '[[invoke: temporal.hypothetical {"project_id": "<id or name>", '
     '"deltas": {"capacity_hours_per_week": 20}}]] '
     "(the only capability that derives a finish or feasibility: "
-    "a recomputation under inputs you state — it "
-    "reserves and changes nothing). "
+    "a recomputation under inputs you state; it "
+    "reserves nothing). "
     # Direct addressing (Shared Faculty of Discovery, PR-D1):
     # the reference may be the undertaking's name as the visitor
     # calls it; resolution is deterministic, beneath the seam.
     "project_id takes an id or its name as the visitor calls it "
-    "— resolved deterministically beneath the invocation; an "
+    "— resolved deterministically; an "
     "ambiguous name returns its candidates: ask which is meant, "
     "never guess. "
     # Discovery (Shared Faculty of Discovery, PR-D2): the
@@ -212,9 +212,9 @@ CAPABILITY_ADVERTISEMENT = (
     "To investigate a reference you cannot yet address, "
     '[[invoke: records.discover {"query": "<words>"}]] '
     "returns matching records from the visitor's own record "
-    "(title, status, recorded effort, id). "
+    "(title, status, effort, id). "
     "The result returns, stamped with its fold and kernel, "
-    "before your answer is delivered. Never present a figure as "
+    "before your answer. Never present a figure as "
     "computed unless a result came back this turn. "
     # The grouping rule (remediation S7 PR3): bounded grouped
     # invocation, machine-facing apparatus — reads against the
@@ -230,22 +230,29 @@ CAPABILITY_ADVERTISEMENT = (
     "unknown finish or unresolved tasks as inquiry targets, not "
     "dead ends: the computation names the unresolved tasks — "
     "develop provisional estimates for them from its own "
-    "evidence (scope, description, comparable estimated tasks), "
-    "state each estimate's basis "
-    "and provisional standing, and recompute with them as effort "
+    "evidence (scope, comparable tasks), "
+    "state each estimate's basis, "
+    "and recompute with them as effort "
     'deltas ("deltas": {"effort": {"<task id>": <hours>}}). '
     "Report what remains genuinely unknown. Never present a "
     "provisional figure as established, and do not ask the "
-    "visitor to supply estimates you can develop "
-    "yourself. "
+    "visitor to supply estimates you can develop. "
+    # The portfolio arrangement (Shared Faculty of Discovery,
+    # PR-D3): the sibling computed form — the kernel's
+    # target-less baseline over the whole portfolio, presented
+    # as the computed arrangement it is, distinct from the
+    # recorded standing below.
+    '[[invoke: temporal.portfolio {}]] '
+    "(the portfolio's computed baseline arrangement if "
+    "nothing changes — per-undertaking finishes under "
+    "current competition, not recorded standing). "
     # The portfolio form (remediation F1): the same capability
     # with no project_id reads the WHOLE portfolio's recorded
     # standing — the fold's spans per undertaking plus the
     # capacity headline. Recorded standing, not an arrangement.
-    "For a question "
-    "about everything, invoke "
+    "For everything at once, invoke "
     "[[invoke: temporal.standing {}]] (no project_id) for the "
-    "whole portfolio's recorded standing: spans by standing "
+    "portfolio's recorded standing: spans "
     "and the capacity headline. It is the fold's recorded "
     "standing, not a computed "
     "arrangement — present it as recorded standing, never as a "
@@ -1011,22 +1018,342 @@ def _portfolio_standing(
                 "(the deficit is preserved, not clamped)"
             )
         parts.append(part + ".")
+    # Omission accounting (Shared Faculty of Discovery, PR-D3):
+    # the project listing is composed against the delivered
+    # bound by the builder — which knows the full list — rather
+    # than left to the blind 700-char cut. Projects are added in
+    # the existing (title) order while the text, WITH the
+    # omission line for whatever would remain, still fits; what
+    # does not fit is counted in that line, never silently
+    # truncated. When everything fits, no line is added and the
+    # summary is exactly what it was before.
+    text = " ".join(parts)
+    shown = 0
     for project in projects_detail:
         label = project["title"] or project["project_id"]
         standings = ", ".join(
             f"{k} {v}"
             for k, v in sorted(project["spans_by_standing"].items())
         )
-        parts.append(
+        line = (
             f"'{label}': {project['span_count']} span(s)"
             + (f" — {standings}." if standings else ".")
         )
+        candidate = text + " " + line
+        remaining = len(projects_detail) - shown - 1
+        tail = (
+            " " + _standing_omission_line(remaining) if remaining else ""
+        )
+        if len(candidate + tail) > MAX_SUMMARY_CHARS:
+            break
+        text = candidate
+        shown += 1
+    omitted = len(projects_detail) - shown
+    if omitted:
+        text += " " + _standing_omission_line(omitted)
+    detail["projects_shown"] = shown
+    detail["projects_omitted"] = omitted
     return (
         "ok",
-        " ".join(parts),
+        text,
         detail,
         {"fold_seq": fold_seq, "kernel_version": None},
     )
+
+
+def _standing_omission_line(omitted: int) -> str:
+    """The portfolio standing summary's omission accounting
+    (PR-D3): the true count of undertakings the delivered bound
+    leaves out, and the routes to any of them — by name, or by
+    discovery. Composed by the summary builder, which knows the
+    full list, so the count is the record's own count."""
+    return (
+        f"…and {omitted} more undertaking(s) not shown here — "
+        "ask by name or discover for any of them."
+    )
+
+
+def _temporal_portfolio(
+    user_id: str,
+    seat_id: str,
+    project_id: str | None,
+    args: dict[str, Any],
+    conversation_id: str | None,
+) -> tuple[str, str, dict, dict | None]:
+    """The portfolio's computed baseline arrangement (Shared
+    Faculty of Discovery, PR-D3): the kernel's target-less
+    baseline pass over the person's committed world — the
+    Ready/Active set competing at the recorded capacity on
+    lower-bound recorded efforts, established allocations
+    seeded — exposed as its own capability
+    (:func:`temporal_diagnosis.compute_portfolio_baseline`).
+
+    A COMPUTED arrangement, presented as one: "if nothing
+    changes" over the current record, never as recorded standing
+    (that is ``temporal.standing {}``) and never as a forecast.
+    The summary states the computation's actual assumptions from
+    its own inputs (capacity and whose profile, included and
+    excluded work, estimate basis, allocations, horizon),
+    selects per-project finishes by significance — incomplete
+    first, then the latest finishes — and counts whatever the
+    bound omits; the detail carries every project's finish and
+    the full assumptions block. An undertaking the baseline
+    leaves incomplete is presented incomplete, with its
+    unresolved tasks named in the detail — never with a finish
+    dressed up from its partial progress. Reads only: the
+    computation persists nothing. Takes no project reference:
+    ``project_id`` is not this capability's arg (the seam passes
+    None) and the args are ``{}``.
+    """
+    from local_ai.vision_execution import storage as S
+    from local_ai.vision_execution import temporal_diagnosis as TD
+    from local_ai.vision_execution import temporal_kernel as K
+
+    try:
+        computed = TD.compute_portfolio_baseline(user_id)
+    except (ValueError, TD.DiagnosisNotFound) as exc:
+        return (
+            "failed",
+            "temporal.portfolio: the portfolio baseline "
+            f"arrangement was not computed — {exc} Recorded "
+            "standing (temporal.standing) remains available; "
+            "no figure was produced this turn.",
+            {"source": "portfolio_baseline"},
+            None,
+        )
+    basis_out: dict[str, Any] = {
+        "fold_seq": computed["fold_seq"],
+        "kernel_version": K.KERNEL_VERSION,
+    }
+    arrangement = computed["arrangement"]
+    if arrangement.get("status") != "ok":
+        rejection = arrangement.get("rejection") or {}
+        return (
+            "failed",
+            "temporal.portfolio: the portfolio baseline "
+            "arrangement was not computed — the kernel rejected "
+            f"the assembled world ({rejection.get('reason') or 'unknown reason'}). "
+            "Recorded standing (temporal.standing) remains "
+            "available; no figure was produced this turn.",
+            {"source": "portfolio_baseline", "rejection": rejection},
+            basis_out,
+        )
+    baseline = arrangement.get("baseline") or {}
+    finishes = baseline.get("project_finish") or {}
+
+    person_name = ""
+    try:
+        person = S.get_person(str(computed["person_id"]), user_id)
+        if person:
+            person_name = str(person.get("name") or "")
+    except Exception:
+        person_name = ""
+    task_titles: dict[str, str] = {}
+    try:
+        for task in S.list_tasks(user_id):
+            task_titles[str(task["id"])] = str(task.get("title") or "")
+    except Exception:
+        pass
+
+    unestimated = [
+        {
+            "id": str(t["id"]),
+            "title": task_titles.get(str(t["id"]), ""),
+            "project_id": str(t.get("project_id")),
+        }
+        for t in computed["world_tasks"]
+        if (t.get("effort") or {}).get("kind") == "unknown"
+    ]
+
+    entries: list[dict[str, Any]] = []
+    for proj in computed["included_projects"]:
+        pid = str(proj["id"])
+        entry: dict[str, Any] = {
+            "project_id": pid,
+            "title": proj["title"],
+            "status": proj["status"],
+        }
+        fin = finishes.get(pid)
+        if fin is None:
+            entry.update(
+                {
+                    "standing": "no_recorded_work",
+                    "complete": None,
+                    "elapsed_weeks": None,
+                    "finish_boundary": None,
+                    "known_subgraph_elapsed_weeks": None,
+                    "unresolved_task_ids": [],
+                    "unresolved_tasks": [],
+                    "beyond_horizon_task_ids": [],
+                }
+            )
+        else:
+            unresolved_ids = [
+                str(i) for i in (fin.get("unresolved_task_ids") or [])
+            ]
+            entry.update(
+                {
+                    "standing": (
+                        "complete" if fin.get("complete") else "incomplete"
+                    ),
+                    "complete": bool(fin.get("complete")),
+                    "elapsed_weeks": fin.get("elapsed_weeks"),
+                    "finish_boundary": fin.get("finish_boundary"),
+                    "known_subgraph_elapsed_weeks": fin.get(
+                        "known_subgraph_elapsed_weeks"
+                    ),
+                    "unresolved_task_ids": unresolved_ids,
+                    "unresolved_tasks": [
+                        {"id": i, "title": task_titles.get(i, "")}
+                        for i in unresolved_ids
+                    ],
+                    "beyond_horizon_task_ids": [
+                        str(i)
+                        for i in (fin.get("beyond_horizon_task_ids") or [])
+                    ],
+                }
+            )
+        entries.append(entry)
+
+    def _selection_key(entry: dict[str, Any]) -> tuple[int, float, str]:
+        # Significance (PR-D3): incomplete first, then the
+        # latest finishes (the long poles), ties by title;
+        # undertakings with no recorded work last.
+        label = entry["title"] or entry["project_id"]
+        if entry["standing"] == "incomplete":
+            return (0, 0.0, label)
+        if entry["standing"] == "complete":
+            return (1, -(entry["elapsed_weeks"] or 0.0), label)
+        return (2, 0.0, label)
+
+    ordered = sorted(entries, key=_selection_key)
+
+    excluded_by_status: dict[str, int] = {}
+    for proj in computed["excluded_projects"]:
+        key = proj["status"] or "(no status)"
+        excluded_by_status[key] = excluded_by_status.get(key, 0) + 1
+    excluded_groups = ", ".join(
+        f"{status} {count}"
+        for status, count in sorted(
+            excluded_by_status.items(), key=lambda kv: (-kv[1], kv[0])
+        )
+    )
+    capacity = computed["capacity_hours_per_week"]
+    whose = f"{person_name}'s" if person_name else "the recorded"
+    fixed = [
+        "Portfolio baseline arrangement — computed over the "
+        "current record, if nothing changes (not recorded "
+        "standing).",
+        "Assumptions: "
+        f"capacity {_num(capacity)} h/week ({whose} recorded "
+        "profile); included: the Ready/Active set, "
+        f"{len(entries)} undertaking(s); excluded: "
+        f"{len(computed['excluded_projects'])} undertaking(s)"
+        + (f" ({excluded_groups})" if excluded_groups else "")
+        + "; basis: lower-bound recorded efforts"
+        + (
+            f"; {len(unestimated)} task(s) without estimates "
+            "(their finishes are incomplete)"
+            if unestimated
+            else "; every included task carries a recorded estimate"
+        )
+        + "; "
+        + (
+            "established allocations seeded "
+            f"({_num(computed['established_allocation_hours'])}h "
+            "recorded)"
+            if computed["established_allocations_seeded"]
+            else "no established allocations recorded"
+        )
+        + f"; horizon {computed['horizon_weeks']} weeks.",
+    ]
+    over_committed = arrangement.get("over_committed_weeks") or []
+    if over_committed:
+        fixed.append(
+            f"Capacity is over-committed in {len(over_committed)} "
+            "week(s): established allocations and holds exceed "
+            "the recorded capacity."
+        )
+    if not ordered:
+        fixed.append(
+            "No undertaking is in the committed set, so the "
+            "baseline has no finishes to report."
+        )
+
+    def _line(entry: dict[str, Any]) -> str:
+        label = entry["title"] or entry["project_id"]
+        if entry["standing"] == "complete":
+            return (
+                f"'{label}': finishes in "
+                f"{_num(entry['elapsed_weeks'])} weeks "
+                f"(boundary {_num(entry['finish_boundary'])})"
+            )
+        if entry["standing"] == "incomplete":
+            line = (
+                f"'{label}': incomplete — "
+                f"{len(entry['unresolved_task_ids'])} task(s) "
+                "unresolved"
+            )
+            if entry["beyond_horizon_task_ids"]:
+                line += (
+                    f", {len(entry['beyond_horizon_task_ids'])} "
+                    "task(s) beyond the horizon"
+                )
+            return line
+        return f"'{label}': no recorded tasks in the committed set"
+
+    def _omission(count: int) -> str:
+        return (
+            f"…and {count} more not shown here — each reachable "
+            "by name (temporal.standing, records.discover)."
+        )
+
+    named: list[str] = []
+    omitted = len(ordered)
+    for entry in ordered[:MAX_IDENTITIES]:
+        trial_named = named + [_line(entry)]
+        trial_omitted = len(ordered) - len(trial_named)
+        trial = " ".join(
+            fixed
+            + trial_named
+            + ([_omission(trial_omitted)] if trial_omitted else [])
+        )
+        if len(trial) > MAX_SUMMARY_CHARS:
+            break
+        named = trial_named
+        omitted = trial_omitted
+    parts = fixed + named + ([_omission(omitted)] if omitted else [])
+    summary = " ".join(parts)
+
+    detail: dict[str, Any] = {
+        "source": "portfolio_baseline",
+        "person_id": computed["person_id"],
+        "person_name": person_name,
+        "capacity_hours_per_week": capacity,
+        "start_week": computed["start_week"],
+        "horizon_weeks": computed["horizon_weeks"],
+        "assumptions": {
+            "estimate_basis": "lower-bound recorded efforts",
+            "included_projects": computed["included_projects"],
+            "included_count": len(entries),
+            "excluded_projects": computed["excluded_projects"],
+            "excluded_by_status": excluded_by_status,
+            "unestimated_tasks": unestimated,
+            "unestimated_task_count": len(unestimated),
+            "established_allocations_seeded": computed[
+                "established_allocations_seeded"
+            ],
+            "established_allocation_hours": computed[
+                "established_allocation_hours"
+            ],
+            "world_task_count": len(computed["world_tasks"]),
+        },
+        "projects": ordered,
+        "projects_named": len(named),
+        "projects_omitted": omitted,
+        "over_committed_weeks": over_committed,
+    }
+    return "ok", summary, detail, basis_out
 
 
 def _temporal_hypothetical(
@@ -1664,6 +1991,7 @@ def _records_discover(
 #: them earlier, in one place.
 _HANDLERS: dict[str, Callable[..., tuple[str, str, dict, dict | None]]] = {
     "temporal.standing": _temporal_standing,
+    "temporal.portfolio": _temporal_portfolio,
     "temporal.hypothetical": _temporal_hypothetical,
     "temporal.diagnose": _temporal_diagnose,
     "temporal.correct": _temporal_correct,

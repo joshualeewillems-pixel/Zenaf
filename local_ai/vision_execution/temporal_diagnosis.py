@@ -1680,6 +1680,158 @@ def compute_diagnosis_arrangement(
 
 
 # ---------------------------------------------------------------------------
+# Portfolio baseline (Shared Faculty of Discovery, PR-D3)
+# ---------------------------------------------------------------------------
+
+#: The world anchor's project id: a namespaced synthetic id that
+#: is never a record (storage mints UUIDs), so the shared world
+#: assembly treats it as a prospective target with no tasks of
+#: its own and every real Ready/Active undertaking enters as
+#: competing work — the committed set itself.
+_PORTFOLIO_ANCHOR_PROJECT_ID = "portfolio:baseline"
+
+
+def assemble_portfolio_world(
+    user_id: str, *, at_fold_seq: int | None = None
+) -> dict[str, Any]:
+    """Assemble the kernel inputs for the target-less portfolio
+    baseline, through the SAME world assembly every diagnosis
+    computation uses (:func:`_assemble_world`) — no parallel
+    assembler, no fabricated or persisted diagnosis record.
+
+    The assembly is diagnosis-shaped, so it is driven by a
+    minimal in-memory anchor (the transient technique of
+    ``build_diagnosis_from_record`` / the scenario module's
+    ad-hoc diagnosis): an anchor naming the account's single
+    capacity person and a prospective project that is not on
+    record, with no tasks. The anchor is computation state only:
+    nothing is created, persisted, or proposed. The returned
+    kernel kwargs still carry the anchor as
+    ``target_project_id``; callers running the target-less
+    baseline replace it with None.
+
+    Also returns the inclusion accounting, computed from the
+    record under the assembler's own rule (a project is in the
+    committed set when the capacity person owns it, supports it,
+    or it has no recorded owner, AND its status is Ready or
+    Active): ``included_projects`` and ``excluded_projects``
+    (each exclusion carrying its reason — a different capacity
+    person, or its status).
+
+    Raises ValueError when no single capacity person resolves
+    (none, or more than one — genuinely ambiguous, never a
+    guess) or when that person has no usable capacity profile:
+    the assembler's own refusals, surfaced unchanged.
+    """
+    person_id = single_person_id(user_id)
+    if person_id is None:
+        raise ValueError(
+            "No single capacity person is recorded for this "
+            "account, so no capacity can be read for a portfolio "
+            "baseline."
+        )
+    projects = S.list_projects(user_id)
+    if any(str(p["id"]) == _PORTFOLIO_ANCHOR_PROJECT_ID for p in projects):
+        raise ValueError(
+            "A record collides with the portfolio world anchor; "
+            "the baseline cannot be assembled safely."
+        )
+    anchor: dict[str, Any] = {
+        "kind": "temporal_diagnosis",
+        "project_id": _PORTFOLIO_ANCHOR_PROJECT_ID,
+        "person_id": person_id,
+        "seat": DIAGNOSIS_SEAT,
+        "source": "portfolio_baseline",
+        "prospective_project": {
+            "id": _PORTFOLIO_ANCHOR_PROJECT_ID,
+            "title": "",
+            "brief": "",
+            "status": "Draft",
+        },
+        "tasks": [],
+        "unresolved_questions": [],
+        "assumptions": [],
+    }
+    world = _assemble_world(user_id, anchor, at_fold_seq=at_fold_seq)
+    included: list[dict[str, Any]] = []
+    excluded: list[dict[str, Any]] = []
+    for p in projects:
+        pid = str(p["id"])
+        owner_id = p.get("owner_id")
+        supporting = {str(s) for s in (p.get("supporting_owner_ids") or [])}
+        related = (
+            owner_id is None
+            or str(owner_id) == str(person_id)
+            or str(person_id) in supporting
+        )
+        status = str(p.get("status") or "")
+        entry = {"id": pid, "title": str(p.get("title") or ""), "status": status}
+        if related and status in ("Ready", "Active"):
+            included.append(entry)
+        else:
+            entry["reason"] = "status" if related else "capacity_person"
+            excluded.append(entry)
+    world["included_projects"] = included
+    world["excluded_projects"] = excluded
+    return world
+
+
+def compute_portfolio_baseline(
+    user_id: str,
+    *,
+    horizon_weeks: int = 104,
+    start_week: str | None = None,
+    at_fold_seq: int | None = None,
+) -> dict[str, Any]:
+    """Run the kernel's target-less baseline over the person's
+    committed world (Shared Faculty of Discovery, PR-D3):
+    ``compute_arrangement`` with ``target_project_id=None`` runs
+    ONLY the baseline pass — the frozen "if nothing changes"
+    arrangement, established allocations seeded, every included
+    undertaking competing at the recorded capacity on lower-bound
+    recorded efforts. Exposure of a computation the kernel
+    already performs inside every targeted run (where its
+    per-project finishes are used only for displacement
+    diffing); nothing is persisted and no proposal is created.
+
+    Returns the kernel result plus the computation's own inputs
+    (person, capacity, inclusion accounting, the assembled world
+    tasks) so a presenter can state the arrangement's actual
+    assumptions from the inputs themselves, never from a fresh
+    read that could disagree with them.
+    """
+    world = assemble_portfolio_world(user_id, at_fold_seq=at_fold_seq)
+    kwargs: dict[str, Any] = dict(world["kernel_kwargs"])
+    kwargs["target_project_id"] = None
+    if start_week is None:
+        today = date.fromisoformat(S._now()[:10])
+        start_week = (today - timedelta(days=today.weekday())).isoformat()
+    result = K.compute_arrangement(
+        start_week=start_week,
+        horizon_weeks=horizon_weeks,
+        **kwargs,
+    )
+    allocations = kwargs.get("established_allocations")
+    allocation_hours = 0.0
+    if isinstance(allocations, dict):
+        for bucket in (allocations.get("weeks") or {}).values():
+            allocation_hours += float(bucket.get("established_hours") or 0)
+    return {
+        "person_id": world["person_id"],
+        "capacity_hours_per_week": world["capacity"],
+        "fold_seq": world["fold_seq"],
+        "start_week": start_week,
+        "horizon_weeks": horizon_weeks,
+        "included_projects": world["included_projects"],
+        "excluded_projects": world["excluded_projects"],
+        "world_tasks": list(kwargs["tasks"]),
+        "established_allocations_seeded": allocations is not None,
+        "established_allocation_hours": round(allocation_hours, 4),
+        "arrangement": result,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Approval — the freeze (brief §§1, 8)
 # ---------------------------------------------------------------------------
 

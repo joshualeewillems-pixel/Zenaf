@@ -44,6 +44,18 @@ conversation's selected subject is never changed by it.
 
 Never raises: a storage failure degrades to not_found with no
 suggestions (fail-closed, no leak).
+
+Active discovery (PR-D2) is the resolver's sibling, not a second
+matcher: :func:`discover_records` returns the candidate SET a
+query matches — every record whose normalized title equals the
+query or whose token set contains the query's token set (the
+resolver's title/containment semantics, returning all of them
+instead of binding one) — plus, when matches are few or none,
+near titles as suggestions under the same similarity rule. It
+shares this module's normalization, tokenization, ordering and
+corpus, so a record discovery surfaces is a record the resolver
+can address, and vice versa. Discovery likewise reads only and
+touches no subject machinery.
 """
 
 from __future__ import annotations
@@ -64,6 +76,24 @@ MAX_SUGGESTIONS = 3
 #: candidates beyond it are counted in prose, never dropped
 #: silently.
 MAX_CANDIDATES = 12
+
+
+@dataclass
+class Discovery:
+    """One discovery query's candidate set.
+
+    ``matches`` are the records the query matches under the
+    resolver's title/containment semantics — ``{id, title,
+    status}`` triples, deterministically ordered and bounded at
+    MAX_CANDIDATES; ``matches_total`` counts all of them, so a
+    bounded list never drops the remainder silently.
+    ``suggestions`` are near titles (``{id, title}`` pairs)
+    offered only when matches are few or none — presented as
+    suggestions, never as matches and never bound."""
+
+    matches: list[dict[str, str]] = field(default_factory=list)
+    matches_total: int = 0
+    suggestions: list[dict[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -124,15 +154,23 @@ def _project_list(user_id: str) -> list[dict[str, Any]]:
     return S.list_projects(user_id)
 
 
-#: kind -> the owner-scoped get/list pair + the row's title key.
+#: kind -> the owner-scoped get/list pair + the row's title key
+#: (and its status key, which discovery's candidate facts read).
 #: Later kinds plug in here without new resolution semantics.
 _KINDS: dict[str, dict[str, Any]] = {
     "project": {
         "get": _project_get,
         "list": _project_list,
         "title_key": "title",
+        "status_key": "status",
     },
 }
+
+
+def supported_kinds() -> list[str]:
+    """The record kinds the shared matcher can address and
+    discover, in deterministic order."""
+    return sorted(_KINDS)
 
 
 def _identity(row: dict[str, Any], title_key: str) -> dict[str, str]:
@@ -222,24 +260,9 @@ def resolve_reference(
                 candidates=_ordered(contained)[:MAX_CANDIDATES],
             )
         # 4. not found — near titles as suggestions only.
-        from local_ai.vision_execution.entity_judgment_primitives import (
-            sequence_similarity,
-        )
-
-        scored = [
-            (sequence_similarity(ref_normalized, normalized), ident)
-            for ident, normalized, _ in corpus
-        ]
-        near = [
-            ident
-            for ratio, ident in sorted(
-                scored, key=lambda pair: (-pair[0], pair[1]["title"], pair[1]["id"])
-            )
-            if ratio >= SUGGESTION_SIMILARITY_THRESHOLD
-        ]
         return Resolution(
             status="not_found",
-            suggestions=near[:MAX_SUGGESTIONS],
+            suggestions=_near_titles(corpus, ref_normalized),
         )
     except Exception:
         logger.exception(
@@ -248,10 +271,119 @@ def resolve_reference(
         return Resolution(status="not_found")
 
 
+def _near_titles(
+    corpus: list[tuple[dict[str, str], str, frozenset[str]]],
+    normalized_query: str,
+    *,
+    exclude_ids: frozenset[str] = frozenset(),
+) -> list[dict[str, str]]:
+    """Near titles by sequence similarity on normalized text —
+    the ONE suggestion rule the resolver and discovery share:
+    ratio at or above SUGGESTION_SIMILARITY_THRESHOLD, best
+    first (ties by title, then id), bounded at MAX_SUGGESTIONS.
+    Suggestions are questions for the visitor, never bindings."""
+    from local_ai.vision_execution.entity_judgment_primitives import (
+        sequence_similarity,
+    )
+
+    scored = [
+        (sequence_similarity(normalized_query, normalized), ident)
+        for ident, normalized, _ in corpus
+        if ident["id"] not in exclude_ids
+    ]
+    near = [
+        ident
+        for ratio, ident in sorted(
+            scored, key=lambda pair: (-pair[0], pair[1]["title"], pair[1]["id"])
+        )
+        if ratio >= SUGGESTION_SIMILARITY_THRESHOLD
+    ]
+    return [
+        {"id": ident["id"], "title": ident["title"]}
+        for ident in near[:MAX_SUGGESTIONS]
+    ]
+
+
+# ---------------------------------------------------------------------------
+# active discovery — the candidate set, on the resolver's semantics
+# ---------------------------------------------------------------------------
+
+
+def discover_records(
+    user_id: str,
+    query: str,
+    kind: str = "project",
+) -> Discovery:
+    """The caller's own records of ``kind`` that ``query``
+    matches, as a candidate set — the investigation step a seat
+    takes for a reference it cannot yet address.
+
+    A record matches when its normalized title equals the
+    query's, or its title's token set contains the query's token
+    set — the resolver's title/containment semantics, returning
+    ALL matches (deterministically ordered, bounded at
+    MAX_CANDIDATES with the total counted) instead of binding
+    one. When matches are few (fewer than MAX_SUGGESTIONS) or
+    none, near titles ride along as suggestions under the shared
+    similarity rule — marked as suggestions, never as matches.
+
+    Owner-scoped through the same corpus as the resolver; reads
+    only; writes nothing and touches no subject machinery.
+    Never raises: any failure degrades to an empty discovery
+    (fail-closed, no leak)."""
+    q = query.strip() if isinstance(query, str) else ""
+    entry = _KINDS.get(kind)
+    if not q or entry is None:
+        return Discovery()
+    list_all: Callable[[str], list[dict[str, Any]]] = entry["list"]
+    title_key: str = entry["title_key"]
+    status_key: str | None = entry.get("status_key")
+    try:
+        rows = list_all(user_id)
+        corpus: list[tuple[dict[str, str], str, frozenset[str]]] = []
+        for raw in rows:
+            ident = _identity(raw, title_key)
+            if status_key:
+                ident["status"] = str(raw.get(status_key) or "")
+            normalized = _normalize(ident["title"])
+            corpus.append((ident, normalized, _tokens(normalized)))
+        q_normalized = _normalize(q)
+        q_tokens = _tokens(q_normalized)
+        if not q_tokens:
+            return Discovery()
+        matched = _ordered(
+            [
+                ident
+                for ident, _, title_tokens in corpus
+                if q_tokens <= title_tokens
+            ]
+        )
+        suggestions: list[dict[str, str]] = []
+        if len(matched) < MAX_SUGGESTIONS:
+            suggestions = _near_titles(
+                corpus,
+                q_normalized,
+                exclude_ids=frozenset(i["id"] for i in matched),
+            )
+        return Discovery(
+            matches=matched[:MAX_CANDIDATES],
+            matches_total=len(matched),
+            suggestions=suggestions,
+        )
+    except Exception:
+        logger.exception(
+            "discovery: record discovery failed (kind=%s)", kind
+        )
+        return Discovery()
+
+
 __all__ = [
     "MAX_CANDIDATES",
     "MAX_SUGGESTIONS",
     "SUGGESTION_SIMILARITY_THRESHOLD",
+    "Discovery",
     "Resolution",
+    "discover_records",
     "resolve_reference",
+    "supported_kinds",
 ]

@@ -69,6 +69,26 @@ remains the visitor's act (ruling §1):
   ``visitor_corrected`` version, the visitor's verbatim words
   carried as evidence, distinct from the patch interpretation.
 
+The Shared Faculty of Discovery (founder direction, 2026-11-29)
+adds the investigation step in front of addressing. PR-D1 put
+deterministic direct addressing beneath this seam (a project
+reference may be the undertaking's id or its name as the visitor
+calls it; see ``local_ai/conversation/discovery.py``). PR-D2
+adds one seat-general READ capability on the same resolver:
+
+* ``records.discover`` — the candidate records a query matches
+  in the caller's own Vision Execution records (title, kind, id,
+  and for projects the status and recorded effort), through the
+  resolver's own title/containment semantics, with near titles
+  as marked suggestions when matches are few or none. Discovery
+  results carry ids because they are machine-facing apparatus
+  the seat then addresses computations with. Discovery reads
+  only and writes nothing — in particular it never touches the
+  conversation's selected subject or any subject state: a seat
+  may investigate several undertakings in one conversation
+  while the interface-selected subject stays as the interface
+  set it.
+
 THE ACCUMULATION GATE (founder's ruling, 2026-11-28 10:55 PT):
 durable diagnosis accumulation for ordinary visitors remains
 gated until the diagnosis governance work is complete
@@ -167,25 +187,32 @@ _SPAN_RE = re.compile(r"\[\[invoke:\s*([A-Za-z][A-Za-z0-9_.-]*)\s*(.*?)\s*\]\]")
 #: the exact syntax, and the honesty discipline.
 CAPABILITY_ADVERTISEMENT = (
     "- Temporal capability access: when a computed figure would "
-    "inform your answer, invoke by ending your reply with lines "
-    "of the form "
+    "inform your answer, end your reply with lines of the form "
     '[[invoke: temporal.standing {"project_id": "<id or name>"}]] '
-    "(what is recorded for the undertaking: a stored arrangement "
-    "replayed if a diagnosis is recorded, otherwise its recorded "
-    "spans — it computes nothing, and cannot answer feasibility "
-    "for an undertaking with no recorded diagnosis) or "
+    "(a stored arrangement replayed if a diagnosis is recorded, "
+    "otherwise its recorded spans — it computes nothing, and "
+    "cannot answer feasibility for an undertaking with no "
+    "recorded diagnosis) or "
     '[[invoke: temporal.hypothetical {"project_id": "<id or name>", '
     '"deltas": {"capacity_hours_per_week": 20}}]] '
     "(the only capability that derives a finish or feasibility: "
-    "a recomputation under the inputs you state — it "
+    "a recomputation under inputs you state — it "
     "reserves and changes nothing). "
     # Direct addressing (Shared Faculty of Discovery, PR-D1):
     # the reference may be the undertaking's name as the visitor
     # calls it; resolution is deterministic, beneath the seam.
-    "project_id takes the undertaking's id or its name as the "
-    "visitor calls it — resolved deterministically beneath the "
-    "invocation; an ambiguous name returns its candidates: ask "
-    "which is meant, never guess. "
+    "project_id takes an id or its name as the visitor calls it "
+    "— resolved deterministically beneath the invocation; an "
+    "ambiguous name returns its candidates: ask which is meant, "
+    "never guess. "
+    # Discovery (Shared Faculty of Discovery, PR-D2): the
+    # investigation step for a reference the seat cannot yet
+    # address — the shared resolver's candidate set, returned
+    # with the ids computations are addressed with.
+    "To investigate a reference you cannot yet address, "
+    '[[invoke: records.discover {"query": "<words>"}]] '
+    "returns matching records from the visitor's own record "
+    "(title, status, recorded effort, id). "
     "The result returns, stamped with its fold and kernel, "
     "before your answer is delivered. Never present a figure as "
     "computed unless a result came back this turn. "
@@ -194,20 +221,18 @@ CAPABILITY_ADVERTISEMENT = (
     # turn-start record, the one write last, one combined result.
     "Invocations may be grouped: up to three per reply, at most "
     "one proposal-writing; grouped reads use the turn-start "
-    "record (the write runs last); all results return in one "
-    "combined result. "
+    "record (the write runs last); all results return together. "
     # The inquiry discipline (remediation S7): an unknown is an
     # inquiry target, and computing needs no recorded diagnosis.
     "temporal.hypothetical also computes when no diagnosis is "
-    "recorded for the undertaking: it assembles one transiently "
+    "recorded: it assembles one transiently "
     "from the record — computing records nothing. Treat an "
     "unknown finish or unresolved tasks as inquiry targets, not "
     "dead ends: the computation names the unresolved tasks — "
-    "develop provisional estimates for them from the "
-    "undertaking's own evidence (its scope and description, "
-    "comparable estimated tasks), state each estimate's basis "
-    "and provisional standing, and recompute "
-    "later by passing the estimates as effort "
+    "develop provisional estimates for them from its own "
+    "evidence (scope, description, comparable estimated tasks), "
+    "state each estimate's basis "
+    "and provisional standing, and recompute with them as effort "
     'deltas ("deltas": {"effort": {"<task id>": <hours>}}). '
     "Report what remains genuinely unknown. Never present a "
     "provisional figure as established, and do not ask the "
@@ -217,12 +242,12 @@ CAPABILITY_ADVERTISEMENT = (
     # with no project_id reads the WHOLE portfolio's recorded
     # standing — the fold's spans per undertaking plus the
     # capacity headline. Recorded standing, not an arrangement.
-    "When no single undertaking is the subject — a question "
-    "about everything — invoke "
+    "For a question "
+    "about everything, invoke "
     "[[invoke: temporal.standing {}]] (no project_id) for the "
     "whole portfolio's recorded standing: spans by standing "
-    "and the capacity headline. Portfolio "
-    "standing is the fold's recorded standing, not a computed "
+    "and the capacity headline. It is the fold's recorded "
+    "standing, not a computed "
     "arrangement — present it as recorded standing, never as a "
     "schedule, a finish, or a verdict."
 )
@@ -273,6 +298,21 @@ DIAGNOSIS_ACCUMULATION_ENV = "ZENAF_DIAGNOSIS_ACCUMULATION"
 
 #: The capabilities that write durable proposal material.
 WRITE_CAPABILITIES = frozenset({"temporal.diagnose", "temporal.correct"})
+
+#: The capabilities whose args address ONE project by reference
+#: (``project_id``: an id or a name — Shared Faculty of
+#: Discovery, PR-D1) and therefore pass through the seam's
+#: direct-addressing resolution. ``records.discover`` is not
+#: among them: its args carry a query, not a project reference,
+#: and the resolution step is not its path.
+_PROJECT_ADDRESSED_CAPABILITIES = frozenset(
+    {
+        "temporal.standing",
+        "temporal.hypothetical",
+        "temporal.diagnose",
+        "temporal.correct",
+    }
+)
 
 
 def diagnosis_accumulation_enabled() -> bool:
@@ -1511,6 +1551,111 @@ def _temporal_correct(
     return "ok", summary, detail, basis_out
 
 
+def _records_discover(
+    user_id: str,
+    seat_id: str,
+    project_id: str | None,
+    args: dict[str, Any],
+    conversation_id: str | None,
+) -> tuple[str, str, dict, dict | None]:
+    """Active discovery (Shared Faculty of Discovery, PR-D2):
+    the candidate records a query matches in the caller's own
+    Vision Execution records, through the shared resolver's
+    title/containment semantics (:func:`discovery.discover_records`)
+    — the investigation step for a reference the seat cannot yet
+    address. Each candidate carries its title, kind, id, and for
+    projects its status and recorded effort, so the seat can
+    address a computation at it next. Near titles ride along as
+    suggestions — marked as suggestions, never as matches.
+
+    Reads only: nothing is written, and the conversation's
+    selected subject is never touched. ``project_id`` is not
+    this capability's arg (the seam passes None); the args are
+    ``{"query": "<text>", "kind": "project"}`` with kind
+    optional, defaulting to "project"."""
+    query = args.get("query")
+    if not isinstance(query, str) or not query.strip():
+        return (
+            "refused",
+            "records.discover: a 'query' — the words of the "
+            "reference to investigate — is required; nothing "
+            "was retrieved.",
+            {},
+            None,
+        )
+    query = query.strip()
+    kind = args.get("kind", "project")
+    if not isinstance(kind, str) or not kind.strip():
+        return (
+            "refused",
+            "records.discover: 'kind' must name a record kind; "
+            "nothing was retrieved.",
+            {},
+            None,
+        )
+    kind = kind.strip()
+    supported = _discovery.supported_kinds()
+    if kind not in supported:
+        return (
+            "refused",
+            f"records.discover: kind '{kind}' is not supported "
+            f"— supported kinds: {', '.join(supported)}. "
+            "Nothing was retrieved.",
+            {},
+            None,
+        )
+    outcome = _discovery.discover_records(user_id, query, kind=kind)
+    matches_detail: list[dict[str, Any]] = []
+    entries: list[str] = []
+    for match in outcome.matches:
+        entry: dict[str, Any] = {
+            "id": match["id"],
+            "title": match["title"],
+            "kind": kind,
+        }
+        facts: list[str] = [f"id {match['id']}"]
+        if kind == "project":
+            entry["status"] = match.get("status", "")
+            if entry["status"]:
+                facts.append(f"status {entry['status']}")
+            effort = _recorded_effort(user_id, match["id"])
+            entry["recorded_effort"] = effort
+            if effort is not None:
+                facts.append(_recorded_effort_line(effort))
+        matches_detail.append(entry)
+        label = match["title"] or match["id"]
+        entries.append(f"'{label}' ({'; '.join(facts)})")
+    detail: dict[str, Any] = {
+        "source": "records_discovery",
+        "query": query,
+        "kind": kind,
+        "matches": matches_detail,
+        "matches_total": outcome.matches_total,
+        "suggestions": outcome.suggestions,
+    }
+    if entries:
+        summary = (
+            f"records.discover: {outcome.matches_total} {kind}(s) "
+            f"match '{query}'"
+        )
+        if outcome.matches_total > len(entries):
+            summary += f" — showing the first {len(entries)}"
+        summary += f": {'; '.join(entries)}."
+    else:
+        summary = (
+            f"records.discover: no {kind} records matching "
+            f"'{query}' are on record — nothing was retrieved."
+        )
+    if outcome.suggestions:
+        summary += (
+            " Suggestions — not matched: "
+            f"{_named(outcome.suggestions, cap=3)} — near titles "
+            "only; ask the visitor whether one of these is "
+            "meant; a suggestion is not a match."
+        )
+    return "ok", summary, detail, None
+
+
 #: The code-declared registry (no table, no store): name ->
 #: handler. Handlers take (user_id, seat_id, project_id, args,
 #: conversation_id) and return (status, summary_text, detail,
@@ -1522,6 +1667,7 @@ _HANDLERS: dict[str, Callable[..., tuple[str, str, dict, dict | None]]] = {
     "temporal.hypothetical": _temporal_hypothetical,
     "temporal.diagnose": _temporal_diagnose,
     "temporal.correct": _temporal_correct,
+    "records.discover": _records_discover,
 }
 
 #: The capability names, for the seam's known-capability check.
@@ -1584,7 +1730,11 @@ def execute_capability(
         return _result(
             "refused", _accumulation_gate_refusal(capability), {}, None
         )
-    raw_project_id = args.get("project_id")
+    raw_project_id = (
+        args.get("project_id")
+        if capability in _PROJECT_ADDRESSED_CAPABILITIES
+        else None
+    )
     project_id = (
         raw_project_id.strip()
         if isinstance(raw_project_id, str) and raw_project_id.strip()

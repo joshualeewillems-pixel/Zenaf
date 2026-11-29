@@ -652,6 +652,9 @@ def test_seat_carriage_carries_diagnosis_and_arrangement(
         store.close()
     assert block is not None
     assert "Temporal diagnosis (v1, pending)" in block
-    assert "Arrangement (kernel, earliest found" in block
+    assert (
+        "Arrangement (kernel, advancing arrangement, earliest "
+        "found under the recorded settings" in block
+    )
     assert "Sustainable verdict:" in block
     assert f"kernel {K.KERNEL_VERSION}" in block

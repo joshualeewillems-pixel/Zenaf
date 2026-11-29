@@ -507,6 +507,195 @@ def _recorded_effort_line(effort: dict[str, Any]) -> str:
     )
 
 
+def _capacity_from_basis(basis: dict[str, Any] | None) -> float | None:
+    """The capacity a stored computation actually ran against,
+    read from its own frozen basis — the entity version vector's
+    capacity entry carries the profile's weekly hours (remediation
+    S7 PR2). Not a fresh read of the profile: the figure is the
+    computation's input, so it cannot disagree with the figures
+    it produced."""
+    vector = (basis or {}).get("entity_version_vector") or {}
+    for key, entry in vector.items():
+        if not str(key).startswith("capacity:"):
+            continue
+        if not isinstance(entry, dict):
+            continue
+        hours = entry.get("weekly_capacity_hours")
+        if isinstance(hours, (int, float)) and not isinstance(hours, bool):
+            return float(hours)
+    return None
+
+
+def _project_titles(user_id: str, project_ids: list[str]) -> dict[str, str]:
+    """Resolve project ids to titles from the record; an id that
+    resolves nowhere is simply absent (callers fall back to the
+    id). Never raises — titles are presentation."""
+    titles: dict[str, str] = {}
+    wanted = {str(pid) for pid in project_ids}
+    if not wanted:
+        return titles
+    try:
+        from local_ai.vision_execution import storage as S
+
+        for project in S.list_projects(user_id):
+            pid = str(project["id"])
+            if pid in wanted:
+                titles[pid] = str(project.get("title") or "")
+    except Exception:
+        pass
+    return titles
+
+
+def _displacement_entries(
+    user_id: str, displacement: Any
+) -> tuple[list[dict[str, Any]], int]:
+    """The displaced projects of one arrangement, named
+    (remediation S7 PR2): the kernel's per-project displacement
+    (hours shifted, finish slip) with titles resolved from the
+    record. The count and the names come from the same mapping,
+    so they cannot disagree."""
+    if not isinstance(displacement, dict):
+        return [], 0
+    moved = displacement.get("per_project") or displacement.get("projects") or {}
+    if not isinstance(moved, dict) or not moved:
+        return [], 0
+    titles = _project_titles(user_id, [str(pid) for pid in moved])
+    entries: list[dict[str, Any]] = []
+    for pid, info in moved.items():
+        info = info if isinstance(info, dict) else {}
+        entries.append(
+            {
+                "id": str(pid),
+                "title": titles.get(str(pid), ""),
+                "hours_shifted": info.get("hours_shifted"),
+                "finish_slip_weeks": info.get("finish_slip_weeks"),
+            }
+        )
+    entries.sort(key=lambda e: (e["title"] or e["id"], e["id"]))
+    return entries, len(entries)
+
+
+def _displacement_clause(entries: list[dict[str, Any]], total: int) -> str:
+    """Name the displaced projects (bounded like other named
+    lists, with the remainder counted) instead of a bare count."""
+    named = entries[:3]
+    clauses: list[str] = []
+    for entry in named:
+        label = f"'{entry['title']}'" if entry["title"] else entry["id"]
+        extras: list[str] = []
+        if entry["hours_shifted"] is not None:
+            extras.append(f"{_num(entry['hours_shifted'])}h shifted")
+        if entry["finish_slip_weeks"]:
+            extras.append(
+                f"finish slips {_num(entry['finish_slip_weeks'])} week(s)"
+            )
+        if extras:
+            label += " (" + ", ".join(extras) + ")"
+        clauses.append(label)
+    text = f"displacement: {total} other project(s) move — " + ", ".join(clauses)
+    if total > len(clauses):
+        text += f", and {total - len(clauses)} more"
+    return text
+
+
+def _sustainable_clause(
+    status: str,
+    feasibility_class: str | None,
+    sustainable_elapsed: float | None,
+    earliest_elapsed: float | None,
+    *,
+    recorded: bool = False,
+) -> str:
+    """The sustainable arrangement's verdict, labeled as its own
+    pass's (remediation S7 PR2): when the sustainable pass's own
+    finish differs from the advancing pass's, it is stated too —
+    a finish and a verdict from different passes are never one
+    unattributed claim."""
+    label = "sustainable arrangement (recorded)" if recorded else "sustainable arrangement"
+    clause = f"{label}: verdict {status}"
+    if feasibility_class:
+        clause += f" ({feasibility_class})"
+    if sustainable_elapsed is not None and sustainable_elapsed != earliest_elapsed:
+        clause += f"; its own finish is {_num(sustainable_elapsed)} weeks"
+    return clause
+
+
+def _not_applied_clause(
+    user_id: str, not_applied: dict[str, Any]
+) -> str | None:
+    """Name the delta material that was NOT applied (remediation
+    S7 PR2): unknown keys, unknown task ids, rates for projects
+    outside the assembled world. Bounded like other named lists
+    (MAX_IDENTITIES), with any remainder counted — a seat must
+    never be able to believe an input ran when it did not."""
+    items: list[str] = []
+    for key in not_applied.get("unknown_keys") or []:
+        items.append(f"unknown key '{key}'")
+    for section, ids in (not_applied.get("unknown_task_ids") or {}).items():
+        for task_id in ids:
+            items.append(f"{section} delta, unknown task '{task_id}'")
+    rate_ids = [str(pid) for pid in (not_applied.get("rates_not_applied") or [])]
+    if rate_ids:
+        titles = _project_titles(user_id, rate_ids)
+        for pid in rate_ids:
+            label = titles.get(pid) or pid
+            items.append(
+                f"weekly rate, project '{label}' not in the assembled world"
+            )
+    if not items:
+        return None
+    named = items[:MAX_IDENTITIES]
+    text = "not applied: " + "; ".join(named)
+    if len(items) > len(named):
+        text += f"; and {len(items) - len(named)} more not-applied item(s)"
+    return text
+
+
+def _weekly_rate_clauses(user_id: str, detail: dict[str, Any]) -> list[str]:
+    """Weekly draw rates in the summary (remediation S7 PR2),
+    from the rate extension's detail fields: the rate REQUESTED
+    stated as a maximum draw — a cap, never an allocation —
+    against the effort actually ACCOMMODATED, per capped project
+    (bounded, remainder counted). The sustainable pass's own
+    accommodated figure is stated when it differs from the
+    advancing pass's for the target."""
+    rates = detail.get("weekly_rates") or {}
+    if not rates:
+        return []
+    titles = _project_titles(user_id, [str(pid) for pid in rates])
+    clauses: list[str] = []
+    pids = sorted(rates, key=lambda p: (titles.get(str(p)) or str(p), str(p)))
+    for pid in pids[:3]:
+        block = rates[pid] or {}
+        label = titles.get(str(pid)) or str(pid)
+        clauses.append(
+            f"weekly rate cap {_num(block.get('requested_hours_per_week'))}"
+            f"h/wk on '{label}' applied as a maximum draw (a cap, "
+            "never an allocation): "
+            f"{_num(block.get('accommodated_hours_total'))}h "
+            f"accommodated over {_num(block.get('weeks_used'))} "
+            "week(s), largest weekly draw "
+            f"{_num(block.get('max_weekly_draw_observed'))}h"
+        )
+    if len(pids) > 3:
+        clauses.append(
+            f"weekly rate caps also applied to {len(pids) - 3} "
+            "more project(s)"
+        )
+    sustainable = detail.get("weekly_rate_sustainable") or {}
+    earliest = detail.get("weekly_rate") or {}
+    if sustainable and earliest:
+        if sustainable.get("accommodated_hours_total") != earliest.get(
+            "accommodated_hours_total"
+        ):
+            clauses.append(
+                "the sustainable arrangement accommodated "
+                f"{_num(sustainable.get('accommodated_hours_total'))}h "
+                "under the same cap"
+            )
+    return clauses
+
+
 def _temporal_standing(
     user_id: str,
     seat_id: str,
@@ -542,6 +731,12 @@ def _temporal_standing(
         unresolved = _task_identities(
             user_id, unresolved_ids, diagnosis=proposal.get("diagnosis")
         )
+        sustainable_finish = (arrangement.get("sustainable") or {}).get(
+            "target_finish"
+        ) or {}
+        disp_entries, disp_total = _displacement_entries(
+            user_id, arrangement.get("displacement")
+        )
         detail: dict[str, Any] = {
             "source": "diagnosis_proposal",
             "proposal_state": proposal.get("state"),
@@ -550,25 +745,50 @@ def _temporal_standing(
             "feasibility_class": target.get("feasibility_class"),
             "elapsed_weeks": earliest.get("elapsed_weeks"),
             "finish_boundary": earliest.get("finish_boundary"),
+            "sustainable_elapsed_weeks": sustainable_finish.get("elapsed_weeks"),
+            "capacity_hours_per_week": _capacity_from_basis(basis),
             "unresolved_task_ids": len(unresolved_ids),
             "unresolved_tasks": unresolved,
+            "displaced_projects": disp_total,
+            "displaced": disp_entries,
         }
         parts = [
             "Recorded standing for this undertaking: diagnosis "
             f"v{_num(detail['proposal_version'])} ({detail['proposal_state']})"
         ]
-        if detail["elapsed_weeks"] is not None:
+        if detail["capacity_hours_per_week"] is not None:
             parts.append(
-                "arrangement earliest found finish in "
-                f"{_num(detail['elapsed_weeks'])} weeks"
+                "computed against "
+                f"{_num(detail['capacity_hours_per_week'])} h/week "
+                "of recorded capacity"
             )
+        if detail["elapsed_weeks"] is not None:
+            advancing = (
+                "advancing arrangement (recorded): earliest found "
+                f"finish in {_num(detail['elapsed_weeks'])} weeks "
+                "under the recorded settings"
+            )
+            if disp_total:
+                advancing += (
+                    " — the target takes capacity first; "
+                    "displacement below is this arrangement's"
+                )
+            parts.append(advancing)
         else:
-            parts.append("no bounded arrangement finish is recorded")
+            parts.append(
+                "advancing arrangement (recorded): no bounded "
+                "arrangement finish is recorded"
+            )
         if detail["sustainable_status"]:
-            verdict = f"sustainable verdict: {detail['sustainable_status']}"
-            if detail["feasibility_class"]:
-                verdict += f" ({detail['feasibility_class']})"
-            parts.append(verdict)
+            parts.append(
+                _sustainable_clause(
+                    detail["sustainable_status"],
+                    detail["feasibility_class"],
+                    detail["sustainable_elapsed_weeks"],
+                    detail["elapsed_weeks"],
+                    recorded=True,
+                )
+            )
         if detail["unresolved_task_ids"]:
             part = (
                 f"{detail['unresolved_task_ids']} tasks unresolved "
@@ -581,6 +801,8 @@ def _temporal_standing(
         if effort is not None:
             detail["recorded_effort"] = effort
             parts.append(_recorded_effort_line(effort))
+        if disp_total:
+            parts.append(_displacement_clause(disp_entries, disp_total))
         basis_out = {
             "fold_seq": basis.get("fold_seq", fold_seq),
             "kernel_version": basis.get("kernel_version"),
@@ -694,7 +916,8 @@ def _portfolio_standing(
             "h/week recorded, "
             f"{_num(entry['reserved_hours_current_week'])} h "
             "established this week, "
-            f"{_num(entry['free_hours_current_week'])} h free"
+            f"{_num(entry['free_hours_current_week'])} h free "
+            "before competing unreserved demand"
         )
         if entry["deficit_hours_current_week"]:
             part += (
@@ -795,7 +1018,24 @@ def _temporal_hypothetical(
     applied = result.get("deltas_applied") or {}
     applied_names = sorted(k for k, v in applied.items() if v)
     displacement = result.get("displacement") or {}
-    moved = displacement.get("projects") or displacement.get("per_project") or {}
+    disp_entries, disp_total = _displacement_entries(user_id, displacement)
+    # Not-applied report (remediation S7 PR2): delta material
+    # that named nothing — unknown keys, unknown task ids, and
+    # weekly rates for projects outside the assembled world —
+    # normalized into one detail block the summary names.
+    not_applied_raw = result.get("deltas_not_applied") or {}
+    not_applied: dict[str, Any] = {
+        "unknown_keys": list(not_applied_raw.get("unknown_keys") or []),
+        "unknown_task_ids": {
+            str(section): [str(i) for i in ids]
+            for section, ids in (
+                not_applied_raw.get("unknown_task_ids") or {}
+            ).items()
+        },
+        "rates_not_applied": [
+            str(pid) for pid in (result.get("rates_not_applied") or [])
+        ],
+    }
     # Identity resolution (remediation S7): the recorded path's
     # diagnosis names proposed work the record does not hold; the
     # transient path's tasks are all recorded, so the record
@@ -819,10 +1059,16 @@ def _temporal_hypothetical(
     provisional = _task_identities(
         user_id, applied.get("effort") or [], diagnosis=diagnosis
     )
+    arrangement = result.get("arrangement") or {}
+    sustainable_finish = (arrangement.get("sustainable") or {}).get(
+        "target_finish"
+    ) or {}
     detail = {
         "source": "transient_assembly" if transient else "temporal_recompute",
         "elapsed_weeks": earliest.get("elapsed_weeks"),
         "finish_boundary": earliest.get("finish_boundary"),
+        "sustainable_elapsed_weeks": sustainable_finish.get("elapsed_weeks"),
+        "capacity_hours_per_week": result.get("capacity_hours_per_week"),
         "unresolved_task_ids": len(unresolved_ids),
         "unresolved_tasks": unresolved,
         "provisional_estimates": provisional,
@@ -830,8 +1076,14 @@ def _temporal_hypothetical(
         or target.get("sustainable_status"),
         "feasibility_class": target.get("feasibility_class"),
         "deltas_applied": applied_names,
-        "displaced_projects": len(moved) if isinstance(moved, dict) else 0,
+        "displaced_projects": disp_total,
+        "displaced": disp_entries,
     }
+    if any(not_applied.values()):
+        detail["deltas_not_applied"] = not_applied
+    effort = _recorded_effort(user_id, project_id)
+    if effort is not None:
+        detail["recorded_effort"] = effort
     # Weekly draw rates (remediation S7 rate extension): the
     # rates as APPLIED (a rate naming a project outside the
     # assembled world is reported separately, never echoed as
@@ -853,20 +1105,41 @@ def _temporal_hypothetical(
         ]
     if arrangement.get("weekly_rates"):
         detail["weekly_rates"] = arrangement["weekly_rates"]
+    # The input ledger (remediation S7 PR2): every computation
+    # summary states what it ran against, what was applied and
+    # what was not — in both directions, never by omission — and
+    # labels each figure with the pass that produced it.
     if transient:
         parts = [
             "Hypothetical recomputation over a transient assembly "
-            "of the current record — no diagnosis is recorded for "
-            "this undertaking, so the computation is provisional "
-            "and nothing was recorded"
+            "of the current record — no diagnosis is recorded; "
+            "nothing was recorded"
         ]
     else:
         parts = ["Hypothetical recomputation (nothing persisted, nothing reserved)"]
-    if detail["elapsed_weeks"] is not None:
+    if detail["capacity_hours_per_week"] is not None:
         parts.append(
-            "earliest found finish in "
-            f"{_num(detail['elapsed_weeks'])} weeks under the stated settings"
+            f"capacity used: {_num(detail['capacity_hours_per_week'])} h/week"
         )
+    if effort is not None:
+        parts.append(_recorded_effort_line(effort))
+    if applied_names:
+        settings = "under the settings stated this turn: " + ", ".join(
+            applied_names
+        )
+    else:
+        settings = "under the record's settings"
+    if detail["elapsed_weeks"] is not None:
+        advancing = (
+            "advancing arrangement: earliest found finish in "
+            f"{_num(detail['elapsed_weeks'])} weeks {settings}"
+        )
+        if disp_total:
+            advancing += (
+                " — the target takes capacity first; displacement "
+                "below is this arrangement's"
+            )
+        parts.append(advancing)
         if unresolved:
             parts.append(
                 f"{detail['unresolved_task_ids']} task(s) remain "
@@ -874,30 +1147,41 @@ def _temporal_hypothetical(
             )
     else:
         part = (
-            "finish unknown — "
+            "advancing arrangement: finish unknown "
+            f"{settings} — "
             f"{detail['unresolved_task_ids']} tasks unresolved "
             "(unknown effort or gated)"
         )
         if unresolved:
             part += f": {_named(unresolved)}"
         parts.append(part)
+    if detail["sustainable_status"]:
+        parts.append(
+            _sustainable_clause(
+                detail["sustainable_status"],
+                detail["feasibility_class"],
+                detail["sustainable_elapsed_weeks"],
+                detail["elapsed_weeks"],
+            )
+        )
     if provisional:
         parts.append(
             "provisional estimates (supplied this turn, not "
             f"recorded) applied to {_named(provisional)} — every "
             "other figure is the record's"
         )
-    if detail["sustainable_status"]:
-        verdict = f"sustainable verdict: {detail['sustainable_status']}"
-        if detail["feasibility_class"]:
-            verdict += f" ({detail['feasibility_class']})"
-        parts.append(verdict)
+    else:
+        parts.append("no provisional estimates supplied")
     if applied_names:
         parts.append("deltas applied: " + ", ".join(applied_names))
-    if detail["displaced_projects"]:
-        parts.append(
-            f"displacement: {detail['displaced_projects']} other project(s) move"
-        )
+    else:
+        parts.append("no deltas applied — every figure is the record's")
+    not_applied_clause = _not_applied_clause(user_id, not_applied)
+    if not_applied_clause:
+        parts.append(not_applied_clause)
+    parts.extend(_weekly_rate_clauses(user_id, detail))
+    if disp_total:
+        parts.append(_displacement_clause(disp_entries, disp_total))
     basis_out = {
         "fold_seq": result.get("fold_seq"),
         "kernel_version": result.get("kernel_version"),
@@ -996,22 +1280,36 @@ def _temporal_diagnose(
         arrangement = computed.get("arrangement") or {}
         target = arrangement.get("target") or {}
         earliest = target.get("earliest_found") or {}
+        basis = computed.get("basis") or {}
+        capacity = _capacity_from_basis(basis)
+        if capacity is not None:
+            parts.append(
+                f"computed against {_num(capacity)} h/week of "
+                "recorded capacity"
+            )
         if earliest.get("elapsed_weeks") is not None:
             parts.append(
-                "arrangement earliest found finish in "
-                f"{_num(earliest['elapsed_weeks'])} weeks"
+                "advancing arrangement: earliest found finish in "
+                f"{_num(earliest['elapsed_weeks'])} weeks under "
+                "the record's settings"
             )
         else:
             parts.append(
-                "arrangement computed; its finish is unknown "
-                "(unresolved tasks)"
+                "advancing arrangement computed; its finish is "
+                "unknown (unresolved tasks)"
             )
         if target.get("sustainable_status"):
-            verdict = f"sustainable verdict: {target['sustainable_status']}"
-            if target.get("feasibility_class"):
-                verdict += f" ({target['feasibility_class']})"
-            parts.append(verdict)
-        basis = computed.get("basis") or {}
+            sustainable_finish = (arrangement.get("sustainable") or {}).get(
+                "target_finish"
+            ) or {}
+            parts.append(
+                _sustainable_clause(
+                    target["sustainable_status"],
+                    target.get("feasibility_class"),
+                    sustainable_finish.get("elapsed_weeks"),
+                    earliest.get("elapsed_weeks"),
+                )
+            )
         basis_out = {
             "fold_seq": basis.get("fold_seq"),
             "kernel_version": basis.get("kernel_version"),

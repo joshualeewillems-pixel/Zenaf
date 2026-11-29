@@ -720,7 +720,7 @@ def _temporal_lines(user_id: str, row: dict[str, Any]) -> list[str]:
     target = arrangement.get("target") or {}
     earliest = target.get("earliest_found") or {}
     if earliest:
-        parts = ["- Arrangement (kernel, earliest found under the stated settings):"]
+        parts = ["- Arrangement (kernel, advancing arrangement, earliest found under the recorded settings):"]
         elapsed = earliest.get("elapsed_weeks")
         if elapsed is not None:
             parts.append(f"finish in {_num(elapsed)} weeks")

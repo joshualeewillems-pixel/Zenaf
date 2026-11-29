@@ -148,10 +148,11 @@ def add_project_derived(project: dict[str, Any]) -> dict[str, Any]:
 #   Sum of project.estimated_weekly_hours for all projects where this person is
 #   owner_id OR in supporting_owner_ids. Only projects with status in
 #   (Ready, Active) are counted. If estimated_weekly_hours is null, treat as 0.
-#   Rationale: reflects committed time from active/ready projects.
+#   Rationale: reflects estimated demand from active/ready projects.
 #
 # capacityDelta:
-#   activeWeeklyHours - weekly_capacity_hours. Positive = over-committed.
+#   activeWeeklyHours - weekly_capacity_hours. Positive = estimated
+#   demand exceeds recorded capacity.
 #
 # overcapacity:
 #   True when capacityDelta > 0 (person is allocated more hours than their

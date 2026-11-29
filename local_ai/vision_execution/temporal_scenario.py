@@ -858,10 +858,21 @@ def recompute_arrangement(
     labeled), ``target_advances`` (the kernel's named earliest-pass
     assumption, default True).
 
+    Delta material that names nothing in the assembled world is
+    reported, never silently dropped (remediation S7 PR2): an
+    unknown top-level delta key, and a task id inside ``effort`` /
+    ``dependencies`` / ``priority`` that matches no world task,
+    land in the result's ``deltas_not_applied`` (``unknown_keys`` /
+    ``unknown_task_ids``), alongside the weekly-rate channel's
+    ``rates_not_applied``. The computation still succeeds on the
+    valid remainder.
+
     The result is stamped with the fold_seq consumed, a scenario
     assumption-set id derived from the diagnosis's assumptions
     plus a fingerprint of the deltas/toggles, the kernel version,
-    and the honesty labels. Nothing is persisted.
+    the capacity the computation actually ran against
+    (``capacity_hours_per_week``, after any capacity delta), and
+    the honesty labels. Nothing is persisted.
     """
     S._require_owner_id(user_id)
     deltas = copy.deepcopy(deltas) if deltas else {}
@@ -955,9 +966,17 @@ def recompute_arrangement(
         aliases[node["id"]] = kernel_id
         aliases[kernel_id] = kernel_id
     pools = [kwargs["tasks"], list(kwargs.get("scenario_tasks") or [])]
+    world_task_ids = {entry["id"] for pool in pools for entry in pool}
+    unknown_task_ids: dict[str, list[str]] = {}
     for section in ("effort", "dependencies", "priority"):
         for raw_id, value in (deltas.get(section) or {}).items():
             task_id = aliases.get(str(raw_id), str(raw_id))
+            if task_id not in world_task_ids:
+                # Names nothing in the assembled world (remediation
+                # S7 PR2): reported in deltas_not_applied rather
+                # than silently matching nothing.
+                unknown_task_ids.setdefault(section, []).append(str(raw_id))
+                continue
             for pool in pools:
                 for entry in pool:
                     if entry["id"] == task_id:
@@ -1064,10 +1083,35 @@ def recompute_arrangement(
         target_advances=target_advances,
         **kwargs,
     )
+    # Not-applied report (remediation S7 PR2): every piece of
+    # delta material that named nothing — unknown top-level keys
+    # outright, and per-section task ids that matched no world
+    # task (collected above). Present only when non-empty; the
+    # weekly-rate channel keeps its own rates_not_applied list.
+    known_delta_keys = {
+        "effort",
+        "dependencies",
+        "priority",
+        "capacity_hours_per_week",
+        "capacity_overrides",
+        "add_windows",
+        "remove_windows",
+        "add_allocations",
+        "remove_allocations",
+        "project_weekly_rates",
+    }
+    deltas_not_applied: dict[str, Any] = {}
+    unknown_keys = sorted(k for k in deltas if k not in known_delta_keys)
+    if unknown_keys:
+        deltas_not_applied["unknown_keys"] = unknown_keys
+    if unknown_task_ids:
+        deltas_not_applied["unknown_task_ids"] = unknown_task_ids
+
     out: dict[str, Any] = {
         "kind": "temporal_recompute",
         "base": base_ref,
         "fold_seq": world["fold_seq"],
+        "capacity_hours_per_week": kwargs["capacity_hours_per_week"],
         "assumption_set_id": kwargs["assumption_set_id"],
         "kernel_version": K.KERNEL_VERSION,
         "algorithm": K.ALGORITHM,
@@ -1084,4 +1128,6 @@ def recompute_arrangement(
     }
     if deltas.get("project_weekly_rates") is not None:
         out["rates_not_applied"] = rates_not_applied
+    if deltas_not_applied:
+        out["deltas_not_applied"] = deltas_not_applied
     return out

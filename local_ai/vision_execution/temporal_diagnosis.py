@@ -1763,6 +1763,30 @@ def approve_diagnosis_proposal(
                     }
                 )
 
+    # Arrangement identity (remediation S7 PR2): the approval
+    # record itself names the specific arrangement approved —
+    # each pass's finish labeled by pass, copied from the
+    # proposal's stored arrangement — so approval and later
+    # establishment refer to the same arrangement, assumptions,
+    # and consequences, not only to the basis tuple.
+    arrangement = proposal["arrangement"] or {}
+    arr_target = arrangement.get("target") or {}
+    arr_earliest = arr_target.get("earliest_found") or {}
+    arr_sustainable = arrangement.get("sustainable") or {}
+    arr_sus_finish = arr_sustainable.get("target_finish") or {}
+    arrangement_identity = {
+        "advancing_finish": {
+            "elapsed_weeks": arr_earliest.get("elapsed_weeks"),
+            "finish_boundary": arr_earliest.get("finish_boundary"),
+        },
+        "sustainable_finish": {
+            "elapsed_weeks": arr_sus_finish.get("elapsed_weeks"),
+            "finish_boundary": arr_sus_finish.get("finish_boundary"),
+        },
+        "sustainable_status": arr_target.get("sustainable_status")
+        or arr_sustainable.get("status"),
+    }
+
     decision = S.create_decision(
         M.DecisionCreate(
             user_id=user_id,
@@ -1784,6 +1808,7 @@ def approve_diagnosis_proposal(
                 "approved_subset": approved,
                 "external_gates": gates,
                 "basis": proposal["basis"],
+                "arrangement_identity": arrangement_identity,
             },
         )
     )
@@ -2854,6 +2879,12 @@ def establish_diagnosis_proposal(
                             ).isoformat(),
                             "hours": hours,
                             "project_id": diagnosis["project_id"],
+                            # Arrangement identity (remediation
+                            # S7 PR2): the pass whose placement
+                            # these hours came from, structured —
+                            # the same pass_used the establishment
+                            # report names.
+                            "pass": pass_used,
                         }
                         stamps = {
                             tid: round(h, 4)

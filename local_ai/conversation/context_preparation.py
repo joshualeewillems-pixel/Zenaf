@@ -561,6 +561,21 @@ def _capacity_lines(user_id: str, row: dict[str, Any]) -> list[str]:
     for pid in [row.get("owner_id"), *(row.get("supporting_owner_ids") or [])]:
         if pid and str(pid) not in person_ids:
             person_ids.append(str(pid))
+    if not person_ids:
+        # Capacity parity (remediation S7 PR1): a project with no
+        # recorded owner still computes against a capacity person —
+        # the temporal assembler's own resolution (temporal_
+        # diagnosis: the project's owner, else the account's single
+        # person — see single_person_id and its use in diagnosis
+        # assembly). Resolve through that same mechanism so the
+        # rendered line names the figure the computation uses,
+        # instead of the seat seeing no capacity at all for an
+        # owner-less project.
+        from local_ai.vision_execution import temporal_diagnosis as TD
+
+        resolved = TD.single_person_id(user_id)
+        if resolved:
+            person_ids.append(str(resolved))
     if person_ids:
         profiles = {
             str(p.get("person_id")): p

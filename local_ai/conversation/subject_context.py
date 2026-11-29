@@ -170,14 +170,34 @@ def _field(lines: list[str], label: str, value: Any) -> None:
 def _children_lines(
     lines: list[str], label: str, children: list[dict[str, Any]], noun: str
 ) -> None:
-    """Children as names + statuses, capped, with an omitted count."""
+    """Children as names + statuses, capped, with an omitted count.
+
+    Task records additionally carry their recorded estimate and
+    their id (remediation S7 PR1 — intelligence parity): the
+    estimate is the same ``estimated_hours`` field the temporal
+    diagnosis assembler reads from the same store, rendered so
+    the seat sees the effort the computation will use — and sees
+    its absence, rather than inferring it from a missing
+    diagnosis. The id is machine-facing apparatus (it keys the
+    hypothetical's effort deltas); it rides only in this
+    seat-facing context, never in a visitor-facing payload."""
     if not children:
         return
     lines.append(f"{label}:")
     for child in children[:CHILDREN_CAP]:
         title = _clean(child.get("title")) or "(untitled)"
         status = _clean(child.get("status"))
-        lines.append(f"- {title}" + (f" — {status}" if status else ""))
+        line = f"- {title}" + (f" — {status}" if status else "")
+        if "estimated_hours" in child:
+            estimate = child.get("estimated_hours")
+            if isinstance(estimate, (int, float)):
+                line += f"; {estimate:g}h estimated"
+            else:
+                line += "; no estimate recorded"
+            task_id = _clean(child.get("id"))
+            if task_id:
+                line += f" (id: {task_id})"
+        lines.append(line)
     omitted = len(children) - CHILDREN_CAP
     if omitted > 0:
         lines.append(f"+{omitted} more {noun} not shown")

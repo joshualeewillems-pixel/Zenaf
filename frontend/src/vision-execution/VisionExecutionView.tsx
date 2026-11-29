@@ -16,6 +16,7 @@ import {
   type ExecutionStep,
 } from './types'
 import { adaptTemporalStanding, type TemporalStandingView } from './temporalStandingAdapter'
+import { keystoneWaiverForTask, waiverOfferedForStatus } from './keystoneWaiver'
 import type { VeRadarBucketId } from './veRadarAwareness'
 import { canonicalCoreProfileId, coreProfileInfluencePickLabel } from './canonicalCoreProfile'
 import { TaskSoilDevAppend } from './dev/TaskSoilDevAppend'
@@ -4417,8 +4418,9 @@ function ProjectDetailPanel({
   )
 }
 
-function TaskDetailPanel({
+export function TaskDetailPanel({
   taskId,
+  initiatives,
   projects,
   tasks,
   persons,
@@ -4431,6 +4433,7 @@ function TaskDetailPanel({
   serverWriteNonce = 0,
 }: {
   taskId: string
+  initiatives: Initiative[]
   projects: Project[]
   tasks: Task[]
   persons: Person[]
@@ -4567,6 +4570,26 @@ function TaskDetailPanel({
     }
   }
 
+  // Visitor-initiated keystone waiver ("I already know"): the same
+  // completion flip as Done, carrying the explicit waiver marker the
+  // backend's trusted boundary consumes (TaskUpdate.waiver). One
+  // deliberate tap is the act — like Done, it is not confirmed; the
+  // recorded state afterwards is the ordinary completed state.
+  const handleWaive = async () => {
+    if (!task) return
+    setSaveError(null)
+    setSaving(true)
+    try {
+      await apiPatch<Task>(`/tasks/${taskId}`, { status: 'Done', waiver: true })
+      setForm((p) => ({ ...p, status: 'Done' }))
+      onSaved()
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : 'Update failed')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   if (loading) return <div className="flex-1 rounded-xl border border-slate-600 bg-slate-800/50 p-6 min-w-0"><p className="text-slate-500 text-sm">Loading…</p></div>
   if (!task) return <div className="flex-1 rounded-xl border border-slate-600 bg-slate-800/50 p-6 min-w-0"><p className="text-slate-500 text-sm">Task not found.</p><button type="button" onClick={onClose} className="mt-2 text-slate-400 hover:text-slate-200 text-sm">Close</button></div>
   const taskOptions = tasks.filter((t) => t.id !== taskId)
@@ -4601,6 +4624,8 @@ function TaskDetailPanel({
 
   const statusLower = taskStatus.toLowerCase()
   const canToggleDone = statusLower !== 'dropped'
+  const keystoneWaiver = keystoneWaiverForTask(task, initiatives, projects, tasks)
+  const showWaiver = keystoneWaiver !== null && waiverOfferedForStatus(taskStatus)
 
   return (
     <div className="flex-1 min-h-0 rounded-xl border border-slate-600 bg-slate-800/50 p-4 min-w-0 overflow-hidden flex flex-col">
@@ -4720,6 +4745,16 @@ function TaskDetailPanel({
         >
           {statusLower === 'done' ? 'Reopen' : 'Done'}
         </button>
+        {showWaiver && keystoneWaiver && (
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void handleWaive()}
+            className="px-3 py-1.5 rounded-lg border border-slate-500 text-slate-200 hover:bg-slate-800 disabled:opacity-50 text-sm font-medium"
+          >
+            {keystoneWaiver.label}
+          </button>
+        )}
         <button type="button" onClick={handleSave} disabled={saving} className="px-3 py-1.5 rounded-lg bg-slate-600 hover:bg-slate-500 disabled:opacity-50 text-slate-100 text-sm font-medium">Save</button>
         <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg border border-slate-600 text-slate-300 hover:bg-slate-800 text-sm">Cancel</button>
         <div className="relative ml-auto sm:ml-0" data-task-footer-overflow-root>
@@ -9582,6 +9617,7 @@ export function VisionExecutionView({
           {detailTaskId && (
             <TaskDetailPanel
               taskId={detailTaskId}
+              initiatives={initiatives}
               projects={projects}
               tasks={tasks}
               persons={persons}

@@ -13,15 +13,21 @@ OWN proven pattern: a bookkeeping trailer in the seat's reply, in
 the noting trailer's discipline (``noting.py``). Exactly one
 mechanism; no provider tools channel is built here.
 
-The grammar: a reply may end with ONE invocation line ::
+The grammar: a reply may end with invocation lines ::
 
     [[invoke: temporal.hypothetical {"project_id": "<id>", "deltas": {...}}]]
 
 parsed at the ConversationService seam immediately after the noting
-trailer is stripped, stripped from the reply before delivery in all
-cases, and executed at most once per turn. The result returns to
-the seat through a follow-up generation (the service's work); this
-module owns the grammar, the registry, and the execution.
+trailer is stripped, and stripped from the reply before delivery in
+all cases. Execution is GROUPED (remediation S7 PR3, the founder's
+grouping terms, 2026-11-29): at most THREE invocations execute from
+one reply, at most ONE of them proposal-writing; grouped reads run
+first, against the record as of the turn's start, and the single
+write runs last — grouped independent operations, never successive
+dependent inquiry. All results return to the seat together through
+ONE combined follow-up generation (the service's work); this
+module owns the grammar, the registry, the group planner, and the
+execution.
 
 The registry is code-declared. S3's two capabilities are
 READ-ONLY — they read the deterministic temporal machinery and
@@ -121,7 +127,28 @@ INVOKE_MARKER = "[[invoke:"
 
 #: Bounds — part of the grammar, like the noting caps.
 MAX_SUMMARY_CHARS = 700
-MAX_INVOCATIONS_PER_TURN = 1
+
+#: Group bounds (remediation S7 PR3 — the founder's grouping
+#: terms, 2026-11-29): at most three invocations execute from one
+#: reply; at most one of them may write proposals; exactly one
+#: combined follow-up generation carries the group's results.
+#: No loop: invocations in the follow-up are refused, as before.
+MAX_INVOCATIONS_PER_REPLY = 3
+MAX_WRITES_PER_GROUP = 1
+
+#: The bound-refusal reasons, named in the refused member's
+#: record and in the follow-up's refused-members note, so a bound
+#: refusal is never a silent drop.
+GROUP_COUNT_REASON = "group bound: at most three invocations per reply"
+GROUP_WRITE_REASON = (
+    "group bound: at most one proposal-writing invocation per group"
+)
+
+#: The basis marker carried by a grouped read that ran alongside
+#: a write: the read was computed against the record as it stood
+#: before this turn's write — the group's write is never reflected
+#: in a sibling read.
+TURN_START_BASIS_NOTE = "record as of this turn's start"
 
 _NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
 _SPAN_RE = re.compile(r"\[\[invoke:\s*([A-Za-z][A-Za-z0-9_.-]*)\s*(.*?)\s*\]\]")
@@ -138,8 +165,8 @@ _SPAN_RE = re.compile(r"\[\[invoke:\s*([A-Za-z][A-Za-z0-9_.-]*)\s*(.*?)\s*\]\]")
 #: the exact syntax, and the honesty discipline.
 CAPABILITY_ADVERTISEMENT = (
     "- Temporal capability access: when a computed figure would "
-    "genuinely inform your answer, you may invoke ONE computation "
-    "by ending your reply with a line of the form "
+    "genuinely inform your answer, you may invoke computations "
+    "by ending your reply with lines of the form "
     '[[invoke: temporal.standing {"project_id": "<id>"}]] '
     "(what is recorded for the undertaking: a stored arrangement "
     "replayed if a diagnosis is recorded, otherwise its recorded "
@@ -153,6 +180,13 @@ CAPABILITY_ADVERTISEMENT = (
     "The result returns to you, stamped with its fold and kernel, "
     "before your answer is delivered. Never present a figure as "
     "computed unless a result came back this turn. "
+    # The grouping rule (remediation S7 PR3): bounded grouped
+    # invocation, machine-facing apparatus — reads against the
+    # turn-start record, the one write last, one combined result.
+    "Invocations may be grouped: up to three per reply, at most "
+    "one proposal-writing; grouped reads use the record as of "
+    "the turn's start (the write runs last), and all results "
+    "return together in one combined result. "
     # The inquiry discipline (remediation S7): an unknown is an
     # inquiry target, and computing needs no recorded diagnosis.
     "temporal.hypothetical also computes when no diagnosis is "
@@ -192,7 +226,7 @@ CAPABILITY_ADVERTISEMENT = (
 #: exactly as it did to the read ones.
 DIAGNOSIS_WRITE_ADVERTISEMENT = (
     "- Diagnosis authorship: when this undertaking needs a "
-    "diagnosis, you may invoke ONE authorship act by ending your "
+    "diagnosis, you may invoke an authorship act by ending your "
     "reply with "
     '[[invoke: temporal.diagnose {"project_id": "<id>", '
     '"undertaking_kind": "<kind>"}]] '
@@ -210,7 +244,10 @@ DIAGNOSIS_WRITE_ADVERTISEMENT = (
     "kept as evidence. A scaffold is a starting checklist, not a "
     "conclusion: never present a scaffold as your own authored "
     "diagnosis, and never claim authorship of a version you did "
-    "not author. A diagnosis proposal establishes nothing — "
+    "not author. A reply carries at most one writing "
+    "invocation; grouped reads use the turn-start record, "
+    "before the write runs. A diagnosis proposal establishes "
+    "nothing — "
     "establishment is the visitor's act."
 )
 
@@ -1556,6 +1593,131 @@ def execute_capability(
 
 
 # ---------------------------------------------------------------------------
+# the group planner — bounded grouped invocation (remediation S7 PR3)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class GroupMember:
+    """One parsed invocation's place in its reply's group.
+
+    ``action`` is "execute" or "refuse"; a refusal carries its
+    plain ``refusal_reason`` (the existing per-invocation reasons,
+    or a group-bound reason naming the bound). ``group_index`` is
+    the member's 1-based position among the reply's TRAILER
+    invocations (None for a non-trailer span, which is never a
+    group member); ``group_size`` is the trailer count.
+    ``execution_order`` is the member's 1-based position in the
+    execution sequence — reads first, the write last — or None
+    when refused. ``turn_start_basis`` marks an executed read in
+    a mixed group: it was computed against the record as of the
+    turn's start, before the group's write ran."""
+
+    invocation: Invocation
+    action: str = "refuse"
+    refusal_reason: str | None = None
+    group_index: int | None = None
+    group_size: int = 0
+    execution_order: int | None = None
+    turn_start_basis: bool = False
+
+    def record_group(self) -> dict[str, Any] | None:
+        """The record's group field, present only on grouped
+        turns (more than one trailer invocation): the member's
+        position and size, and its execution order (None when it
+        did not execute). Single-invocation turns keep the
+        pre-grouping record shape exactly."""
+        if self.group_size <= 1 or self.group_index is None:
+            return None
+        return {
+            "index": self.group_index,
+            "size": self.group_size,
+            "execution_order": self.execution_order,
+        }
+
+
+def plan_invocation_group(invocations: list[Invocation]) -> list[GroupMember]:
+    """Plan one reply's invocations under the group bounds.
+
+    Pure planning — nothing executes here. The group is the
+    reply's trailer invocations, in reply order: the first
+    ``MAX_INVOCATIONS_PER_REPLY`` form the group; any beyond are
+    refused with the count bound. Within the group, a malformed
+    or unknown member is refused individually (the existing
+    reasons) and does not poison the rest; the first well-formed
+    proposal-writing member is the group's write and any further
+    write is refused with the one-write bound. Execution order is
+    unambiguous by construction: every read executes first, in
+    reply order, against the turn-start record; the single write
+    executes last. Non-trailer spans are refused for position, as
+    before, and are not group members. Members are returned in
+    reply order; the service executes in ``execution_order``.
+    """
+    group_size = sum(1 for inv in invocations if inv.in_trailer)
+    members: list[GroupMember] = []
+    trailer_seen = 0
+    write_taken = False
+    executable: list[GroupMember] = []
+    for inv in invocations:
+        member = GroupMember(invocation=inv, group_size=group_size)
+        if not inv.in_trailer:
+            member.refusal_reason = (
+                "refused: invocation not in trailer position — "
+                "stripped, not executed"
+            )
+        else:
+            trailer_seen += 1
+            member.group_index = trailer_seen
+            if trailer_seen > MAX_INVOCATIONS_PER_REPLY:
+                member.refusal_reason = f"refused: {GROUP_COUNT_REASON}"
+            elif inv.args_error is not None:
+                member.refusal_reason = (
+                    f"refused: malformed invocation ({inv.args_error})"
+                )
+            elif inv.capability not in CAPABILITIES:
+                member.refusal_reason = (
+                    f"refused: unknown capability '{inv.capability}'"
+                )
+            elif inv.capability in WRITE_CAPABILITIES and write_taken:
+                member.refusal_reason = f"refused: {GROUP_WRITE_REASON}"
+            else:
+                member.action = "execute"
+                if inv.capability in WRITE_CAPABILITIES:
+                    write_taken = True
+                executable.append(member)
+        members.append(member)
+    ordered = [
+        m for m in executable if m.invocation.capability not in WRITE_CAPABILITIES
+    ] + [
+        m for m in executable if m.invocation.capability in WRITE_CAPABILITIES
+    ]
+    for position, member in enumerate(ordered, start=1):
+        member.execution_order = position
+    if any(
+        m.invocation.capability in WRITE_CAPABILITIES for m in ordered
+    ):
+        for member in ordered:
+            if member.invocation.capability not in WRITE_CAPABILITIES:
+                member.turn_start_basis = True
+    return members
+
+
+def annotate_turn_start_basis(result: dict[str, Any]) -> dict[str, Any]:
+    """A copy of an executed read's result whose summary carries
+    the turn-start basis (remediation S7 PR3): in a mixed group
+    the read was computed against the record as of the turn's
+    start, and the summary — which rides both the follow-up block
+    and the invocation record — says so, so the seat cannot
+    present the read as reflecting the group's own write."""
+    annotated = dict(result)
+    annotated["summary_text"] = (
+        f"{result.get('summary_text', '')} "
+        f"Basis: {TURN_START_BASIS_NOTE}."
+    )
+    return annotated
+
+
+# ---------------------------------------------------------------------------
 # the record — conversational retention + telemetry, no new archive
 # ---------------------------------------------------------------------------
 
@@ -1581,12 +1743,19 @@ def invocation_record(
     basis: dict[str, Any] | None,
     duration_ms: int,
     result_summary: str,
+    group: dict[str, Any] | None = None,
+    basis_note: str | None = None,
 ) -> dict[str, Any]:
     """One invocation record, riding the assistant message's
     context_json (the generation manifest's carriage): an id, the
     capability, the args HASH, the invoking seat, the status, the
-    basis stamps, the duration, and a bounded result summary."""
-    return {
+    basis stamps, the duration, and a bounded result summary. On
+    grouped turns (remediation S7 PR3) a member's record also
+    carries its ``group`` position/size/execution-order, and a
+    mixed-group read carries the turn-start ``basis_note``; both
+    fields are absent on single-invocation turns, whose record
+    shape is unchanged."""
+    record: dict[str, Any] = {
         "id": uuid.uuid4().hex,
         "capability": capability,
         "args_hash": args_hash(args, raw_args),
@@ -1596,13 +1765,22 @@ def invocation_record(
         "duration_ms": int(duration_ms),
         "result_summary": _bound(result_summary),
     }
+    if group is not None:
+        record["group"] = group
+    if basis_note is not None:
+        record["basis_note"] = basis_note
+    return record
 
 
 def refusal_record(
-    invocation: Invocation, seat_id: str, reason: str
+    invocation: Invocation,
+    seat_id: str,
+    reason: str,
+    *,
+    group: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A record for an invocation that never executed: malformed,
-    unknown, out of trailer position, or over the per-turn limit."""
+    unknown, out of trailer position, or over a group bound."""
     return invocation_record(
         capability=invocation.capability,
         args=invocation.args,
@@ -1612,11 +1790,17 @@ def refusal_record(
         basis=None,
         duration_ms=0,
         result_summary=reason,
+        group=group,
     )
 
 
 def result_record(
-    result: dict[str, Any], invocation: Invocation, seat_id: str
+    result: dict[str, Any],
+    invocation: Invocation,
+    seat_id: str,
+    *,
+    group: dict[str, Any] | None = None,
+    basis_note: str | None = None,
 ) -> dict[str, Any]:
     """A record for an executed invocation, from its result."""
     return invocation_record(
@@ -1628,25 +1812,22 @@ def result_record(
         basis=result.get("basis"),
         duration_ms=result.get("duration_ms", 0),
         result_summary=result.get("summary_text", ""),
+        group=group,
+        basis_note=basis_note,
     )
 
 
-def result_block(result: dict[str, Any]) -> str:
-    """The extra_instructions block carrying an executed result
-    into the seat's follow-up generation: the result, its stamps,
-    and the honesty discipline for speaking from it."""
+def _result_body_lines(result: dict[str, Any]) -> list[str]:
+    """One executed result's lines for a follow-up block: its
+    status, its summary, a handler's fuller seat brief when one
+    rides the detail (remediation S5: the diagnose scaffold's
+    structure + the authorship invitation), and its basis stamps."""
     lines = [
-        "Computed capability result — you invoked "
-        f"{result['capability']} this turn, and the deterministic "
-        "machinery answered before your reply is delivered:",
         f"Status: {result['status']}",
         result["summary_text"],
     ]
     seat_text = (result.get("detail") or {}).get("seat_text")
     if seat_text:
-        # A handler's fuller brief for the seat (remediation S5:
-        # the diagnose scaffold's structure + the authorship
-        # invitation), riding the same follow-up channel.
         lines.append(str(seat_text))
     basis = result.get("basis") or {}
     if basis.get("fold_seq") is not None or basis.get("kernel_version"):
@@ -1654,12 +1835,75 @@ def result_block(result: dict[str, Any]) -> str:
             f"Basis: fold {basis.get('fold_seq')}, "
             f"kernel {basis.get('kernel_version')}."
         )
+    return lines
+
+
+def result_block(result: dict[str, Any]) -> str:
+    """The extra_instructions block carrying a single executed
+    result into the seat's follow-up generation: the result, its
+    stamps, and the honesty discipline for speaking from it.
+    Single-invocation turns keep this shape exactly (remediation
+    S7 PR3); grouped turns use :func:`group_result_block`."""
+    lines = [
+        "Computed capability result — you invoked "
+        f"{result['capability']} this turn, and the deterministic "
+        "machinery answered before your reply is delivered:",
+        *_result_body_lines(result),
+    ]
     lines.append(
         "Answer using this result: its figures are computed, and "
         "only its figures may be presented as computed. If the "
         "status is not ok, say plainly that the computation did "
         "not run and answer without computed figures. Do not "
-        "append another invocation — one computation per turn."
+        "append another invocation — invocations are not executed "
+        "from a follow-up reply."
+    )
+    return "\n".join(lines)
+
+
+def group_result_block(
+    results: list[dict[str, Any]],
+    refused: list[tuple[str, str]],
+) -> str:
+    """The extra_instructions block carrying a GROUP's results
+    into the seat's one follow-up generation (remediation S7
+    PR3): every executed result as its own labeled block, in
+    execution order (reads first, the write last), then a
+    refused-members note naming each member of the reply that did
+    not execute and why — so the seat acknowledges them rather
+    than claiming them — and the honesty discipline."""
+    lines = [
+        "Computed capability results — you invoked a group of "
+        "capabilities this turn, and the deterministic machinery "
+        "answered before your reply is delivered. Grouped reads "
+        "were computed against the record as of the turn's start; "
+        "the group's write, when one ran, ran last:"
+    ]
+    for position, result in enumerate(results, start=1):
+        lines.append("")
+        lines.append(
+            f"[Result {position} of {len(results)} — "
+            f"{result['capability']}]"
+        )
+        lines.extend(_result_body_lines(result))
+    if refused:
+        lines.append("")
+        named = "; ".join(
+            f"{capability} — {reason}" for capability, reason in refused[:5]
+        )
+        if len(refused) > 5:
+            named += f"; and {len(refused) - 5} more refused member(s)"
+        lines.append(
+            f"Also in your reply, NOT executed: {named}. Do not "
+            "claim these ran."
+        )
+    lines.append(
+        "Answer using these results: their figures are computed, "
+        "and only their figures may be presented as computed. If "
+        "a status is not ok, say plainly that the computation did "
+        "not run and answer without computed figures. Do not "
+        "append another invocation — invocations are not executed "
+        "from a follow-up reply."
     )
     return "\n".join(lines)
 
@@ -1967,16 +2211,24 @@ __all__ = [
     "DIAGNOSIS_PATCH_MARKER",
     "DIAGNOSIS_WRITE_ADVERTISEMENT",
     "INVOKE_MARKER",
-    "MAX_INVOCATIONS_PER_TURN",
+    "GROUP_COUNT_REASON",
+    "GROUP_WRITE_REASON",
+    "MAX_INVOCATIONS_PER_REPLY",
+    "MAX_WRITES_PER_GROUP",
+    "TURN_START_BASIS_NOTE",
     "WRITE_CAPABILITIES",
     "CapabilityParseResult",
     "DiagnosisPatchParseResult",
+    "GroupMember",
     "Invocation",
+    "annotate_turn_start_basis",
     "diagnosis_accumulation_enabled",
     "execute_capability",
+    "group_result_block",
     "invocation_record",
     "parse_capability_invocations",
     "parse_diagnosis_patch",
+    "plan_invocation_group",
     "process_diagnosis_patch",
     "refusal_record",
     "result_block",

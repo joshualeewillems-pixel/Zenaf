@@ -214,7 +214,7 @@ def test_subjectless_interface_context_renders_the_advertisement(
     )
     assert block is not None
     assert "[[invoke: temporal.standing {}]]" in block
-    assert '[[invoke: temporal.standing {"project_id": "<id>"}]]' in block
+    assert '[[invoke: temporal.standing {"project_id": "<id or name>"}]]' in block
     # A non-interface sheet with no selection still prepares
     # nothing, and a selection that does not resolve keeps its
     # silence.

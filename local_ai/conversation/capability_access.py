@@ -15,7 +15,7 @@ mechanism; no provider tools channel is built here.
 
 The grammar: a reply may end with invocation lines ::
 
-    [[invoke: temporal.hypothetical {"project_id": "<id>", "deltas": {...}}]]
+    [[invoke: temporal.hypothetical {"project_id": "<id or name>", "deltas": {...}}]]
 
 parsed at the ConversationService seam immediately after the noting
 trailer is stripped, and stripped from the reply before delivery in
@@ -118,6 +118,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from local_ai.conversation import discovery as _discovery
+
 logger = logging.getLogger(__name__)
 
 #: The invoke marker — the noting marker's sibling. A span runs
@@ -165,55 +167,61 @@ _SPAN_RE = re.compile(r"\[\[invoke:\s*([A-Za-z][A-Za-z0-9_.-]*)\s*(.*?)\s*\]\]")
 #: the exact syntax, and the honesty discipline.
 CAPABILITY_ADVERTISEMENT = (
     "- Temporal capability access: when a computed figure would "
-    "genuinely inform your answer, you may invoke computations "
-    "by ending your reply with lines of the form "
-    '[[invoke: temporal.standing {"project_id": "<id>"}]] '
+    "inform your answer, invoke by ending your reply with lines "
+    "of the form "
+    '[[invoke: temporal.standing {"project_id": "<id or name>"}]] '
     "(what is recorded for the undertaking: a stored arrangement "
     "replayed if a diagnosis is recorded, otherwise its recorded "
     "spans — it computes nothing, and cannot answer feasibility "
     "for an undertaking with no recorded diagnosis) or "
-    '[[invoke: temporal.hypothetical {"project_id": "<id>", '
+    '[[invoke: temporal.hypothetical {"project_id": "<id or name>", '
     '"deltas": {"capacity_hours_per_week": 20}}]] '
     "(the only capability that derives a finish or feasibility: "
-    "a recomputation made now under the inputs you state — it "
+    "a recomputation under the inputs you state — it "
     "reserves and changes nothing). "
-    "The result returns to you, stamped with its fold and kernel, "
+    # Direct addressing (Shared Faculty of Discovery, PR-D1):
+    # the reference may be the undertaking's name as the visitor
+    # calls it; resolution is deterministic, beneath the seam.
+    "project_id takes the undertaking's id or its name as the "
+    "visitor calls it — resolved deterministically beneath the "
+    "invocation; an ambiguous name returns its candidates: ask "
+    "which is meant, never guess. "
+    "The result returns, stamped with its fold and kernel, "
     "before your answer is delivered. Never present a figure as "
     "computed unless a result came back this turn. "
     # The grouping rule (remediation S7 PR3): bounded grouped
     # invocation, machine-facing apparatus — reads against the
     # turn-start record, the one write last, one combined result.
     "Invocations may be grouped: up to three per reply, at most "
-    "one proposal-writing; grouped reads use the record as of "
-    "the turn's start (the write runs last), and all results "
-    "return together in one combined result. "
+    "one proposal-writing; grouped reads use the turn-start "
+    "record (the write runs last); all results return in one "
+    "combined result. "
     # The inquiry discipline (remediation S7): an unknown is an
     # inquiry target, and computing needs no recorded diagnosis.
     "temporal.hypothetical also computes when no diagnosis is "
     "recorded for the undertaking: it assembles one transiently "
-    "from the current record — computing records nothing, and "
-    "durable diagnosis remains separately gated. Treat an "
+    "from the record — computing records nothing. Treat an "
     "unknown finish or unresolved tasks as inquiry targets, not "
     "dead ends: the computation names the unresolved tasks — "
     "develop provisional estimates for them from the "
-    "undertaking's own evidence (a task's scope and description, "
-    "comparable estimated tasks in the portfolio), state each "
-    "estimate's basis and its provisional standing, and recompute "
-    "on a later invocation by passing the estimates as effort "
+    "undertaking's own evidence (its scope and description, "
+    "comparable estimated tasks), state each estimate's basis "
+    "and provisional standing, and recompute "
+    "later by passing the estimates as effort "
     'deltas ("deltas": {"effort": {"<task id>": <hours>}}). '
     "Report what remains genuinely unknown. Never present a "
     "provisional figure as established, and do not ask the "
-    "visitor to supply estimates you can reasonably develop "
+    "visitor to supply estimates you can develop "
     "yourself. "
     # The portfolio form (remediation F1): the same capability
     # with no project_id reads the WHOLE portfolio's recorded
     # standing — the fold's spans per undertaking plus the
     # capacity headline. Recorded standing, not an arrangement.
     "When no single undertaking is the subject — a question "
-    "about everything they are carrying — invoke "
+    "about everything — invoke "
     "[[invoke: temporal.standing {}]] (no project_id) for the "
-    "whole portfolio's recorded standing: every undertaking's "
-    "spans by standing and the capacity headline. Portfolio "
+    "whole portfolio's recorded standing: spans by standing "
+    "and the capacity headline. Portfolio "
     "standing is the fold's recorded standing, not a computed "
     "arrangement — present it as recorded standing, never as a "
     "schedule, a finish, or a verdict."
@@ -226,19 +234,19 @@ CAPABILITY_ADVERTISEMENT = (
 #: exactly as it did to the read ones.
 DIAGNOSIS_WRITE_ADVERTISEMENT = (
     "- Diagnosis authorship: when this undertaking needs a "
-    "diagnosis, you may invoke an authorship act by ending your "
-    "reply with "
-    '[[invoke: temporal.diagnose {"project_id": "<id>", '
+    "diagnosis, invoke an authorship act by ending your reply "
+    "with "
+    '[[invoke: temporal.diagnose {"project_id": "<id or name>", '
     '"undertaking_kind": "<kind>"}]] '
     "(for an undertaking not yet on record, add \"title\" and "
     "\"goal_text\"). A scaffold diagnosis and its computed "
-    "arrangement return to you; you may then AUTHOR the diagnosis "
+    "arrangement return to you; you may then AUTHOR it "
     "by ending your follow-up reply with ONE trailer line of the "
     "form [[diagnosis-patch: {...}]] — a valid patch is applied "
     "as a new version authored by you, and your reply text is "
     "stored verbatim as that version's narrative. When the "
     "visitor corrects a diagnosis, invoke "
-    '[[invoke: temporal.correct {"project_id": "<id>", '
+    '[[invoke: temporal.correct {"project_id": "<id or name>", '
     '"patch": {...}, "visitor_words": "<their exact words>"}]] '
     "so the correction lands as a new version with their words "
     "kept as evidence. A scaffold is a starting checklist, not a "
@@ -1531,9 +1539,15 @@ def execute_capability(
     """Execute one capability, failure-isolated.
 
     Returns ``{capability, status, summary_text, detail, basis,
-    duration_ms}`` with status ``ok`` | ``refused`` | ``failed``.
-    Unknown capabilities and malformed args are refusals; handler
-    exceptions are failures with a plain reason. Never raises.
+    duration_ms}`` with status ``ok`` | ``refused`` | ``failed`` |
+    ``ambiguous`` (a project reference naming more than one of
+    the caller's undertakings — nothing dispatched; see the
+    direct-addressing block below). A project reference resolved
+    beneath the seam adds ``reference`` / ``resolved_project_id``
+    / ``resolution`` fields to the result, carried into the
+    invocation record. Unknown capabilities and malformed args
+    are refusals; handler exceptions are failures with a plain
+    reason. Never raises.
     The read capabilities never write; the write capabilities
     (diagnosis authorship) write proposal material only, and only
     with the accumulation gate open — the gate is checked HERE,
@@ -1576,6 +1590,117 @@ def execute_capability(
         if isinstance(raw_project_id, str) and raw_project_id.strip()
         else None
     )
+    # Direct addressing (Shared Faculty of Discovery, PR-D1):
+    # the project_id value may be the undertaking's id OR its
+    # name as the visitor calls it. The shared deterministic
+    # resolver (local_ai/conversation/discovery.py) runs beneath
+    # this seam — the one dispatch every capability passes
+    # through — against the caller's own records only:
+    #
+    # * an existing id dispatches exactly as before (no
+    #   resolution fields anywhere);
+    # * a uniquely resolved name dispatches against the resolved
+    #   record, and the result carries the reference as given,
+    #   the resolved id, and the resolution path, so the record
+    #   shows what was asked for and what it bound to;
+    # * an ambiguous name does NOT dispatch: the result names the
+    #   candidates and the seat clarifies with the visitor which
+    #   is meant — ambiguity resolved through conversation, not
+    #   machinery (status "ambiguous", a distinct non-ok status
+    #   the follow-up machinery already tolerates: the result
+    #   block prints it and the honesty discipline covers any
+    #   non-ok status);
+    # * an absent name does not dispatch either — EXCEPT
+    #   temporal.diagnose, which owns the prospective-undertaking
+    #   path (a title + goal_text for records that do not exist
+    #   yet, and its own existence refusal) and receives the args
+    #   unchanged, with the not-found outcome noted on its
+    #   result. The other capabilities return a not-found refusal
+    #   naming the reference and, when present, near titles as
+    #   suggestions the seat may put to the visitor — a
+    #   suggestion is never bound.
+    #
+    # An empty/absent project_id attempts no resolution: the
+    # portfolio form and the handlers' own required-id refusals
+    # stand exactly as before.
+    resolution_fields: dict[str, Any] = {}
+    if project_id is not None:
+        resolution = _discovery.resolve_reference(user_id, project_id)
+        if resolution.status == "resolved" and resolution.via != "id":
+            resolution_fields = {
+                "reference": project_id,
+                "resolved_project_id": resolution.record_id,
+                "resolution": resolution.via,
+            }
+            project_id = resolution.record_id
+        elif resolution.status == "ambiguous":
+            named = _named(resolution.candidates, cap=5)
+            remainder = len(resolution.candidates) - 5
+            summary = (
+                f"{capability}: the name '{project_id}' could "
+                f"refer to more than one undertaking on record: "
+                f"{named}"
+                + (f", and {remainder} more" if remainder > 0 else "")
+                + ". Nothing was computed. Ask the visitor which "
+                "of these they mean, then invoke again with that "
+                "name or its id."
+            )
+            result = _result(
+                "ambiguous",
+                summary,
+                {
+                    "resolution": "ambiguous",
+                    "reference": project_id,
+                    "candidates": resolution.candidates,
+                },
+                None,
+            )
+            result.update(
+                {
+                    "reference": project_id,
+                    "resolution": "ambiguous",
+                    "candidates": resolution.candidates,
+                }
+            )
+            return result
+        elif resolution.status == "not_found":
+            if capability == "temporal.diagnose":
+                resolution_fields = {
+                    "reference": project_id,
+                    "resolution": "not_found",
+                }
+            else:
+                summary = (
+                    f"{capability}: no undertaking matching "
+                    f"'{project_id}' is on record — nothing was "
+                    "computed."
+                )
+                if resolution.suggestions:
+                    summary += (
+                        " Near titles on record: "
+                        f"{_named(resolution.suggestions, cap=3)} "
+                        "— ask the visitor whether one of these "
+                        "is meant; a suggestion is not the "
+                        "undertaking."
+                    )
+                result = _result(
+                    "refused",
+                    summary,
+                    {
+                        "resolution": "not_found",
+                        "reference": project_id,
+                        "suggestions": resolution.suggestions,
+                    },
+                    None,
+                )
+                result.update(
+                    {
+                        "reference": project_id,
+                        "resolution": "not_found",
+                        "suggestions": resolution.suggestions,
+                    }
+                )
+                return result
     try:
         status, summary, detail, basis = handler(
             user_id, seat_id, project_id, args, conversation_id
@@ -1589,7 +1714,9 @@ def execute_capability(
             {},
             None,
         )
-    return _result(status, summary, detail, basis)
+    result = _result(status, summary, detail, basis)
+    result.update(resolution_fields)
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -1745,6 +1872,11 @@ def invocation_record(
     result_summary: str,
     group: dict[str, Any] | None = None,
     basis_note: str | None = None,
+    reference: str | None = None,
+    resolved_project_id: str | None = None,
+    resolution: str | None = None,
+    candidates: list[dict[str, str]] | None = None,
+    suggestions: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """One invocation record, riding the assistant message's
     context_json (the generation manifest's carriage): an id, the
@@ -1754,7 +1886,14 @@ def invocation_record(
     carries its ``group`` position/size/execution-order, and a
     mixed-group read carries the turn-start ``basis_note``; both
     fields are absent on single-invocation turns, whose record
-    shape is unchanged."""
+    shape is unchanged. When the invocation's project reference
+    was resolved beneath the seam (Shared Faculty of Discovery,
+    PR-D1) the record also carries the ``reference`` as given and
+    its outcome — ``resolved_project_id`` + ``resolution`` (the
+    via) for a binding, or the ``candidates`` / ``suggestions``
+    an ambiguous / not-found outcome returned unbound; all absent
+    when the reference was already a record id or no reference
+    was given."""
     record: dict[str, Any] = {
         "id": uuid.uuid4().hex,
         "capability": capability,
@@ -1769,6 +1908,16 @@ def invocation_record(
         record["group"] = group
     if basis_note is not None:
         record["basis_note"] = basis_note
+    if reference is not None:
+        record["reference"] = reference
+    if resolved_project_id is not None:
+        record["resolved_project_id"] = resolved_project_id
+    if resolution is not None:
+        record["resolution"] = resolution
+    if candidates is not None:
+        record["candidates"] = candidates
+    if suggestions is not None:
+        record["suggestions"] = suggestions
     return record
 
 
@@ -1802,7 +1951,10 @@ def result_record(
     group: dict[str, Any] | None = None,
     basis_note: str | None = None,
 ) -> dict[str, Any]:
-    """A record for an executed invocation, from its result."""
+    """A record for an executed invocation, from its result —
+    including the seam's direct-addressing outcome (reference,
+    resolved id, resolution path, or the unbound candidates /
+    suggestions) when the result carries one."""
     return invocation_record(
         capability=result["capability"],
         args=invocation.args,
@@ -1814,6 +1966,11 @@ def result_record(
         result_summary=result.get("summary_text", ""),
         group=group,
         basis_note=basis_note,
+        reference=result.get("reference"),
+        resolved_project_id=result.get("resolved_project_id"),
+        resolution=result.get("resolution"),
+        candidates=result.get("candidates"),
+        suggestions=result.get("suggestions"),
     )
 
 

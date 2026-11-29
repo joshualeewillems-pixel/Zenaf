@@ -22,6 +22,9 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from local_ai.agent_intake.llm_keys import generate as _default_generate
+from local_ai.agent_intake.llm_keys import (
+    generate_with_usage as _default_generate_with_usage,
+)
 from local_ai.conversation.canonical_tier import CANONICAL_TIER_L1
 from local_ai.conversation.rhyme_cards import rhyme_cards_block
 from local_ai.conversation.weave import sanitize_weave
@@ -59,6 +62,13 @@ _MSG_MAX = 2000
 _HISTORY_MAX = 20
 
 GenerateFn = Callable[..., str]
+
+# A generate callable that also returns the provider's reported
+# token usage (normalized by llm_keys: prompt_tokens /
+# completion_tokens / total_tokens, only the fields the provider
+# reported) — (text, usage-dict-or-None). None usage means the
+# provider reported none; figures are never synthesized.
+GenerateWithUsageFn = Callable[..., tuple[str, dict | None]]
 
 # Weaver canonical cutover — CODE-LEVEL, not a persistent feature flag.
 # True (the merged state): ordinary Weaver turns (canonical=True) render
@@ -433,6 +443,14 @@ class VoiceReply:
     # own record (context_json). None only when manifest building
     # itself failed (logged) — a turn never fails over bookkeeping.
     generation_manifest: dict[str, Any] | None = None
+    # Provider-reported token usage for THIS generation (S7 PR4,
+    # K7): the normalized usage dict llm_keys returned, or None
+    # when the provider reported no usage (or the generation ran
+    # through a text-only generate_fn, which reports none). The
+    # same value is stamped on the generation manifest; the field
+    # rides the reply so the conversation service can stamp every
+    # generation of a multi-generation turn, not only the last.
+    usage: dict[str, Any] | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -463,8 +481,11 @@ class VoiceReply:
 # ---------------------------------------------------------------------------
 
 #: Manifest schema version, bumped when the manifest's own shape
-#: changes (distinct from the assembly stamp below).
-GENERATION_MANIFEST_VERSION = 1
+#: changes (distinct from the assembly stamp below). v2 (S7 PR4):
+#: the manifest gains the "usage" stamp — the generation's
+#: provider-reported token usage, or None when the provider
+#: reported none (see build_generation_manifest).
+GENERATION_MANIFEST_VERSION = 2
 
 #: The context_json key the manifest rides under on the assistant
 #: message's record.
@@ -529,6 +550,7 @@ def build_generation_manifest(
     flags: dict[str, bool],
     thread_summary: str | None,
     refs: dict[str, Any] | None = None,
+    usage: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Assemble one turn's generation manifest (fingerprint only).
 
@@ -541,7 +563,10 @@ def build_generation_manifest(
     only its hash is stored (the summary itself lives, and is
     overwritten, in thread state — the hash proves which one this
     turn saw). No prompt text, summary text, or user content is
-    stored in the manifest, under any key.
+    stored in the manifest, under any key. ``usage`` is the
+    generation's provider-reported token usage (normalized field
+    names, only the fields the provider reported) or None when
+    the provider reported none — counts, never content.
     """
     manifest: dict[str, Any] = {
         "version": GENERATION_MANIFEST_VERSION,
@@ -558,6 +583,14 @@ def build_generation_manifest(
         "has_training": bool(has_training),
         "profile_version": profile_version,
         "flags": dict(flags),
+        # Provider-reported token usage for this generation (S7
+        # PR4, K7): the normalized figures the provider returned,
+        # or None when it reported none — the key is ALWAYS
+        # present, so "not reported" is distinguishable from a
+        # pre-v2 manifest that never recorded usage at all. The
+        # manifest's "provider" field names who was asked. Figures
+        # are the provider's own, never estimated.
+        "usage": dict(usage) if isinstance(usage, dict) else None,
         "thread_summary_sha256": (
             _sha256_hex(thread_summary) if thread_summary else None
         ),
@@ -1443,6 +1476,7 @@ def generate_voice_reply(
     context_hint: str | None = None,
     thread_summary: str | None = None,
     generate_fn: GenerateFn | None = None,
+    generate_with_usage_fn: GenerateWithUsageFn | None = None,
     extra_instructions: str | None = None,
     canonical: bool = True,
     capability_context: str | None = None,
@@ -1492,6 +1526,19 @@ def generate_voice_reply(
         canonical_tier=canonical_tier,
     )
     gen = generate_fn or _default_generate
+    # Usage preservation (S7 PR4, K7): when no text-only generate_fn
+    # was injected, the generation runs through the with-usage twin
+    # of the same dispatch, so the provider's reported token usage
+    # is captured instead of dropped. An explicitly supplied
+    # generate_with_usage_fn wins over both. A caller-injected
+    # text-only generate_fn keeps its exact contract — it reports
+    # no usage, and the manifest records that absence. The prompt,
+    # provider selection, and returned text are identical on every
+    # branch: this is preservation only.
+    gen_with_usage = generate_with_usage_fn
+    if gen_with_usage is None and generate_fn is None:
+        gen_with_usage = _default_generate_with_usage
+    usage: dict[str, Any] | None = None
     prompt_text = "\n".join(prompt)
     # Provider-timing instrumentation (durations + labels only; no
     # prompt, response, or user content is ever logged): the monotonic
@@ -1501,13 +1548,24 @@ def generate_voice_reply(
     # exception propagates unchanged.
     _start = time.perf_counter()
     try:
-        raw = gen(
-            prompt_text,
-            provider_id="meta",
-            user_id=user_id,
-            operation="voice-chat",
-            timeout=90,
-        )
+        if gen_with_usage is not None:
+            raw, reported_usage = gen_with_usage(
+                prompt_text,
+                provider_id="meta",
+                user_id=user_id,
+                operation="voice-chat",
+                timeout=90,
+            )
+            if isinstance(reported_usage, dict):
+                usage = reported_usage
+        else:
+            raw = gen(
+                prompt_text,
+                provider_id="meta",
+                user_id=user_id,
+                operation="voice-chat",
+                timeout=90,
+            )
     finally:
         logger.info(
             "provider_timing path=%s archetype=%s duration_s=%.3f",
@@ -1539,6 +1597,7 @@ def generate_voice_reply(
                 "question": bool(question),
             },
             thread_summary=thread_summary,
+            usage=usage,
         )
     except Exception:
         logger.exception(
@@ -1553,4 +1612,5 @@ def generate_voice_reply(
         mode_used=meta["mode_used"],
         has_training=meta["has_training"],
         generation_manifest=generation_manifest,
+        usage=usage,
     )

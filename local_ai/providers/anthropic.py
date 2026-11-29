@@ -43,9 +43,8 @@ def test_connection(api_key: str, model: str | None = None) -> tuple[bool, str]:
         return False, str(e)
 
 
-def generate(api_key: str, prompt: str, *, model: str | None = None, timeout: int = 120) -> str:
-    key = (api_key or "").strip()
-    m = _effective_model(model)
+def _post_message(key: str, prompt: str, model: str | None, timeout: int) -> dict:
+    """POST one Messages API call; return the parsed response body."""
     r = requests.post(
         f"{BASE}/messages",
         headers={
@@ -54,14 +53,40 @@ def generate(api_key: str, prompt: str, *, model: str | None = None, timeout: in
             "Content-Type": "application/json",
         },
         json={
-            "model": m,
+            "model": _effective_model(model),
             "max_tokens": 4096,
             "messages": [{"role": "user", "content": prompt}],
         },
         timeout=timeout,
     )
     r.raise_for_status()
-    data = r.json()
+    return r.json()
+
+
+def _reply_text(data: dict) -> str:
     blocks = data.get("content") or []
     parts = [b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text"]
     return "\n".join(parts).strip()
+
+
+def generate(api_key: str, prompt: str, *, model: str | None = None, timeout: int = 120) -> str:
+    key = (api_key or "").strip()
+    data = _post_message(key, prompt, model, timeout)
+    return _reply_text(data)
+
+
+def generate_with_usage(
+    api_key: str, prompt: str, *, model: str | None = None, timeout: int = 120
+) -> tuple[str, dict | None]:
+    """Parallel to generate(): identical POST, plus the usage block.
+
+    Returns (text, usage-dict-or-None) — the Build Room pattern
+    (providers/openai.py). Anthropic's usage block carries
+    input_tokens / output_tokens (no total); it is preserved
+    exactly as reported — never synthesized or estimated here.
+    None when the response carries no usage block.
+    """
+    key = (api_key or "").strip()
+    data = _post_message(key, prompt, model, timeout)
+    usage = data.get("usage")
+    return _reply_text(data), usage if isinstance(usage, dict) else None

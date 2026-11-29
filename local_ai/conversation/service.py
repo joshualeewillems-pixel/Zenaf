@@ -513,6 +513,7 @@ class ConversationService:
         self,
         store: ConversationStore,
         generate_fn: GenerateFn | None = None,
+        generate_with_usage_fn: Any | None = None,
         event_sink: EventSink | None = None,
         steward_context_provider: Callable[..., Any] | None = None,
         pencil_context_provider: Callable[..., Any] | None = None,
@@ -524,6 +525,13 @@ class ConversationService:
     ) -> None:
         self.store = store
         self._generate_fn = generate_fn
+        # Usage preservation (S7 PR4, K7): an optional with-usage
+        # generate callable, threaded to generate_voice_reply
+        # alongside generate_fn. With neither injected (the
+        # production wiring), the reply builder's default dispatch
+        # is the with-usage twin of llm_keys.generate, so provider
+        # usage is stamped on the turn's generation manifest.
+        self._generate_with_usage_fn = generate_with_usage_fn
         self._event_sink = event_sink
         # V1 noting capture feed (governing §6): an optional writer
         # (local_ai/narrative/noting.py) handed the validated notes
@@ -1210,6 +1218,7 @@ class ConversationService:
                 conversation_id=conversation_id,
                 thread_summary=thread_summary,
                 generate_fn=self._generate_fn,
+                generate_with_usage_fn=self._generate_with_usage_fn,
                 timing_label="talk",
                 extra_instructions=extra_instructions,
                 # Continuation background knowledge (demonstration
@@ -1219,7 +1228,29 @@ class ConversationService:
                 capability_context=capability_context,
             )
 
+        # Usage preservation (S7 PR4, K7): one stamp per generation
+        # this turn runs — the initial generation here, and the
+        # capability seam's follow-up generation at its replacement
+        # site below. Each stamp carries that generation's own
+        # manifest fingerprint and its provider-reported usage (or
+        # None when the provider reported none), so a two-generation
+        # turn never collapses into a single mixed figure. The
+        # stamps ride the persisted manifest at the attach site
+        # below, only when the turn ran more than one generation —
+        # a single-generation turn's stamp IS the manifest's own
+        # "usage" field.
+        generation_usages: list[dict[str, Any]] = []
+
+        def _usage_stamp(role: str, vr: VoiceReply) -> dict[str, Any]:
+            vr_manifest = getattr(vr, "generation_manifest", None) or {}
+            return {
+                "role": role,
+                "prompt_sha256": vr_manifest.get("prompt_sha256"),
+                "usage": getattr(vr, "usage", None),
+            }
+
         voice_reply = _generate_turn_reply(extra_instructions_text)
+        generation_usages.append(_usage_stamp("initial", voice_reply))
 
         # Bonsai Bench Stage 1B — THE SEAM (Shape A §4.1, scope
         # §2.1 S2): for skeptic turns only, immediately after the
@@ -1525,6 +1556,9 @@ class ConversationService:
                         if fu_record is not None:
                             capability_invocations.append(fu_record)
                         voice_reply = followup
+                        generation_usages.append(
+                            _usage_stamp("followup", followup)
+                        )
                     except Exception:
                         logger.exception(
                             "capability seam: follow-up generation "
@@ -1924,6 +1958,17 @@ class ConversationService:
                         "as_of": datetime.now(timezone.utc).isoformat(),
                     }
                 manifest["refs"] = refs
+                # Usage preservation (S7 PR4, K7): on a turn that
+                # ran more than one generation (the capability
+                # seam's follow-up), the manifest — which is the
+                # FINAL generation's own fingerprint — also carries
+                # every generation's usage stamp, in run order, so
+                # the initial generation's figures are preserved
+                # rather than overwritten by the follow-up's. Each
+                # stamp is that generation's own; no turn total is
+                # computed or stored.
+                if len(generation_usages) > 1:
+                    manifest["generation_usages"] = generation_usages
                 context[GENERATION_MANIFEST_KEY] = manifest
         except Exception:
             logger.exception(

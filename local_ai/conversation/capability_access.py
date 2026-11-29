@@ -141,10 +141,15 @@ CAPABILITY_ADVERTISEMENT = (
     "genuinely inform your answer, you may invoke ONE computation "
     "by ending your reply with a line of the form "
     '[[invoke: temporal.standing {"project_id": "<id>"}]] '
-    "(the undertaking's recorded standing) or "
+    "(what is recorded for the undertaking: a stored arrangement "
+    "replayed if a diagnosis is recorded, otherwise its recorded "
+    "spans — it computes nothing, and cannot answer feasibility "
+    "for an undertaking with no recorded diagnosis) or "
     '[[invoke: temporal.hypothetical {"project_id": "<id>", '
     '"deltas": {"capacity_hours_per_week": 20}}]] '
-    "(a what-if recomputation — it reserves and changes nothing). "
+    "(the only capability that derives a finish or feasibility: "
+    "a recomputation made now under the inputs you state — it "
+    "reserves and changes nothing). "
     "The result returns to you, stamped with its fold and kernel, "
     "before your answer is delivered. Never present a figure as "
     "computed unless a result came back this turn. "
@@ -469,6 +474,39 @@ def _named(identities: list[dict[str, str]], cap: int = 3) -> str:
     )
 
 
+def _recorded_effort(user_id: str, project_id: str) -> dict[str, Any] | None:
+    """The undertaking's recorded effort, from its task records —
+    the same storage list (and the same ``estimated_hours`` field)
+    the diagnosis assembler and the subject context read, so the
+    standing result states the effort the computation works from.
+    None when the read fails: a standing answer must not fall
+    with its effort line."""
+    try:
+        from local_ai.vision_execution import storage as S
+
+        tasks = S.list_tasks(user_id, project_id=project_id)
+    except Exception:
+        return None
+    estimated = [
+        float(t["estimated_hours"])
+        for t in tasks
+        if isinstance(t.get("estimated_hours"), (int, float))
+    ]
+    return {
+        "estimated_tasks": len(estimated),
+        "total_hours": sum(estimated),
+        "unestimated_tasks": len(tasks) - len(estimated),
+    }
+
+
+def _recorded_effort_line(effort: dict[str, Any]) -> str:
+    return (
+        f"recorded effort: {effort['estimated_tasks']} task(s) estimated, "
+        f"{_num(effort['total_hours'])}h total; "
+        f"{effort['unestimated_tasks']} without estimates"
+    )
+
+
 def _temporal_standing(
     user_id: str,
     seat_id: str,
@@ -539,6 +577,10 @@ def _temporal_standing(
             if unresolved:
                 part += f": {_named(unresolved)}"
             parts.append(part)
+        effort = _recorded_effort(user_id, project_id)
+        if effort is not None:
+            detail["recorded_effort"] = effort
+            parts.append(_recorded_effort_line(effort))
         basis_out = {
             "fold_seq": basis.get("fold_seq", fold_seq),
             "kernel_version": basis.get("kernel_version"),
@@ -562,8 +604,13 @@ def _temporal_standing(
     roles = ", ".join(f"{k} {v}" for k, v in sorted(by_role.items())) or "none"
     summary = (
         "No diagnosis is recorded for this undertaking. Its temporal "
-        f"standing at fold {_num(fold_seq)}: {len(spans)} span(s) — {roles}."
+        f"standing at fold {_num(fold_seq)}: {len(spans)} span(s) — {roles}"
     )
+    effort = _recorded_effort(user_id, project_id)
+    if effort is not None:
+        detail["recorded_effort"] = effort
+        summary += f"; {_recorded_effort_line(effort)}"
+    summary += "."
     return "ok", summary, detail, {"fold_seq": fold_seq, "kernel_version": None}
 
 

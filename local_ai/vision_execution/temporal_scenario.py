@@ -841,7 +841,14 @@ def recompute_arrangement(
     ``add_windows`` / ``remove_windows`` (exact-match on the keys
     given) change declared windows; ``add_allocations`` /
     ``remove_allocations`` map ISO week starts to hours of
-    competing commitment.
+    competing commitment; ``project_weekly_rates`` maps a project
+    id to a maximum weekly draw for that project within this
+    arrangement — a cap on the project's draw from the shared
+    pool, never a reservation, a guaranteed allocation, or an
+    established commitment, and never derived from the project's
+    recorded estimated weekly demand. A rate naming a project
+    outside the assembled world is reported in
+    ``rates_not_applied``, not silently dropped.
 
     ``toggles``: ``include_provisional_layer`` (the §5 provisional
     projects' open work joins as scenario work — it never reserves,
@@ -994,6 +1001,47 @@ def recompute_arrangement(
             | {_monday(str(w)) for w in (deltas.get("remove_allocations") or {})}
         )
 
+    # Weekly draw rates (remediation S7 rate extension): scenario
+    # state only — the rates ride the kernel kwargs into this one
+    # computation and are written nowhere. A rate for a project
+    # the assembled world does not contain cannot bind; it is
+    # reported as not applied rather than echoed as if it had run.
+    rates_not_applied: list[str] = []
+    if deltas.get("project_weekly_rates") is not None:
+        raw_rates = deltas["project_weekly_rates"]
+        if not isinstance(raw_rates, dict):
+            raise ValueError(
+                "project_weekly_rates must map project ids to hours"
+            )
+        world_project_ids = {
+            t.get("project_id")
+            for t in list(kwargs["tasks"])
+            + list(kwargs.get("scenario_tasks") or [])
+        } | {target_project_id}
+        rates_applied: dict[str, float] = {}
+        for rate_pid, rate_hours in raw_rates.items():
+            if not isinstance(rate_pid, str) or not rate_pid:
+                raise ValueError(
+                    "project_weekly_rates key must be a project id: "
+                    f"{rate_pid!r}"
+                )
+            if (
+                isinstance(rate_hours, bool)
+                or not isinstance(rate_hours, (int, float))
+                or rate_hours <= 0
+            ):
+                raise ValueError(
+                    "project_weekly_rates hours must be a number > 0: "
+                    f"{rate_pid!r}"
+                )
+            if rate_pid in world_project_ids:
+                rates_applied[rate_pid] = float(rate_hours)
+            else:
+                rates_not_applied.append(rate_pid)
+        if rates_applied:
+            kwargs["project_weekly_caps"] = rates_applied
+        applied["project_weekly_rates"] = rates_applied
+
     fingerprint = hashlib.sha256(
         json.dumps(
             {"deltas": deltas, "toggles": toggles, "base": base_ref},
@@ -1016,7 +1064,7 @@ def recompute_arrangement(
         target_advances=target_advances,
         **kwargs,
     )
-    return {
+    out: dict[str, Any] = {
         "kind": "temporal_recompute",
         "base": base_ref,
         "fold_seq": world["fold_seq"],
@@ -1034,3 +1082,6 @@ def recompute_arrangement(
         "displacement": result.get("displacement"),
         "arrangement": result,
     }
+    if deltas.get("project_weekly_rates") is not None:
+        out["rates_not_applied"] = rates_not_applied
+    return out

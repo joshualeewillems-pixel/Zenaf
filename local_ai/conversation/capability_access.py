@@ -755,6 +755,27 @@ def _temporal_hypothetical(
         return "refused", "temporal.hypothetical: 'deltas' must be an object.", {}, None
     if toggles is not None and not isinstance(toggles, dict):
         return "refused", "temporal.hypothetical: 'toggles' must be an object.", {}, None
+    if isinstance(deltas, dict) and deltas.get("project_weekly_rates") is not None:
+        # Weekly draw rates (remediation S7 rate extension): a
+        # maximum weekly draw per named project, stated explicitly
+        # as scenario state — validated here the way the other
+        # delta sections are bounded at this boundary.
+        raw_rates = deltas["project_weekly_rates"]
+        if not isinstance(raw_rates, dict) or any(
+            not isinstance(pid, str)
+            or not pid
+            or isinstance(hours, bool)
+            or not isinstance(hours, (int, float))
+            or hours <= 0
+            for pid, hours in raw_rates.items()
+        ):
+            return (
+                "refused",
+                "temporal.hypothetical: 'project_weekly_rates' must "
+                "map project ids to hours per week (a number > 0).",
+                {},
+                None,
+            )
     result = CP.temporal_recompute(
         user_id, project_id, deltas=deltas, toggles=toggles
     )
@@ -811,6 +832,27 @@ def _temporal_hypothetical(
         "deltas_applied": applied_names,
         "displaced_projects": len(moved) if isinstance(moved, dict) else 0,
     }
+    # Weekly draw rates (remediation S7 rate extension): the
+    # rates as APPLIED (a rate naming a project outside the
+    # assembled world is reported separately, never echoed as
+    # applied) and the kernel's accommodated evidence — requested
+    # vs accommodated, per pass — ride the detail only; the
+    # summary text is unchanged in this pass.
+    if applied.get("project_weekly_rates"):
+        detail["project_weekly_rates"] = dict(applied["project_weekly_rates"])
+    if result.get("rates_not_applied"):
+        detail["project_weekly_rates_not_applied"] = list(
+            result["rates_not_applied"]
+        )
+    arrangement = result.get("arrangement") or {}
+    if (arrangement.get("target") or {}).get("weekly_rate"):
+        detail["weekly_rate"] = arrangement["target"]["weekly_rate"]
+    if (arrangement.get("sustainable") or {}).get("weekly_rate"):
+        detail["weekly_rate_sustainable"] = arrangement["sustainable"][
+            "weekly_rate"
+        ]
+    if arrangement.get("weekly_rates"):
+        detail["weekly_rates"] = arrangement["weekly_rates"]
     if transient:
         parts = [
             "Hypothetical recomputation over a transient assembly "

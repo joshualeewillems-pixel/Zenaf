@@ -445,6 +445,13 @@ def test_meeting_turn_generation_carries_first_meeting_block(
     user = ve.create_user_account("capctx@example.com", "pw", "CapCtx")
     uid = user["id"]
     keystone_seeding.seed_meet_your_council(uid)
+    # Entry gate (Guardian-first, O-I-5): the Weaver's meeting is the
+    # vehicle here; the Guardian's keystone 1 is marked Done first.
+    from local_ai.conversation.meeting import _seat_keystone_tasks
+    from local_ai.vision_execution.models import TaskUpdate
+
+    guardian_tasks = _seat_keystone_tasks(uid, "guardian")
+    ve.update_task(guardian_tasks[0]["id"], TaskUpdate(status="Done"), uid)
     svc.start(uid, "conductor", 1)
     svc.turn(
         uid, "conductor",

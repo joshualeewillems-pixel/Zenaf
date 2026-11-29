@@ -7,8 +7,9 @@ walked through. This module is that runtime. The meeting service
 (local_ai/conversation/meeting.py) is its first host: it owns the
 stores, the keystone guards, and the completion chokepoint, and lends
 the runtime its hands (say / generate / file) through a small host
-protocol. Only the Conductor's keystone 1 is defined so far — the
-proving ground, not a special case.
+protocol. All seven seats' keystone-1 meetings are defined; this module
+is the shared encounter runtime that hosts them, not a special case
+for any one seat.
 
 The rules the runtime runs by:
 

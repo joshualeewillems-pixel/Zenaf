@@ -94,15 +94,6 @@ def _seeded_user(email="guardian@example.com"):
     return user["id"]
 
 
-def _complete_conductor_k1(uid):
-    from local_ai.conversation.meeting import _seat_keystone_tasks
-
-    tasks = _seat_keystone_tasks(uid, "conductor")
-    assert tasks, "seeded user has no conductor keystone tasks"
-    ve.update_task(tasks[0]["id"], TaskUpdate(status="Done"), uid)
-    assert _seat_keystone_tasks(uid, "conductor")[0]["status"] == "Done"
-
-
 # ------------------------------------------------------------------ script
 
 
@@ -307,13 +298,11 @@ def test_no_steward_wiring_for_guardian():
 
 
 def test_guardian_meeting_is_visitor_accessible(ve_ctx, tmp_path):
-    """All-six release (2026-10-29): a seeded visitor with Weaver K1
-    complete satisfies every rule (seeded, scripted, entry done) —
-    the exact visitor script existence alone would have opened the
-    meeting to — and now begins it, with a row and no release
-    refusal."""
+    """Entry seat (O-I-5): a freshly seeded visitor begins the
+    Guardian's meeting immediately — she IS the entry seat, so no
+    other keystone is needed (seeded + scripted suffices), with a
+    row and no entry refusal."""
     uid = _seeded_user()
-    _complete_conductor_k1(uid)
     svc = _svc(tmp_path)
     # The script genuinely exists — this is not the unwritten-seat path.
     assert MT.get_script("guardian", 1) is not None

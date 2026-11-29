@@ -302,18 +302,18 @@ def test_champion_meeting_is_visitor_beginnable(ve_ctx, tmp_path):
     svc = _svc(tmp_path)
     # The script exists — state says so honestly — and the hold is
     # lifted (all-six release): the entry order is now the only
-    # refusal before the Weaver is met.
+    # refusal before the Guardian is met.
     assert svc.state(uid, "champion")["has_script"] is True
-    with pytest.raises(MeetingError, match="Weaver opens the council"):
+    with pytest.raises(MeetingError, match="Guardian opens the council"):
         svc.start(uid, "champion")
-    # And it changes nothing for the Conductor, which still begins.
-    state = svc.start(uid, "conductor")
+    # And it changes nothing for the Guardian, who still begins.
+    state = svc.start(uid, "guardian")
     assert state["status"] == "active"
-    # With the Weaver's keystone 1 Done, the Champion begins.
+    # With the Guardian's keystone 1 Done, the Champion begins.
     from local_ai.conversation.meeting import _seat_keystone_tasks
     from local_ai.vision_execution.models import TaskUpdate
 
-    tasks = _seat_keystone_tasks(uid, "conductor")
+    tasks = _seat_keystone_tasks(uid, "guardian")
     assert tasks and tasks[0]["status"] != "Done"
     ve.update_task(tasks[0]["id"], TaskUpdate(status="Done"), uid)
     state = svc.start(uid, "champion")
@@ -448,6 +448,15 @@ def _run_conductor_to_completion(svc, uid):
     # 2026-10-29): recognition no longer closes — the visitor's
     # own Complete action finishes it (cf.
     # tests/test_conductor_supersede.py).
+    # Entry gate (Guardian-first, O-I-5): the Weaver's meeting is the
+    # gate vehicle in the supersede tests below; the Guardian's
+    # keystone 1 is marked Done first so the vehicle can begin.
+    from local_ai.conversation.meeting import _seat_keystone_tasks
+    from local_ai.vision_execution.models import TaskUpdate
+
+    guardian_tasks = _seat_keystone_tasks(uid, "guardian")
+    ve.update_task(
+        guardian_tasks[0]["id"], TaskUpdate(status="Done"), uid)
     svc.start(uid, "conductor")
     svc.turn(uid, "conductor", "I triage by what breaks first if I ignore it.")
     svc.turn(

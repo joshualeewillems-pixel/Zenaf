@@ -5,12 +5,18 @@ Covers the marker-state rules (local_ai.vision_execution.keystone_seeding
 route:
 
 - no initiative seeded → seeded=False, no markers, no error
-- fresh account → ONLY the Conductor (entry seat), reason "intro"
-- conductor's first keystone Done → the other six light up ("meet"),
-  conductor itself goes dark until recognition (a mid-chain seat
-  carries no marker — "meet" lights only while a seat's first
-  keystone is undone)
-- a seat with keystones 1–3 Done and 4 open → reason "recognition"
+- fresh account → ONLY the Guardian (entry seat), reason "intro"
+- guardian's first keystone Done → ONLY the next seat in JOURNEY_ORDER
+  lights up ("meet") — one at a time; the guardian itself goes dark
+  until recognition (a mid-chain seat carries no marker — "meet"
+  lights only while a seat's first keystone is undone, and only on
+  the journey's next unfinished seat)
+- a seat with keystones 1–3 Done and 4 open → reason "recognition",
+  independent of journey position and of the entry intro
+- markers are a pure function of current keystone states: reopening
+  the entry keystone re-lights "intro" and darkens "meet", while
+  seat_unlocks access sticks (the gate side lives in
+  tests/test_sticky_seat_unlock.py)
 - a seat with all four Done → no marker
 - per-user isolation
 
@@ -90,8 +96,39 @@ def _lit(state):
 # ------------------------------------------------------------------ rules
 
 
-def test_entry_seat_is_conductor():
-    assert ENTRY == "conductor"
+def test_entry_seat_is_guardian():
+    assert ENTRY == "guardian"
+
+
+def test_exactly_one_entry_flag_configured():
+    flagged = [s["seat_ref"] for s in KD.SEATS if s.get("entry") == "true"]
+    assert flagged == ["guardian"]
+
+
+def test_entry_validation_raises_on_zero_flags():
+    seats = tuple({k: v for k, v in s.items() if k != "entry"} for s in KD.SEATS)
+    with pytest.raises(ValueError, match="no entry seat configured"):
+        keystone_seeding.validate_entry_seat_configuration(seats)
+
+
+def test_entry_validation_raises_on_two_flags():
+    seats = [dict(s) for s in KD.SEATS]
+    seats[0]["entry"] = "true"  # conductor flagged as well as guardian
+    with pytest.raises(ValueError, match="multiple entry seats configured"):
+        keystone_seeding.validate_entry_seat_configuration(tuple(seats))
+
+
+def test_journey_order_is_the_ruled_order():
+    assert KD.JOURNEY_ORDER == (
+        "guardian",
+        "conductor",
+        "champion",
+        "mentor",
+        "ambassador",
+        "maverick",
+        "skeptic",
+    )
+    assert KD.JOURNEY_ORDER[0] == ENTRY
 
 
 def test_no_initiative_no_markers(ve_ctx):
@@ -102,62 +139,122 @@ def test_no_initiative_no_markers(ve_ctx):
     assert _lit(state) == {}
 
 
-def test_fresh_account_only_conductor_intro(ve_ctx):
+def test_fresh_account_only_guardian_intro(ve_ctx):
     user = _make_user()
     _seed(user["id"])
     state = keystone_seeding.keystone_attention(user["id"])
     assert state["seeded"] is True
-    assert _lit(state) == {"conductor": "intro"}
+    assert _lit(state) == {"guardian": "intro"}
 
 
-def test_conductor_intro_done_lights_the_rest(ve_ctx):
+def test_guardian_intro_done_lights_next_only(ve_ctx):
     user = _make_user()
     _seed(user["id"])
-    _complete(user["id"], "conductor", 1)
+    _complete(user["id"], "guardian", 1)
     state = keystone_seeding.keystone_attention(user["id"])
     lit = _lit(state)
-    # The other six now carry "meet"; the conductor is mid-chain and
-    # goes dark until recognition — a completed first meeting must not
+    # One at a time (O-I-6): ONLY the next seat in JOURNEY_ORDER (the
+    # conductor) carries "meet"; the guardian is mid-chain and goes
+    # dark until recognition — a completed first meeting must not
     # keep "!" over the seat. (Deliberate semantics change, 2026-11-05:
     # "meet" lights only while a seat's first keystone is undone.)
-    for ref in SEAT_REFS:
-        if ref == "conductor":
-            assert ref not in lit, ref
-        else:
-            assert lit[ref] == "meet", ref
-    assert len(lit) == 6
+    assert lit == {"conductor": "meet"}
+
+
+def test_meet_marker_walks_journey_order_one_at_a_time(ve_ctx):
+    user = _make_user()
+    _seed(user["id"])
+    _complete(user["id"], "guardian", 1)
+    for ref, nxt in (
+        ("conductor", "champion"),
+        ("champion", "mentor"),
+        ("mentor", "ambassador"),
+        ("ambassador", "maverick"),
+        ("maverick", "skeptic"),
+    ):
+        state = keystone_seeding.keystone_attention(user["id"])
+        assert _lit(state) == {ref: "meet"}, ref
+        _complete(user["id"], ref, 1)
+    state = keystone_seeding.keystone_attention(user["id"])
+    assert _lit(state) == {"skeptic": "meet"}
+    _complete(user["id"], "skeptic", 1)
+    state = keystone_seeding.keystone_attention(user["id"])
+    assert _lit(state) == {}
+
+
+def test_meet_marker_skips_a_seat_completed_out_of_order(ve_ctx):
+    user = _make_user()
+    _seed(user["id"])
+    _complete(user["id"], "guardian", 1)
+    _complete(user["id"], "champion", 1)  # waived/completed out of order
+    state = keystone_seeding.keystone_attention(user["id"])
+    assert _lit(state) == {"conductor": "meet"}
+    _complete(user["id"], "conductor", 1)
+    state = keystone_seeding.keystone_attention(user["id"])
+    # Champion already Done — the offering moves past it to mentor.
+    assert _lit(state) == {"mentor": "meet"}
+
+
+def test_reopen_entry_relights_intro_darkens_meet_access_sticks(ve_ctx):
+    user = _make_user()
+    _seed(user["id"])
+    _complete(user["id"], "guardian", 1)
+    state = keystone_seeding.keystone_attention(user["id"])
+    assert _lit(state) == {"conductor": "meet"}
+    # Reopen the entry keystone (Reopen toggle through the same
+    # task-update path): markers follow CURRENT state — "intro"
+    # re-lights on the guardian and "meet" goes dark — while the
+    # recorded access sticks (seat_unlocks governs the gate only).
+    guardian_k1 = _seat_tasks(user["id"], "guardian")[0]
+    ve.update_task(guardian_k1["id"], M.TaskUpdate(status="Todo"), user["id"])
+    state = keystone_seeding.keystone_attention(user["id"])
+    assert _lit(state) == {"guardian": "intro"}
+    assert keystone_seeding.seat_unlocked(user["id"], "conductor") is True
 
 
 def test_recognition_when_only_keystone_four_remains(ve_ctx):
     user = _make_user()
     _seed(user["id"])
-    _complete(user["id"], "conductor", 1)
+    _complete(user["id"], "guardian", 1)
     _complete(user["id"], "mentor", 3)
     state = keystone_seeding.keystone_attention(user["id"])
     assert state["markers"]["mentor"] == {
         "attention": True,
         "reason": "recognition",
     }
+    # Recognition coexists with the journey's current "meet" offering
+    # (addendum §3): the conductor still carries "meet".
+    assert state["markers"]["conductor"]["reason"] == "meet"
 
 
-def test_conductor_recognition(ve_ctx):
+def test_conductor_recognition_lights_before_entry_intro(ve_ctx):
+    """Recognition is independent of the entry-intro gate (addendum
+    §3.2): a non-entry seat at the recognition stage lights even
+    while the guardian's intro is still undone."""
     user = _make_user()
     _seed(user["id"])
     _complete(user["id"], "conductor", 3)
     state = keystone_seeding.keystone_attention(user["id"])
     assert state["markers"]["conductor"]["reason"] == "recognition"
+    assert state["markers"]["guardian"]["reason"] == "intro"
+
+
+def test_guardian_recognition(ve_ctx):
+    user = _make_user()
+    _seed(user["id"])
+    _complete(user["id"], "guardian", 3)
+    state = keystone_seeding.keystone_attention(user["id"])
+    assert state["markers"]["guardian"]["reason"] == "recognition"
 
 
 def test_completed_seat_has_no_marker(ve_ctx):
     user = _make_user()
     _seed(user["id"])
-    _complete(user["id"], "conductor", 1)
     _complete(user["id"], "guardian", 4)
     state = keystone_seeding.keystone_attention(user["id"])
     assert state["markers"]["guardian"] == {"attention": False, "reason": None}
     # And everything fully done → nothing lit at all.
-    _complete(user["id"], "conductor", 4)
-    for ref in ("mentor", "champion", "ambassador", "skeptic", "maverick"):
+    for ref in ("conductor", "mentor", "champion", "ambassador", "skeptic", "maverick"):
         _complete(user["id"], ref, 4)
     state = keystone_seeding.keystone_attention(user["id"])
     assert _lit(state) == {}
@@ -186,7 +283,7 @@ def test_route_returns_state(ve_ctx):
     _seed(user["id"])
     out = get_keystone_attention({"id": user["id"]})
     assert out["seeded"] is True
-    assert _lit(out) == {"conductor": "intro"}
+    assert _lit(out) == {"guardian": "intro"}
 
 
 # ------------------------------------------------------------------ invitations
@@ -328,7 +425,7 @@ def test_invitation_read_failure_omits_fields(ve_ctx, tmp_path, monkeypatch):
     for ref in SEAT_REFS:
         assert "invitation_count" not in out["markers"][ref]
         assert "invitation_conversation_ids" not in out["markers"][ref]
-    assert _lit(out) == {"conductor": "intro"}
+    assert _lit(out) == {"guardian": "intro"}
 
 
 def test_obligation_merge_unchanged_with_invitations(ve_ctx, tmp_path, monkeypatch):

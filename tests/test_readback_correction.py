@@ -41,6 +41,7 @@ from local_ai.conversation.meeting import MeetingService, MeetingStore, _is_ceil
 from local_ai.conversation.store import ConversationStore
 from local_ai.presence_ingest.store import PresenceStore
 from local_ai.vision_execution import keystone_seeding
+from local_ai.vision_execution import models as M
 from local_ai.vision_execution import service as ve
 
 
@@ -705,6 +706,15 @@ def _meet_again(svc, uid, arch):
 
 
 def _to_readback(svc, uid):
+    # Entry gate (Guardian-first, O-I-5): the Weaver's meeting is the
+    # vehicle here; the entry seat's keystone 1 is marked Done first
+    # so the vehicle can begin. The readback behavior is unchanged.
+    entry_tasks = [
+        t for t in ve.list_tasks(uid)
+        if t.get("seat_ref") == keystone_seeding.ENTRY_SEAT_REF
+    ]
+    entry_tasks = keystone_seeding._chain_order(entry_tasks)
+    ve.update_task(entry_tasks[0]["id"], M.TaskUpdate(status="Done"), uid)
     svc.start(uid, "conductor")
     svc.turn(uid, "conductor", "I triage by what breaks first if I ignore it.")
     svc.turn(

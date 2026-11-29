@@ -149,7 +149,14 @@ def _run_conductor_to_completion(svc, uid, answer, response):
     lands), then the response to the impression; a settled turn ends
     it if the answer left a thread open. UPDATED for decoupled
     recognition (no-scripting build, 2026-10-29): recognition no
-    longer closes — the visitor's own Complete action finishes it."""
+    longer closes — the visitor's own Complete action finishes it.
+    Entry gate (Guardian-first, O-I-5): the Guardian's keystone 1 is
+    marked Done first so the Weaver's meeting can begin."""
+    from local_ai.conversation.meeting import _seat_keystone_tasks
+    from local_ai.vision_execution.models import TaskUpdate
+
+    guardian_tasks = _seat_keystone_tasks(uid, "guardian")
+    ve.update_task(guardian_tasks[0]["id"], TaskUpdate(status="Done"), uid)
     svc.start(uid, "conductor")
     svc.turn(uid, "conductor", answer)
     svc.turn(

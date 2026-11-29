@@ -283,9 +283,9 @@ def _activate_test_only(monkeypatch):
 def _ready_user(monkeypatch, email):
     uid = _seeded_user(email=email)
     _activate_test_only(monkeypatch)
-    conductor_tasks = _seat_keystone_tasks(uid, "conductor")
+    guardian_tasks = _seat_keystone_tasks(uid, "guardian")
     ve.update_task(
-        conductor_tasks[0]["id"], ve_models.TaskUpdate(status="Done"), uid)
+        guardian_tasks[0]["id"], ve_models.TaskUpdate(status="Done"), uid)
     return uid
 
 

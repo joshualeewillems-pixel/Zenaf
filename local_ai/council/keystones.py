@@ -5,11 +5,15 @@ per seat, exactly as Joshua approved in the design (no quotes, no mottos —
 name and face first, like meeting someone in real life). Content revisions are
 data edits here, never rebuilds.
 
-Order is fixed and starts with the Conductor (entry seat): in optimal form it
-is the amalgamation of the others' strengths and weaknesses and the
-negotiation between them, so it is met first. It does NOT introduce the
-others (Joshua's rule, 2026-10-22): each seat is met individually, in its own
-meeting, or not at all. The other six follow in the user's choice of order.
+The journey order is fixed and starts with the Guardian (entry seat): she
+keeps what the visitor shares safe, so she is met first. The Conductor is
+second: in optimal form it is the amalgamation of the others' strengths and
+weaknesses and the negotiation between them, and it explains how the council
+fits together. No seat introduces the others (Joshua's rule, 2026-10-22):
+each seat is met individually, in its own meeting, or not at all. The
+journey offers the seats one at a time in JOURNEY_ORDER; the offering order
+is not an eligibility gate — after the entry seat's first meeting, any
+seat's first meeting may begin.
 Keystone 4 gates RENTABILITY, not training — training runs continuously
 throughout normal usage, per user approval.
 
@@ -25,26 +29,27 @@ INITIATIVE_KEY = "meet-your-council"
 INITIATIVE_TITLE = "Meet your council"
 INITIATIVE_STATUS = "Active"
 INITIATIVE_BRIEF = (
-    "Meet the seven seats of your council. Start with the Conductor — the one "
-    "who hears how the others fit together. It opens the door; the rest "
-    "introduce themselves, each in their own meeting — nobody is met by "
-    "proxy. Like meeting someone in real life: name and face first, then "
-    "what each one is good at, what each one is not good at, and finally "
-    "the part of you that echoes each of them. No quotes, no mottos — "
-    "just getting to know them."
+    "Meet the seven seats of your council. Start with the Guardian — the one "
+    "who keeps what you share safe. She opens the door; the rest introduce "
+    "themselves, each in their own meeting — nobody is met by proxy. Like "
+    "meeting someone in real life: name and face first, then what each one "
+    "is good at, what each one is not good at, and finally the part of you "
+    "that echoes each of them. No quotes, no mottos — just getting to "
+    "know them."
 )
 
 PROJECT_STATUS = "Ready"
 
 #: Canonical seat ids (local_ai/council/archetypes.py stock_archetype_ids).
-#: Conductor first — it is the ENTRY seat (see module docstring).
+#: This tuple is the canonical seat list, NOT the journey order: the entry
+#: seat is identified by the "entry" flag (the Guardian), and the journey
+#: order by JOURNEY_ORDER below.
 SEATS: tuple[dict[str, str], ...] = (
     {
         "seat_ref": "conductor",
         "character": "Weaver",
         "demeanor": "Hears how parts fit; cannot leave a loose thread.",
         "echo": "the part that arranges; also the anxious planner when blended",
-        "entry": "true",
     },
     {
         "seat_ref": "mentor",
@@ -63,6 +68,7 @@ SEATS: tuple[dict[str, str], ...] = (
         "character": "Bear",
         "demeanor": "Steady, sheltering; slow to move, impossible to move once moved.",
         "echo": "the protector part",
+        "entry": "true",
     },
     {
         "seat_ref": "ambassador",
@@ -85,6 +91,22 @@ SEATS: tuple[dict[str, str], ...] = (
 )
 
 
+#: The guided journey order (O-I-5/O-I-6): Maeve → Aria → Valen → Rumi →
+#: Lucian → Jynx → Severine. This is the SINGLE ordering authority for
+#: journey-ordered *offering* surfaces (the one-at-a-time "meet" marker,
+#: hand-offs). It governs offering only: it is never consulted by the
+#: entry gate and never becomes an eligibility check (C-1).
+JOURNEY_ORDER: tuple[str, ...] = (
+    "guardian",
+    "conductor",
+    "champion",
+    "mentor",
+    "ambassador",
+    "maverick",
+    "skeptic",
+)
+
+
 def _keystone(title: str, description: str, completion_criteria: str) -> dict[str, str]:
     return {
         "title": title,
@@ -103,7 +125,8 @@ def keystones_for(seat: dict[str, str]) -> list[dict[str, str]]:
             description=(
                 f"{character} — {demeanor} First meetings are mutual: "
                 f"{character} introduces themselves and asks an opening "
-                "question. No flaw, no systems talk yet."
+                "question. No flaw yet; systems talk only if you approve "
+                "the orientation."
             ),
             completion_criteria="Unlocked: face, name, one-line demeanor.",
         ),

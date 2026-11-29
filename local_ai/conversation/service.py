@@ -45,9 +45,12 @@ from .noting import (
     parse_noting_trailer,
 )
 from .capability_access import (
-    CAPABILITIES as CAPABILITY_NAMES,
+    TURN_START_BASIS_NOTE,
+    annotate_turn_start_basis,
     execute_capability,
+    group_result_block as capability_group_result_block,
     parse_capability_invocations,
+    plan_invocation_group,
     process_diagnosis_patch,
     refusal_record,
     result_block as capability_result_block,
@@ -1330,12 +1333,17 @@ class ConversationService:
         # reach persistence, the route response, or later history
         # on any path. Strip-always, for every seat (shared
         # faculties, founder's ruling §1): the parser runs whether
-        # or not an invocation was expected. At most ONE invocation
-        # executes per turn — the first well-formed trailer block
-        # naming a known capability; everything else is stripped
-        # and recorded as refused. An executed result returns
-        # through ONE follow-up generation (the same turn inputs,
-        # the result block appended to extra_instructions), and the
+        # or not an invocation was expected. Execution is GROUPED
+        # (remediation S7 PR3, the founder's grouping terms): up
+        # to three trailer invocations execute from one reply, at
+        # most one of them proposal-writing — reads first, against
+        # the record as of the turn's start, the write last;
+        # members beyond the bounds, malformed members, and
+        # unknown capabilities are stripped and recorded as
+        # refused, never silently dropped. The group's results
+        # return through ONE follow-up generation (the same turn
+        # inputs, the combined result block appended to
+        # extra_instructions), and the
         # follow-up reply REPLACES this one: its own noting trailer
         # still parses (its notes join this turn's), its own invoke
         # blocks are stripped and refused, never executed. A
@@ -1362,58 +1370,81 @@ class ConversationService:
             cap_parsed = parse_capability_invocations(voice_reply.reply)
             if cap_parsed.status != "absent":
                 voice_reply.reply = cap_parsed.body
-                executed: dict[str, Any] | None = None
-                for inv in cap_parsed.invocations:
-                    if not inv.in_trailer:
-                        capability_invocations.append(
-                            refusal_record(
-                                inv,
-                                arch_id,
-                                "refused: invocation not in trailer "
-                                "position — stripped, not executed",
+                # Remediation S7 PR3 — grouped execution: the
+                # planner assigns each member its disposition
+                # under the group bounds. Execution runs in the
+                # planned order (reads first, against the
+                # turn-start record; the single write last), while
+                # the records are appended in reply order, each
+                # carrying its group position and execution order.
+                members = plan_invocation_group(cap_parsed.invocations)
+                executed_results: list[dict[str, Any]] = []
+                refused_notes: list[tuple[str, str]] = []
+                member_records: dict[int, dict[str, Any]] = {}
+                for member in sorted(
+                    (m for m in members if m.action == "execute"),
+                    key=lambda m: m.execution_order or 0,
+                ):
+                    inv = member.invocation
+                    executed = execute_capability(
+                        user_id,
+                        arch_id,
+                        inv.capability,
+                        inv.args,
+                        conversation_id=conversation_id,
+                    )
+                    if member.turn_start_basis:
+                        executed = annotate_turn_start_basis(executed)
+                    executed_results.append(executed)
+                    member_records[id(member)] = result_record(
+                        executed,
+                        inv,
+                        arch_id,
+                        group=member.record_group(),
+                        basis_note=(
+                            TURN_START_BASIS_NOTE
+                            if member.turn_start_basis
+                            else None
+                        ),
+                    )
+                for member in members:
+                    if member.action == "refuse":
+                        assert member.refusal_reason is not None
+                        refused_notes.append(
+                            (
+                                member.invocation.capability,
+                                member.refusal_reason,
                             )
                         )
-                    elif executed is not None:
-                        capability_invocations.append(
-                            refusal_record(
-                                inv,
-                                arch_id,
-                                "refused: over the per-turn limit of "
-                                "one invocation",
-                            )
-                        )
-                    elif inv.args_error is not None:
-                        capability_invocations.append(
-                            refusal_record(
-                                inv,
-                                arch_id,
-                                "refused: malformed invocation "
-                                f"({inv.args_error})",
-                            )
-                        )
-                    elif inv.capability not in CAPABILITY_NAMES:
-                        capability_invocations.append(
-                            refusal_record(
-                                inv,
-                                arch_id,
-                                "refused: unknown capability "
-                                f"'{inv.capability}'",
-                            )
-                        )
-                    else:
-                        executed = execute_capability(
-                            user_id,
+                        member_records[id(member)] = refusal_record(
+                            member.invocation,
                             arch_id,
-                            inv.capability,
-                            inv.args,
-                            conversation_id=conversation_id,
+                            member.refusal_reason,
+                            group=member.record_group(),
                         )
-                        capability_invocations.append(
-                            result_record(executed, inv, arch_id)
-                        )
-                if executed is not None:
+                for member in members:
+                    capability_invocations.append(member_records[id(member)])
+                # The diagnosis-patch authorship act (below) rides
+                # a successful temporal.diagnose execution — in a
+                # group, that execution is the group's write.
+                diagnose_result = next(
+                    (
+                        r
+                        for r in executed_results
+                        if r["capability"] == "temporal.diagnose"
+                    ),
+                    None,
+                )
+                if executed_results:
                     try:
-                        block = capability_result_block(executed)
+                        if len(executed_results) == 1 and not refused_notes:
+                            block = capability_result_block(
+                                executed_results[0]
+                            )
+                        else:
+                            block = capability_group_result_block(
+                                executed_results, refused_notes
+                            )
                         followup_extra = (
                             f"{extra_instructions_text}\n\n{block}"
                             if extra_instructions_text
@@ -1421,8 +1452,9 @@ class ConversationService:
                         )
                         followup = _generate_turn_reply(followup_extra)
                         # The follow-up's own invoke blocks are
-                        # stripped and recorded as refused — one
-                        # computation per turn, never a chain.
+                        # stripped and recorded as refused —
+                        # grouped invocation runs on the first
+                        # reply only, never a chain.
                         fu_parsed = parse_capability_invocations(
                             followup.reply
                         )
@@ -1435,8 +1467,8 @@ class ConversationService:
                                         arch_id,
                                         "refused: invocations are not "
                                         "executed from a follow-up "
-                                        "reply (one computation per "
-                                        "turn)",
+                                        "reply — grouped invocation "
+                                        "runs on the first reply only",
                                     )
                                 )
                         # The follow-up is a fresh generation under
@@ -1486,7 +1518,7 @@ class ConversationService:
                             user_id,
                             arch_id,
                             conversation_id,
-                            executed,
+                            diagnose_result,
                             followup.reply,
                         )
                         followup.reply = fu_body

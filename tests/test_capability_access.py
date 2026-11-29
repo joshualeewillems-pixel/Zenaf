@@ -26,8 +26,10 @@ Pinned here, at the service level with an injected generate_fn:
      can report honestly;
   5. invocation turns persist nothing: decision counts and
      diagnosis proposal counts are identical before and after;
-  6. a second block in one reply and a block in the follow-up
-     reply are refused-over-limit and stripped;
+  6. a second block in one reply executes as a group member
+     (remediation S7 PR3 grouped invocation; it was refused
+     over-limit before PR3), and a block in the follow-up reply
+     is refused and stripped;
   7. a later turn's preparation rehydrates the earlier invocation
      (capability, basis fold, headline) for the same conversation
      and project;
@@ -464,11 +466,14 @@ def test_invocation_turn_persists_nothing(ve_conn, conv_store):
 
 
 # ---------------------------------------------------------------------------
-# 6. over-limit blocks: second in the reply, one in the follow-up
+# 6. grouped blocks: a second block in the reply executes in the
+# group (S7 PR3); a block in the follow-up is refused + stripped
 # ---------------------------------------------------------------------------
 
 
-def test_extra_blocks_refused_over_limit_and_stripped(ve_conn, conv_store):
+def test_second_block_executes_in_group_followup_block_refused(
+    ve_conn, conv_store
+):
     w = _world()
     tier2_id = w["tier2"]["id"]
     first = (
@@ -494,9 +499,21 @@ def test_extra_blocks_refused_over_limit_and_stripped(ve_conn, conv_store):
     assert result.reply.reply == "The standing is as computed."
     assert "[[invoke:" not in result.reply.reply
     records = _records(result)
-    assert [r["status"] for r in records] == ["ok", "refused", "refused"]
+    # Both reply blocks executed as one group (S7 PR3); only the
+    # follow-up's block is refused.
+    assert [r["status"] for r in records] == ["ok", "ok", "refused"]
     assert records[0]["capability"] == "temporal.standing"
-    assert "per-turn limit" in records[1]["result_summary"]
+    assert records[1]["capability"] == "temporal.hypothetical"
+    assert records[0]["group"] == {
+        "index": 1,
+        "size": 2,
+        "execution_order": 1,
+    }
+    assert records[1]["group"] == {
+        "index": 2,
+        "size": 2,
+        "execution_order": 2,
+    }
     assert "follow-up" in records[2]["result_summary"]
 
 

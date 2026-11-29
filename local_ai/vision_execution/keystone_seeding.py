@@ -26,11 +26,40 @@ def find_keystone_initiative(user_id: str) -> dict[str, Any] | None:
     return None
 
 
+def validate_entry_seat_configuration(
+    seats: tuple[dict[str, str], ...] = KD.SEATS,
+) -> str:
+    """Return the single entry seat_ref, or raise ValueError.
+
+    Exactly one seat may carry the "entry" flag (O-I-5). There is no
+    fallback: a missing or duplicated flag is a configuration error and
+    fails loudly here — at import time for the module derivation below,
+    and at seed time for the data being seeded — rather than silently
+    restoring an unintended entry seat.
+    """
+    flagged = [s["seat_ref"] for s in seats if s.get("entry") == "true"]
+    if not flagged:
+        raise ValueError(
+            "no entry seat configured: exactly one seat must carry "
+            'the "entry" flag in the keystone seed data'
+        )
+    if len(flagged) > 1:
+        raise ValueError(
+            "multiple entry seats configured: "
+            + ", ".join(flagged)
+            + ' — exactly one seat may carry the "entry" flag'
+        )
+    return flagged[0]
+
+
 def seed_meet_your_council(user_id: str) -> dict[str, Any]:
     """Seed the keystone initiative for a user. Idempotent.
 
     Returns {"initiative": <initiative dict>, "created": bool}.
     """
+    # Seed-time assertion of the exactly-one-entry-seat invariant, so a
+    # bad seed configuration fails at seeding, not at first use.
+    validate_entry_seat_configuration()
     existing = find_keystone_initiative(user_id)
     if existing is not None:
         return {"initiative": existing, "created": False}
@@ -83,33 +112,38 @@ def seed_meet_your_council(user_id: str) -> dict[str, Any]:
 # on the Living Tree — narrative guidance, never a push notification; the
 # marker waits on the tree. Rules (Joshua's design):
 #
-# - The Conductor is the entry seat. Until its first keystone ("First
-#   meeting") completes, ONLY the conductor carries a marker (reason
-#   "intro" — the Weaver wants to talk about something).
-# - Once the conductor's first keystone completes, every other seat with an
-#   incomplete keystone chain carries a marker (reason "meet").
-# - STICKY (Joshua's rule, 2026-10-30: "Once it's open it should stay
-#   open"): once a seat's marker has lit, it stays lit across a later
-#   Weaver restart or Reopen toggle. The lighting is recorded in the
-#   seat_unlocks table when the entry keystone-1 task flips to Done
-#   (both Done paths — genuine meeting close and bare task toggle —
-#   funnel through the VE task update), and keystone_attention below
-#   treats a recorded seat as entry-complete for marker purposes. A
-#   seat that never lit stays locked behind Weaver-first ordering.
-#   Weaver's own marker/door/face logic is unchanged by stickiness.
+# - The Guardian is the entry seat. Until its first keystone ("First
+#   meeting") completes, ONLY the guardian carries a marker (reason
+#   "intro" — the Bear wants to talk about something).
+# - Once the guardian's first keystone completes, the guided journey
+#   offers the seats one at a time in JOURNEY_ORDER: only the first
+#   later seat whose first keystone is incomplete carries a marker
+#   (reason "meet"). The offering order is guidance, not a gate.
+# - STICKY ACCESS, NOT STICKY MARKERS (Joshua's rule, 2026-10-30:
+#   "Once it's open it should stay open", as corrected by the Guardian
+#   entry-seat disposition): the seat_unlocks table — written when the
+#   entry keystone-1 task flips to Done (both Done paths, genuine
+#   meeting close and bare task toggle, funnel through the VE task
+#   update) — governs the meeting gate's begin-ability only. Markers
+#   are a pure function of current keystone states + JOURNEY_ORDER:
+#   if the entry keystone-1 returns to Todo, "intro" re-lights on the
+#   guardian and "meet" goes dark, while every previously unlocked
+#   door stays beginnable via seat_unlocks.
 # - A seat whose keystones 1–3 are complete but whose keystone 4 ("The
 #   echo" — the recognition conversation) is not carries reason
-#   "recognition". (v1 proxy for readiness; true readiness detection is
-#   separate future work.)
+#   "recognition". Recognition is an independent per-seat milestone:
+#   it lights regardless of journey position and regardless of whether
+#   the entry intro is done. (v1 proxy for readiness; true readiness
+#   detection is separate future work.)
 # - A seat with all four keystones Done carries no marker.
 # - No initiative seeded → no markers, never an error.
 # ---------------------------------------------------------------------------
 
-#: The entry seat_ref — the seat flagged "entry" in the seed data (Conductor).
-ENTRY_SEAT_REF: str = next(
-    (s["seat_ref"] for s in KD.SEATS if s.get("entry") == "true"),
-    KD.SEATS[0]["seat_ref"],
-)
+#: The entry seat_ref — the seat flagged "entry" in the seed data
+#: (Guardian). Derived by validate_entry_seat_configuration: exactly
+#: one flag must exist, or importing this module raises — there is no
+#: silent fallback to an unintended entry seat.
+ENTRY_SEAT_REF: str = validate_entry_seat_configuration()
 
 _DONE = "Done"
 
@@ -197,22 +231,54 @@ def maybe_record_entry_unlock(user_id: str, task: dict[str, Any]) -> bool:
     return True
 
 
+def is_keystone_one_task(user_id: str, task: dict[str, Any]) -> bool:
+    """Whether `task` is a seat's keystone-1 task in the keystone initiative.
+
+    Exact check, mirroring maybe_record_entry_unlock's: the task must
+    carry a canonical seat_ref, belong to the user's keystone
+    initiative, and be first in its own seat's dependency chain.
+    """
+    seat_ref = (task or {}).get("seat_ref") or ""
+    if seat_ref not in {s["seat_ref"] for s in KD.SEATS}:
+        return False
+    initiative = find_keystone_initiative(user_id)
+    if initiative is None:
+        return False
+    project_ids = {
+        p["id"]
+        for p in S.list_projects(user_id)
+        if p.get("initiative_id") == initiative["id"]
+    }
+    if task.get("project_id") not in project_ids:
+        return False
+    mine = [
+        t
+        for t in S.list_tasks(user_id)
+        if t.get("project_id") in project_ids
+        and (t.get("seat_ref") or "") == seat_ref
+    ]
+    ordered = _chain_order(mine)
+    return bool(ordered) and ordered[0].get("id") == task.get("id")
+
+
 def keystone_attention(user_id: str) -> dict[str, Any]:
     """Per-seat attention-marker state for the Living Tree.
 
     Returns {"seeded": bool, "markers": {seat_ref: {"attention": bool,
     "reason": "intro" | "meet" | "recognition" | None}}} covering all seven
-    canonical seats. Read-only in output (same shape as before); the
-    one behavioral addition is stickiness: a seat recorded in
-    seat_unlocks keeps its marker even after the entry seat's task
-    returns to Todo. An unseeded user gets seeded=False with no
+    canonical seats. An unseeded user gets seeded=False with no
     markers lit.
 
-    Marker rules: "intro" while the entry seat's first keystone is
-    undone; "meet" only while a seat's own first keystone is undone
-    (a mid-chain seat — intro Done, chain incomplete — carries no
-    marker until the recognition stage); "recognition" when keystones
-    1-3 are Done and the 4th is pending.
+    Marker rules — a pure function of current keystone states +
+    JOURNEY_ORDER (sticky *access* lives in seat_unlocks and governs
+    the meeting gate only; it never lights a marker): "intro" on the
+    entry seat while its first keystone is undone; "meet" only on the
+    first seat after the entry seat in JOURNEY_ORDER whose first
+    keystone is undone, and only once the entry intro is Done (a
+    mid-chain seat — first keystone Done, chain incomplete — carries
+    no marker until the recognition stage); "recognition" when
+    keystones 1-3 are Done and the 4th is pending, independent of
+    journey position and of the entry intro.
     """
     markers: dict[str, dict[str, Any]] = {
         seat["seat_ref"]: {"attention": False, "reason": None} for seat in KD.SEATS
@@ -244,14 +310,24 @@ def keystone_attention(user_id: str) -> dict[str, Any]:
 
     entry_chain = chain_of(ENTRY_SEAT_REF)
     entry_intro_done = bool(entry_chain) and entry_chain[0]
-    # Sticky unlocks: seats recorded when the entry keystone first
-    # completed keep their marker even if the entry task returns to
-    # Todo (Weaver restart / Reopen toggle). Read failure degrades to
-    # no stickiness (fail closed, pre-sticky behavior).
-    try:
-        unlocks = S.get_seat_unlocks(user_id)
-    except Exception:
-        unlocks = set()
+
+    # One-at-a-time offering (O-I-6): "meet" lights only on the first
+    # seat after the entry seat in JOURNEY_ORDER whose first keystone
+    # is undone — and only once the entry intro is Done. JOURNEY_ORDER
+    # governs offering only; it is never an eligibility input (C-1).
+    next_meet_ref: str | None = None
+    if entry_intro_done:
+        order = list(KD.JOURNEY_ORDER)
+        start = (
+            order.index(ENTRY_SEAT_REF) + 1
+            if ENTRY_SEAT_REF in order
+            else len(order)
+        )
+        for ref in order[start:]:
+            chain = chain_of(ref)
+            if chain and not chain[0]:
+                next_meet_ref = ref
+                break
 
     for seat in KD.SEATS:
         ref = seat["seat_ref"]
@@ -260,16 +336,19 @@ def keystone_attention(user_id: str) -> dict[str, Any]:
             continue  # nothing seeded for this seat, or chain complete
         if ref == ENTRY_SEAT_REF and not done[0]:
             markers[ref] = {"attention": True, "reason": "intro"}
-        elif ref != ENTRY_SEAT_REF and not entry_intro_done and ref not in unlocks:
-            continue  # conductor first — the others wait for the intro
         elif len(done) >= 4 and all(done[:3]) and not done[3]:
+            # Recognition is an independent per-seat milestone: it
+            # does not consult the entry-intro gate or JOURNEY_ORDER,
+            # so a recognition-stage seat lights even while the entry
+            # intro is undone or an earlier seat carries "meet".
             markers[ref] = {"attention": True, "reason": "recognition"}
-        elif not done[0]:
+        elif ref == next_meet_ref:
             # "meet" lights only while the seat's first keystone is
-            # undone. Once the intro is Done the seat goes dark until
-            # the recognition stage — a mid-chain seat carries no
-            # marker (a completed first meeting must not keep "!"
-            # over the seat until the whole chain is Done).
+            # undone (next_meet_ref is by construction such a seat).
+            # Once that keystone is Done the seat goes dark until the
+            # recognition stage — a mid-chain seat carries no marker
+            # (a completed first meeting must not keep "!" over the
+            # seat until the whole chain is Done).
             markers[ref] = {"attention": True, "reason": "meet"}
 
     return {"seeded": True, "markers": markers}

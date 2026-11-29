@@ -38,6 +38,10 @@ class ActivityType(str, Enum):
     TASK_COMPLETED = "task_completed"
     TASK_UPDATED = "task_updated"
     TASK_DELETED = "task_deleted"
+    # Entry-seat correction (O-I-5, C-3): an explicit visitor-initiated
+    # waiver ("I already know") of a seat's keystone-1 task, recorded at
+    # the waiver operation itself — never inferred from a bare task flip.
+    KEYSTONE_WAIVED = "keystone_waived"
     INITIATIVE_CREATED = "initiative_created"
     INITIATIVE_UPDATED = "initiative_updated"
     INITIATIVE_DELETED = "initiative_deleted"

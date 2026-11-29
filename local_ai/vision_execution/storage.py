@@ -8787,6 +8787,11 @@ def update_task(task_id: str, data: M.TaskUpdate, user_id: str) -> dict[str, Any
     args = []
     nullable_fks = ("assignee_id", "parent_task_id", "project_id")
     model_items = data.model_dump(exclude_unset=True)
+    # Entry-seat correction (O-I-5, C-3): `waiver` is the explicit
+    # visitor-intent marker of the "I already know" operation, carried
+    # on the update. It is a control field, not a task column — consume
+    # it here so it never reaches the column loop below.
+    waiver_intent = bool(model_items.pop("waiver", False))
     if "timeframe_commitment" in model_items:
         _validate_timeframe_commitment(model_items.get("timeframe_commitment"))
     if "project_id" in model_items and model_items.get("project_id") is not None:
@@ -8839,6 +8844,34 @@ def update_task(task_id: str, data: M.TaskUpdate, user_id: str) -> dict[str, Any
     related = _ve_activity_related_id(str(rel_pid).strip() if rel_pid else None)
     patch_keys = list(model_items.keys())
     if _ve_task_status_done(new_status) and not _ve_task_status_done(old_status):
+        if waiver_intent:
+            # Trusted waiver boundary (O-I-5, C-3): the visitor
+            # explicitly chose "I already know" for this task. When
+            # the flip completes a keystone-1 task, record the waiver
+            # event in the activity history BEFORE the generic
+            # completion record below, so a waiver is distinguishable
+            # by query from a genuine meeting completion. A flip
+            # without the marker records nothing here — waiver
+            # provenance is never inferred from a bare task flip.
+            # Guarded like the unlock recording below: it must never
+            # break the task update itself.
+            try:
+                from local_ai.vision_execution import keystone_seeding
+
+                if keystone_seeding.is_keystone_one_task(user_id, after or {}):
+                    _log_ve_entity_activity(
+                        type=ActivityType.KEYSTONE_WAIVED.value,
+                        entity_type=ActivityEntityType.TASK.value,
+                        entity_id=task_id,
+                        user_id=user_id,
+                        related_entity_id=related,
+                        detail=(
+                            "visitor waiver ('I already know'); "
+                            f"seat={str((after or {}).get('seat_ref') or '')[:40]!r}"
+                        ),
+                    )
+            except Exception:
+                _logger.exception("keystone waiver recording failed")
         _log_ve_entity_activity(
             type=ActivityType.TASK_COMPLETED.value,
             entity_type=ActivityEntityType.TASK.value,
@@ -8862,7 +8895,7 @@ def update_task(task_id: str, data: M.TaskUpdate, user_id: str) -> dict[str, Any
         # Sticky seat unlock (Joshua's rule, 2026-10-30: "Once it's
         # open it should stay open"). If this flip completed the entry
         # seat's keystone 1, the other seats' begin doors light — and
-        # they must survive a later Weaver restart or Reopen toggle,
+        # they must survive a later entry-seat restart or Reopen toggle,
         # both of which funnel through this same update path. The
         # recording is guarded like the fellowship event above: it
         # must never break the task update itself (the task commit
@@ -8891,7 +8924,7 @@ def update_task(task_id: str, data: M.TaskUpdate, user_id: str) -> dict[str, Any
 # --- Sticky seat unlocks ---
 # One row per (user, non-entry seat) whose begin door has become
 # available (see keystone_seeding.maybe_record_entry_unlock). Rows are
-# append-only in practice: nothing deletes them — not a Weaver restart,
+# append-only in practice: nothing deletes them — not an entry-seat restart,
 # not a Reopen toggle, not a server restart. Reads degrade to "not
 # unlocked" on any error (fail closed: the pre-sticky behavior).
 

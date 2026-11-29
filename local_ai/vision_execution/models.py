@@ -434,6 +434,12 @@ class TaskUpdate(BaseModel):
     notes: str | None = None
     seat_ref: str | None = None
     timeframe_commitment: str | None = None
+    # Entry-seat correction (O-I-5, C-3): explicit visitor intent marker
+    # for the "I already know" waiver operation. This is a control field,
+    # NOT a task column: storage.update_task consumes and discards it.
+    # A keystone-1 flip to Done carrying this marker records a waiver
+    # event in the activity history; a flip without it never does.
+    waiver: bool = False
 
 
 class SeatRequestCreate(BaseModel):

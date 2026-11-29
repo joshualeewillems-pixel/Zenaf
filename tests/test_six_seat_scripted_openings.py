@@ -53,11 +53,15 @@ def _seeded_user(email):
     return user["id"]
 
 
-def _complete_conductor_k1(uid):
-    tasks = _seat_keystone_tasks(uid, "conductor")
-    assert tasks, "seeded user has no conductor keystone tasks"
+def _complete_guardian_k1(uid):
+    """Entry gate (Guardian-first, O-I-5): the Guardian's keystone 1
+    Done is what lets a non-entry seat's first meeting begin. For
+    the Guardian's own meeting this is a no-op check — she begins
+    regardless, and her keystone completes through the meeting."""
+    tasks = _seat_keystone_tasks(uid, "guardian")
+    assert tasks, "seeded user has no guardian keystone tasks"
     ve.update_task(tasks[0]["id"], TaskUpdate(status="Done"), uid)
-    assert _seat_keystone_tasks(uid, "conductor")[0]["status"] == "Done"
+    assert _seat_keystone_tasks(uid, "guardian")[0]["status"] == "Done"
 
 
 def _voice_bodies(state):
@@ -153,7 +157,8 @@ def test_start_delivers_opening_verbatim_and_resume_does_not_repeat(
 ):
     """Fresh start speaks the adopted bubbles in order; a resume repeats none."""
     uid = _seeded_user(f"{arch}@example.com")
-    _complete_conductor_k1(uid)
+    if arch != "guardian":
+        _complete_guardian_k1(uid)
     svc = _svc(tmp_path)
     state = svc.start(uid, arch)
     assert state["status"] == "active"

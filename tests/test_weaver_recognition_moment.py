@@ -231,7 +231,19 @@ def _svc(tmp_path):
 def _seeded_user(email="recognition@example.com"):
     user = ve.create_user_account(email, "pw", "Recognition")
     keystone_seeding.seed_meet_your_council(user["id"])
+    _open_entry_gate(user["id"])
     return user["id"]
+
+
+def _open_entry_gate(uid):
+    """Entry gate (Guardian-first, O-I-5): the Guardian's keystone 1
+    is marked Done so a non-entry seat's first meeting can begin."""
+    from local_ai.conversation.meeting import _seat_keystone_tasks
+    from local_ai.vision_execution.models import TaskUpdate
+
+    tasks = _seat_keystone_tasks(uid, "guardian")
+    if tasks and tasks[0]["status"] != "Done":
+        ve.update_task(tasks[0]["id"], TaskUpdate(status="Done"), uid)
 
 
 def test_do_reveal_silent_for_decoupled_still_completes(ve_ctx, tmp_path):

@@ -113,9 +113,25 @@ persistence-free, and no new archive is created. An execution's
 record rides the assistant message's own context_json in the
 existing conversation store (ordinary conversational retention +
 operational telemetry), built by :func:`invocation_record` —
-capability, a HASH of the args (never the raw args), the seat, the
-status, the basis stamps, the duration, and a bounded result
-summary. Temporary computation itself persists nothing: neither
+capability, a HASH of the args, the seat, the status, the basis
+stamps, the duration, and a bounded result summary. Remediation
+S7 K9 (founder-approved 2026-11-29, under the existing content
+lifecycle governance) adds the args themselves to the record: a
+bounded structured copy alongside the hash, so the chain
+intention → attempt → actual → interpretation → correction
+stays reconstructable — with two disciplines preserved exactly.
+``visitor_words`` stays hash-only (the visitor's words live in
+the conversation record itself and, when a correction lands, in
+the proposal's governed authorship evidence), and an over-cap
+payload stays hash-only with an honest truncation marker. The
+carrier does not change: the records ride the conversations
+store, which coverage/2 names as outside Scope S erasure, under
+ordinary conversational retention — deleted with their
+conversation, never exported by takeout, never training
+material. Preservation introduces no new store, table, or
+retention class, and makes nothing retention-exempt,
+export-exempt, or training-eligible that was not before.
+Temporary computation itself persists nothing: neither
 read capability writes a decision, a proposal, or a canonical
 record; the write capabilities write proposal material only,
 under the accumulation gate above.
@@ -2330,12 +2346,62 @@ def annotate_turn_start_basis(result: dict[str, Any]) -> dict[str, Any]:
 def args_hash(args: dict[str, Any] | None, raw_args: str = "") -> str:
     """The record's args fingerprint: sha256 of the canonical args
     JSON (or of the raw args text when the args never parsed). The
-    raw args themselves are never stored."""
+    hash always covers the FULL original args — before any
+    preservation redaction or bound (remediation S7 K9) — so it
+    remains the integrity check on exactly what the seat sent."""
     if isinstance(args, dict):
         canonical = json.dumps(args, sort_keys=True, default=str)
     else:
         canonical = raw_args or ""
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+#: The bound on a record's preserved args (remediation S7 K9,
+#: founder-approved 2026-11-29): the canonical JSON of the
+#: preserved copy may not exceed this many characters. Over the
+#: cap the record stays hash-only — as every record was before
+#: K9 — and carries the honest marker ``args_truncated``; the
+#: truncation is never silent.
+MAX_PRESERVED_ARGS_CHARS = 2000
+
+#: The one arg whose VALUE is never preserved: ``visitor_words``
+#: carries the visitor's verbatim words as a correction's
+#: evidence. It stays hash-only in the preserved args — the
+#: words themselves live in the conversation record and, when a
+#: correction lands, in the proposal's governed authorship
+#: evidence (temporal_diagnosis.authorship_record). References
+#: over duplication, per the founder's K9 terms.
+VISITOR_WORDS_ARG = "visitor_words"
+
+
+def _preserved_args(
+    args: dict[str, Any],
+) -> tuple[dict[str, Any] | None, bool]:
+    """A record's bounded structured args (remediation S7 K9):
+    the args as the seat gave them, normalized to canonical JSON
+    form (sorted keys, JSON values — the same normalization
+    :func:`args_hash` fingerprints), with ``visitor_words``
+    redacted to its hash. Returns ``(preserved, truncated)``:
+    when the redacted canonical form exceeds
+    MAX_PRESERVED_ARGS_CHARS the args are not preserved at all
+    (None) and truncated is True — the record keeps the hash and
+    the marker, never a silent partial copy."""
+    redacted = dict(args)
+    if VISITOR_WORDS_ARG in redacted:
+        words = redacted[VISITOR_WORDS_ARG]
+        text = (
+            words
+            if isinstance(words, str)
+            else json.dumps(words, sort_keys=True, default=str)
+        )
+        redacted[VISITOR_WORDS_ARG] = {
+            "hash_only": True,
+            "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        }
+    canonical = json.dumps(redacted, sort_keys=True, default=str)
+    if len(canonical) > MAX_PRESERVED_ARGS_CHARS:
+        return None, True
+    return json.loads(canonical), False
 
 
 def invocation_record(
@@ -2359,7 +2425,21 @@ def invocation_record(
     """One invocation record, riding the assistant message's
     context_json (the generation manifest's carriage): an id, the
     capability, the args HASH, the invoking seat, the status, the
-    basis stamps, the duration, and a bounded result summary. On
+    basis stamps, the duration, and a bounded result summary.
+    Remediation S7 K9 adds the args preservation, on EVERY
+    outcome (executed, refused, ambiguous, not-found, grouped
+    members, refused patches): a bounded structured ``args``
+    copy alongside the hash — the seat's attempt, reconstructable
+    after the fact — with ``visitor_words`` redacted to its hash
+    inside the copy. An over-cap payload carries no ``args`` and
+    an ``args_truncated`` marker instead (hash-only, as before
+    K9, but never silently); args that never parsed as a JSON
+    object carry an ``args_unparsed`` marker and no copy (the
+    hash covers the raw text). A refused write's operation rides
+    the same fields — for a refused diagnosis patch, the patch
+    itself is the ``temporal.correct`` args' ``patch`` member
+    (or the patch record's args), with the refusal reasons in the
+    record's summary. On
     grouped turns (remediation S7 PR3) a member's record also
     carries its ``group`` position/size/execution-order, and a
     mixed-group read carries the turn-start ``basis_note``; both
@@ -2382,6 +2462,14 @@ def invocation_record(
         "duration_ms": int(duration_ms),
         "result_summary": _bound(result_summary),
     }
+    if isinstance(args, dict):
+        preserved, truncated = _preserved_args(args)
+        if preserved is not None:
+            record["args"] = preserved
+        if truncated:
+            record["args_truncated"] = True
+    elif raw_args:
+        record["args_unparsed"] = True
     if group is not None:
         record["group"] = group
     if basis_note is not None:
@@ -2849,7 +2937,9 @@ __all__ = [
     "GROUP_COUNT_REASON",
     "GROUP_WRITE_REASON",
     "MAX_INVOCATIONS_PER_REPLY",
+    "MAX_PRESERVED_ARGS_CHARS",
     "MAX_WRITES_PER_GROUP",
+    "VISITOR_WORDS_ARG",
     "TURN_START_BASIS_NOTE",
     "WRITE_CAPABILITIES",
     "CapabilityParseResult",

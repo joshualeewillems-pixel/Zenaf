@@ -50,6 +50,13 @@ import {
  * - An override mount (invitation shortcut) is a chat mount, so the
  *   conversation list stays reachable via ← Conversations (C2: the
  *   user is never trapped in the shortcut's target).
+ * - A home-inline mount (the conversation standing below the Living
+ *   Tree, founder 2026-11-29) resolves past the list to a chat: the
+ *   most recent talk resumed with its own seat, or — with no talk
+ *   to resume — a fresh thread seated with the entry seat. It is
+ *   the you-node resolution carried one step further, automated:
+ *   the same fetch, the same list, the same open-a-talk transition
+ *   a row tap performs. Failure is still the error state.
  */
 
 /** One entry of GET /conversation/list. `seats` is message-derived
@@ -263,15 +270,40 @@ function SaveAsPicker({
   )
 }
 
+/** The entry seat (founder entry correction, 2026-11-29 — Maeve the
+ *  Guardian is THE entry seat: the backend seeds exactly one entry
+ *  flag and the guided journey starts with her). The home-inline
+ *  mount seats a FRESH thread with her only when the account has no
+ *  talk to resume — a new account's first offered conversation is
+ *  with the entry seat, which is the entry flow keeping precedence,
+ *  not a product default: every account with a talk resumes its own
+ *  most recent one, seated with that conversation's own seat. */
+const HOME_ENTRY_SEAT = 'guardian'
+
 export default function TreeTalkSheet({
   seatKey,
   displayName,
   conversationOverride,
   onChatIdChange,
   onOpenMeeting,
+  homeInline,
 }: {
   /** Seat node id, or null for the you-node rediscovery surface. */
   seatKey: string | null
+  /** Home composition (founder, 2026-11-29): this mount stands
+      inline below the Living Tree on the home view, so landing is
+      already a conversation — no tap, no sheet. Only meaningful
+      with seatKey=null (the you-node surface): instead of stopping
+      at the rediscovery list, the mount resolves on to a chat —
+      the most recent TALK resumed (never a meeting: a meeting is
+      not a talk thread, the same rule the seat lookup follows),
+      seated with that conversation's own first spoken seat so the
+      composer stands ready; on empty, a fresh thread seated with
+      the entry seat. The list stays reachable via ← Conversations
+      (the mount lands with fromList set), so the rediscovery
+      surface is one tap away, never replaced. Sheet mounts never
+      set this; their behavior is byte-identical to before. */
+  homeInline?: boolean
   /** Seat fellowship name override for the composer placeholder. */
   displayName?: string
   /** Invitation navigation target (Capability C visible-UX slice).
@@ -501,6 +533,27 @@ export default function TreeTalkSheet({
             : []
           setTalks(list)
           setTalksFetched(true)
+          if (homeInline) {
+            // Home-inline resolution: land IN the conversation.
+            // The list is newest-activity-first, so the first
+            // non-meeting entry is the most recent talk. It opens
+            // exactly as a list-row tap opens it, plus its own
+            // first spoken seat as the chat seat (the same seat
+            // the strip derives as railSeat) so the composer is
+            // present and typeable with zero clicks. No talk at
+            // all → a fresh thread seated with the entry seat.
+            const firstTalk = list.find((t) => !isMeetingListItem(t))
+            if (firstTalk) {
+              setChatSeat(firstTalk.seats[0] ?? null)
+              setChatId(firstTalk.conversation_id)
+            } else {
+              setChatSeat(HOME_ENTRY_SEAT)
+              setChatId(newTalkId())
+            }
+            setFromList(true)
+            setMode('chat')
+            return
+          }
           setMode('list')
         })
         .catch(() => {
@@ -510,7 +563,7 @@ export default function TreeTalkSheet({
     return () => {
       cancelled = true
     }
-  }, [base, seatKey, nonce, lookupSeat])
+  }, [base, seatKey, nonce, lookupSeat, homeInline])
 
   // Lazy talks fetch for override mounts that later reach list mode
   // (the mount fetch was skipped). Never fires after a normal mount

@@ -4490,7 +4490,16 @@ function App() {
           onOpenMeeting={opts?.onOpenMeeting}
         />
       ) : (
-        <TreeTalkSheet key="talk-you" seatKey={null} onOpenMeeting={opts?.onOpenMeeting} />
+        <TreeTalkSheet
+          // The home composition's inline mount (founder, 2026-11-29)
+          // is a distinct instance from the you-sheet's talk mount:
+          // its own key, so the two never reconcile into one another
+          // across the sheet open/close cycle.
+          key={opts?.homeInline ? 'talk-home' : 'talk-you'}
+          seatKey={null}
+          homeInline={opts?.homeInline}
+          onOpenMeeting={opts?.onOpenMeeting}
+        />
       )
     }
     if (node.kind !== 'you') return null

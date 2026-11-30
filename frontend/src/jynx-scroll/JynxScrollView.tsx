@@ -143,6 +143,7 @@ import {
   CLUSTER_SHOWN,
   FRAME_H,
   FRAME_W,
+  SCROLL_CONTOUR,
   SHEET_RECT,
   TABLE_DESK,
   TABLE_FABRIC,
@@ -152,6 +153,7 @@ import {
   TABLE_FRAME_W,
   TABLE_SHEET,
   TABLE_WINDOW,
+  TASK_SCROLL_CONTOUR,
   TASK_SCROLL_H,
   TASK_SCROLL_W,
   assignCubbies,
@@ -173,7 +175,7 @@ import SeatGate from '../components/SeatGate'
 import { useImagePreloadGate } from '../imagePreload'
 import { SEAT_COLORS } from '../council/colors'
 import { scrollPreloader } from './scrollPreload'
-import scrollDesk from './assets/scroll-desk.png'
+import scrollDesk from './assets/scroll-desk.webp'
 import scrollFabric from './assets/scroll-fabric.png'
 import scrollRoomDark from './assets/scroll-room-dark.png'
 import scrollGround from './assets/scroll-ground.png'
@@ -1088,7 +1090,10 @@ function FoxMedallion({
 /** The press discipline every scroll on either screen shares:
  *  a quick release is a tap; holding past the long-press mark
  *  fires the long-press and swallows the trailing click, so a
- *  press never becomes a tap on its way up. */
+ *  press never becomes a tap on its way up. A CANCELLED press —
+ *  the browser taking the gesture over (a scroll, a callout) —
+ *  clears the timer with it: a long-press must never fire after
+ *  the visitor's finger has already left. */
 function usePressHandlers(onTap: () => void, onLongPress: () => void) {
   const [pressing, setPressing] = useState(false)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -1116,6 +1121,10 @@ function usePressHandlers(onTap: () => void, onLongPress: () => void) {
       setPressing(false)
     },
     onPointerLeave: () => {
+      clearTimer()
+      setPressing(false)
+    },
+    onPointerCancel: () => {
       clearTimer()
       setPressing(false)
     },
@@ -1388,26 +1397,34 @@ function TaskScroll({
     () => onTapScroll(scroll),
     () => onLongPressScroll(scroll),
   )
+  // The tap target follows the scroll's measured silhouette
+  // (TASK_SCROLL_CONTOUR), mirrored with the pile: the asset's
+  // corners are transparent air, and a box target there would
+  // swallow the taps that belong to the scroll standing behind
+  // (founder, 2026-11-30). As in the room, the press feedback
+  // scales the paint only — the target never moves mid-press.
+  const hitPoints = TASK_SCROLL_CONTOUR.map(
+    ([dx, dy]) => `${flipped ? -dx : dx},${dy}`,
+  ).join(' ')
   return (
     <g
       data-scroll={scrollKey(scroll)}
-      transform={`translate(${cx} ${baseY}) scale(${pressing ? 0.96 : 1})`}
+      transform={`translate(${cx} ${baseY})`}
     >
-      <g transform={flipped ? 'scale(-1 1)' : undefined}>
-        <image
-          href={scrollTask}
-          x={-TASK_SCROLL_W / 2}
-          y={-TASK_SCROLL_H}
-          width={TASK_SCROLL_W}
-          height={TASK_SCROLL_H}
-        />
+      <g transform={pressing ? 'scale(0.96)' : undefined}>
+        <g transform={flipped ? 'scale(-1 1)' : undefined}>
+          <image
+            href={scrollTask}
+            x={-TASK_SCROLL_W / 2}
+            y={-TASK_SCROLL_H}
+            width={TASK_SCROLL_W}
+            height={TASK_SCROLL_H}
+          />
+        </g>
       </g>
-      {/* tap / long-press target */}
-      <rect
-        x={-TASK_SCROLL_W / 2 - 4}
-        y={-TASK_SCROLL_H - 4}
-        width={TASK_SCROLL_W + 8}
-        height={TASK_SCROLL_H + 8}
+      {/* tap / long-press target: the silhouette itself */}
+      <polygon
+        points={hitPoints}
         fill="#ffffff"
         fillOpacity={0}
         style={{ cursor: 'pointer' }}
@@ -1454,37 +1471,48 @@ function SceneScroll({
   const h = (width * 699) / 709
   const ringCx = (side === 'left' ? END_FACE.fx - 0.5 : 0.5 - END_FACE.fx) * width
   const ringCy = (END_FACE.fy - 0.5) * h
+  // The tap target is the scroll's own silhouette (SCROLL_CONTOUR,
+  // measured from the asset), never its bounding box: a cluster
+  // child tucked behind this scroll peeks out beyond the
+  // silhouette but inside the box, and the parts of it that show
+  // must take their own taps — a box target swallows them and
+  // the child can never be opened (founder, 2026-11-30: tapping
+  // the wall scrolls did nothing). The press feedback scales the
+  // PAINT only, in an inner group: the target's geometry never
+  // moves under the visitor's finger mid-press.
+  const hitPoints = SCROLL_CONTOUR.map(
+    ([dx, dy]) => `${(side === 'right' ? -dx : dx) * width},${dy * width}`,
+  ).join(' ')
 
   return (
     <g
       data-scroll={scrollKey(scroll)}
       data-cluster={cluster ? 'true' : undefined}
-      transform={`translate(${cx} ${cy}) scale(${pressing ? 0.93 : 1})`}
+      transform={`translate(${cx} ${cy})`}
     >
-      <image
-        href={side === 'left' ? scrollEnd : scrollEndRight}
-        x={-width / 2}
-        y={-h / 2}
-        width={width}
-        height={h}
-      />
-      {/* the status ring band on the end face — colour from
-          recorded status only, through the cord rule */}
-      <circle
-        data-status-ring={scroll.appearance.cord}
-        cx={ringCx}
-        cy={ringCy}
-        r={END_FACE.r * width}
-        fill="none"
-        stroke={scroll.appearance.cord}
-        strokeWidth={Math.max(1.6, width * 0.04)}
-      />
-      {/* tap / long-press target */}
-      <rect
-        x={-width / 2 - 5}
-        y={-h / 2 - 5}
-        width={width + 10}
-        height={h + 10}
+      <g transform={pressing ? 'scale(0.93)' : undefined}>
+        <image
+          href={side === 'left' ? scrollEnd : scrollEndRight}
+          x={-width / 2}
+          y={-h / 2}
+          width={width}
+          height={h}
+        />
+        {/* the status ring band on the end face — colour from
+            recorded status only, through the cord rule */}
+        <circle
+          data-status-ring={scroll.appearance.cord}
+          cx={ringCx}
+          cy={ringCy}
+          r={END_FACE.r * width}
+          fill="none"
+          stroke={scroll.appearance.cord}
+          strokeWidth={Math.max(1.6, width * 0.04)}
+        />
+      </g>
+      {/* tap / long-press target: the silhouette itself */}
+      <polygon
+        points={hitPoints}
         fill="#ffffff"
         fillOpacity={0}
         style={{ cursor: 'pointer' }}

@@ -9,7 +9,7 @@
  * set.
  */
 import { createImagePreloader } from '../imagePreload'
-import scrollDesk from './assets/scroll-desk.png'
+import scrollDesk from './assets/scroll-desk.webp'
 import scrollFabric from './assets/scroll-fabric.png'
 import scrollRoomDark from './assets/scroll-room-dark.png'
 import scrollGround from './assets/scroll-ground.png'

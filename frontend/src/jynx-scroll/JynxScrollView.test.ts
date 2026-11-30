@@ -269,7 +269,7 @@ describe('JynxScrollView', () => {
   async function tap(kind: string, id: string) {
     const g = scrollEl(kind, id)
     expect(g, `${kind}:${id} standing`).not.toBeNull()
-    const hit = [...g!.querySelectorAll('rect')].find((r) => r.getAttribute('fill-opacity') === '0')
+    const hit = [...g!.querySelectorAll('rect, polygon')].find((r) => r.getAttribute('fill-opacity') === '0')
     expect(hit).toBeTruthy()
     await clickEl(hit!)
     return hit!
@@ -498,7 +498,7 @@ describe('JynxScrollView', () => {
       const press = async (kind: string, id: string) => {
         const g = scrollEl(kind, id)
         expect(g, `${kind}:${id}`).not.toBeNull()
-        const hit = [...g!.querySelectorAll('rect')].find(
+        const hit = [...g!.querySelectorAll('rect, polygon')].find(
           (r) => r.getAttribute('fill-opacity') === '0',
         )
         await act(async () => {
@@ -517,7 +517,7 @@ describe('JynxScrollView', () => {
       const tapFake = async (kind: string, id: string) => {
         const g = scrollEl(kind, id)
         expect(g, `${kind}:${id}`).not.toBeNull()
-        const hit = [...g!.querySelectorAll('rect')].find(
+        const hit = [...g!.querySelectorAll('rect, polygon')].find(
           (r) => r.getAttribute('fill-opacity') === '0',
         )
         await act(async () => {
@@ -991,14 +991,14 @@ describe('JynxScrollView', () => {
       await flushFake(0)
       await flushFake(0)
       const g1 = scrollEl('initiative', 'i1')
-      const hit1 = [...g1!.querySelectorAll('rect')].find(
+      const hit1 = [...g1!.querySelectorAll('rect, polygon')].find(
         (r) => r.getAttribute('fill-opacity') === '0',
       )
       // Two taps walk the nest — the choose path: the
       // initiative's, then its project's cluster scroll.
       await clickFake(hit1!)
       const g2 = scrollEl('project', 'p1')
-      const hit2 = [...g2!.querySelectorAll('rect')].find(
+      const hit2 = [...g2!.querySelectorAll('rect, polygon')].find(
         (r) => r.getAttribute('fill-opacity') === '0',
       )
       await clickFake(hit2!)

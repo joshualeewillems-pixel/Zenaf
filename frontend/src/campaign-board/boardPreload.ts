@@ -9,6 +9,9 @@
  * set.
  */
 import { createImagePreloader } from '../imagePreload'
+import ensoMoonUrl from '../assets/living-sky/enso-moon.webp'
+import ensoSunUrl from '../assets/living-sky/enso-sun.webp'
+import moonFaceUrl from '../assets/living-sky/moon-face.webp'
 import campaignMapArt from './assets/campaign-map.jpg'
 import spriteCamp from './assets/sprites/camp.webp'
 import spriteCrag from './assets/sprites/obstacle-crag.webp'
@@ -23,6 +26,12 @@ import spriteStronghold from './assets/sprites/stronghold.webp'
 
 export const BOARD_ASSET_URLS: string[] = [
   campaignMapArt,
+  // The sky's faces (founder, 2026-11-30): the ensō sun,
+  // the ensō moon ring and the moon's face ride in the
+  // painting's sky band — they warm with the board's own.
+  ensoSunUrl,
+  ensoMoonUrl,
+  moonFaceUrl,
   spriteCamp,
   spriteCrag,
   spriteCopse,

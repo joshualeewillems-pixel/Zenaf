@@ -36,7 +36,12 @@ import SeatGate from '../components/SeatGate'
 import { useImagePreloadGate } from '../imagePreload'
 import { SEAT_COLORS } from '../council/colors'
 import championLogo from '../assets/seats/champion-logo.png'
+import ensoSunUrl from '../assets/living-sky/enso-sun.webp'
+import ensoMoonUrl from '../assets/living-sky/enso-moon.webp'
+import moonFaceUrl from '../assets/living-sky/moon-face.webp'
+import { ensoAngleDeg, moonLitPoints, moonRingAngleDeg } from '../living-tree/astro'
 import { boardPreloader } from './boardPreload'
+import { boardSkyAt, type BoardSkyState } from './boardSky'
 import type { Project, Task } from '../vision-execution/types'
 import type { TemporalSpanRecord } from '../vision-execution/temporalStandingAdapter'
 import { fetchBoardEntities, patchTaskDueDate, type BoardEntities } from './boardApi'
@@ -821,6 +826,29 @@ const OV_KEY_BOX = { x: 354, y: 18, w: 116, h: 108 }
  *  tall as the crown it carries: banner foot ≈92, the key
  *  square's foot at 126. */
 const OV_CROWN_H = 150
+/** The crown overlay's geometry, as fractions of the band
+ *  (founder correction, 2026-11-30 — "the key is still
+ *  buried"): the crown is HTML now, not SVG. #535 pinned the
+ *  banner and key in a crown SVG whose key was a
+ *  <foreignObject>; on the founder's phone the painting and
+ *  the banner lettering stood true but the key's HTML rode
+ *  ~50px too far right and off the frame — the one element
+ *  whose placement depended on an engine laying out HTML
+ *  inside a scaled SVG viewport. HTML positioned by these
+ *  fractions of the frame itself has no such dependency:
+ *  the key's right edge is (354+116)/480 of the frame's
+ *  width, inside at any width, at rest and at any pan —
+ *  panning moves frame and crown together. Lengths inside
+ *  the crown are set in em, and the overlay's unit style
+ *  (CROWN_UNIT_CSS) makes 1em exactly one board unit, so
+ *  every measured size from the SVG era carries over
+ *  number-for-number. */
+const crownPct = (n: number, d: number): string => `${Math.round((n / d) * 100 * 10000) / 10000}%`
+/** The crown's unit: 1em = 1 board unit = 1/480 of the
+ *  overlay's width (a container unit; the px fallback is
+ *  the unit at a 366px frame). */
+const CROWN_UNIT_CSS =
+  '.cb-crown-units{position:absolute;inset:0;font-size:0.7625px;font-size:0.208333cqw}'
 /** Fixed cluster width for an unspanned project's ticks + flag: a
  *  camp grouping, never a scaled length. */
 /** Where an unspanned lane's obstacle markers cluster: past
@@ -895,73 +923,76 @@ const OV_ART_H = 1402
  * to transparent at the cut edge, and a parchment-toned
  * scrollbar says so. */
 function BoardKey() {
-  const row: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 5, marginTop: 3.5 }
+  /* Every length below is in em = board units (the crown
+   * overlay's unit style makes 1em one unit), so the key
+   * keeps the exact sizes it was designed with at any frame
+   * width. Where an element sets its own font-size, its
+   * other em lengths are relative to THAT size and are
+   * divided through (the head's letter-spacing, the title's). */
+  const row: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: '5em', marginTop: '3.5em' }
   const mark: React.CSSProperties = {
-    flex: '0 0 21px',
+    flex: '0 0 21em',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
   }
-  const def: React.CSSProperties = { fontSize: 8.6, lineHeight: 1.25 }
+  const def: React.CSSProperties = { fontSize: '8.6em', lineHeight: 1.25 }
   const head: React.CSSProperties = {
-    fontSize: 7,
+    fontSize: '7em',
     fontWeight: 700,
-    letterSpacing: 1.2,
+    letterSpacing: '0.171em',
     color: '#6d5c22',
-    marginTop: 7,
+    marginTop: '1em',
   }
   const lineSample = (borderTop: string): React.CSSProperties => ({
     display: 'block',
-    width: 20,
+    width: '20em',
     borderTop,
   })
   const keySprite = (src: string, name: string, h: number) => (
-    <img data-testid="key-sprite" data-sprite={name} src={src} alt="" style={{ height: h }} />
+    <img data-testid="key-sprite" data-sprite={name} src={src} alt="" style={{ height: `${h}em` }} />
   )
   return (
-    <foreignObject
-      x={OV_KEY_BOX.x}
-      y={OV_KEY_BOX.y}
-      width={OV_KEY_BOX.w}
-      height={OV_KEY_BOX.h}
+    <div
       data-testid="board-key"
-      style={{ pointerEvents: 'auto' }}
+      style={{
+        position: 'absolute',
+        left: crownPct(OV_KEY_BOX.x, OV_W),
+        top: crownPct(OV_KEY_BOX.y, OV_CROWN_H),
+        width: crownPct(OV_KEY_BOX.w, OV_W),
+        height: crownPct(OV_KEY_BOX.h, OV_CROWN_H),
+        boxSizing: 'border-box',
+        fontFamily: "Georgia, 'Times New Roman', serif",
+        color: INK,
+        pointerEvents: 'auto',
+        /* No rectangle (founder correction, 2026-11-29):
+           the lettering stands on the painting itself; the
+           halo is light, not a fill — it only lifts the ink
+           off the parchment's grain. */
+        textShadow: '0 0 3em rgba(241,232,208,0.9), 0 0 8em rgba(241,232,208,0.55)',
+      }}
     >
-      <div
-        style={{
-          width: '100%',
-          height: '100%',
-          boxSizing: 'border-box',
-          fontFamily: "Georgia, 'Times New Roman', serif",
-          color: INK,
-          /* No rectangle (founder correction, 2026-11-29):
-             the lettering stands on the painting itself; the
-             halo is light, not a fill — it only lifts the ink
-             off the parchment's grain. */
-          textShadow: '0 0 3px rgba(241,232,208,0.9), 0 0 8px rgba(241,232,208,0.55)',
-        }}
-      >
         <div
           data-testid="board-key-scroll"
           style={{
             height: '100%',
             overflowY: 'auto',
-            padding: '5px 6px 13px',
+            padding: '5em 6em 13em',
             boxSizing: 'border-box',
             scrollbarWidth: 'thin',
             scrollbarColor: '#b39b57 transparent',
             /* the scroll's hint, without a coloured card edge:
                the contents themselves fade to transparent */
-            maskImage: 'linear-gradient(to bottom, black calc(100% - 9px), transparent 100%)',
-            WebkitMaskImage: 'linear-gradient(to bottom, black calc(100% - 9px), transparent 100%)',
+            maskImage: 'linear-gradient(to bottom, black calc(100% - 9em), transparent 100%)',
+            WebkitMaskImage: 'linear-gradient(to bottom, black calc(100% - 9em), transparent 100%)',
           }}
         >
-          <div style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: 1.6, textAlign: 'center' }}>THE KEY</div>
+          <div style={{ fontSize: '8.5em', fontWeight: 700, letterSpacing: '0.188em', textAlign: 'center' }}>THE KEY</div>
           <div style={head}>THE TALLY</div>
           {OV_TALLY_UNITS.map((u) => (
             <div key={u.id} style={row}>
               <span style={mark}>
-                <span data-testid="key-glyph" style={{ fontSize: 12, fontWeight: 700 }}>
+                <span data-testid="key-glyph" style={{ fontSize: '12em', fontWeight: 700 }}>
                   {u.glyph}
                 </span>
               </span>
@@ -971,7 +1002,7 @@ function BoardKey() {
           <div style={head}>LINE STANDING</div>
           <div style={row}>
             <span style={mark}>
-              <span style={lineSample('2px solid #54683f')} />
+              <span style={lineSample('2em solid #54683f')} />
             </span>
             <span style={def}>rests on recorded spans</span>
           </div>
@@ -980,11 +1011,11 @@ function BoardKey() {
               <span
                 style={{
                   display: 'block',
-                  width: 20,
-                  height: 5,
-                  borderTop: '2px solid #54683f',
-                  borderLeft: '2px solid #54683f',
-                  borderRight: '2px solid #54683f',
+                  width: '20em',
+                  height: '5em',
+                  borderTop: '2em solid #54683f',
+                  borderLeft: '2em solid #54683f',
+                  borderRight: '2em solid #54683f',
                   boxSizing: 'border-box',
                 }}
               />
@@ -993,7 +1024,7 @@ function BoardKey() {
           </div>
           <div style={row}>
             <span style={mark}>
-              <span style={lineSample('2px dashed #54683f')} />
+              <span style={lineSample('2em dashed #54683f')} />
             </span>
             <span style={def}>a derived forecast</span>
           </div>
@@ -1002,10 +1033,10 @@ function BoardKey() {
               <span
                 style={{
                   display: 'block',
-                  width: 20,
-                  height: 2,
+                  width: '20em',
+                  height: '2em',
                   background:
-                    'linear-gradient(90deg, #54683f 0 7px, transparent 7px 10px, #54683f 10px 12px, transparent 12px 15px, #54683f 15px 20px)',
+                    'linear-gradient(90deg, #54683f 0 7em, transparent 7em 10em, #54683f 10em 12em, transparent 12em 15em, #54683f 15em 20em)',
                 }}
               />
             </span>
@@ -1013,21 +1044,21 @@ function BoardKey() {
           </div>
           <div style={row}>
             <span style={{ ...mark, opacity: 0.55 }}>
-              <span style={lineSample('2.5px dotted #54683f')} />
+              <span style={lineSample('2.5em dotted #54683f')} />
             </span>
             <span style={def}>a provisional hypothesis alone</span>
           </div>
           <div style={head}>THE MARKS</div>
           <div style={row}>
-            <span style={{ ...mark, fontSize: 11, color: '#b3261e' }}>♦</span>
+            <span style={mark}><span style={{ fontSize: '11em', color: '#b3261e' }}>♦</span></span>
             <span style={def}>a dependency joint — a crossing waited on, a gate waited behind</span>
           </div>
           <div style={row}>
-            <span style={{ ...mark, fontSize: 9.5, color: '#8c2e1e' }}>◆ ×N</span>
+            <span style={mark}><span style={{ fontSize: '9.5em', color: '#8c2e1e' }}>◆ ×N</span></span>
             <span style={def}>N obstacles on the project</span>
           </div>
           <div style={row}>
-            <span style={{ ...mark, fontSize: 11 }}>🔺</span>
+            <span style={mark}><span style={{ fontSize: '11em' }}>🔺</span></span>
             <span style={def}>the Mountain — one step of 2.5+ effort-days</span>
           </div>
           <div style={row}>
@@ -1039,7 +1070,7 @@ function BoardKey() {
             <span style={def}>Open Ground — one step under 1 effort-day</span>
           </div>
           <div style={row}>
-            <span style={{ ...mark, fontSize: 11 }}>🌳</span>
+            <span style={mark}><span style={{ fontSize: '11em' }}>🌳</span></span>
             <span style={def}>the Grove — a step with 3+ subtasks</span>
           </div>
           <div style={row}>
@@ -1060,16 +1091,16 @@ function BoardKey() {
           </div>
           <div style={row}>
             <span style={mark}>
-              <span style={{ position: 'relative', display: 'block', width: 12, height: 10 }}>
-                <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 2, background: INK }} />
+              <span style={{ position: 'relative', display: 'block', width: '12em', height: '10em' }}>
+                <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '2em', background: INK }} />
                 <span
                   style={{
                     position: 'absolute',
-                    left: 2,
+                    left: '2em',
                     top: 0,
-                    width: 9,
-                    height: 6,
-                    border: '1.2px solid #a63d2a',
+                    width: '9em',
+                    height: '6em',
+                    border: '1.2em solid #a63d2a',
                     borderLeft: 'none',
                     boxSizing: 'border-box',
                   }}
@@ -1083,12 +1114,141 @@ function BoardKey() {
             <span style={def}>an obstacle on the route</span>
           </div>
           <div style={row}>
-            <span style={{ ...mark, fontSize: 12, fontWeight: 800, color: '#b3261e' }}>!</span>
+            <span style={mark}><span style={{ fontSize: '12em', fontWeight: 800, color: '#b3261e' }}>!</span></span>
             <span style={def}>no timeframe recorded</span>
           </div>
         </div>
-      </div>
-    </foreignObject>
+    </div>
+  )
+}
+
+/** The painting's skyline, in board units (founder,
+ *  2026-11-30 — the sky above the board): a smooth ridge
+ *  line read off campaign-map.jpg itself — the far range
+ *  tops out around y 88–116 across the left and centre, the
+ *  nearer golden hills at the right reach ~130 — smoothed
+ *  and drawn as one curve. The celestial layer is clipped
+ *  to the sky above this line, so sun, moon and stars are
+ *  cut by the ridge where the painting's land begins and
+ *  never spill across the mountains. */
+const BOARD_SKY_CLIP_D = 'M0 0 H480 V132 C430 138 372 118 300 108 C220 98 120 88 0 96 Z'
+/** Body sizes in the board's band, board units: the ensō
+ *  sun's disc and the moon's face, proportioned to the
+ *  painting's shallow sky (the Tree's sky is a deep frame;
+ *  this band is a strip of the same sky). */
+const BOARD_SUN_R = 24
+const BOARD_MOON_R = 17
+
+/* The moon's lit-boundary path in local coords — the same
+ * construction the Living Sky scene draws (sampled points
+ * from astro's moonLitPoints, so the terminator here is the
+ * terminator there). */
+function boardMoonPathD(k: number, r: number): string {
+  const pts = moonLitPoints(k)
+  let d = ''
+  pts.forEach((p, i) => {
+    d += (i ? 'L' : 'M') + (p[0] * r).toFixed(2) + ' ' + (p[1] * r).toFixed(2)
+  })
+  return pts.length ? d + 'Z' : ''
+}
+
+/** The board's sky (founder, 2026-11-30): the Living Sky's
+ *  sun, moon and stars standing in the painting's sky band.
+ *  Positions arrive already projected by boardSky (the
+ *  shared astronomy, re-projected); this is only the
+ *  drawing — the ensō sun with its glow, the moon's face
+ *  behind her live terminator with the ensō ring, stars as
+ *  points — clipped to the painted skyline and painted
+ *  over the artwork, under everything the board draws.
+ *  Part of the background: it scrolls with the painting,
+ *  never with the crown. */
+function BoardSky({ sky }: { sky: BoardSkyState }) {
+  const moon = sky.bodies.find((b) => b.kind === 'moon')
+  return (
+    <g data-testid="board-sky" style={{ pointerEvents: 'none' }} clipPath="url(#board-sky-clip)">
+      <defs>
+        <clipPath id="board-sky-clip">
+          <path d={BOARD_SKY_CLIP_D} />
+        </clipPath>
+        <radialGradient id="board-sky-sun-glow">
+          <stop offset="0%" stopColor="#f4a58c" stopOpacity=".5" />
+          <stop offset="55%" stopColor="#ee9a7d" stopOpacity=".16" />
+          <stop offset="100%" stopColor="#ee9a7d" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id="board-sky-moon-glow">
+          <stop offset="0%" stopColor="#dcbfff" stopOpacity=".3" />
+          <stop offset="100%" stopColor="#dcbfff" stopOpacity="0" />
+        </radialGradient>
+        {/* Moon phase clip: the sampled lit-boundary path
+            clips the static face asset, so the terminator
+            crops the face itself. Vector path only — no
+            image inside this clip. */}
+        <clipPath id="board-sky-moon-clip">
+          <path d={moon ? boardMoonPathD(moon.illum ?? 0, BOARD_MOON_R) : ''} />
+        </clipPath>
+      </defs>
+      {sky.stars.map((s, i) => (
+        <circle
+          key={i}
+          data-testid="board-sky-star"
+          cx={s.x}
+          cy={s.y}
+          r={s.r}
+          fill={s.fill}
+        />
+      ))}
+      {sky.bodies.map((b) =>
+        b.kind === 'sun' ? (
+          <g key="sun" data-testid="board-sky-sun" transform={`translate(${b.x} ${b.y})`}>
+            <circle r={BOARD_SUN_R * 2.33} fill="url(#board-sky-sun-glow)" />
+            <image
+              href={ensoSunUrl}
+              x={-BOARD_SUN_R}
+              y={-BOARD_SUN_R}
+              width={BOARD_SUN_R * 2}
+              height={BOARD_SUN_R * 2}
+              transform={`rotate(${ensoAngleDeg(b.minutes).toFixed(2)})`}
+            />
+          </g>
+        ) : (
+          <g key="moon" data-testid="board-sky-moon" transform={`translate(${b.x} ${b.y})`}>
+            <circle r={BOARD_MOON_R * 2.1} fill="url(#board-sky-moon-glow)" />
+            <g transform={`rotate(${((b.angDeg ?? 0)).toFixed(1)})`}>
+              <path
+                d={boardMoonPathD(1, BOARD_MOON_R)}
+                fill="#2e1b47"
+                opacity={(0.16 * (1 - (b.illum ?? 0) * 0.5)).toFixed(3)}
+              />
+              <image
+                href={moonFaceUrl}
+                x={-BOARD_MOON_R}
+                y={-BOARD_MOON_R}
+                width={BOARD_MOON_R * 2}
+                height={BOARD_MOON_R * 2}
+                opacity={0.05}
+              />
+              <g clipPath="url(#board-sky-moon-clip)">
+                <image
+                  href={moonFaceUrl}
+                  x={-BOARD_MOON_R}
+                  y={-BOARD_MOON_R}
+                  width={BOARD_MOON_R * 2}
+                  height={BOARD_MOON_R * 2}
+                />
+              </g>
+            </g>
+            <image
+              href={ensoMoonUrl}
+              x={-BOARD_MOON_R * 1.53}
+              y={-BOARD_MOON_R * 1.53}
+              width={BOARD_MOON_R * 3.06}
+              height={BOARD_MOON_R * 3.06}
+              transform={`rotate(${moonRingAngleDeg(b.minutes).toFixed(2)})`}
+            />
+          </g>
+        ),
+      )}
+    </g>
   )
 }
 
@@ -1177,6 +1337,25 @@ function OverviewBoard({
     ? laidOut.flatMap((l) => l.lanes).find((l) => l.o.project.id === popupId)
     : undefined
 
+  /* The sky above the board (founder, 2026-11-30): the
+   * Living Sky's astronomy, re-asked once a minute — the
+   * bodies crawl at the sky's own pace, so a minute is
+   * finer than the eye can catch here. Reduced motion
+   * asks once and holds the still frame. */
+  const [skyNow, setSkyNow] = useState(() => new Date())
+  useEffect(() => {
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return
+    }
+    const t = window.setInterval(() => setSkyNow(new Date()), 60_000)
+    return () => window.clearInterval(t)
+  }, [])
+  const sky = useMemo(() => boardSkyAt(skyNow), [skyNow])
+
   const diamond = (cx: number, cy: number, s: number) =>
     `M ${cx} ${cy - s} L ${cx + s} ${cy} L ${cx} ${cy + s} L ${cx - s} ${cy} Z`
 
@@ -1190,64 +1369,87 @@ function OverviewBoard({
             overlay, pinned to the top of the board's frame by
             the sticky band while the scene scrolls beneath
             them. The band is zero-height and the overlay
-            paints over the scene's crown; the overlay's units
-            are the board's own, so at rest the lion sits in
-            the painted △'s seat, the name on the ribbon's
-            line, and the key in the legend scroll's square —
-            the painting beneath both now blank, its words
-            tone-matched out of the artwork, so nothing here
-            needs a rectangle to stand on. The frame itself
-            must stay overflow-visible, or the sticky band
-            would pin to the frame instead of the view. */}
+            paints over the scene's crown; at rest the lion
+            sits in the painted △'s seat, the name on the
+            ribbon's line, and the key in the legend scroll's
+            square — the painting beneath both now blank, its
+            words tone-matched out of the artwork, so nothing
+            here needs a rectangle to stand on. The frame
+            itself must stay overflow-visible, or the sticky
+            band would pin to the frame instead of the view.
+            The overlay is HTML (founder correction,
+            2026-11-30): it was an SVG whose key was a
+            <foreignObject>, and on the founder's phone the
+            key's HTML rode off the frame's right edge while
+            everything else stood true. Positions here are
+            fractions of the frame (crownPct), sizes are em
+            at the overlay's unit (CROWN_UNIT_CSS) — no
+            scaled-viewport layout stands between the key
+            and the frame's edge any more. */}
         <div data-testid="board-crown" style={{ position: 'sticky', top: 0, zIndex: 20, height: 0 }}>
-          <svg
-            viewBox={`0 0 ${OV_W} ${OV_CROWN_H}`}
-            className="w-full block"
-            style={{ overflow: 'visible', pointerEvents: 'none' }}
+          <div
+            data-testid="board-crown-overlay"
+            style={{
+              position: 'relative',
+              width: '100%',
+              aspectRatio: `${OV_W} / ${OV_CROWN_H}`,
+              containerType: 'inline-size',
+              pointerEvents: 'none',
+            }}
           >
-            {/* The banner, lettered on the painting's own
-                ribbon (founder, 2026-11-29; corrected the
-                same evening): the painting's ribbon read
-                "Zenaf — Campaign Board" under a △; the words
-                and the mark are erased from the artwork, and
-                the board letters its own in their seats — the
-                champion's lion where the △ stood, the name in
-                italic serif on the ribbon's line. A whisper of
-                parchment stroke behind the lettering lifts it
-                off the ribbon's grain; there is no patch. (The
-                banner repeats the page's h1, so it is hidden
-                from assistive tech; the key beside it is not.) */}
-            <g data-testid="board-banner" aria-hidden="true">
-              <image
-                href={championLogo}
-                x={OV_BANNER.lionCx - 13}
-                y={OV_BANNER.lionTop}
-                width={26}
-                height={26}
-                style={{ pointerEvents: 'none' }}
-              />
-              <text
-                x={OV_BANNER.cx}
-                y={OV_BANNER.textY}
-                textAnchor="middle"
-                fontSize="17"
-                fontStyle="italic"
-                fontFamily="Georgia, 'Times New Roman', serif"
-                fill={INK}
-                style={{
-                  pointerEvents: 'none',
-                  paintOrder: 'stroke',
-                  stroke: 'rgba(241,232,208,0.6)',
-                  strokeWidth: 2.4,
-                  strokeLinejoin: 'round',
-                }}
-              >
-                Valen’s Campaign Board
-              </text>
-            </g>
-            {/* The key, in the painting's own legend square. */}
-            <BoardKey />
-          </svg>
+            <style>{CROWN_UNIT_CSS}</style>
+            <div className="cb-crown-units">
+              {/* The banner, lettered on the painting's own
+                  ribbon (founder, 2026-11-29; corrected the
+                  same evening): the painting's ribbon read
+                  "Zenaf — Campaign Board" under a △; the words
+                  and the mark are erased from the artwork, and
+                  the board letters its own in their seats — the
+                  champion's lion where the △ stood, the name in
+                  italic serif on the ribbon's line. A whisper of
+                  parchment halo behind the lettering lifts it
+                  off the ribbon's grain; there is no patch. (The
+                  banner repeats the page's h1, so it is hidden
+                  from assistive tech; the key beside it is not.) */}
+              <div data-testid="board-banner" aria-hidden="true" style={{ position: 'absolute', inset: 0 }}>
+                <img
+                  src={championLogo}
+                  alt=""
+                  style={{
+                    position: 'absolute',
+                    left: crownPct(OV_BANNER.lionCx, OV_W),
+                    top: crownPct(OV_BANNER.lionTop, OV_CROWN_H),
+                    width: crownPct(26, OV_W),
+                    transform: 'translateX(-50%)',
+                    pointerEvents: 'none',
+                  }}
+                />
+                <span
+                  style={{
+                    position: 'absolute',
+                    left: crownPct(OV_BANNER.cx, OV_W),
+                    top: crownPct(OV_BANNER.textY, OV_CROWN_H),
+                    transform: 'translate(-50%, -82%)',
+                    fontSize: '17em',
+                    fontStyle: 'italic',
+                    fontFamily: "Georgia, 'Times New Roman', serif",
+                    color: INK,
+                    whiteSpace: 'nowrap',
+                    pointerEvents: 'none',
+                    /* em here is relative to the title's own
+                       17-unit size: 0.14em ≈ the 2.4-unit
+                       parchment stroke the SVG lettering wore. */
+                    textShadow:
+                      '0 0 0.14em rgba(241,232,208,0.6), 0 0 0.35em rgba(241,232,208,0.45)',
+                  }}
+                >
+                  Valen’s Campaign Board
+                </span>
+              </div>
+              {/* The key, in the painting's own legend square. */}
+              <BoardKey />
+            </div>
+          </div>
         </div>
         <div className="rounded-2xl overflow-hidden border border-[#9a7b24]/50 shadow-lg">
         <svg
@@ -1332,6 +1534,11 @@ function OverviewBoard({
               painting's ribbon and legend scroll stand blank
               beneath them — their painted words erased from
               the artwork itself. */}
+          {/* The sky above the board (founder, 2026-11-30):
+              the Living Sky's sun, moon and stars in the
+              painting's sky band — background, scrolling
+              with the painting, under every ground. */}
+          <BoardSky sky={sky} />
           {overview.length === 0 && (
             <text x={OV_W / 2} y={height / 2} textAnchor="middle" fontSize="14" fill={INK}>
               No projects yet — the board is empty.

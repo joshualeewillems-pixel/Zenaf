@@ -10,8 +10,9 @@ describe('board preload', () => {
   it('aggregates the painted map and every sprite', () => {
     // 1 map + 10 sprites (camp, crag, copse, finish banner,
     // grove, hill, hold waystation, mountain, open ground,
-    // stronghold).
-    expect(BOARD_ASSET_URLS.length).toBe(11)
-    expect(new Set(BOARD_ASSET_URLS).size).toBe(11)
+    // stronghold) + the sky's 3 faces (ensō sun, ensō moon,
+    // moon face — the board's sky, 2026-11-30).
+    expect(BOARD_ASSET_URLS.length).toBe(14)
+    expect(new Set(BOARD_ASSET_URLS).size).toBe(14)
   })
 })

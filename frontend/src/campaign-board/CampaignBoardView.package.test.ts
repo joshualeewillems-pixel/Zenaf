@@ -30,6 +30,14 @@
  *     no patch, and the painting's own words are erased from
  *     the artwork itself (tone-matched; the asset bytes are
  *     checked elsewhere, the structure here).
+ *  8. The crown's medium + the sky (founder, 2026-11-30,
+ *     from his phone: "the key is still buried" — and "we
+ *     should also have the sky above for this background"):
+ *     the crown overlay is HTML now, not an SVG with a
+ *     <foreignObject> key — its boxes are fractions of the
+ *     frame, inside at phone width by construction — and
+ *     the Living Sky's sun, moon and stars stand in the
+ *     painting's sky band, clipped to its skyline.
  *
  * Painting itself — the artwork and sprites on a real screen —
  * is NOT established here: jsdom does not paint. What this
@@ -260,14 +268,31 @@ describe('CampaignBoardView — the 2026-11-29 package', () => {
   it('the key stands in the painting’s legend square with the real definitions; the bottom strip is gone', async () => {
     await renderBoard()
 
-    const key = container.querySelector('[data-testid="board-key"]')
+    const key = container.querySelector('[data-testid="board-key"]') as HTMLElement
     expect(key).toBeTruthy()
     // The square is the painted scroll's footprint — contained,
-    // no larger (founder's refinement): x 354, y 18, 116×108.
-    expect(key!.getAttribute('x')).toBe('354')
-    expect(key!.getAttribute('y')).toBe('18')
-    expect(key!.getAttribute('width')).toBe('116')
-    expect(key!.getAttribute('height')).toBe('108')
+    // no larger (founder's refinement): x 354, y 18, 116×108 of
+    // the board, expressed since 2026-11-30 as fractions of the
+    // crown band (the crown is HTML now — see Direction 7):
+    // left 354/480, top 18/150, width 116/480, height 108/150.
+    expect(key!.style.left).toBe('73.75%')
+    expect(key!.style.top).toBe('12%')
+    expect(key!.style.width).toBe('24.1667%')
+    expect(key!.style.height).toBe('72%')
+    // The geometry at the founder's phone width (390×844; the
+    // frame is the viewport less the pane's 12px each side):
+    // the key's box lands at 281.9–370.4px — fully inside,
+    // with its right edge 470/480 of the frame, never at it.
+    const frameW = 390 - 24
+    const keyLeftPx = 12 + (parseFloat(key!.style.left) / 100) * frameW
+    const keyRightPx = keyLeftPx + (parseFloat(key!.style.width) / 100) * frameW
+    expect(keyLeftPx).toBeCloseTo(281.9, 1)
+    expect(keyRightPx).toBeCloseTo(370.4, 1)
+    expect(keyRightPx).toBeLessThanOrEqual(390)
+    // And at any pan: the crown is frame-pinned HTML, so the
+    // box rides the frame exactly — left + width is a constant
+    // 470/480 < 1 of the frame wherever the frame is panned to.
+    expect(parseFloat(key!.style.left) + parseFloat(key!.style.width)).toBeCloseTo((470 / 480) * 100, 3)
     // Its contents scroll INTERNALLY: the box itself never grows.
     const scroller = container.querySelector('[data-testid="board-key-scroll"]') as HTMLElement
     expect(scroller).toBeTruthy()
@@ -344,9 +369,21 @@ describe('CampaignBoardView — the 2026-11-29 package', () => {
     const banner = container.querySelector('[data-testid="board-banner"]')
     expect(banner).toBeTruthy()
     expect(banner!.textContent).toContain('Valen’s Campaign Board')
-    const lion = banner!.querySelector('image')
+    const lion = banner!.querySelector('img')
     expect(lion).toBeTruthy()
-    expect(lion!.getAttribute('href')).toContain('champion-logo')
+    expect(lion!.getAttribute('src')).toContain('champion-logo')
+    // The lion stands in the painted △'s seat (centre x 251 of
+    // 480, top 23 of the 150 band) and the name on the ribbon's
+    // line (centre x 228, baseline y 66) — fractions of the
+    // frame now, the seats unchanged.
+    expect((lion as HTMLElement).style.left).toBe('52.2917%')
+    expect((lion as HTMLElement).style.top).toBe('15.3333%')
+    const title = banner!.querySelector('span') as HTMLElement
+    expect(title.style.left).toBe('47.5%')
+    expect(title.style.top).toBe('44%')
+    // At phone width the title's box is centred on the ribbon:
+    // its anchor sits at 12 + 0.475 × 366 = 185.85px of 390.
+    expect(12 + (parseFloat(title.style.left) / 100) * (390 - 24)).toBeCloseTo(185.85, 2)
     // The page's own heading agrees with the banner.
     expect(container.querySelector('h1')!.textContent).toBe('Valen’s Campaign Board')
   })
@@ -362,34 +399,117 @@ describe('CampaignBoardView — the 2026-11-29 package', () => {
     expect(crown).toBeTruthy()
     expect(crown.style.position).toBe('sticky')
     expect(crown.style.top).toBe('0px')
-    const crownSvg = crown.querySelector('svg')
-    expect(crownSvg).toBeTruthy()
-    expect(crownSvg!.getAttribute('viewBox')).toBe('0 0 480 150')
+
+    // The overlay is HTML (founder correction, 2026-11-30 —
+    // "the key is still buried"): #535's crown was an SVG and
+    // its key a <foreignObject>, and on the founder's phone
+    // the key's HTML rode off the frame's right edge while
+    // the painting and banner stood true. No SVG stands in
+    // the crown any more, and no foreignObject anywhere on
+    // the board: the crown's placement is plain HTML against
+    // the frame itself.
+    const overlay = crown.querySelector('[data-testid="board-crown-overlay"]') as HTMLElement
+    expect(overlay).toBeTruthy()
+    expect(overlay.style.aspectRatio).toBe('480 / 150')
+    expect(crown.querySelector('svg')).toBeNull()
+    expect(container.querySelectorAll('foreignObject')).toHaveLength(0)
 
     // Banner and key both live in the overlay…
     const banner = container.querySelector('[data-testid="board-banner"]')
-    const key = container.querySelector('[data-testid="board-key"]')
+    const key = container.querySelector('[data-testid="board-key"]') as HTMLElement
     expect(crown.contains(banner)).toBe(true)
     expect(crown.contains(key)).toBe(true)
 
     // …and the scene svg carries neither: it scrolls beneath
     // the crown without them.
-    const sceneSvg = [...container.querySelectorAll('svg')].find(
-      (s) => s.getAttribute('viewBox') !== '0 0 480 150',
+    const sceneSvg = [...container.querySelectorAll('svg')].find((s) =>
+      s.querySelector('[data-testid="overview-art-base"]'),
     )
     expect(sceneSvg).toBeTruthy()
     expect(sceneSvg!.querySelector('[data-testid="board-banner"]')).toBeNull()
     expect(sceneSvg!.querySelector('[data-testid="board-key"]')).toBeNull()
 
     // No pasted rectangles: the banner has no patch rect, and
-    // the key's box has neither fill nor border — the lettering
-    // stands on the (erased) painting itself.
+    // the key's own box has neither fill nor border — the
+    // lettering stands on the (erased) painting itself.
     expect(banner!.querySelector('rect')).toBeNull()
-    const keyBox = key!.firstElementChild as HTMLElement
-    expect(keyBox.style.background).toBe('')
-    expect(keyBox.style.backgroundColor).toBe('')
-    expect(keyBox.style.border).toBe('')
-    expect(keyBox.style.borderWidth).toBe('')
+    expect(key.style.background).toBe('')
+    expect(key.style.backgroundColor).toBe('')
+    expect(key.style.border).toBe('')
+    expect(key.style.borderWidth).toBe('')
+  })
+
+  /* ------------- Direction 8: the sky (2026-11-30) ------------- */
+
+  it('the sky stands above the board — sun, moon and stars in the painting’s band, clipped to its skyline', async () => {
+    await renderBoard()
+
+    // The celestial layer lives in the SCENE (background —
+    // it scrolls with the painting), never in the crown.
+    const sceneSvg = [...container.querySelectorAll('svg')].find((s) =>
+      s.querySelector('[data-testid="overview-art-base"]'),
+    )
+    const skyLayer = container.querySelector('[data-testid="board-sky"]')
+    expect(skyLayer).toBeTruthy()
+    expect(sceneSvg!.contains(skyLayer)).toBe(true)
+    expect(container.querySelector('[data-testid="board-crown"]')!.contains(skyLayer)).toBe(false)
+
+    // It is masked to the sky band: the group wears the
+    // skyline clip, whose path is a closed band across the
+    // painting's top (480 wide, ridge line under y≈140).
+    expect(skyLayer!.getAttribute('clip-path')).toBe('url(#board-sky-clip)')
+    const clipPath = container.querySelector('#board-sky-clip path')
+    expect(clipPath).toBeTruthy()
+    const d = clipPath!.getAttribute('d')!
+    expect(d.startsWith('M0 0 H480')).toBe(true)
+    expect(d.endsWith('Z')).toBe(true)
+
+    // Whatever bodies the shared astronomy says are up right
+    // now stand in the layer, at the projected places — the
+    // same state boardSkyAt computes from stateAt (the anti-
+    // fork pin lives in boardSky.test.ts; here the drawing
+    // itself is pinned: a body's centre is its translate,
+    // compared with a tolerance for the seconds between the
+    // board's render and this recompute — the bodies crawl
+    // far slower than the tolerance).
+    const { boardSkyAt } = await import('./boardSky')
+    const expected = boardSkyAt(new Date())
+    const sunEl = container.querySelector('[data-testid="board-sky-sun"]')
+    const moonEl = container.querySelector('[data-testid="board-sky-moon"]')
+    const expSun = expected.bodies.find((b) => b.kind === 'sun')
+    const expMoon = expected.bodies.find((b) => b.kind === 'moon')
+    expect(Boolean(sunEl)).toBe(Boolean(expSun))
+    expect(Boolean(moonEl)).toBe(Boolean(expMoon))
+    const centreOf = (el: Element) => {
+      const m = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(el.getAttribute('transform') ?? '')
+      expect(m, 'body translate').toBeTruthy()
+      return { x: Number(m![1]), y: Number(m![2]) }
+    }
+    if (expSun) {
+      const c = centreOf(sunEl!)
+      expect(Math.abs(c.x - expSun.x)).toBeLessThan(2)
+      expect(Math.abs(c.y - expSun.y)).toBeLessThan(2)
+    }
+    if (expMoon) {
+      const c = centreOf(moonEl!)
+      expect(Math.abs(c.x - expMoon.x)).toBeLessThan(2)
+      expect(Math.abs(c.y - expMoon.y)).toBeLessThan(2)
+      // The moon's terminator clip is drawn from her phase.
+      const moonClip = container.querySelector('#board-sky-moon-clip path')
+      expect(moonClip).toBeTruthy()
+      expect(moonClip!.getAttribute('d')).toBeTruthy()
+    }
+    // Stars: the layer's circles are the astronomy's stars —
+    // present exactly when the night gate is open, and every
+    // one inside the band.
+    const starEls = [...container.querySelectorAll('[data-testid="board-sky-star"]')]
+    expect(starEls.length > 0).toBe(expected.stars.length > 0)
+    for (const s of starEls) {
+      expect(Number(s.getAttribute('cx'))).toBeGreaterThanOrEqual(0)
+      expect(Number(s.getAttribute('cx'))).toBeLessThanOrEqual(480)
+      expect(Number(s.getAttribute('cy'))).toBeGreaterThanOrEqual(0)
+      expect(Number(s.getAttribute('cy'))).toBeLessThanOrEqual(104)
+    }
   })
 
   /* ---------------- Direction 4: un-nest, then map ---------------- */
@@ -662,6 +782,8 @@ describe('CampaignBoardView — the 2026-11-29 package', () => {
         `src/campaign-board/assets/${name}`,
         `src/campaign-board/assets/sprites/${name}`,
         `src/assets/seats/${name}`,
+        // The sky's faces (2026-11-30) keep their Living Sky home.
+        `src/assets/living-sky/${name}`,
       ]
       const found = candidates.find((c) => {
         try {

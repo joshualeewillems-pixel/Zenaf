@@ -310,7 +310,8 @@ describe('CampaignBoardView', () => {
     // painting's own legend square, so the stage is the
     // painting alone; the strip below it is gone. Later that
     // evening the crown — banner and key — moved again, into
-    // its own shallow overlay svg pinned above the frame; the
+    // its own shallow overlay pinned above the frame (an HTML
+    // overlay since 2026-11-30; it was an svg in between); the
     // stage measured here is the scene svg, the one carrying
     // the painting.)
     const svg = [...container.querySelectorAll('svg')].find((s) =>
@@ -612,8 +613,8 @@ describe('CampaignBoardView', () => {
     await flush()
 
     // ONE map surface — not a stack of per-project rows. (The
-    // crown overlay is a second svg element, but it carries
-    // no map: exactly one svg holds the painting, and every
+    // crown overlay is HTML since 2026-11-30 and carries no
+    // map: exactly one svg holds the painting, and every
     // lane stands in it.)
     const mapSvgs = [...container.querySelectorAll('svg')].filter((s) =>
       s.querySelector('[data-testid="overview-art-base"]'),

@@ -38,7 +38,9 @@
  * loop below; their hit groups still prove the datum reached their
  * nodes. The datum sync itself is seat-agnostic — the same flow
  * the other five sheets guard — and their reveals now live on
- * their landings and the painted scene.
+ * their landings and the painted scene. The Guardian joined them
+ * 2026-11-25 (the Living Palace) and the Mentor 2026-11-30 (the
+ * Garden), leaving the Ambassador's sheet as the loop's guard.
  *
  * No JSX (vitest includes *.test.ts only): createElement throughout.
  */
@@ -177,7 +179,8 @@ describe('tree datum sync on a data-only status update', () => {
     // Scroll, the Bench), so their sheets no longer open from the tree —
     // their hit groups below still prove the datum reached their
     // nodes. The Guardian joined them 2026-11-25: her tap lands on
-    // the Living Palace.
+    // the Living Palace. The Mentor joined them 2026-11-30: his tap
+    // lands on the Garden.
     expect(hitGroup('arch-champion')).toBeTruthy()
     expect(hitGroup('arch-conductor')).toBeTruthy()
     expect(hitGroup('arch-maverick')).toBeTruthy()
@@ -191,13 +194,19 @@ describe('tree datum sync on a data-only status update', () => {
     await flush()
     expect(navigations).toContain('living_palace')
     expect(dialog()).toBeNull()
+    // The mentor's tap lands on the Garden — no sheet opens for him.
+    clickHitGroup('arch-mentor')
+    await flush()
+    expect(navigations).toContain('rumi_garden')
+    expect(dialog()).toBeNull()
     for (const seat of SEATS.filter(
       (s) =>
         s.id !== 'champion' &&
         s.id !== 'conductor' &&
         s.id !== 'maverick' &&
         s.id !== 'skeptic' &&
-        s.id !== 'guardian',
+        s.id !== 'guardian' &&
+        s.id !== 'mentor',
     )) {
       clickHitGroup(seat.nodeId)
       await flush()

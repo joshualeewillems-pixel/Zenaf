@@ -9,13 +9,14 @@
  * for a visitor who arrives faster than the warming.
  *
  * Severine's Bench needs no warming: it paints everything
- * with code and owns no raster imagery. Rumi and Lucian
- * have no worlds yet to warm.
+ * with code and owns no raster imagery. Lucian has no world
+ * yet to warm.
  */
 import { palacePreloader } from './living-palace/palacePreload'
 import { boardPreloader } from './campaign-board/boardPreload'
 import { atelierPreloader } from './aria-atelier/atelierPreload'
 import { scrollPreloader } from './jynx-scroll/scrollPreload'
+import { gardenPreloader } from './garden/gardenPreload'
 
 let started = false
 
@@ -28,5 +29,6 @@ export function warmAllSeatWorlds(): void {
     await boardPreloader.preload().catch(() => undefined)
     await atelierPreloader.preload().catch(() => undefined)
     await scrollPreloader.preload().catch(() => undefined)
+    await gardenPreloader.preload().catch(() => undefined)
   })()
 }

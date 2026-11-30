@@ -91,7 +91,7 @@ function installFetch() {
         ok({
           seeded: true,
           markers: {
-            mentor: {
+            ambassador: {
               attention: false,
               reason: null,
               invitation_count: 1,
@@ -216,27 +216,31 @@ afterEach(() => {
 
 describe('direct seat tap (T2)', () => {
   it('a seat tap opens its conversation directly: no menu, head + Other actions present', async () => {
+    // The ambassador stands in for a seat whose tap opens its talk
+    // sheet: every other seat now lands on its home surface (the
+    // mentor's Garden included, 2026-11-30), and Lucian has no
+    // world yet.
     renderTree()
     await flush()
-    clickNode('ME')
+    clickNode('AM')
     await flush()
     expect(dialog()).not.toBeNull()
     // The fellowship chrome title is gone from the seat talk sheet
     // (founder, 2026-11-12 header cleanup) — the seat is identified
     // by its identity row in the header instead.
-    expect(dialog()?.textContent).not.toContain('The Gardener')
+    expect(dialog()?.textContent).not.toContain('The Crane')
     // The compact head's Other actions button is always visible.
     expect(buttonByLabel('Other actions')).toBeDefined()
     // Direct navigation: the provider was called for 'talk' (the menu
     // path never calls the provider), and the old Talk menu copy is gone.
-    expect(talkCalls('mentor').length).toBeGreaterThan(0)
+    expect(talkCalls('ambassador').length).toBeGreaterThan(0)
     expect(dialog()?.textContent).not.toContain('Meet the seat, then talk it through.')
   })
 
   it('a long press opens no menu and the following tap navigates exactly once to the conversation', async () => {
     renderTree()
     await flush()
-    const node = nodeByInitials('ME')
+    const node = nodeByInitials('AM')
     // 600ms-style hold, then a longer hold: mousedown + mouseup with
     // no click must never open anything (no long-press handler exists).
     act(() => {
@@ -249,11 +253,11 @@ describe('direct seat tap (T2)', () => {
     })
     await flush()
     expect(dialog()).toBeNull()
-    expect(talkCalls('mentor')).toHaveLength(0)
-    clickNode('ME')
+    expect(talkCalls('ambassador')).toHaveLength(0)
+    clickNode('AM')
     await flush()
     expect(dialog()).not.toBeNull()
-    expect(talkCalls('mentor').length).toBeGreaterThan(0)
+    expect(talkCalls('ambassador').length).toBeGreaterThan(0)
   })
 })
 
@@ -282,13 +286,16 @@ describe('seat home surfaces (founder, 2026-11-24)', () => {
   })
 
   it('a seat without a home surface still opens its talk sheet on tap', async () => {
+    // The ambassador is the one seat left without a home surface:
+    // his tap still opens the talk sheet, as every seat's did
+    // before the worlds were built.
     renderTree()
     await flush()
-    clickNode('ME')
+    clickNode('AM')
     await flush()
     expect(navigations).not.toContain('campaign_board')
     expect(dialog()).not.toBeNull()
-    expect(talkCalls('mentor').length).toBeGreaterThan(0)
+    expect(talkCalls('ambassador').length).toBeGreaterThan(0)
   })
 })
 
@@ -296,7 +303,7 @@ describe('compact-head menu (T6 + C1/C2)', () => {
   it('the head menu lists Today/Review/Upload, no Talk, and routes a sheet item', async () => {
     renderTree()
     await flush()
-    clickNode('ME')
+    clickNode('AM')
     await flush()
     await click(buttonByLabel('Other actions'))
     expect(rowByTitle('Today')).toBeDefined()
@@ -308,7 +315,7 @@ describe('compact-head menu (T6 + C1/C2)', () => {
       ),
     ).toBe(false)
     await click(rowByTitle('Today'))
-    expect(providerCalls.some((c) => c.item === 'today' && c.seatKey === 'mentor')).toBe(true)
+    expect(providerCalls.some((c) => c.item === 'today' && c.seatKey === 'ambassador')).toBe(true)
     // Seat sheets have no menu-back: X is the only way back to the Tree.
     expect(
       Array.from(container.querySelectorAll('button')).some(
@@ -317,16 +324,21 @@ describe('compact-head menu (T6 + C1/C2)', () => {
     ).toBe(false)
   })
 
-  it('the mentor head menu carries its seat-owned destinations', async () => {
+  it('the mentor tap lands on the Garden, his home surface (seat landing, founder 2026-11-24)', async () => {
     renderTree()
     await flush()
     clickNode('ME')
     await flush()
-    await click(buttonByLabel('Other actions'))
-    expect(rowByTitle('Vision map')).toBeDefined()
-    expect(rowByTitle('Vision (tables)')).toBeDefined()
-    await click(rowByTitle('Vision map'))
-    expect(navigations).toContain('vision_map')
+    // Rumi has a built interface, so his tap lands on it — the
+    // split view with his conversation beside the Garden — instead
+    // of opening his sheet. (Founder ruling, 2026-11-24: seats land
+    // on the interface — a pending first meeting does not preempt
+    // it.) His head menu's composition — The Garden, Vision map,
+    // Vision (tables) — is unchanged and covered in
+    // livingTreeHeaderMenu.test.ts.
+    expect(navigations).toContain('rumi_garden')
+    expect(dialog()).toBeNull()
+    expect(talkCalls('mentor')).toHaveLength(0)
   })
 
   it('the skeptic tap lands on the Bench, her home surface (seat landing, founder 2026-11-24)', async () => {
@@ -385,16 +397,16 @@ describe('compact-head menu (T6 + C1/C2)', () => {
   it('the invitation shortcut fires an override + nonce bump (C1) from an open conversation', async () => {
     renderTree()
     await flush()
-    clickNode('ME')
+    clickNode('AM')
     await flush()
-    // Stub chat reports TALK_B as the open conversation; the mentor
-    // invitation lives in TALK_A, so the shortcut must show.
+    // Stub chat reports TALK_B as the open conversation; the
+    // ambassador invitation lives in TALK_A, so the shortcut must show.
     await click(buttonByLabel('Other actions'))
     await click(rowByTitle('View invitation in another conversation'))
     const shortcutCalls = providerCalls.filter(
       (c) =>
         c.item === 'talk' &&
-        c.seatKey === 'mentor' &&
+        c.seatKey === 'ambassador' &&
         (c.opts.conversationOverride as { conversationId?: string } | undefined)?.conversationId ===
           TALK_A,
     )
@@ -406,7 +418,7 @@ describe('compact-head menu (T6 + C1/C2)', () => {
     stubReportId = TALK_A
     renderTree()
     await flush()
-    clickNode('ME')
+    clickNode('AM')
     await flush()
     await click(buttonByLabel('Other actions'))
     expect(
@@ -575,7 +587,7 @@ describe('sheet header actions (2026-11-12)', () => {
   it('the seat header carries Viability at the top right and no Full character link', async () => {
     renderTree()
     await flush()
-    clickNode('ME')
+    clickNode('AM')
     await flush()
     const dlg = dialog()
     expect(dlg).not.toBeNull()
@@ -607,10 +619,10 @@ describe('sheet header actions (2026-11-12)', () => {
   it('the display name opens the full character sheet', async () => {
     renderTree()
     await flush()
-    clickNode('ME')
+    clickNode('AM')
     await flush()
     const btn = Array.from(dialog()?.querySelectorAll('button') ?? []).find(
-      (b) => (b.textContent ?? '').trim() === 'Mentor',
+      (b) => (b.textContent ?? '').trim() === 'Ambassador',
     )
     if (!btn) throw new Error('display-name button not found')
     expect(btn.getAttribute('aria-expanded')).toBe('false')
@@ -627,18 +639,18 @@ describe('sheet header actions (2026-11-12)', () => {
   it('the tag shows the role name until the seat is opened', async () => {
     renderTree()
     await flush()
-    clickNode('ME')
+    clickNode('AM')
     await flush()
     // Seed fallback: unopened (face_revealed false, avatar_unlocked
     // false) — the tag is the role name, not SEED and not a name.
     const tag = dialog()?.querySelector('.lavatar-head .ltag')
-    expect(tag?.textContent).toBe('MENTOR')
+    expect(tag?.textContent).toBe('AMBASSADOR')
   })
 
   it('Other actions sits left of the avatar in the compact head', async () => {
     renderTree()
     await flush()
-    clickNode('ME')
+    clickNode('AM')
     await flush()
     const head = dialog()?.querySelector('.lavatar-head')
     expect(head).not.toBeNull()
@@ -693,7 +705,7 @@ describe('maverick mint (2026-11-12)', () => {
   it('other seats show no Mint row', async () => {
     renderTree()
     await flush()
-    clickNode('ME')
+    clickNode('AM')
     await flush()
     await click(buttonByLabel('Other actions'))
     expect(
@@ -730,12 +742,12 @@ describe('seat-aimed upload from the full profile (2026-11-12)', () => {
   it('the profile Upload link opens the sheet upload item for that seat', async () => {
     renderTree()
     await flush()
-    clickNode('ME')
+    clickNode('AM')
     await flush()
     // Open the full character via the display name (seed fallback:
     // depth 0, so the profile's Upload link renders).
     const nameBtn = Array.from(dialog()?.querySelectorAll('button') ?? []).find(
-      (b) => (b.textContent ?? '').trim() === 'Mentor',
+      (b) => (b.textContent ?? '').trim() === 'Ambassador',
     )
     if (!nameBtn) throw new Error('display-name button not found')
     await click(nameBtn)
@@ -744,7 +756,7 @@ describe('seat-aimed upload from the full profile (2026-11-12)', () => {
     )
     if (!uploadBtn) throw new Error('profile Upload button not found')
     await click(uploadBtn)
-    expect(providerCalls.some((c) => c.item === 'upload' && c.seatKey === 'mentor')).toBe(true)
+    expect(providerCalls.some((c) => c.item === 'upload' && c.seatKey === 'ambassador')).toBe(true)
     expect(navigations).not.toContain('agent_intake')
   })
 })

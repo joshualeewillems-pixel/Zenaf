@@ -40,6 +40,7 @@ describe('buildSeatHeaderMenu', () => {
       'Today',
       'Review',
       'Upload',
+      'The Garden',
       'Vision map',
       'Vision (tables)',
     ])

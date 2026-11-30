@@ -39,6 +39,7 @@ from local_ai.development import native_development_enabled
 from .encounter import _WEAVER_NATURAL_INTENTION
 from .firebrand_round import ROUND_KIND, firebrand_round_enabled, plan_round_turn
 from .noting import (
+    CURRENT_MESSAGE_CITATION,
     NOTING_INSTRUCTION,
     NotingParseResult,
     capture_enabled as _noting_capture_enabled,
@@ -2226,6 +2227,18 @@ class ConversationService:
                 # it).
                 if noting_on:
                     flags["noting_capture"] = True
+                    # The seam's parse-diagnostics count rides the
+                    # same flag block, recorded only when the parser
+                    # actually dropped something — so a malformed
+                    # note attempt is observable in the turn's own
+                    # record, not only in the log.
+                    if (
+                        noting_parsed is not None
+                        and noting_parsed.diagnostics
+                    ):
+                        flags["noting_diagnostics"] = len(
+                            noting_parsed.diagnostics
+                        )
                 # OPS-7: same discipline — recorded only when the
                 # carriage actually ran for this turn.
                 if arch_id == "maverick" and chalk_on:
@@ -2492,22 +2505,42 @@ class ConversationService:
         # conversation's own messages, scoped to (user, conversation)
         # — the _parse_sketch_at_seam pattern: a foreign,
         # cross-conversation, nonexistent, or non-visitor citation
-        # drops that note only. Fully guarded like every other
+        # drops that note only. Parse diagnostics are logged, never
+        # silent (the chalk carriage's discipline): a malformed note
+        # attempt is visible in the log, and a dropped citation is
+        # logged the same way. Fully guarded like every other
         # bookkeeping write in this loop: a capture failure never
         # breaks the turn, and with capture off or no writer wired
         # nothing here runs at all.
+        if noting_on and noting_parsed is not None and noting_parsed.diagnostics:
+            logger.info(
+                "noting seam: %s",
+                "; ".join(noting_parsed.diagnostics),
+            )
         if noting_on and self._noting_writer is not None:
             try:
                 valid_notes: list[dict[str, Any]] = []
                 for note in noting_parsed.notes if noting_parsed else []:
                     if note.kind == "objection":
+                        cited_id = note.message_id
+                        if cited_id == CURRENT_MESSAGE_CITATION:
+                            # The symbolic citation resolves
+                            # deterministically to this turn's visitor
+                            # message — the message the seat was
+                            # answering — and is then validated
+                            # exactly like an explicit citation.
+                            cited_id = user_msg["id"]
                         cited = self.store.get_message(
-                            user_id, conversation_id, note.message_id
+                            user_id, conversation_id, cited_id
                         )
                         if cited is None or cited.get("role") != "user":
+                            logger.info(
+                                "noting seam: drop: objection citation "
+                                "did not resolve to a visitor message"
+                            )
                             continue
                         valid_notes.append(
-                            {"kind": "objection", "message_id": note.message_id}
+                            {"kind": "objection", "message_id": cited_id}
                         )
                     else:
                         valid_notes.append(

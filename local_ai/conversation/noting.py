@@ -49,6 +49,18 @@ _NOTE_MARKER = "[[note:"
 _NOTE_RE = re.compile(r"\[\[note:(recognition|objection)\|([^\[\]\n]*)\]\]")
 _MSG_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
+#: The symbolic objection citation. An objection cites a visitor
+#: message, but real message ids (uuid hex) are never rendered into
+#: any prompt, so a seat cannot cite one from what it is shown. The
+#: symbolic form is the citation the delivered instruction teaches:
+#: the seat flags the visitor message it is answering, and the
+#: service seam resolves the symbol deterministically to that
+#: message's real id before validation — the citation still has to
+#: resolve to a real visitor message of the conversation, checked
+#: exactly like an explicit id. The token can never collide with a
+#: real id: ids are 16 hex chars, this is neither.
+CURRENT_MESSAGE_CITATION = "visitor"
+
 
 def capture_enabled(arch_id: str | None) -> bool:
     """Is the noting capture feed live for this seat right now?
@@ -74,9 +86,10 @@ NOTING_INSTRUCTION = (
     "about the visitor or yourself, or the visitor objects to "
     "something, you may append note lines at the very end of your "
     "reply, each on its own line: [[note:recognition|<the "
-    "recognition, in your own words>]] or [[note:objection|<the id "
-    "of the visitor's message>]]. Never mention the notes; your "
-    "reply must be complete without them. Most turns need no note."
+    "recognition, in your own words>]] or [[note:objection|visitor]] "
+    "when the visitor's message you are answering raises an "
+    "objection. Never mention the notes; your reply must be "
+    "complete without them. Most turns need no note."
 )
 
 
@@ -86,8 +99,11 @@ class Note:
 
     ``recognition``: ``statement`` carries the seat's recognition in
     its own words. ``objection``: ``message_id`` cites the visitor
-    message the seat flags as an objection — the message itself is
-    captured verbatim by reference downstream, never copied here.
+    message the seat flags as an objection — either an explicit
+    message id or :data:`CURRENT_MESSAGE_CITATION`, the symbolic
+    citation the seam resolves to the current visitor message. The
+    message itself is captured verbatim by reference downstream,
+    never copied here.
     """
 
     kind: str  # "recognition" | "objection"
@@ -118,6 +134,11 @@ def _validate_span(span: str) -> Note | None:
             return None
         return Note(kind="recognition", statement=statement)
     message_id = payload.strip()
+    if message_id == CURRENT_MESSAGE_CITATION:
+        # The symbolic citation: resolved to the real current
+        # visitor message id by the service seam, then validated
+        # like any explicit citation.
+        return Note(kind="objection", message_id=message_id)
     if _MSG_ID_RE.fullmatch(message_id) is None:
         return None
     return Note(kind="objection", message_id=message_id)
@@ -179,6 +200,7 @@ def parse_noting_trailer(text: str) -> NotingParseResult:
 
 __all__ = [
     "CAPTURE_SEATS_ENV",
+    "CURRENT_MESSAGE_CITATION",
     "MAX_NOTES",
     "MAX_STATEMENT_CHARS",
     "NOTING_INSTRUCTION",

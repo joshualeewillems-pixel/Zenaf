@@ -26,6 +26,13 @@ normalizes each provider's field names onto prompt_tokens /
 completion_tokens / total_tokens — carrying only what the
 provider reported, never a synthesized total.
 
+Extension (2026-11-29, founder direction): normalization also
+carries the provider's *_details sub-objects verbatim (e.g.
+completion_tokens_details with the reasoning-token split), so
+the manifest preserves the complete reported usage block. The
+U5 / details unit gates below pin it: present -> verbatim;
+absent -> exactly the old shape.
+
 No real provider calls: HTTP is faked at requests.post, and the
 service-level tests inject a scripted with-usage generate_fn (or
 monkeypatch the reply module's default). Conventions mirror
@@ -181,6 +188,79 @@ def test_llm_keys_carries_meta_usage_and_none(monkeypatch):
     assert (text, usage) == ("text", None)
 
 
+# ---------------------------------------------------------------------------
+# Usage-details preservation (founder direction 2026-11-29): the
+# complete provider usage block — the *_details sub-objects
+# verbatim — survives normalization, so the manifest can carry the
+# reasoning split the wire reported. Additive only: no details
+# reported, no change at all.
+# ---------------------------------------------------------------------------
+
+
+def test_llm_keys_preserves_details_subobjects_verbatim(monkeypatch):
+    raw = {
+        "prompt_tokens": 1909,
+        "completion_tokens": 1510,
+        "total_tokens": 3419,
+        "completion_tokens_details": {
+            "reasoning_tokens": 1402,
+            "accepted_prediction_tokens": 0,
+            "rejected_prediction_tokens": 0,
+        },
+        "prompt_tokens_details": {"cached_tokens": 512},
+    }
+    monkeypatch.setattr(
+        meta_provider,
+        "generate_with_usage",
+        lambda key, prompt, timeout=120: ("text", raw),
+    )
+    text, usage = llm_keys.generate_with_usage("p", provider_id="meta", api_key="k")
+    assert text == "text"
+    # Totals normalized exactly as before; both details sub-objects
+    # carried verbatim under their own names.
+    assert usage == raw
+    assert usage["completion_tokens_details"]["reasoning_tokens"] == 1402
+    assert usage["prompt_tokens_details"] == {"cached_tokens": 512}
+
+
+def test_llm_keys_details_absent_is_exactly_the_old_shape(monkeypatch):
+    monkeypatch.setattr(
+        meta_provider,
+        "generate_with_usage",
+        lambda key, prompt, timeout=120: (
+            "text",
+            {"prompt_tokens": 41, "completion_tokens": 9, "total_tokens": 50},
+        ),
+    )
+    _, usage = llm_keys.generate_with_usage("p", provider_id="meta", api_key="k")
+    assert usage == {"prompt_tokens": 41, "completion_tokens": 9, "total_tokens": 50}
+    assert not any(name.endswith("_details") for name in usage)
+
+
+def test_llm_keys_non_dict_details_not_carried():
+    # A *_details key whose value is not a dict is not a reported
+    # sub-object; it is not carried, reshaped, or counted.
+    assert llm_keys._normalize_usage(
+        {
+            "prompt_tokens": 10,
+            "completion_tokens": 4,
+            "total_tokens": 14,
+            "completion_tokens_details": "unstructured",
+        }
+    ) == {"prompt_tokens": 10, "completion_tokens": 4, "total_tokens": 14}
+
+
+def test_llm_keys_details_alone_do_not_manufacture_usage():
+    # No recognizable totals -> "not reported" (None), exactly as
+    # before; a details sub-object on its own is not a usage record.
+    assert (
+        llm_keys._normalize_usage(
+            {"completion_tokens_details": {"reasoning_tokens": 7}}
+        )
+        is None
+    )
+
+
 def test_llm_keys_text_only_generate_dispatch_unchanged(monkeypatch):
     monkeypatch.setattr(
         meta_provider, "generate", lambda key, prompt, timeout=120: "plain text"
@@ -228,6 +308,32 @@ def test_u1_plain_turn_manifest_carries_exact_usage(tmp_path):
     assert manifest["usage"] == usage
     # One generation ran: no per-generation list is needed.
     assert "generation_usages" not in manifest
+    store.close()
+
+
+def test_u5_plain_turn_manifest_carries_usage_details_verbatim(tmp_path):
+    # End to end: the details the provider reported reach the
+    # manifest unchanged — the reasoning split is inspectable
+    # provenance from this build on.
+    usage = {
+        "prompt_tokens": 812,
+        "completion_tokens": 700,
+        "total_tokens": 1512,
+        "completion_tokens_details": {"reasoning_tokens": 655},
+        "prompt_tokens_details": {"cached_tokens": 0},
+    }
+    gen = _ScriptedUsage(lambda prompt, call: ("A measured reply.", usage))
+    store = ConversationStore(db_path=tmp_path / "conv.db")
+    svc = ConversationService(store, generate_with_usage_fn=gen)
+    result = svc.turn(ALICE, "mentor", "I need to plan my week")
+
+    assert result.reply.reply == "A measured reply."
+    assert result.reply.usage == usage
+    manifest = _assistant(store)["context"]["generation_manifest"]
+    assert manifest["usage"] == usage
+    assert manifest["usage"]["completion_tokens_details"] == {
+        "reasoning_tokens": 655
+    }
     store.close()
 
 

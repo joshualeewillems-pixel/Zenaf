@@ -834,6 +834,102 @@ export function groupOverviewByInitiative(
   return groups
 }
 
+/** An initiative's own imagery, derived from its projects'
+ *  declared terrain by the same rules the project lanes draw
+ *  with (founder, 2026-11-29 — initiatives carry the same
+ *  imagery as their nested objects): the massed-effort feature
+ *  with the greatest recorded effort anywhere under the
+ *  initiative, and the cluster feature standing anywhere under
+ *  it — a grove if any project grows one, else a copse. This is
+ *  an aggregate vignette for the initiative's header, not a
+ *  positional claim: the features stand where their own
+ *  projects' routes put them, and only there. An initiative
+ *  whose projects declare no terrain gets nulls — nothing is
+ *  invented for it. */
+export interface InitiativeTerrain {
+  massed: TerrainKind | null
+  cluster: TerrainKind | null
+}
+
+export function deriveInitiativeTerrain(projects: OverviewProject[]): InitiativeTerrain {
+  let massed: TerrainKind | null = null
+  let bestEffort = -1
+  let cluster: TerrainKind | null = null
+  for (const o of projects) {
+    for (const f of o.terrain) {
+      if (f.kind === 'mountain' || f.kind === 'hill' || f.kind === 'open') {
+        const effort = f.effortDays ?? 0
+        if (effort > bestEffort) {
+          bestEffort = effort
+          massed = f.kind
+        }
+      } else if (f.kind === 'grove') {
+        cluster = 'grove'
+      } else if (f.kind === 'copse' && cluster !== 'grove') {
+        cluster = 'copse'
+      }
+    }
+  }
+  return { massed, cluster }
+}
+
+/* ------------------------------------------------------------------ */
+/* Map viewport — pan / zoom state for the detail maps                 */
+/* ------------------------------------------------------------------ */
+
+/** A detail map's viewport: the scene is drawn under
+ *  `translate(x, y) scale(scale)`. Scale 1 with no translation
+ *  is the whole map in frame — the state every map opens in
+ *  and the state a reset returns to. */
+export interface MapViewport {
+  scale: number
+  x: number
+  y: number
+}
+
+export const MAP_SCALE_MIN = 1
+export const MAP_SCALE_MAX = 4
+
+/** Clamp a viewport so the map can never be lost off-screen:
+ *  scale stays within [1, 4], and the translation keeps the
+ *  scaled scene covering the whole frame (no edge of the
+ *  scene can be dragged past the frame's opposite edge). */
+export function clampViewport(vp: MapViewport, w: number, h: number): MapViewport {
+  const scale = Math.min(MAP_SCALE_MAX, Math.max(MAP_SCALE_MIN, vp.scale))
+  // (n === 0 ? 0 : n keeps -0 out of the state: at scale 1 the
+  // clamp's bound is -(0)·w, and a -0 translation is not the
+  // identity the maps compare against.)
+  const clampAxis = (v: number, bound: number) => {
+    const n = Math.min(0, Math.max(-bound, v))
+    return n === 0 ? 0 : n
+  }
+  return { scale, x: clampAxis(vp.x, (scale - 1) * w), y: clampAxis(vp.y, (scale - 1) * h) }
+}
+
+/** Pan a viewport by a delta in frame units, clamped. */
+export function panViewport(vp: MapViewport, dx: number, dy: number, w: number, h: number): MapViewport {
+  return clampViewport({ scale: vp.scale, x: vp.x + dx, y: vp.y + dy }, w, h)
+}
+
+/** Zoom a viewport by `factor` around a focal point in frame
+ *  units: the scene point under the focal point stays under
+ *  it. Clamped. */
+export function zoomViewport(
+  vp: MapViewport,
+  focal: { x: number; y: number },
+  factor: number,
+  w: number,
+  h: number,
+): MapViewport {
+  const scale = Math.min(MAP_SCALE_MAX, Math.max(MAP_SCALE_MIN, vp.scale * factor))
+  const k = scale / vp.scale
+  return clampViewport(
+    { scale, x: focal.x - (focal.x - vp.x) * k, y: focal.y - (focal.y - vp.y) * k },
+    w,
+    h,
+  )
+}
+
 /** Pixels per day so the longest real route fits the map, capped at the
  *  prototype's 26px/day. Invented provisional windows never stretch
  *  the scale; recorded provisional hypotheses do — they are drawn at

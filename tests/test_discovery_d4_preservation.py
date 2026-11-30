@@ -311,10 +311,18 @@ def test_k9_2_refused_diagnosis_patch_preserves_patch_and_reasons(
         "My reading of the trials.\n"
         f"[[diagnosis-patch: {json.dumps(bad_patch)}]]"
     )
+    # PR-D5 update (forced): a validation-refused patch now
+    # earns ONE retry generation — the scripted third reply is
+    # plain prose (no re-issued patch), so the refusal record
+    # stands exactly as K9-2 pins it; only the generation count
+    # moved (2 → 3).
     result, gen = _turn(
-        conv_store, [invoke, followup], "Diagnose the trials.", "k9-2e"
+        conv_store,
+        [invoke, followup, "My reading, offered as prose."],
+        "Diagnose the trials.",
+        "k9-2e",
     )
-    assert len(gen.prompts) == 2
+    assert len(gen.prompts) == 3
     records = _records(result)
     assert [r["status"] for r in records] == ["ok", "refused"]
     patch_record = records[1]

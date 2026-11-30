@@ -34,23 +34,25 @@
  *  3. The founder's v8 plate — pavilion, paved path, bridge,
  *     raked field and soil all painted in, in the Zenaf
  *     register.
- *  4. The system artifacts: the six planted fixture works in
- *     the furrows and the five stones on the raked field.
+ *  4. The system artifacts: the visitor's REAL Vision
+ *     Execution record, laid out by gardenLogic from the live
+ *     read — trees, bushes and bamboo stalks on the soil (the
+ *     vegetation grammar), the stone court with its cairns on
+ *     the raked field. The painting itself carries no data.
  *
- * A tap on a work, a stone, or the stream stages it in Rumi's
- * conversation tentatively (the view owns the staging state);
- * a second tap on the staged thing sets it down. Nothing here
- * writes anything. No labels, no cards, no prose on the scene.
+ * A tap on a planting, a court stone, or the stream stages it
+ * in Rumi's conversation tentatively (the view owns the
+ * staging state); a second tap on the staged thing sets it
+ * down. Nothing here writes anything. No labels, no cards, no
+ * prose on the scene.
  */
 import { useEffect, useRef, useState } from 'react'
 import skyPlate from '../assets/living-sky/plate.webp'
 import gardenPlate from './assets/garden-plate.webp'
 import channelMaskUrl from './assets/channel-mask.png'
-import tokenGrowing from './assets/token-growing.png'
-import tokenPotted from './assets/token-potted.png'
-import tokenResting from './assets/token-resting.png'
-import tokenSettled from './assets/token-settled.png'
-import tokenSprout from './assets/token-sprout.png'
+import plantBamboo from './assets/plant-bamboo.webp'
+import plantBush from './assets/plant-bush.webp'
+import plantTree from './assets/plant-tree.webp'
 import stoneAngular from './assets/stone-angular.png'
 import stoneChunk from './assets/stone-chunk.png'
 import stoneMedium from './assets/stone-medium.png'
@@ -59,8 +61,6 @@ import stoneSmall from './assets/stone-small.png'
 import { createGardenStream } from './gardenStream'
 import GardenSky from './GardenSky'
 import {
-  GARDEN_STONES,
-  GARDEN_WORKS,
   PLATE_H,
   PLATE_W,
   STREAM_CENTERLINE,
@@ -68,20 +68,20 @@ import {
   gardenCoverTransform,
   sameFocus,
   type GardenFocus,
-  type GardenTokenKind,
+  type GardenForm,
+  type GardenLayout,
+  type StoneSprite,
 } from './gardenLogic'
 
 export { PLATE_H, PLATE_W }
 
-const TOKEN_URLS: Record<GardenTokenKind, string> = {
-  sprout: tokenSprout,
-  growing: tokenGrowing,
-  settled: tokenSettled,
-  resting: tokenResting,
-  potted: tokenPotted,
+const PLANT_URLS: Record<GardenForm, string> = {
+  tree: plantTree,
+  bush: plantBush,
+  bamboo: plantBamboo,
 }
 
-const STONE_URLS: Record<string, string> = {
+const STONE_URLS: Record<StoneSprite, string> = {
   round: stoneRound,
   angular: stoneAngular,
   chunk: stoneChunk,
@@ -107,9 +107,14 @@ function initialViewport(): { w: number; h: number } {
 export default function GardenScene({
   staged,
   onStage,
+  layout,
 }: {
   staged: GardenFocus | null
   onStage: (focus: GardenFocus | null) => void
+  /** The live layout over the visitor's real record; null
+   *  while the read is in flight — the ground stands empty
+   *  rather than dressed in anything invented. */
+  layout: GardenLayout | null
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const viewportRef = useRef<HTMLDivElement | null>(null)
@@ -242,55 +247,96 @@ export default function GardenScene({
           </g>
         </svg>
 
-        {GARDEN_WORKS.map((work) => {
-          const isStaged = staged?.kind === 'work' && staged.id === work.id
-          return (
-            <button
-              key={work.id}
-              type="button"
-              data-testid={`garden-work-${work.id}`}
-              aria-label={work.name}
-              aria-pressed={isStaged}
-              onClick={() => toggle({ kind: 'work', id: work.id })}
-              className="absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer border-0 bg-transparent p-0"
-              style={{
-                left: `${work.x * 100}%`,
-                top: `${work.y * 100}%`,
-                width: `${work.width * 100}%`,
-                filter: isStaged
-                  ? 'drop-shadow(0 0 10px rgba(146,182,146,0.95)) drop-shadow(0 0 3px rgba(146,182,146,0.9))'
-                  : undefined,
-              }}
-            >
-              <img src={TOKEN_URLS[work.token]} alt="" draggable={false} className="block w-full" />
-            </button>
-          )
-        })}
+        {/* The stone court: the Map's stone grammar on the
+            sand — a single stone for an initiative and for a
+            project standing alone, a stacked cairn where the
+            Map collapses a project group. One tap target per
+            item; a cairn stages its project whole, and every
+            member stands individually on the soil besides. */}
+        {[...(layout?.court ?? [])]
+          .sort((a, b) => a.groundY - b.groundY)
+          .map((item) => {
+            const focus: GardenFocus = { kind: 'court', veType: item.veType, id: item.id }
+            const isStaged = sameFocus(staged, focus)
+            return (
+              <button
+                key={item.key}
+                type="button"
+                data-testid={`garden-court-${item.veType}-${item.id}`}
+                aria-label={
+                  item.kind === 'cairn'
+                    ? `${item.name} — a cairn of ${item.memberCount} stones`
+                    : item.name
+                }
+                aria-pressed={isStaged}
+                onClick={() => toggle(focus)}
+                className="absolute -translate-x-1/2 cursor-pointer border-0 bg-transparent p-0"
+                style={{
+                  left: `${item.cx * 100}%`,
+                  top: `${(item.groundY - item.height) * 100}%`,
+                  width: `${item.width * 100}%`,
+                  height: `${item.height * 100}%`,
+                }}
+              >
+                {item.pile.map((stone, i) => (
+                  <img
+                    key={i}
+                    src={STONE_URLS[stone.sprite]}
+                    alt=""
+                    draggable={false}
+                    className="absolute block"
+                    style={{
+                      width: `${(stone.w / item.width) * 100}%`,
+                      left: `${(0.5 + (stone.dx - stone.w / 2) / item.width) * 100}%`,
+                      bottom: `${((item.groundY - stone.baseY) / item.height) * 100}%`,
+                      filter: isStaged
+                        ? `${STONE_WARMTH} drop-shadow(0 0 10px rgba(146,182,146,0.95))`
+                        : STONE_WARMTH,
+                    }}
+                  />
+                ))}
+              </button>
+            )
+          })}
 
-        {GARDEN_STONES.map((stone) => {
-          const isStaged = staged?.kind === 'stone' && staged.id === stone.id
-          return (
-            <button
-              key={stone.id}
-              type="button"
-              data-testid={`garden-stone-${stone.id}`}
-              aria-label={stone.label}
-              aria-pressed={isStaged}
-              onClick={() => toggle({ kind: 'stone', id: stone.id })}
-              className="absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer border-0 bg-transparent p-0"
-              style={{
-                left: `${stone.x * 100}%`,
-                top: `${stone.y * 100}%`,
-                width: `${stone.width * 100}%`,
-                filter: isStaged
-                  ? `${STONE_WARMTH} drop-shadow(0 0 10px rgba(146,182,146,0.95))`
-                  : STONE_WARMTH,
-              }}
-            >
-              <img src={STONE_URLS[stone.sprite]} alt="" draggable={false} className="block w-full" />
-            </button>
-          )
-        })}
+        {/* The plantings: the whole hierarchy in vegetation
+            grammar — a large tree per initiative, a small bush
+            per project, a bamboo stalk per task, its height the
+            task's held conversation-data. Bottom-anchored on
+            their ground lines, painted back-to-front. */}
+        {[...(layout?.plantings ?? [])]
+          .sort((a, b) => a.groundY - b.groundY)
+          .map((p) => {
+            const focus: GardenFocus = { kind: 'planting', veType: p.veType, id: p.id }
+            const isStaged = sameFocus(staged, focus)
+            return (
+              <button
+                key={p.key}
+                type="button"
+                data-testid={`garden-planting-${p.veType}-${p.id}`}
+                aria-label={p.name}
+                aria-pressed={isStaged}
+                onClick={() => toggle(focus)}
+                className="absolute -translate-x-1/2 cursor-pointer border-0 bg-transparent p-0"
+                style={{
+                  left: `${p.cx * 100}%`,
+                  top: `${(p.groundY - p.height) * 100}%`,
+                  width: `${p.width * 100}%`,
+                  height: `${p.height * 100}%`,
+                  filter: isStaged
+                    ? 'drop-shadow(0 0 10px rgba(146,182,146,0.95)) drop-shadow(0 0 3px rgba(146,182,146,0.9))'
+                    : undefined,
+                }}
+              >
+                <img
+                  src={PLANT_URLS[p.form]}
+                  alt=""
+                  draggable={false}
+                  className="block h-full w-full"
+                />
+              </button>
+            )
+          })}
       </div>
     </div>
   )

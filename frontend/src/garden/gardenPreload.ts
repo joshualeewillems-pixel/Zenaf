@@ -1,7 +1,7 @@
 /**
  * The Garden preload (founder, 2026-11-28 — the seat-wide
  * preload): Rumi's garden warms its painting, its water mask,
- * its planted tokens and its stones at the door, behind his
+ * its plantings and its stones at the door, behind his
  * pulsing logo, before the first furrow paints. The list names
  * the same asset files the view renders (Vite resolves both
  * imports to the same URLs); when an image is added to the
@@ -14,11 +14,9 @@ import ensoMoon from '../assets/living-sky/enso-moon.webp'
 import moonFace from '../assets/living-sky/moon-face.webp'
 import gardenPlate from './assets/garden-plate.webp'
 import channelMask from './assets/channel-mask.png'
-import tokenGrowing from './assets/token-growing.png'
-import tokenPotted from './assets/token-potted.png'
-import tokenResting from './assets/token-resting.png'
-import tokenSettled from './assets/token-settled.png'
-import tokenSprout from './assets/token-sprout.png'
+import plantBamboo from './assets/plant-bamboo.webp'
+import plantBush from './assets/plant-bush.webp'
+import plantTree from './assets/plant-tree.webp'
 import stoneAngular from './assets/stone-angular.png'
 import stoneChunk from './assets/stone-chunk.png'
 import stoneMedium from './assets/stone-medium.png'
@@ -32,11 +30,9 @@ export const GARDEN_ASSET_URLS: string[] = [
   moonFace,
   gardenPlate,
   channelMask,
-  tokenGrowing,
-  tokenPotted,
-  tokenResting,
-  tokenSettled,
-  tokenSprout,
+  plantTree,
+  plantBush,
+  plantBamboo,
   stoneAngular,
   stoneChunk,
   stoneMedium,

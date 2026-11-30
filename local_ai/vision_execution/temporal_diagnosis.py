@@ -835,6 +835,97 @@ def _refuse(reason: str) -> None:
     raise DiagnosisPatchRefused(reason)
 
 
+#: The sanctioned per-op shapes of the patch grammar — the
+#: machine-facing schema a validation refusal returns to the
+#: seat (PR-D5, bounded validation recovery: the founder's
+#: accepted provision — "validation errors return
+#: mid-conversation; the model self-corrects"). One entry per
+#: op in ``_PATCH_OPS``; the write advertisement carries a
+#: compact rendering of the same grammar, and the field lists
+#: here spell the editable-field constants above in full.
+_PATCH_OP_SCHEMAS: dict[str, str] = {
+    "tasks": (
+        'tasks {"<node id>": {"title": ..., "effort": {"kind": ...}, '
+        '"dependencies": ["<node id>"], "due_date": ..., '
+        '"timeframe_commitment": ..., "priority": ..., '
+        '"completion_criteria": ...}}'
+    ),
+    "add_tasks": (
+        'add_tasks [{"id": "task:prop:<name>", "title": ..., '
+        '"effort": {"kind": ...}, "dependencies": [...]}]'
+    ),
+    "remove_tasks": 'remove_tasks ["<node id>", ...]',
+    "questions_resolved": (
+        'questions_resolved ["<question id>", ...] — a list of '
+        "question ids drawn from the diagnosis's recorded "
+        "unresolved questions"
+    ),
+    "goal": 'goal {"title": ..., "brief": ...}',
+    "add_requirements": (
+        'add_requirements [{"id": "req:prop:<name>", "title": ..., '
+        '"acceptance_criteria": ..., "effort": {"kind": ...}, '
+        '"dependencies": [...], "task_node_ids": [...]}]'
+    ),
+    "requirements": (
+        'requirements {"<req id>": {"title": ..., '
+        '"acceptance_criteria": ..., "effort": {"kind": ...}, '
+        '"dependencies": [...], "unlock": ...}}'
+    ),
+    "remove_requirements": 'remove_requirements ["<req id>", ...]',
+    "add_assumptions": (
+        'add_assumptions [{"id": ..., "statement": ..., "type": ...}]'
+    ),
+    "assumptions": (
+        'assumptions {"<assumption id>": {"statement": ..., '
+        '"type": ...}}'
+    ),
+    "remove_assumptions": 'remove_assumptions ["<assumption id>", ...]',
+    "set_assumptions": (
+        'set_assumptions [{"id": ..., "statement": ..., "type": ...}]'
+    ),
+}
+
+
+def patch_refusal_schema(
+    patch: Any, question_ids: Any = ()
+) -> str:
+    """The schema text a patch validation refusal returns to the
+    seat (PR-D5): the per-op shapes for the ops the patch
+    attempted — or, when the patch attempted an operation
+    outside the grammar (the S7 D2 failure shape: ``answers``
+    for the sanctioned ``questions_resolved``) or no readable
+    ops at all, the FULL sanctioned grammar, since a wrong op
+    name means the seat needs the vocabulary, not one entry.
+    When the diagnosis's open question ids are given, they are
+    named: ``questions_resolved`` takes its ids from exactly
+    that list. Pure text assembly — validates nothing, applies
+    nothing."""
+    attempted = list(patch) if isinstance(patch, dict) else []
+    unknown = [op for op in attempted if op not in _PATCH_OPS]
+    if unknown or not attempted:
+        lines = [
+            "Sanctioned patch operations and their shapes: "
+            + "; ".join(
+                _PATCH_OP_SCHEMAS[op] for op in sorted(_PATCH_OPS)
+            )
+        ]
+    else:
+        lines = [
+            "Patch op schema: "
+            + "; ".join(_PATCH_OP_SCHEMAS[op] for op in attempted)
+        ]
+    ids = [str(q) for q in (question_ids or []) if q]
+    if ids:
+        named = ", ".join(ids[:8])
+        if len(ids) > 8:
+            named += f", and {len(ids) - 8} more"
+        lines.append(
+            "Open question ids on this diagnosis (the ids "
+            f"questions_resolved takes): {named}."
+        )
+    return "\n".join(lines)
+
+
 def _check_str_list(value: Any, op: str) -> None:
     if not isinstance(value, list) or not all(
         isinstance(v, str) for v in value

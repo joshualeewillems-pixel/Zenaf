@@ -46,15 +46,19 @@ from .noting import (
 )
 from .capability_access import (
     TURN_START_BASIS_NOTE,
+    WRITE_CAPABILITIES,
     annotate_turn_start_basis,
     execute_capability,
     group_result_block as capability_group_result_block,
     parse_capability_invocations,
+    patch_retry_block as capability_patch_retry_block,
     plan_invocation_group,
     process_diagnosis_patch,
     refusal_record,
     result_block as capability_result_block,
     result_record,
+    retry_admission_note as capability_retry_admission_note,
+    validation_retry_note as capability_validation_retry_note,
 )
 from .reply import GENERATION_MANIFEST_KEY, VoiceReply, generate_voice_reply
 from .chalk_tail import ChalkParseResult, parse_chalk_tail
@@ -1194,11 +1198,14 @@ class ConversationService:
         def _generate_turn_reply(
             extra_instructions: str | None,
         ) -> VoiceReply:
-            """This turn's voice generation, callable twice with
+            """This turn's voice generation, callable again with
             identical inputs: the capability seam (remediation S3)
             may run ONE follow-up generation whose only difference
-            is the computed result appended to extra_instructions.
-            Every other input is this turn's own, unchanged."""
+            is the computed result appended to extra_instructions,
+            and — only after a write's validation refusal
+            (PR-D5's bounded recovery) — ONE further retry
+            generation on the same terms. Every other input is
+            this turn's own, unchanged."""
             return generate_voice_reply(
                 user_id,
                 arch_id,
@@ -1379,7 +1386,17 @@ class ConversationService:
         # still parses (its notes join this turn's), its own invoke
         # blocks are stripped and refused, never executed. A
         # follow-up failure falls back to the first (stripped)
-        # reply. The records ride the assistant message's
+        # reply. Bounded validation recovery (PR-D5) is the one
+        # exception to "never a chain": when the group's write —
+        # or the follow-up's diagnosis-patch trailer — is refused
+        # on VALIDATION, the refusal returns mid-conversation with
+        # the real per-op schema and the seat gets ONE bounded
+        # same-turn retry (a re-issued invocation executed from
+        # the follow-up, or one re-authored patch generation);
+        # a second refusal ends the matter with the admission
+        # discipline, and no third attempt is possible. Gate
+        # refusals and state refusals never trigger it. The
+        # records ride the assistant message's
         # context_json at the request tail (below) — conversational
         # retention + operational telemetry in the existing store,
         # no new archive (ruling §2). Fully guarded like every
@@ -1412,6 +1429,18 @@ class ConversationService:
                 executed_results: list[dict[str, Any]] = []
                 refused_notes: list[tuple[str, str]] = []
                 member_records: dict[int, dict[str, Any]] = {}
+                # Bounded validation recovery (PR-D5): the
+                # group's single write, when its execution comes
+                # back refused on VALIDATION — a diagnosis /
+                # correction patch refused whole by the governed
+                # grammar, marked by the result detail's
+                # refusal_kind — earns the seat ONE same-turn
+                # retry (the follow-up machinery below). Gate
+                # refusals and state refusals (conflict /
+                # not-found) carry no refusal_kind and never land
+                # here; reads never do.
+                write_refusal_result: dict[str, Any] | None = None
+                write_refusal_record: dict[str, Any] | None = None
                 for member in sorted(
                     (m for m in members if m.action == "execute"),
                     key=lambda m: m.execution_order or 0,
@@ -1438,6 +1467,16 @@ class ConversationService:
                             else None
                         ),
                     )
+                    if (
+                        inv.capability in WRITE_CAPABILITIES
+                        and executed.get("status") == "refused"
+                        and (executed.get("detail") or {}).get(
+                            "refusal_kind"
+                        )
+                        == "validation"
+                    ):
+                        write_refusal_result = executed
+                        write_refusal_record = member_records[id(member)]
                 for member in members:
                     if member.action == "refuse":
                         assert member.refusal_reason is not None
@@ -1476,6 +1515,17 @@ class ConversationService:
                             block = capability_group_result_block(
                                 executed_results, refused_notes
                             )
+                        if write_refusal_result is not None:
+                            # PR-D5: the follow-up doubles as the
+                            # retry generation — the refusal (with
+                            # its schema, in the block above) goes
+                            # back with the one-retry invitation.
+                            block = (
+                                f"{block}\n"
+                                + capability_validation_retry_note(
+                                    write_refusal_result["capability"]
+                                )
+                            )
                         followup_extra = (
                             f"{extra_instructions_text}\n\n{block}"
                             if extra_instructions_text
@@ -1485,13 +1535,57 @@ class ConversationService:
                         # The follow-up's own invoke blocks are
                         # stripped and recorded as refused —
                         # grouped invocation runs on the first
-                        # reply only, never a chain.
+                        # reply only, never a chain. The ONE
+                        # exception (PR-D5): when this turn's write
+                        # was refused on validation, the follow-up
+                        # is the retry generation — its first
+                        # trailer re-issue of the refused
+                        # capability executes once (the corrected
+                        # patch), and its outcome drives the
+                        # turn's final generation below. Every
+                        # other invocation here is refused, exactly
+                        # as before; with no validation refusal
+                        # this block is byte-identical to before.
+                        retry_result: dict[str, Any] | None = None
                         fu_parsed = parse_capability_invocations(
                             followup.reply
                         )
                         if fu_parsed.status != "absent":
                             followup.reply = fu_parsed.body
                             for inv in fu_parsed.invocations:
+                                if (
+                                    retry_result is None
+                                    and write_refusal_result is not None
+                                    and inv.capability
+                                    == write_refusal_result["capability"]
+                                    and inv.in_trailer
+                                ):
+                                    retry_result = execute_capability(
+                                        user_id,
+                                        arch_id,
+                                        inv.capability,
+                                        inv.args,
+                                        conversation_id=conversation_id,
+                                    )
+                                    retry_record = result_record(
+                                        retry_result, inv, arch_id
+                                    )
+                                    # Both attempts preserved and
+                                    # linked (PR-D5, on PR-D4's
+                                    # record family): the retry
+                                    # names its original; the
+                                    # original names its retry.
+                                    if write_refusal_record is not None:
+                                        retry_record["retry_of"] = (
+                                            write_refusal_record["id"]
+                                        )
+                                        write_refusal_record[
+                                            "retried_as"
+                                        ] = retry_record["id"]
+                                    capability_invocations.append(
+                                        retry_record
+                                    )
+                                    continue
                                 capability_invocations.append(
                                     refusal_record(
                                         inv,
@@ -1555,10 +1649,239 @@ class ConversationService:
                         followup.reply = fu_body
                         if fu_record is not None:
                             capability_invocations.append(fu_record)
+                        if retry_result is not None:
+                            # PR-D5 — the retry outcome generation,
+                            # the turn's final reply. It carries
+                            # the retry's result (with the group's
+                            # reads when the turn had them, the
+                            # first attempt noted as refused), plus
+                            # — when the retry did not land either
+                            # — the admission instruction: admit
+                            # the failure plainly, offer a handoff.
+                            # This generation's own invocations and
+                            # patch trailers are stripped and
+                            # refused, never executed: the retry
+                            # budget is spent, and no third attempt
+                            # is possible.
+                            retry_group_results = [
+                                r
+                                for r in executed_results
+                                if r is not write_refusal_result
+                            ] + [retry_result]
+                            retry_refused_notes = refused_notes + [
+                                (
+                                    write_refusal_result["capability"],
+                                    "first attempt refused on "
+                                    "validation — retried once",
+                                )
+                            ]
+                            if (
+                                len(retry_group_results) == 1
+                                and not refused_notes
+                            ):
+                                retry_block = capability_result_block(
+                                    retry_result
+                                )
+                            else:
+                                retry_block = (
+                                    capability_group_result_block(
+                                        retry_group_results,
+                                        retry_refused_notes,
+                                    )
+                                )
+                            if retry_result.get("status") != "ok":
+                                retry_block = (
+                                    f"{retry_block}\n"
+                                    + capability_retry_admission_note(
+                                        retry_result["capability"]
+                                    )
+                                )
+                            retry_extra = (
+                                f"{extra_instructions_text}\n\n{retry_block}"
+                                if extra_instructions_text
+                                else retry_block
+                            )
+                            retry_reply = _generate_turn_reply(retry_extra)
+                            rt_parsed = parse_capability_invocations(
+                                retry_reply.reply
+                            )
+                            if rt_parsed.status != "absent":
+                                retry_reply.reply = rt_parsed.body
+                                for inv in rt_parsed.invocations:
+                                    capability_invocations.append(
+                                        refusal_record(
+                                            inv,
+                                            arch_id,
+                                            "refused: invocations are "
+                                            "not executed from a "
+                                            "follow-up reply — grouped "
+                                            "invocation runs on the "
+                                            "first reply only",
+                                        )
+                                    )
+                            if arch_id == "skeptic":
+                                retry_reply.reply = parse_sketch_tail(
+                                    retry_reply.reply
+                                ).body
+                            elif arch_id == "maverick":
+                                retry_reply.reply = parse_chalk_tail(
+                                    retry_reply.reply
+                                ).body
+                            if noting_on:
+                                rt_noting = parse_noting_trailer(
+                                    retry_reply.reply
+                                )
+                                retry_reply.reply = rt_noting.body
+                                if noting_parsed is None:
+                                    noting_parsed = rt_noting
+                                else:
+                                    noting_parsed.notes = [
+                                        *noting_parsed.notes,
+                                        *rt_noting.notes,
+                                    ]
+                                    noting_parsed.diagnostics = [
+                                        *noting_parsed.diagnostics,
+                                        *rt_noting.diagnostics,
+                                    ]
+                            rt_body, rt_record = (
+                                process_diagnosis_patch(
+                                    user_id,
+                                    arch_id,
+                                    conversation_id,
+                                    diagnose_result,
+                                    retry_reply.reply,
+                                )
+                            )
+                            retry_reply.reply = rt_body
+                            if rt_record is not None:
+                                capability_invocations.append(rt_record)
+                            generation_usages.append(
+                                _usage_stamp("followup", followup)
+                            )
+                            followup = retry_reply
+                            generation_usages.append(
+                                _usage_stamp("retry", retry_reply)
+                            )
                         voice_reply = followup
-                        generation_usages.append(
-                            _usage_stamp("followup", followup)
-                        )
+                        if retry_result is None:
+                            generation_usages.append(
+                                _usage_stamp("followup", followup)
+                            )
+                        # PR-D5 — the diagnosis-patch retry: the
+                        # follow-up's patch trailer was refused on
+                        # validation (its record carries the kind
+                        # and the schema), so the refusal returns
+                        # mid-conversation in ONE retry generation
+                        # against the same diagnose execution: the
+                        # seat re-authors, admitting the first
+                        # refusal plainly and carrying the
+                        # correction's substance in its text
+                        # either way. A second refusal ends the
+                        # matter — the refusal record stands, no
+                        # third attempt is possible, and this
+                        # generation's own invocations are stripped
+                        # and refused like any follow-up's. Guarded
+                        # separately: a retry failure leaves the
+                        # follow-up reply as the turn's answer.
+                        if (
+                            fu_record is not None
+                            and fu_record.get("refusal_kind") == "validation"
+                            and diagnose_result is not None
+                        ):
+                            try:
+                                patch_retry_text = (
+                                    capability_patch_retry_block(fu_record)
+                                )
+                                patch_retry_extra = (
+                                    f"{extra_instructions_text}\n\n"
+                                    f"{patch_retry_text}"
+                                    if extra_instructions_text
+                                    else patch_retry_text
+                                )
+                                patch_retry_reply = _generate_turn_reply(
+                                    patch_retry_extra
+                                )
+                                pr_parsed = parse_capability_invocations(
+                                    patch_retry_reply.reply
+                                )
+                                if pr_parsed.status != "absent":
+                                    patch_retry_reply.reply = pr_parsed.body
+                                    for inv in pr_parsed.invocations:
+                                        capability_invocations.append(
+                                            refusal_record(
+                                                inv,
+                                                arch_id,
+                                                "refused: invocations "
+                                                "are not executed from "
+                                                "a follow-up reply — "
+                                                "grouped invocation "
+                                                "runs on the first "
+                                                "reply only",
+                                            )
+                                        )
+                                if arch_id == "skeptic":
+                                    patch_retry_reply.reply = (
+                                        parse_sketch_tail(
+                                            patch_retry_reply.reply
+                                        ).body
+                                    )
+                                elif arch_id == "maverick":
+                                    patch_retry_reply.reply = (
+                                        parse_chalk_tail(
+                                            patch_retry_reply.reply
+                                        ).body
+                                    )
+                                if noting_on:
+                                    pr_noting = parse_noting_trailer(
+                                        patch_retry_reply.reply
+                                    )
+                                    patch_retry_reply.reply = (
+                                        pr_noting.body
+                                    )
+                                    if noting_parsed is None:
+                                        noting_parsed = pr_noting
+                                    else:
+                                        noting_parsed.notes = [
+                                            *noting_parsed.notes,
+                                            *pr_noting.notes,
+                                        ]
+                                        noting_parsed.diagnostics = [
+                                            *noting_parsed.diagnostics,
+                                            *pr_noting.diagnostics,
+                                        ]
+                                pr_body, pr_record = (
+                                    process_diagnosis_patch(
+                                        user_id,
+                                        arch_id,
+                                        conversation_id,
+                                        diagnose_result,
+                                        patch_retry_reply.reply,
+                                    )
+                                )
+                                patch_retry_reply.reply = pr_body
+                                if pr_record is not None:
+                                    # Both patch attempts preserved
+                                    # and linked (PR-D5, on PR-D4's
+                                    # record family).
+                                    pr_record["retry_of"] = fu_record["id"]
+                                    fu_record["retried_as"] = pr_record[
+                                        "id"
+                                    ]
+                                    capability_invocations.append(
+                                        pr_record
+                                    )
+                                voice_reply = patch_retry_reply
+                                generation_usages.append(
+                                    _usage_stamp(
+                                        "retry", patch_retry_reply
+                                    )
+                                )
+                            except Exception:
+                                logger.exception(
+                                    "capability seam: diagnosis-patch "
+                                    "retry failed; the follow-up reply "
+                                    "stands"
+                                )
                     except Exception:
                         logger.exception(
                             "capability seam: follow-up generation "

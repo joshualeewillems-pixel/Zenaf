@@ -136,6 +136,25 @@ read capability writes a decision, a proposal, or a canonical
 record; the write capabilities write proposal material only,
 under the accumulation gate above.
 
+Bounded validation recovery (PR-D5 — the founder's accepted
+provision, 2026-11-29: "Validation errors return
+mid-conversation; the model self-corrects (one retry, then it
+admits failure and offers a handoff)"). A diagnosis/correction
+patch refused on validation — the governed grammar's own
+refusal type, ``DiagnosisPatchRefused`` — is no longer a dead
+end: the refusal result carries the real per-op schema
+(``temporal_diagnosis.patch_refusal_schema``: the attempted
+ops' shapes, or the full sanctioned grammar when the patch
+reached outside it, with the diagnosis's open question ids —
+the ids ``questions_resolved`` takes), the write advertisement
+carries the compact op schema as machine-facing apparatus, and
+the conversation service permits the seat ONE bounded
+same-turn retry of the refused write (see the service seam).
+Whole-patch validation semantics are unchanged: a refused
+patch applies nothing, on either attempt. Gate refusals and
+state refusals (conflict / not-found) are not validation
+errors and never trigger a retry.
+
 This module never raises on text input (the parser) and isolates
 every execution failure into a ``failed`` result (the executor):
 a broken invocation degrades to a stripped block and a recorded
@@ -202,56 +221,53 @@ _SPAN_RE = re.compile(r"\[\[invoke:\s*([A-Za-z][A-Za-z0-9_.-]*)\s*(.*?)\s*\]\]")
 #: wiring). Seat-general: it names the faculties every seat holds,
 #: the exact syntax, and the honesty discipline.
 CAPABILITY_ADVERTISEMENT = (
-    "- Temporal capability access: when a computed figure would "
+    "- When a computed figure would "
     "inform your answer, end your reply with "
     '[[invoke: temporal.standing {"project_id": "<id or name>"}]] '
     "(a stored arrangement replayed if a diagnosis is recorded, "
-    "else its recorded spans — it computes nothing, "
+    "else spans — it computes nothing, "
     "cannot answer feasibility for an undertaking with no "
     "recorded diagnosis) or "
     '[[invoke: temporal.hypothetical {"project_id": "<id or name>", '
     '"deltas": {"capacity_hours_per_week": 20}}]] '
-    "(the only capability that derives a finish or feasibility: "
-    "a recomputation under inputs you state; it "
+    "(the only capability that derives a finish or feasibility, "
+    "under inputs you state; "
     "reserves nothing). "
     # Direct addressing (Shared Faculty of Discovery, PR-D1):
     # the reference may be the undertaking's name as the visitor
     # calls it; resolution is deterministic, beneath the seam.
-    "project_id takes an id or its name as the visitor calls it "
-    "— resolved deterministically; an "
-    "ambiguous name returns its candidates: ask which is meant, "
-    "never guess. "
+    "project_id: an id or its name as the visitor calls it; "
+    "an ambiguous name returns its candidates: ask which is "
+    "meant, never guess. "
     # Discovery (Shared Faculty of Discovery, PR-D2): the
     # investigation step for a reference the seat cannot yet
     # address — the shared resolver's candidate set, returned
     # with the ids computations are addressed with.
     "To investigate a reference you cannot yet address, "
     '[[invoke: records.discover {"query": "<words>"}]] '
-    "returns matching records from the visitor's own record "
-    "(title, status, effort, id). "
-    "The result returns, stamped with its fold and kernel, "
-    "before your answer. Never present a figure as "
+    "returns matching records from the visitor's own record. "
+    "Never present a figure as "
     "computed unless a result came back this turn. "
     # The grouping rule (remediation S7 PR3): bounded grouped
     # invocation, machine-facing apparatus — reads against the
     # turn-start record, the one write last, one combined result.
-    "Invocations may be grouped: up to three per reply, at most "
-    "one proposal-writing; grouped reads use the turn-start "
-    "record (the write runs last); all results return together. "
+    "Grouped invocations: up to three per reply, at most "
+    "one proposal-writing; reads use the turn-start "
+    "record; results return together. "
     # The inquiry discipline (remediation S7): an unknown is an
     # inquiry target, and computing needs no recorded diagnosis.
-    "temporal.hypothetical also computes when no diagnosis is "
+    "temporal.hypothetical also computes with no diagnosis "
     "recorded: it assembles one transiently "
-    "from the record — computing records nothing. Treat an "
-    "unknown finish or unresolved tasks as inquiry targets, not "
-    "dead ends: the computation names the unresolved tasks — "
+    "— computing records nothing. Unknown finishes and "
+    "unresolved tasks are inquiry targets, not "
+    "dead ends: the computation names the unresolved tasks; "
     "develop provisional estimates for them from its own "
     "evidence (scope, comparable tasks), "
-    "state each estimate's basis, "
-    "and recompute with them as effort "
-    'deltas ("deltas": {"effort": {"<task id>": <hours>}}). '
-    "Report what remains genuinely unknown. Never present a "
-    "provisional figure as established, and do not ask the "
+    "state each basis, "
+    "recompute with them as effort "
+    'deltas ("deltas": {"effort": {"<task id>": <hours>}}), '
+    "and report what remains genuinely unknown. Never present a "
+    "provisional figure as established; do not ask the "
     "visitor to supply estimates you can develop. "
     # The portfolio arrangement (Shared Faculty of Discovery,
     # PR-D3): the sibling computed form — the kernel's
@@ -259,20 +275,43 @@ CAPABILITY_ADVERTISEMENT = (
     # as the computed arrangement it is, distinct from the
     # recorded standing below.
     '[[invoke: temporal.portfolio {}]] '
-    "(the portfolio's computed baseline arrangement if "
-    "nothing changes — per-undertaking finishes under "
-    "current competition, not recorded standing). "
+    "(the whole portfolio's computed baseline arrangement "
+    "if nothing changes, "
+    "not recorded standing). "
     # The portfolio form (remediation F1): the same capability
     # with no project_id reads the WHOLE portfolio's recorded
     # standing — the fold's spans per undertaking plus the
     # capacity headline. Recorded standing, not an arrangement.
-    "For everything at once, invoke "
-    "[[invoke: temporal.standing {}]] (no project_id) for the "
-    "portfolio's recorded standing: spans "
-    "and the capacity headline. It is the fold's recorded "
+    "Invoke "
+    "[[invoke: temporal.standing {}]] (no project_id): the "
+    "portfolio's recorded standing (spans, capacity "
+    "headline) — the fold's recorded "
     "standing, not a computed "
-    "arrangement — present it as recorded standing, never as a "
+    "arrangement; present it as recorded standing, never as a "
     "schedule, a finish, or a verdict."
+)
+
+#: The compact op schema of the diagnosis patch grammar (PR-D5):
+#: the sanctioned operations and their shapes, densely rendered
+#: for the write advertisement below — machine-facing apparatus,
+#: not visitor prose. The grammar's readable per-op shapes live
+#: with the grammar itself
+#: (``temporal_diagnosis._PATCH_OP_SCHEMAS``), which is what a
+#: validation refusal returns; the two renderings are pinned to
+#: each other by the PR-D5 gates (op names + editable fields).
+_PATCH_OPS_SCHEMA_TEXT = (
+    "tasks{<node id>:{title,effort{kind},dependencies,due_date,"
+    "timeframe_commitment,priority,completion_criteria}};"
+    "add_tasks[{id task:prop:<name>,title,effort,dependencies}];"
+    "questions_resolved[<question id>];"
+    "remove_tasks/remove_requirements/remove_assumptions[<id>];"
+    "goal{title,brief};"
+    "add_requirements[{id req:prop:<name>,title,"
+    "acceptance_criteria,effort,dependencies,task_node_ids}];"
+    "requirements{<req id>:{title,acceptance_criteria,effort,"
+    "dependencies,unlock}};"
+    "add_assumptions/set_assumptions[{id,statement,type}];"
+    "assumptions{<id>:{statement,type}}"
 )
 
 #: The diagnosis-write advertisement (remediation S5): rendered
@@ -282,27 +321,35 @@ CAPABILITY_ADVERTISEMENT = (
 #: exactly as it did to the read ones.
 DIAGNOSIS_WRITE_ADVERTISEMENT = (
     "- Diagnosis authorship: when this undertaking needs a "
-    "diagnosis, invoke an authorship act by ending your reply "
+    "diagnosis, end your reply "
     "with "
     '[[invoke: temporal.diagnose {"project_id": "<id or name>", '
     '"undertaking_kind": "<kind>"}]] '
     "(for an undertaking not yet on record, add \"title\" and "
-    "\"goal_text\"). A scaffold diagnosis and its computed "
-    "arrangement return to you; you may then AUTHOR it "
-    "by ending your follow-up reply with ONE trailer line of the "
-    "form [[diagnosis-patch: {...}]] — a valid patch is applied "
-    "as a new version authored by you, and your reply text is "
-    "stored verbatim as that version's narrative. When the "
+    "\"goal_text\"). A scaffold and its computed "
+    "arrangement return to you; AUTHOR it "
+    "by ending your follow-up reply with ONE trailer line "
+    "[[diagnosis-patch: {...}]] — a valid patch is applied "
+    "as a new version authored by you, your reply text "
+    "stored verbatim as its narrative. When the "
     "visitor corrects a diagnosis, invoke "
     '[[invoke: temporal.correct {"project_id": "<id or name>", '
     '"patch": {...}, "visitor_words": "<their exact words>"}]] '
-    "so the correction lands as a new version with their words "
-    "kept as evidence. A scaffold is a starting checklist, not a "
-    "conclusion: never present a scaffold as your own authored "
+    "so the correction lands as a new version, their words "
+    "kept as evidence. "
+    # The compact op schema (PR-D5): the patch grammar's
+    # sanctioned ops and shapes, carried as apparatus so the
+    # seat can fill the syntax correctly the first time — and
+    # knows a validation refusal is recoverable, once.
+    "Shapes: "
+    + _PATCH_OPS_SCHEMA_TEXT
+    + ". "
+    "A validation-refused patch returns with its schema; "
+    "re-issue once, corrected. "
+    "A scaffold is a starting checklist, not a "
+    "conclusion: never present one as your authored "
     "diagnosis, and never claim authorship of a version you did "
-    "not author. A reply carries at most one writing "
-    "invocation; grouped reads use the turn-start record, "
-    "before the write runs. A diagnosis proposal establishes "
+    "not author. A diagnosis proposal establishes "
     "nothing — "
     "establishment is the visitor's act."
 )
@@ -1794,6 +1841,41 @@ def _temporal_diagnose(
     return "ok", summary, detail, basis_out
 
 
+def _open_question_ids(proposal: dict[str, Any] | None) -> list[str]:
+    """A diagnosis proposal's recorded open question ids — the
+    ids ``questions_resolved`` takes (PR-D5: a validation
+    refusal names them, connecting the refusal's schema to the
+    questions the diagnose result already surfaced)."""
+    diagnosis = (proposal or {}).get("diagnosis") or {}
+    return [
+        str(question["id"])
+        for question in diagnosis.get("unresolved_questions") or []
+        if question.get("id")
+    ]
+
+
+def _validation_refusal_detail(
+    proposal_id: str | None, schema: str
+) -> dict[str, Any]:
+    """The detail a patch validation refusal carries (PR-D5):
+    its kind (the class the service's bounded retry answers),
+    the schema the refusal returns to the seat — riding
+    ``seat_text``, so the follow-up's result block shows it —
+    and the same schema under its own key for the record."""
+    detail: dict[str, Any] = {
+        "source": "diagnosis_proposal",
+        "refusal_kind": "validation",
+        "refusal_schema": schema,
+        "seat_text": (
+            "The sanctioned patch grammar, for the corrected "
+            f"re-issue:\n{schema}"
+        ),
+    }
+    if proposal_id:
+        detail["proposal_id"] = proposal_id
+    return detail
+
+
 def _temporal_correct(
     user_id: str,
     seat_id: str,
@@ -1807,7 +1889,9 @@ def _temporal_correct(
     path, with the visitor's verbatim words stored as evidence,
     distinct from the patch interpretation. A validation refusal
     returns to the seat in this result — plainly, with the
-    proposal unchanged."""
+    proposal unchanged, and (PR-D5) with the real per-op schema
+    attached, so the seat can correct the patch against the
+    grammar instead of guessing at it."""
     from local_ai.vision_execution import temporal_diagnosis as TD
 
     if not project_id:
@@ -1824,7 +1908,9 @@ def _temporal_correct(
             "refused",
             "temporal.correct: 'patch' must be a JSON object — "
             "nothing was corrected.",
-            {},
+            _validation_refusal_detail(
+                None, TD.patch_refusal_schema(None)
+            ),
             None,
         )
     visitor_words = args.get("visitor_words")
@@ -1856,8 +1942,26 @@ def _temporal_correct(
         new_proposal = TD.edit_diagnosis_proposal(
             user_id, proposal["id"], patch, authorship=authorship
         )
+    except TD.DiagnosisPatchRefused as exc:
+        # A validation refusal (PR-D5): the patch was refused
+        # whole by the governed grammar — nothing applied — and
+        # the refusal returns the real per-op schema (the
+        # attempted ops' shapes, or the full grammar when the
+        # patch reached outside it) with the diagnosis's open
+        # question ids, so the seat's one retry corrects against
+        # the grammar rather than guessing.
+        return (
+            "refused",
+            f"temporal.correct: the correction was refused — {exc}",
+            _validation_refusal_detail(
+                proposal["id"],
+                TD.patch_refusal_schema(
+                    patch, _open_question_ids(proposal)
+                ),
+            ),
+            None,
+        )
     except (
-        TD.DiagnosisPatchRefused,
         TD.DiagnosisConflict,
         TD.DiagnosisNotFound,
     ) as exc:
@@ -2421,6 +2525,8 @@ def invocation_record(
     resolution: str | None = None,
     candidates: list[dict[str, str]] | None = None,
     suggestions: list[dict[str, str]] | None = None,
+    refusal_kind: str | None = None,
+    refusal_schema: str | None = None,
 ) -> dict[str, Any]:
     """One invocation record, riding the assistant message's
     context_json (the generation manifest's carriage): an id, the
@@ -2451,7 +2557,15 @@ def invocation_record(
     via) for a binding, or the ``candidates`` / ``suggestions``
     an ambiguous / not-found outcome returned unbound; all absent
     when the reference was already a record id or no reference
-    was given."""
+    was given. A patch refused on validation (PR-D5) also
+    carries its ``refusal_kind`` (``"validation"`` — the class
+    the bounded same-turn retry answers) and the
+    ``refusal_schema`` text the refusal returned to the seat, so
+    the record shows exactly what the seat was given to correct
+    against; both absent on every other outcome. A retried
+    attempt's record and its original's are linked by the
+    service (``retry_of`` / ``retried_as``), stamped only when a
+    retry actually ran."""
     record: dict[str, Any] = {
         "id": uuid.uuid4().hex,
         "capability": capability,
@@ -2484,6 +2598,10 @@ def invocation_record(
         record["candidates"] = candidates
     if suggestions is not None:
         record["suggestions"] = suggestions
+    if refusal_kind is not None:
+        record["refusal_kind"] = refusal_kind
+    if refusal_schema is not None:
+        record["refusal_schema"] = refusal_schema
     return record
 
 
@@ -2520,7 +2638,10 @@ def result_record(
     """A record for an executed invocation, from its result —
     including the seam's direct-addressing outcome (reference,
     resolved id, resolution path, or the unbound candidates /
-    suggestions) when the result carries one."""
+    suggestions) when the result carries one, and a validation
+    refusal's kind + returned schema (PR-D5) when the result's
+    detail carries them."""
+    detail = result.get("detail") or {}
     return invocation_record(
         capability=result["capability"],
         args=invocation.args,
@@ -2537,6 +2658,8 @@ def result_record(
         resolution=result.get("resolution"),
         candidates=result.get("candidates"),
         suggestions=result.get("suggestions"),
+        refusal_kind=detail.get("refusal_kind"),
+        refusal_schema=detail.get("refusal_schema"),
     )
 
 
@@ -2627,6 +2750,86 @@ def group_result_block(
         "not run and answer without computed figures. Do not "
         "append another invocation — invocations are not executed "
         "from a follow-up reply."
+    )
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# bounded validation recovery — the retry blocks (PR-D5)
+# ---------------------------------------------------------------------------
+
+
+def validation_retry_note(capability: str) -> str:
+    """The retry invitation appended to a follow-up block whose
+    write was refused on validation (PR-D5): the refusal result
+    (with its schema, carried by the result block above) goes
+    back to the seat, and the seat may re-issue the corrected
+    invocation ONCE, in this reply's trailer. The service
+    executes at most that one re-issue; anything else in the
+    reply is refused as a follow-up invocation, as before."""
+    return (
+        f"The {capability} write above was refused on validation "
+        "— nothing was applied. You have ONE retry: if the schema "
+        "above lets you correct the patch, end your reply with "
+        f"the corrected [[invoke: {capability} ...]] in trailer "
+        "position and it will be executed once. If you cannot "
+        "correct it, answer plainly that the correction did not "
+        "land — do not claim it did."
+    )
+
+
+def retry_admission_note(capability: str) -> str:
+    """The closing instruction on the generation that follows a
+    spent retry (PR-D5): the retry was refused too, the matter
+    is over, and the seat's reply must admit the failure plainly
+    and offer a handoff — the founder's provision's second half.
+    The system's part is already done: no third attempt is
+    possible, and both refusals stand on the record."""
+    return (
+        f"That was the one permitted retry of the {capability} "
+        "write, and it did not land either. Admit plainly in "
+        "your reply that the correction could not be recorded, "
+        "say what was attempted, and offer to hand the "
+        "correction to the visitor in plain words rather than "
+        "trying again. Do not append another invocation or "
+        "diagnosis patch — none will be executed."
+    )
+
+
+def patch_retry_block(record: dict[str, Any]) -> str:
+    """The extra_instructions block for the diagnosis-patch
+    retry generation (PR-D5): a follow-up's ``[[diagnosis-patch:]]``
+    trailer was refused on validation, so the refusal — its
+    reason and the real per-op schema the record carries — goes
+    back to the seat mid-conversation, and the seat re-authors
+    once against the same proposal. The retry reply is written
+    knowing it may fail again: it admits the first refusal
+    plainly, phrases the recording as an attempt, and carries
+    the correction's substance in its text either way, so a
+    second refusal leaves the visitor with the correction in
+    plain words (the handoff) rather than a silent dead end."""
+    lines = [
+        "Your diagnosis patch was refused on validation — "
+        "nothing was applied, and the scaffold stands "
+        "uncorrected:",
+        record.get("result_summary", ""),
+    ]
+    schema = record.get("refusal_schema")
+    if schema:
+        lines.append(str(schema))
+    lines.append(
+        "You have ONE retry. In this reply: say plainly that "
+        "the first patch was refused and why, present your "
+        "authored diagnosis, and end with ONE corrected "
+        "[[diagnosis-patch: {...}]] trailer — if it lands, this "
+        "reply's text is stored as the new version's narrative. "
+        "Phrase the recording as an attempt, not an "
+        "accomplishment: if this patch is refused too, no "
+        "further attempt is possible this turn and the refusal "
+        "stands on the record — so give the correction's "
+        "substance in your reply text either way, where the "
+        "visitor can act on it. Do not append an invoke trailer "
+        "— invocations are not executed from this reply."
     )
     return "\n".join(lines)
 
@@ -2803,7 +3006,15 @@ def process_diagnosis_patch(
     recorded refused. Never raises.
     """
 
-    def _record(status: str, summary: str, patch: Any, raw: str) -> dict:
+    def _record(
+        status: str,
+        summary: str,
+        patch: Any,
+        raw: str,
+        *,
+        refusal_kind: str | None = None,
+        refusal_schema: str | None = None,
+    ) -> dict:
         return invocation_record(
             capability="temporal.diagnose",
             args=patch if isinstance(patch, dict) else None,
@@ -2813,6 +3024,8 @@ def process_diagnosis_patch(
             basis=None,
             duration_ms=0,
             result_summary=summary,
+            refusal_kind=refusal_kind,
+            refusal_schema=refusal_schema,
         )
 
     try:
@@ -2889,8 +3102,34 @@ def process_diagnosis_patch(
             authorship=authorship,
             narrative=narrative,
         )
+    except TD.DiagnosisPatchRefused as exc:
+        # A validation refusal (PR-D5): the patch was refused
+        # whole by the governed grammar — nothing applied — and
+        # the record carries the real per-op schema the service's
+        # retry generation will hand back to the seat (the
+        # attempted ops' shapes, or the full grammar when the
+        # patch reached outside it), with the proposal's open
+        # question ids.
+        question_ids: list[str] = []
+        try:
+            patched_proposal = TD.get_diagnosis_proposal(
+                user_id, str(proposal_id)
+            )
+            question_ids = _open_question_ids(patched_proposal)
+        except Exception:
+            question_ids = []
+        return body, _record(
+            "refused",
+            f"diagnosis patch refused — {exc}; the scaffold "
+            "stands uncorrected",
+            parsed.patch,
+            parsed.raw,
+            refusal_kind="validation",
+            refusal_schema=TD.patch_refusal_schema(
+                parsed.patch, question_ids
+            ),
+        )
     except (
-        TD.DiagnosisPatchRefused,
         TD.DiagnosisConflict,
         TD.DiagnosisNotFound,
     ) as exc:
@@ -2953,9 +3192,12 @@ __all__ = [
     "invocation_record",
     "parse_capability_invocations",
     "parse_diagnosis_patch",
+    "patch_retry_block",
     "plan_invocation_group",
     "process_diagnosis_patch",
     "refusal_record",
     "result_block",
     "result_record",
+    "retry_admission_note",
+    "validation_retry_note",
 ]

@@ -673,6 +673,20 @@ class DevelopmentStore:
             ).fetchall()
         return [self.get_act(r["id"]) for r in rows]  # type: ignore[misc]
 
+    def acts_for_character(
+        self, author_id: str, character_id: str
+    ) -> list[dict[str, Any]]:
+        """All authorial acts by this author over this character,
+        chronological — the full developmental history, including
+        pending acts (which have no verdict yet)."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id FROM authorial_acts WHERE author_id = ? "
+                "AND character_id = ? ORDER BY created_at ASC, id ASC",
+                (author_id, character_id),
+            ).fetchall()
+        return [self.get_act(r["id"]) for r in rows]  # type: ignore[misc]
+
     def record_verdict(
         self,
         *,
@@ -935,6 +949,19 @@ class DevelopmentStore:
                 "SELECT * FROM expression_links WHERE id = ?", (link_id,)
             ).fetchone()
         return dict(row)
+
+    def expression_links_for_character(
+        self, author_id: str, character_id: str
+    ) -> list[dict[str, Any]]:
+        """All expression links recorded by this author for this
+        character, chronological."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM expression_links WHERE author_id = ? "
+                "AND character_id = ? ORDER BY created_at ASC, id ASC",
+                (author_id, character_id),
+            ).fetchall()
+        return [dict(r) for r in rows]
 
     def expression_links_for_act(self, lineage_act_id: str) -> list[dict[str, Any]]:
         with self._lock:

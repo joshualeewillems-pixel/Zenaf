@@ -195,6 +195,72 @@ class DevelopmentService:
     def pending_confirmations(self, author_id: str) -> list[dict[str, Any]]:
         return self.store.pending_confirmations(author_id)
 
+    def development_history(
+        self, *, character_id: str, author_id: str
+    ) -> dict[str, Any]:
+        """Stage 5 inspectability: the full developmental history for
+        one character as visible to its author.
+
+        ``history`` joins each authorial act (chronological) with its
+        verdict record when one exists — ``ops`` + ``standing_change``
+        say what changed, ``verbatim`` says why; a pending act carries
+        ``verdict: None``. ``material_history`` is ALL perspective
+        material for the character (carried + replaced + retired +
+        superseded), not just what currently stands.
+        ``expression_links`` are the recorded drawn-upon/trajectory
+        associations for the character.
+
+        Scoping: ``store.all_material`` takes ``character_id`` only
+        and would return every author's rows for a shared character,
+        so its rows are filtered here to the caller's own material —
+        the standing endpoint is author-gated, and no author's
+        material history may leak to another author.
+        """
+        history: list[dict[str, Any]] = []
+        for act in self.store.acts_for_character(author_id, character_id):
+            verdict = self.store.verdict_for_act(act["id"])
+            verdict_view: dict[str, Any] | None = None
+            if verdict is not None:
+                verdict_view = {
+                    "id": verdict.get("id"),
+                    "act_id": verdict.get("act_id"),
+                    "before_state_id": verdict.get("before_state_id"),
+                    "after_state_id": verdict.get("after_state_id"),
+                    "before_material": verdict.get("before_material"),
+                    "after_material": verdict.get("after_material"),
+                    "standing_change": verdict.get("standing_change"),
+                    "created_at": verdict.get("created_at"),
+                }
+            history.append(
+                {
+                    "id": act["id"],
+                    "author_id": act.get("author_id"),
+                    "character_id": act.get("character_id"),
+                    "kind": act.get("kind"),
+                    "surface": act.get("surface"),
+                    "reach": act.get("reach"),
+                    "verbatim": act.get("verbatim"),
+                    "ops": act.get("ops"),
+                    "occasion_ref": act.get("occasion_ref"),
+                    "targets": act.get("targets"),
+                    "confirmation_status": act.get("confirmation_status"),
+                    "created_at": act.get("created_at"),
+                    "verdict": verdict_view,
+                }
+            )
+        material_history = [
+            m
+            for m in self.store.all_material(character_id)
+            if m.get("author_id") == author_id
+        ]
+        return {
+            "history": history,
+            "material_history": material_history,
+            "expression_links": self.store.expression_links_for_character(
+                author_id, character_id
+            ),
+        }
+
     def _apply_act(self, act: dict[str, Any]) -> dict[str, Any]:
         """Apply an act's material ops and write its verdict record.
 

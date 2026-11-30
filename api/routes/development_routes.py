@@ -11,8 +11,10 @@ GET  /development/pending — the caller's acts awaiting confirmation.
 GET  /development/characters/{character_id}/standing — the author's
 own view of what stands for a character: carried material, the
 carriage block as it would render on the author's next turn, the
-current character-state identity, and the adopted-but-uncarried
-audit list.
+current character-state identity, the adopted-but-uncarried
+audit list, and the full developmental history (acts joined with
+their verdicts, all perspective material including replaced and
+retired rows, and expression links).
 
 This router is the developmental loop's ONLY intake. Nothing here —
 and nothing anywhere — infers authorship or correction from an
@@ -217,6 +219,9 @@ def character_standing(
     block, material_ids, state_id = svc.carriage_block(
         character_id=character_id, author_id=author_id
     )
+    history = svc.development_history(
+        character_id=character_id, author_id=author_id
+    )
     return {
         "character_id": character_id,
         "authority": svc.authority_facts(
@@ -231,4 +236,7 @@ def character_standing(
         "uncarried_adopted": svc.uncarried_adopted(
             character_id=character_id, author_id=author_id
         ),
+        "history": history["history"],
+        "material_history": history["material_history"],
+        "expression_links": history["expression_links"],
     }

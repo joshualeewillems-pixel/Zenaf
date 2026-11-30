@@ -214,6 +214,106 @@ def test_standing_view_is_the_authors_own(api):
     assert r.status_code == 403, r.text
 
 
+def test_standing_history_shows_acts_verdicts_and_replaced_material(api):
+    c, store, _app, _tmp = api
+    first = _correct(c).json()
+    material_id = store.carried_material(CHAR, author_id=ALICE["id"])[0]["id"]
+    replacement_body = "Open with the work; let summary earn its place."
+    second = _correct(
+        c,
+        verbatim="Correction: sharpen it.",
+        ops=[{"op": "replace", "material_id": material_id,
+              "body": replacement_body}],
+    ).json()
+
+    r = c.get(f"/development/characters/{CHAR}/standing")
+    assert r.status_code == 200, r.text
+    view = r.json()
+
+    history = view["history"]
+    assert [h["id"] for h in history] == [first["act"]["id"], second["act"]["id"]]
+    assert history[0]["verbatim"] == f"Correction: {CORRECTION_BODY}"
+    assert history[0]["ops"] == [{"op": "add", "body": CORRECTION_BODY}]
+    assert history[0]["confirmation_status"] == "verdict"
+    assert history[1]["verbatim"] == "Correction: sharpen it."
+    assert history[1]["ops"] == [
+        {"op": "replace", "material_id": material_id, "body": replacement_body}
+    ]
+    for entry, posted in zip(history, (first, second)):
+        verdict = entry["verdict"]
+        assert verdict is not None
+        assert verdict["before_state_id"] == posted["verdict"]["before_state_id"]
+        assert verdict["after_state_id"] == posted["verdict"]["after_state_id"]
+        assert verdict["standing_change"] == posted["verdict"]["standing_change"]
+        assert verdict["before_material"] == posted["verdict"]["before_material"]
+        assert verdict["after_material"] == posted["verdict"]["after_material"]
+    assert history[0]["verdict"]["before_state_id"] is None
+    assert history[0]["verdict"]["after_state_id"]
+    assert "added:" in history[0]["verdict"]["standing_change"]
+    assert history[1]["verdict"]["before_state_id"] == (
+        history[0]["verdict"]["after_state_id"]
+    )
+    assert f"replaced:{material_id}->" in history[1]["verdict"]["standing_change"]
+
+    # Superseded development is visible, not just what currently stands.
+    material_history = view["material_history"]
+    by_id = {m["id"]: m for m in material_history}
+    assert material_id in by_id
+    assert by_id[material_id]["status"] == "replaced"
+    assert by_id[material_id]["body"] == CORRECTION_BODY
+    carried_ids = {m["id"] for m in view["carried_material"]}
+    assert carried_ids and carried_ids.isdisjoint({material_id})
+    assert carried_ids <= set(by_id)
+
+
+def test_standing_history_pending_act_has_null_verdict(api):
+    c, _store, _app, _tmp = api
+    assert _correct(c).status_code == 200
+    pending = _correct(c, derived=True, verbatim="Derived: maybe soften it.").json()
+    view = c.get(f"/development/characters/{CHAR}/standing").json()
+    history = view["history"]
+    assert len(history) == 2
+    assert history[-1]["id"] == pending["act"]["id"]
+    assert history[-1]["confirmation_status"] == "pending"
+    assert history[-1]["verdict"] is None
+    assert history[0]["verdict"] is not None
+
+
+def test_standing_expression_links_empty_then_recorded(api):
+    c, store, _app, _tmp = api
+    act = _correct(c).json()["act"]
+    view = c.get(f"/development/characters/{CHAR}/standing").json()
+    assert view["expression_links"] == []
+
+    svc = DevelopmentService(store)
+    link = svc.link_expression(
+        author_id=ALICE["id"],
+        character_id=CHAR,
+        linked_kind="expression",
+        lineage_act_id=act["id"],
+        ref="encounter-1",
+        note="the correction showed up in expression",
+    )
+    view = c.get(f"/development/characters/{CHAR}/standing").json()
+    assert [lnk["id"] for lnk in view["expression_links"]] == [link["id"]]
+    recorded = view["expression_links"][0]
+    assert recorded["linked_kind"] == "expression"
+    assert recorded["lineage_act_id"] == act["id"]
+    assert recorded["ref"] == "encounter-1"
+    assert recorded["author_id"] == ALICE["id"]
+    assert recorded["character_id"] == CHAR
+
+
+def test_standing_history_not_leaked_to_non_author(api):
+    c, _store, app, _tmp = api
+    assert _correct(c).status_code == 200
+    app.dependency_overrides[get_current_user] = lambda: BOB
+    r = c.get(f"/development/characters/{CHAR}/standing")
+    assert r.status_code == 403, r.text
+    assert CORRECTION_BODY not in r.text
+    assert "history" not in r.json()
+
+
 # -- dark by default ----------------------------------------------------------
 
 

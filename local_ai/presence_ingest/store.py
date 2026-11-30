@@ -188,6 +188,14 @@ class PresenceStore:
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        # Concurrent writers (verdict endpoints, sweeps, request handlers)
+        # share this file: WAL reduces writer blocking and busy_timeout
+        # turns an immediate SQLITE_BUSY into a bounded wait — the same
+        # pragma pair vision_execution/storage.py applies for the same
+        # reason. Without it, a verdict's signal write could fail on a
+        # locked database and the failure was invisible (A3, 2026-11-29).
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA busy_timeout=5000")
         with self._lock:
             self._conn.executescript(_SCHEMA)
             # Migration guard: databases created before provenance existed.
@@ -356,6 +364,15 @@ class PresenceStore:
                 )
             self._conn.commit()
         return len(signals)
+
+    def get_signal(self, signal_id: str) -> TrainingSignal | None:
+        """One signal by id, any status — the write-verification read."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM training_signals WHERE signal_id = ?",
+                (signal_id,),
+            ).fetchone()
+        return _signal_from_row(row) if row is not None else None
 
     def list_candidates(self, session_id: str) -> list[TrainingSignal]:
         """Pending signals awaiting user review for one import session."""
@@ -558,3 +575,29 @@ class PresenceStore:
             )
             self._conn.commit()
             return cur.rowcount > 0
+
+
+_SHARED_STORES: dict[str, PresenceStore] = {}
+_SHARED_STORES_LOCK = threading.Lock()
+
+
+def shared_presence_store(db_path: Path | str | None = None) -> PresenceStore:
+    """The process-shared PresenceStore for one signals.db path.
+
+    Writers that fire from many request threads (claim-verdict signal
+    outflow, placement corrections) must go through ONE store instance
+    per path so a single connection + lock serializes their writes
+    in-process. Constructing a fresh PresenceStore per call — the old
+    default — left concurrent writes to SQLite file locking alone,
+    where a lost race surfaced as a swallowed exception and a verdict
+    whose signal never persisted (A3, 2026-11-29). Keyed by resolved
+    path so explicit tmp-path stores in tests stay independent.
+    """
+    path = Path(db_path) if db_path else DEFAULT_DB_PATH
+    key = str(path.resolve())
+    with _SHARED_STORES_LOCK:
+        store = _SHARED_STORES.get(key)
+        if store is None:
+            store = PresenceStore(db_path=path)
+            _SHARED_STORES[key] = store
+        return store

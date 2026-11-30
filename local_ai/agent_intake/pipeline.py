@@ -236,9 +236,9 @@ def _log_placement_correction(
     """Record a sort-placement correction as a canonical training signal."""
     from local_ai.agent_intake import signals as intake_signals
     from local_ai.presence_ingest import migrate as _migrate
-    from local_ai.presence_ingest.store import PresenceStore
+    from local_ai.presence_ingest.store import shared_presence_store
 
-    store = presence_store or PresenceStore()
+    store = presence_store or shared_presence_store()
     _migrate.ensure_migrated(store)
     signal = intake_signals.placement_correction_signal(
         agent_id=agent_id,
@@ -312,6 +312,35 @@ def confirm_agent(
     return agent
 
 
+def _save_signal_verified(store, signal) -> None:
+    """Persist one claim-feedback signal and prove it landed.
+
+    A3 repair (2026-11-29): this outflow used to be fire-and-forget.
+    The verdict endpoints call the writer inside a broad exception
+    guard, so a failed write vanished and the verdict stood with no
+    signal behind it — permanently and invisibly (49 production
+    verdicts, zero persisted claim_feedback signals). Now the write
+    is verified by reading the row back by signal id, retried once,
+    and a persistent failure RAISES, so the seam fails loudly instead
+    of the data failing silently. Stores without a point lookup
+    (legacy test doubles) keep save-only behavior.
+    """
+    from local_ai.agent_intake import signals as intake_signals
+
+    get_signal = getattr(store, "get_signal", None)
+    last_exc: Exception | None = None
+    for _attempt in range(2):
+        try:
+            intake_signals.save_intake_signal(signal, store)
+            if get_signal is None or get_signal(signal.signal_id) is not None:
+                return
+        except Exception as exc:  # noqa: BLE001 — one retry, then surface
+            last_exc = exc
+    raise RuntimeError(
+        f"claim-feedback signal {signal.signal_id} did not persist"
+    ) from last_exc
+
+
 def log_claim_feedback(
     agent_id: str,
     claim_id: str,
@@ -332,6 +361,12 @@ def log_claim_feedback(
     the training signal, linked to the original evidence quote and the
     system's inference. "unresolved" is recorded with no training weight.
 
+    Persistence contract (A3, 2026-11-29): each signal write is
+    verified by read-back and retried once; if it still has not
+    landed, this raises instead of returning quietly — a verdict
+    whose signal failed must be a loud seam failure, never a silent
+    gap in the training record.
+
     Read-back training boundary (verdict amendment 4): a
     meeting-impression claim whose visitor response was disputed or
     unresolved must NOT become affirmative characterization training
@@ -345,9 +380,9 @@ def log_claim_feedback(
     """
     from local_ai.agent_intake import signals as intake_signals
     from local_ai.presence_ingest import migrate as _migrate
-    from local_ai.presence_ingest.store import PresenceStore
+    from local_ai.presence_ingest.store import shared_presence_store
 
-    store = presence_store or PresenceStore()
+    store = presence_store or shared_presence_store()
     _migrate.ensure_migrated(store)
     gated = (
         claim_type == "meeting_impression"
@@ -383,7 +418,7 @@ def log_claim_feedback(
                 layer_override="guidance" if gated else None,
                 readback_visitor_response=readback_visitor_response or "",
             )
-            intake_signals.save_intake_signal(signal, store)
+            _save_signal_verified(store, signal)
     else:
         signal = intake_signals.claim_feedback_signal(
             agent_id=agent_id,
@@ -399,7 +434,7 @@ def log_claim_feedback(
             layer_override="guidance" if gated else None,
             readback_visitor_response=readback_visitor_response or "",
         )
-        intake_signals.save_intake_signal(signal, store)
+        _save_signal_verified(store, signal)
     # Fellowship Runtime P1: a verdict is a shared-reality event (the
     # user decided — pipeline step 5 happened here). Emitted after the
     # signals land, fully guarded: the event layer observing a verdict

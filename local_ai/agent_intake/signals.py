@@ -187,5 +187,9 @@ def save_intake_signal(
     signal: TrainingSignal, store: PresenceStore | None = None
 ) -> TrainingSignal:
     """Persist one intake signal to the canonical store."""
-    (store or PresenceStore()).save_candidate_signals([signal])
+    if store is None:
+        from local_ai.presence_ingest.store import shared_presence_store
+
+        store = shared_presence_store()
+    store.save_candidate_signals([signal])
     return signal

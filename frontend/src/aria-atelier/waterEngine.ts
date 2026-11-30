@@ -534,6 +534,30 @@ export class ResonanceField {
     this.ctx.putImageData(this.img, 0, 0)
   }
 
+  /** Draw the field canvas itself — no ground composite, no
+   *  square crop — cover-fitted into an arbitrary rect: the
+   *  field is scaled to cover the rect and centre-cropped on
+   *  the overflowing axis. The Garden's stream composites the
+   *  field this way (over the study's ground, inside its own
+   *  channel mask); the Atelier's wells keep using blitTo. */
+  paintField(ctx: CanvasRenderingContext2D, dx: number, dy: number, dw: number, dh: number) {
+    if (!this.available || !this.canvas || dw <= 0 || dh <= 0) return
+    const fieldAspect = GW / GH
+    const destAspect = dw / dh
+    let sx = 0
+    let sy = 0
+    let sw = GW
+    let sh = GH
+    if (destAspect > fieldAspect) {
+      sh = GW / destAspect
+      sy = (GH - sh) / 2
+    } else {
+      sw = GH * destAspect
+      sx = (GW - sw) / 2
+    }
+    ctx.drawImage(this.canvas, sx, sy, sw, sh, dx, dy, dw, dh)
+  }
+
   /** Composite the field into a circular water canvas: the study's
    *  ground first, then the field centre-cropped to the square. */
   blitTo(target: HTMLCanvasElement | null) {
@@ -547,8 +571,16 @@ export class ResonanceField {
     tctx.drawImage(this.canvas, 0, CROP_Y, GW, GW, 0, 0, w, h)
   }
 
-  /** Run the field at ~30fps, blitting into every target each frame. */
-  start(getTargets: () => Array<HTMLCanvasElement | null>) {
+  /** Run the field at ~30fps, blitting into every target each frame.
+   *  The default blit is the Atelier's own (blitTo); a consumer with
+   *  its own compositing — the Garden's stream, which masks the
+   *  field to its channel — may pass `blit` to take each frame's
+   *  targets itself. The field's stepping and rendering are the
+   *  same either way. */
+  start(
+    getTargets: () => Array<HTMLCanvasElement | null>,
+    blit?: (field: ResonanceField, target: HTMLCanvasElement) => void,
+  ) {
     if (!this.available || this.raf) return
     this.lastStamp = null
     this.lastRender = 0
@@ -568,7 +600,11 @@ export class ResonanceField {
       const sub = dt / n
       for (let s = 0; s < n; s++) this.stepPhases(sub)
       this.render()
-      for (const t of getTargets()) this.blitTo(t)
+      for (const t of getTargets()) {
+        if (!t) continue
+        if (blit) blit(this, t)
+        else this.blitTo(t)
+      }
     }
     this.raf = requestAnimationFrame(frame)
   }

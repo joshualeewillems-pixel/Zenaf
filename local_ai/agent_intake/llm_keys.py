@@ -16,6 +16,7 @@ import json
 import os
 import time
 from pathlib import Path
+from typing import Any
 
 _USAGE_LOG = Path.home() / ".zenaf" / "agent_intake_usage.jsonl"
 
@@ -129,6 +130,17 @@ def _normalize_usage(usage: object) -> dict | None:
     None when the provider reported no usage (or no recognizable
     token fields), so "not reported" stays distinguishable from a
     zero count.
+
+    The provider's ``*_details`` sub-objects (e.g.
+    ``completion_tokens_details`` — where the OpenAI-shaped family
+    reports the reasoning-token split — and
+    ``prompt_tokens_details``) are carried VERBATIM under their own
+    names, alongside the totals: the record keeps the complete
+    reported usage block, so a split the wire sent is never dropped
+    here. Details are copied only when they are dicts, exactly as
+    reported — never reshaped, renamed, or computed. When the
+    provider reported no details, the normalized dict is exactly
+    what it was before this preservation.
     """
     if not isinstance(usage, dict):
         return None
@@ -142,7 +154,7 @@ def _normalize_usage(usage: object) -> dict | None:
                 return int(value)
         return None
 
-    normalized: dict[str, int] = {}
+    normalized: dict[str, Any] = {}
     prompt_tokens = _take("prompt_tokens", "input_tokens")
     if prompt_tokens is not None:
         normalized["prompt_tokens"] = prompt_tokens
@@ -152,7 +164,18 @@ def _normalize_usage(usage: object) -> dict | None:
     total_tokens = _take("total_tokens")
     if total_tokens is not None:
         normalized["total_tokens"] = total_tokens
-    return normalized or None
+    if not normalized:
+        # No recognizable token fields: "not reported" — details
+        # never manufacture a usage record on their own.
+        return None
+    for name, value in usage.items():
+        if (
+            isinstance(name, str)
+            and name.endswith("_details")
+            and isinstance(value, dict)
+        ):
+            normalized[name] = value
+    return normalized
 
 
 def generate_with_usage(

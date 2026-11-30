@@ -148,6 +148,14 @@ export type NodeSheetContentProvider = (
         head's door button goes). The Tree owns the overlay state;
         sheet content only asks. */
     onOpenMeeting?: (seat: string) => void
+    /** Home composition (founder, 2026-11-29): the talk mount that
+        stands inline below the tree on the home view's resting
+        state — the you-node talk surface with home resolution
+        (resume the most recent talk; a fresh thread on empty), so
+        signing in lands in a conversation with no tap. Set only by
+        the Tree's own resting-state mount; sheet mounts never set
+        it and keep today's behavior exactly. */
+    homeInline?: boolean
   },
 ) => ReactNode | null
 
@@ -2269,6 +2277,24 @@ export function LivingTreeView({
     }
   }
 
+  // Home composition (founder, 2026-11-29): the conversation stands
+  // below the tree — signing in lands in a conversation, no tap, no
+  // sheet. The mount is the you-node talk surface with home
+  // resolution, gated to the home view's RESTING state: no sheet
+  // open, no meeting overlay, no strand panel. Gating is what keeps
+  // the two mounts from ever fighting over one conversation — the
+  // sheet's talk and this mount never coexist; while a sheet is
+  // open the sheet owns talk, and when it closes this mount
+  // re-resolves fresh (the draft store above survives the swap, so
+  // an unsent draft is never lost to the transition).
+  const homeResting = !sheetNode && !meetingSeat && !strandPanelKey
+  const homeTalk = homeResting
+    ? renderSheetContent?.({ kind: 'you' }, 'talk', {
+        homeInline: true,
+        onOpenMeeting: openMeeting,
+      })
+    : null
+
   return (
     <div
       className="ltree"
@@ -2355,19 +2381,32 @@ export function LivingTreeView({
 .lhead-viab-v{display:block;font-size:13px;font-weight:700;color:#f5f0e8}
 .lavatar-head h3{margin:0}
 .nsh-panel{user-select:text;-webkit-user-select:text}
+.ltree-scene{width:min(100%,max(300px,36dvh));margin:0 auto}
+.lhome-talk{margin-top:12px;border-top:1px solid rgba(${TREE_DEFAULT_RGB},.25);padding-top:12px}
       `}</style>
       {/* Living Sky (Increment 1): the painted scene replaces the
           computational SVG as the tree's renderer. The layout/braid
           machinery above stays in place — it still feeds the panels
           (nodeById) and is retired only in Increment 4, after a fresh
-          no-other-consumer check. */}
-      <LivingSkyScene
-        badges={skyBadges}
-        userAvatarUrl={userAvatarUrl}
-        youImgBroken={youImgBroken}
-        onYouImgError={() => setYouImgBroken(true)}
-        onTap={onTap}
-      />
+          no-other-consumer check.
+          Home composition (2026-11-29): the scene is sized as the
+          upper portion — its wrapper narrows the column so the
+          painting's height lands near three-fifths of the viewport
+          and the conversation below stands discoverable in the same
+          scroll. The scaling is proportional (the scene's own
+          aspect-ratio does the rest): the accepted geometry, every
+          medallion, and every hit target scale together, nothing is
+          cropped. The 300px floor keeps hit diameters at the 44px
+          tap minimum (hit diameter is 15% of scene width). */}
+      <div className="ltree-scene">
+        <LivingSkyScene
+          badges={skyBadges}
+          userAvatarUrl={userAvatarUrl}
+          youImgBroken={youImgBroken}
+          onYouImgError={() => setYouImgBroken(true)}
+          onTap={onTap}
+        />
+      </div>
       {/* The draft store provider wraps the narrative panel AND the
           sheet (not the sheet body): NodeSheet renders nothing when
           closed, so a provider inside it would die on every close and
@@ -2393,6 +2432,11 @@ export function LivingTreeView({
           )}
         </div>
       )}
+      {/* The home conversation (founder, 2026-11-29): mounted inline
+          below the tree at the resting state, inside the same draft
+          store the sheet's talk uses — one store, one draft per
+          (conversation, seat), whichever mount is on screen. */}
+      {homeTalk ? <div className="lhome-talk">{homeTalk}</div> : null}
       <NodeSheet
         open={!!sheetNode}
         onClose={closeSheet}

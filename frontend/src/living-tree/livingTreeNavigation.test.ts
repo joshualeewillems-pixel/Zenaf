@@ -448,15 +448,23 @@ describe('you-node directory (Section A)', () => {
     clickNode('YOU')
     await flush()
     expect(dialog()).not.toBeNull()
-    // Menu first: the provider is never called for a menu.
-    expect(providerCalls).toHaveLength(0)
+    // Menu first: the sheet's menu never calls the provider. The
+    // only calls on record are the home view's inline talk mount
+    // (founder, 2026-11-29 — the conversation standing below the
+    // tree), which happens at rest, before any sheet opens.
+    expect(providerCalls.every((c) => c.opts.homeInline === true)).toBe(true)
     expect(container.textContent).toContain('Think something through with your whole council.')
     const talkRow = Array.from(container.querySelectorAll('button.lrow')).find(
       (b) => b.querySelector('.lrow-t')?.textContent === 'Talk',
     )
     if (!talkRow) throw new Error('you-node Talk row not found')
+    const sheetTalkBefore = providerCalls.filter(
+      (c) => c.item === 'talk' && !c.opts.homeInline,
+    ).length
     await click(talkRow)
-    expect(providerCalls.some((c) => c.item === 'talk' && c.nodeKind === 'you')).toBe(true)
+    expect(
+      providerCalls.filter((c) => c.item === 'talk' && !c.opts.homeInline).length,
+    ).toBeGreaterThan(sheetTalkBefore)
     await click(backButton())
     expect(container.textContent).toContain('Think something through with your whole council.')
   })

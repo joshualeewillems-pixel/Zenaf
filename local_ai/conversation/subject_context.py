@@ -54,6 +54,20 @@ assembler (local_ai/fellowship/evidence.py) pattern:
   other sheet a "drawing" reference yields no block.
 * The assembler never raises: any failure degrades to no block,
   never a broken turn.
+
+Context organization pass (founder-accepted audit, 2026-11-29):
+the block also carries the subject's SURROUNDINGS as organized
+selection — the parent chain with each parent's standing, the
+subject's siblings at its own level (the same ``_children`` read
+run against the parent), a task's recorded dependencies rendered
+with the Bear evidence block's own dependency rendering, and the
+subject's growth stage from the followthrough read API. And a
+fidelity rule for every related record named here: its STATE
+renders before its title, so a title is never the only signal of
+what a record is and never reads as an outcome; a record with no
+recorded status says so. Nothing here appends wholesale: each
+section is bounded and counted like the children it joins, and
+the block's cap is unchanged.
 """
 
 from __future__ import annotations
@@ -80,6 +94,11 @@ BLOCK_CHAR_CAP = 2000
 #: At most this many children (names + statuses) render; the rest
 #: are counted in an omitted line, never dropped silently.
 CHILDREN_CAP = 10
+
+#: At most this many dependency lines render — the Bear evidence
+#: view's per-kind row cap, since the rendering is the evidence
+#: block's own; the rest are counted, never dropped silently.
+DEPENDENCY_CAP = 5
 
 #: The five interface surfaces whose conversations carry a selected
 #: subject through the LiveContext seam. A conversation from any
@@ -167,10 +186,16 @@ def _field(lines: list[str], label: str, value: Any) -> None:
         lines.append(f"{label}: {text}")
 
 
-def _children_lines(
-    lines: list[str], label: str, children: list[dict[str, Any]], noun: str
-) -> None:
-    """Children as names + statuses, capped, with an omitted count.
+def _record_line(record: dict[str, Any]) -> str:
+    """One related record as a block line: its STATE first, then
+    its title — the title-vs-state fidelity rule (context
+    organization pass, 2026-11-29). A record's state is the
+    leading signal of what the record IS: rendered ahead of the
+    name, in a fixed position, so a fluent title can never be
+    read as an outcome (the audit's T1 defect: tasks named for
+    the work they describe were narrated as work already done).
+    A record with no recorded status says so — the absence of
+    state is itself stated, never a bare title standing alone.
 
     Task records additionally carry their recorded estimate and
     their id (remediation S7 PR1 — intelligence parity): the
@@ -181,23 +206,30 @@ def _children_lines(
     diagnosis. The id is machine-facing apparatus (it keys the
     hypothetical's effort deltas); it rides only in this
     seat-facing context, never in a visitor-facing payload."""
+    title = _clean(record.get("title")) or "(untitled)"
+    status = _clean(record.get("status"))
+    line = f"- [{status}] {title}" if status else f"- [no status recorded] {title}"
+    if "estimated_hours" in record:
+        estimate = record.get("estimated_hours")
+        if isinstance(estimate, (int, float)):
+            line += f"; {estimate:g}h estimated"
+        else:
+            line += "; no estimate recorded"
+        task_id = _clean(record.get("id"))
+        if task_id:
+            line += f" (id: {task_id})"
+    return line
+
+
+def _children_lines(
+    lines: list[str], label: str, children: list[dict[str, Any]], noun: str
+) -> None:
+    """Children as states + names, capped, with an omitted count."""
     if not children:
         return
     lines.append(f"{label}:")
     for child in children[:CHILDREN_CAP]:
-        title = _clean(child.get("title")) or "(untitled)"
-        status = _clean(child.get("status"))
-        line = f"- {title}" + (f" — {status}" if status else "")
-        if "estimated_hours" in child:
-            estimate = child.get("estimated_hours")
-            if isinstance(estimate, (int, float)):
-                line += f"; {estimate:g}h estimated"
-            else:
-                line += "; no estimate recorded"
-            task_id = _clean(child.get("id"))
-            if task_id:
-                line += f" (id: {task_id})"
-        lines.append(line)
+        lines.append(_record_line(child))
     omitted = len(children) - CHILDREN_CAP
     if omitted > 0:
         lines.append(f"+{omitted} more {noun} not shown")
@@ -243,11 +275,24 @@ def _resolve_subject(
     return None
 
 
+def _parent_field(lines: list[str], label: str, parent: dict[str, Any]) -> None:
+    """One parent in the chain: its name AND its standing — the
+    parent chain carries each level's state, not its title alone
+    (the fidelity rule: a title is never the only signal of what
+    a record is). A parent with no recorded status renders its
+    name alone, exactly as before."""
+    title = _clean(parent.get("title"))
+    if not title:
+        return
+    status = _clean(parent.get("status"))
+    lines.append(f"{label}: {title}" + (f" — {status}" if status else ""))
+
+
 def _parent_lines(
     user_id: str, lines: list[str], row: dict[str, Any], entity_type: str
 ) -> None:
-    """Parent names, resolved owner-scoped; an unresolvable parent
-    (foreign, deleted, legacy) is omitted, never guessed."""
+    """The parent chain, resolved owner-scoped; an unresolvable
+    parent (foreign, deleted, legacy) is omitted, never guessed."""
     from local_ai.vision_execution import storage as ve
 
     if entity_type == "task":
@@ -255,23 +300,141 @@ def _parent_lines(
         if parent_task_id:
             parent_task = ve.get_task(str(parent_task_id), user_id)
             if parent_task:
-                _field(lines, "Parent task", parent_task.get("title"))
+                _parent_field(lines, "Parent task", parent_task)
         project_id = row.get("project_id")
         if project_id:
             project = ve.get_project(str(project_id), user_id)
             if project:
-                _field(lines, "Project", project.get("title"))
+                _parent_field(lines, "Project", project)
                 initiative_id = project.get("initiative_id")
                 if initiative_id:
                     initiative = ve.get_initiative(str(initiative_id), user_id)
                     if initiative:
-                        _field(lines, "Initiative", initiative.get("title"))
+                        _parent_field(lines, "Initiative", initiative)
     elif entity_type == "project":
         initiative_id = row.get("initiative_id")
         if initiative_id:
             initiative = ve.get_initiative(str(initiative_id), user_id)
             if initiative:
-                _field(lines, "Initiative", initiative.get("title"))
+                _parent_field(lines, "Initiative", initiative)
+
+
+def _sibling_lines(
+    lines: list[str], user_id: str, row: dict[str, Any], entity_type: str
+) -> None:
+    """The subject's siblings — the OTHER records at its own
+    level, where it sits among its peers: the same ``_children``
+    read this block already runs, run against the parent (a
+    task's parent task, or its project when it has no parent
+    task; a project's initiative). States + names in the children
+    rendering, self excluded, capped with the omitted count. No
+    resolvable parent, or no other record at the level, yields
+    no section — absence, never an empty claim. Failure-isolated
+    like the declaration lines: a broken read degrades to no
+    section, never a broken block."""
+    try:
+        from local_ai.vision_execution import storage as ve
+
+        parent_row: dict[str, Any] | None = None
+        parent_type: str | None = None
+        if entity_type == "task":
+            if row.get("parent_task_id"):
+                parent_row = ve.get_task(str(row["parent_task_id"]), user_id)
+                parent_type = "task"
+            elif row.get("project_id"):
+                parent_row = ve.get_project(str(row["project_id"]), user_id)
+                parent_type = "project"
+        elif entity_type == "project":
+            if row.get("initiative_id"):
+                parent_row = ve.get_initiative(str(row["initiative_id"]), user_id)
+                parent_type = "initiative"
+        if parent_row is None or parent_type is None:
+            return
+        _label, siblings, noun = _children(user_id, parent_row, parent_type)
+        others = [
+            s for s in siblings if str(s.get("id")) != str(row.get("id"))
+        ]
+        if not others:
+            return
+        lines.append("Siblings (the others at its level):")
+        for sibling in others[:CHILDREN_CAP]:
+            lines.append(_record_line(sibling))
+        omitted = len(others) - CHILDREN_CAP
+        if omitted > 0:
+            lines.append(f"+{omitted} more {noun} not shown")
+    except Exception:
+        logger.exception("subject context: sibling lines failed")
+
+
+def _dependency_lines(
+    lines: list[str], user_id: str, row: dict[str, Any]
+) -> None:
+    """What this task waits on — its recorded dependencies,
+    rendered with the Bear evidence block's OWN dependency
+    rendering (fellowship/evidence.py's record renderer), so the
+    line a seat reads here is the line the guardian's evidence
+    composes from the same record. Each dependency resolves
+    owner-scoped through one indexed get; one that does not
+    resolve as the caller's own is skipped silently (the
+    evidence discipline — a foreign id confirms nothing).
+    Capped at the evidence view's per-kind row cap, with the
+    remainder counted. Failure-isolated."""
+    try:
+        from local_ai.fellowship import evidence as _evidence
+        from local_ai.vision_execution import storage as ve
+
+        resolved: list[dict[str, Any]] = []
+        for dep_id in row.get("dependency_ids") or []:
+            dep = ve.get_task(str(dep_id), user_id)
+            if dep is not None:
+                resolved.append(dep)
+        if not resolved:
+            return
+        lines.append("Dependencies — what this task waits on:")
+        for dep in resolved[:DEPENDENCY_CAP]:
+            record = _evidence.EvidenceRecord(
+                kind="dependency",
+                source=f"task:{dep.get('id')}",
+                scope="focused_node",
+                fields={
+                    "title": str(dep.get("title") or ""),
+                    "status": str(dep.get("status") or ""),
+                    "due_date": str(dep.get("due_date") or ""),
+                },
+            )
+            lines.append(_evidence._render_line(record))
+        omitted = len(resolved) - DEPENDENCY_CAP
+        if omitted > 0:
+            lines.append(f"+{omitted} more dependencies not shown")
+    except Exception:
+        logger.exception("subject context: dependency lines failed")
+
+
+def _growth_line(
+    lines: list[str], user_id: str, row: dict[str, Any], entity_type: str
+) -> None:
+    """The subject's developmental standing: its growth stage,
+    one line, read through the followthrough service's existing
+    read API (``get_growth_state`` — the same read the Bear
+    evidence demand classification consults). A subject with no
+    growth state recorded — most records; growth is per-record
+    and opt-in — yields no line. Failure-isolated: a broken
+    followthrough read degrades to no line, never a broken
+    block."""
+    if entity_type not in ("task", "project"):
+        return
+    try:
+        from local_ai.followthrough.service import FollowthroughService
+
+        result = FollowthroughService().get_growth_state(
+            user_id, entity_type, str(row["id"])
+        )
+    except Exception:
+        logger.exception("subject context: growth read failed")
+        return
+    stage = (result or {}).get("state")
+    if stage:
+        lines.append(f"Growth: {_clean(stage)}")
 
 
 def _children(
@@ -376,6 +539,14 @@ def _compose(
     label, children, noun = _children(user_id, row, entity_type)
     if label:
         _children_lines(lines, label, children, noun)
+    # Surroundings (context organization pass): the level the
+    # subject sits among, what a task waits on, and its growth
+    # standing — organized selection from the same records, each
+    # bounded and failure-isolated, inside the same cap.
+    _sibling_lines(lines, user_id, row, entity_type)
+    if entity_type == "task":
+        _dependency_lines(lines, user_id, row)
+    _growth_line(lines, user_id, row, entity_type)
     # Board declarations ride only on the Campaign Board sheet: the
     # selected project's River and Holds, so Valen — who explains
     # and actuates declarations in conversation — is never asked

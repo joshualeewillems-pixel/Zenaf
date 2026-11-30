@@ -188,7 +188,12 @@ def test_own_words_from_the_live_conversation_do_not_ride(ve_conn, conv_store):
         ctx, "2026-11-20T10:00:00+00:00",
     )
     block = _prepare(conv_store, ALICE, "task", task["id"], conversation_id="live-conv")
-    assert block is None
+    # The capability advertisement rides for a task subject (context
+    # organization pass), but the live conversation's own words do
+    # not — preparation gathers the OTHER conversations.
+    assert block is not None
+    assert "Words spoken in this very conversation." not in block
+    assert "What you have said about this before" not in block
 
 
 def test_own_words_about_a_child_ride_for_the_parent(ve_conn, conv_store):
@@ -207,7 +212,12 @@ def test_own_words_about_a_child_ride_for_the_parent(ve_conn, conv_store):
 
 def test_own_words_absent_when_nothing_was_said(ve_conn, conv_store):
     task = _make_task(ALICE, "Quiet task", status="Todo")
-    assert _prepare(conv_store, ALICE, "task", task["id"], conversation_id="c1") is None
+    block = _prepare(conv_store, ALICE, "task", task["id"], conversation_id="c1")
+    # Nothing said: no own-words section. (The block itself is the
+    # capability advertisement, which rides for a task subject
+    # since the context organization pass.)
+    assert block is not None
+    assert "What you have said about this before" not in block
 
 
 def test_excerpts_are_newest_first_capped_and_marked(ve_conn, conv_store):
@@ -257,7 +267,8 @@ def test_another_users_words_never_ride(ve_conn, conv_store):
         ctx, "2026-11-20T10:00:00+00:00",
     )
     block = _prepare(conv_store, ALICE, "task", task["id"], conversation_id="alice-live")
-    assert block is None
+    assert block is not None
+    assert "Bob's private words about the id." not in block
 
     # Same-shaped records: Bob's own task, Bob's own words — Alice
     # preparing HER task must not gather them.
@@ -268,7 +279,8 @@ def test_another_users_words_never_ride(ve_conn, conv_store):
         _subject_ctx("task", bobs["id"]), "2026-11-20T11:00:00+00:00",
     )
     block = _prepare(conv_store, ALICE, "task", task["id"], conversation_id="alice-live")
-    assert block is None
+    assert block is not None
+    assert "Bob's words about his own task." not in block
 
 
 def test_another_subjects_conversations_do_not_leak_in(ve_conn, conv_store):
@@ -280,7 +292,9 @@ def test_another_subjects_conversations_do_not_leak_in(ve_conn, conv_store):
         _subject_ctx("task", task_b["id"]), "2026-11-20T10:00:00+00:00",
     )
     block = _prepare(conv_store, ALICE, "task", task_a["id"], conversation_id="live")
-    assert block is None
+    assert block is not None
+    assert "Everything about B lives here." not in block
+    assert "Other conversations about this:" not in block
 
 
 def test_foreign_subject_yields_no_preparation(ve_conn, conv_store):
@@ -368,7 +382,11 @@ def test_steward_gate_off_by_default(ve_conn, conv_store, narrative_store):
         narrative_store=narrative_store,
         consent_connection=_perm_conn({ALICE: FLAGS_ON}),
     )
-    assert block is None
+    # The block itself is the capability advertisement (a task
+    # subject's faculty, context organization pass); the steward
+    # section is what the closed gate withholds.
+    assert block is not None
+    assert "Steward interpretations touching this" not in block
 
 
 def test_steward_consent_closed_serves_nothing(
@@ -381,7 +399,11 @@ def test_steward_consent_closed_serves_nothing(
         narrative_store=narrative_store,
         consent_connection=_perm_conn({ALICE: FLAGS_OFF}),
     )
-    assert block is None
+    # The block itself is the capability advertisement (a task
+    # subject's faculty, context organization pass); the steward
+    # section is what the closed gate withholds.
+    assert block is not None
+    assert "Steward interpretations touching this" not in block
 
 
 @pytest.mark.parametrize("via", ["entity_ref", "ve_entity"])
@@ -415,7 +437,11 @@ def test_steward_nascent_thread_never_contributes(
         narrative_store=narrative_store,
         consent_connection=_perm_conn({ALICE: FLAGS_ON}),
     )
-    assert block is None
+    # The block itself is the capability advertisement (a task
+    # subject's faculty, context organization pass); the steward
+    # section is what the closed gate withholds.
+    assert block is not None
+    assert "Steward interpretations touching this" not in block
 
 
 def test_steward_thread_about_another_record_does_not_ride(
@@ -429,7 +455,11 @@ def test_steward_thread_about_another_record_does_not_ride(
         narrative_store=narrative_store,
         consent_connection=_perm_conn({ALICE: FLAGS_ON}),
     )
-    assert block is None
+    # The block itself is the capability advertisement (a task
+    # subject's faculty, context organization pass); the steward
+    # section is what the closed gate withholds.
+    assert block is not None
+    assert "Steward interpretations touching this" not in block
 
 
 def test_steward_other_users_thread_never_rides(
@@ -442,7 +472,11 @@ def test_steward_other_users_thread_never_rides(
         narrative_store=narrative_store,
         consent_connection=_perm_conn({ALICE: FLAGS_ON, BOB: FLAGS_ON}),
     )
-    assert block is None
+    # The block itself is the capability advertisement (a task
+    # subject's faculty, context organization pass); the steward
+    # section is what the closed gate withholds.
+    assert block is not None
+    assert "Steward interpretations touching this" not in block
 
 
 # ---------------------------------------------------------------------------
@@ -511,10 +545,21 @@ def test_capacity_figures_ride_for_a_project_subject(ve_conn, conv_store):
     assert "This project is estimated at 25h/week." in block
 
 
-def test_capacity_absent_for_non_project_subjects(ve_conn, conv_store):
+def test_capacity_absent_for_a_task_subject_but_the_faculty_rides(
+    ve_conn, conv_store
+):
+    # Capacity figures remain project-scoped recorded surroundings:
+    # a task subject carries none. What a task subject DOES carry
+    # since the context organization pass is the capability
+    # advertisement — the shared faculty at every level of the
+    # hierarchy (before the pass this block was None: the seat
+    # inside a room had no advertised faculty at all).
     task = _make_task(ALICE, "Plain task", status="Todo")
     block = _prepare(conv_store, ALICE, "task", task["id"], conversation_id="live")
-    assert block is None
+    assert block is not None
+    assert "Capacity —" not in block
+    assert "Recorded surroundings:" not in block
+    assert "[[invoke: temporal.standing" in block
 
 
 # ---------------------------------------------------------------------------

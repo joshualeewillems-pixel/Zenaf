@@ -155,6 +155,28 @@ patch applies nothing, on either attempt. Gate refusals and
 state refusals (conflict / not-found) are not validation
 errors and never trigger a retry.
 
+Argument-shape validation (context organization pass,
+2026-11-29) extends the same pattern to the invocation's own
+arguments. Until this pass, an argument key outside a
+capability's grammar was silently ignored — worst at
+``temporal.standing``, where a reference written under the
+wrong key (``project`` for ``project_id``) silently degraded
+the invocation to the portfolio form and the record showed
+``ok`` at a different scope than the trailer named. Now the
+executor validates args against the capability's sanctioned
+keys before anything dispatches: an unrecognized key, or a
+``project_id`` of the wrong type, is a VALIDATION refusal in
+the D5 shape — the result names what was wrong, its detail
+carries ``refusal_kind``/``refusal_schema`` for the record,
+the follow-up shows the seat the sanctioned shape, and a
+write refused this way earns the same one bounded retry.
+Nothing executes on a malformed invocation: no silent scope
+change, no silently coerced value, no silently dropped key.
+A refusal reports the invocation's outcome only — it is not
+evidence about what the record holds (the no-match epistemic
+discipline applies to argument refusals exactly as to search
+outcomes).
+
 This module never raises on text input (the parser) and isolates
 every execution failure into a ``failed`` result (the executor):
 a broken invocation degrades to a stripped block and a recorded
@@ -387,6 +409,78 @@ _PROJECT_ADDRESSED_CAPABILITIES = frozenset(
         "temporal.correct",
     }
 )
+
+#: The sanctioned argument keys per capability (context
+#: organization pass, 2026-11-29): the executor refuses an
+#: invocation carrying any other key, in the PR-D5 validation
+#: shape, before anything dispatches — an unrecognized argument
+#: is never silently dropped and never silently changes the
+#: invocation's scope. Keys a handler reads conditionally (a
+#: diagnose's ``title`` for an unrecorded undertaking) are
+#: sanctioned whether or not a given invocation needs them.
+_CAPABILITY_ARG_KEYS: dict[str, frozenset[str]] = {
+    "temporal.standing": frozenset({"project_id"}),
+    "temporal.portfolio": frozenset(),
+    "temporal.hypothetical": frozenset({"project_id", "deltas", "toggles"}),
+    "temporal.diagnose": frozenset(
+        {"project_id", "title", "goal_text", "undertaking_kind", "known_facts"}
+    ),
+    "temporal.correct": frozenset({"project_id", "patch", "visitor_words"}),
+    "records.discover": frozenset({"query", "kind"}),
+}
+
+#: The compact sanctioned shape per capability — machine-facing
+#: apparatus a malformed-args refusal returns to the seat (the
+#: PR-D5 discipline: a refusal carries the real schema, so the
+#: correction is made against the grammar, not guessed at).
+_CAPABILITY_ARG_SCHEMAS: dict[str, str] = {
+    "temporal.standing": (
+        '{"project_id": "<id or name>"} — project_id optional; '
+        "without it, the portfolio's recorded standing"
+    ),
+    "temporal.portfolio": "{} — temporal.portfolio takes no arguments",
+    "temporal.hypothetical": (
+        '{"project_id": "<id or name>", "deltas": {...}, '
+        '"toggles": {...}} — project_id required; deltas and '
+        "toggles optional objects"
+    ),
+    "temporal.diagnose": (
+        '{"project_id": "<id or name>", "title": "<name>", '
+        '"goal_text": "...", "undertaking_kind": "<kind>", '
+        '"known_facts": {...}} — a title is required for an '
+        "undertaking not yet on record"
+    ),
+    "temporal.correct": (
+        '{"project_id": "<id or name>", "patch": {...}, '
+        '"visitor_words": "<their exact words>"} — all three '
+        "required"
+    ),
+    "records.discover": (
+        '{"query": "<words>", "kind": "<record kind>"} — query '
+        "required; kind optional"
+    ),
+}
+
+
+def _args_refusal_detail(
+    capability: str, unknown_keys: list[str]
+) -> dict[str, Any]:
+    """The detail a malformed-args refusal carries (context
+    organization pass): its kind (``validation`` — the class the
+    service's bounded retry answers, for writes), the sanctioned
+    shape the refusal returns to the seat — riding ``seat_text``,
+    so the follow-up's result block shows it — the same shape
+    under its own key for the record, and the offending keys."""
+    schema = _CAPABILITY_ARG_SCHEMAS[capability]
+    return {
+        "refusal_kind": "validation",
+        "refusal_schema": f"{capability} arguments: {schema}",
+        "unknown_args": unknown_keys,
+        "seat_text": (
+            "The sanctioned argument shape, for the corrected "
+            f"invocation:\n{capability}: {schema}"
+        ),
+    }
 
 
 def diagnosis_accumulation_enabled() -> bool:
@@ -2279,6 +2373,43 @@ def execute_capability(
     if capability in WRITE_CAPABILITIES and not diagnosis_accumulation_enabled():
         return _result(
             "refused", _accumulation_gate_refusal(capability), {}, None
+        )
+    # Argument-shape validation (context organization pass,
+    # 2026-11-29): the args are validated against the
+    # capability's sanctioned keys BEFORE anything dispatches —
+    # an unrecognized key, or a project_id present but not a
+    # string, refuses the invocation whole, in the PR-D5
+    # validation shape (see the module docstring). Until this
+    # pass both degraded silently: an ignored key could change
+    # the invocation's scope (a standing reference under the
+    # wrong key ran the portfolio form and recorded ok), and a
+    # non-string project_id was read as no reference at all.
+    problems: list[str] = []
+    unknown_keys = sorted(
+        key for key in args if key not in _CAPABILITY_ARG_KEYS[capability]
+    )
+    if unknown_keys:
+        problems.append(
+            "unrecognized argument(s): " + ", ".join(unknown_keys)
+        )
+    if capability in _PROJECT_ADDRESSED_CAPABILITIES:
+        raw_ref = args.get("project_id")
+        if raw_ref is not None and not isinstance(raw_ref, str):
+            problems.append(
+                "'project_id' must be a string — an id or a name"
+            )
+    if problems:
+        return _result(
+            "refused",
+            f"{capability}: the invocation's arguments are "
+            f"malformed — {'; '.join(problems)}. Nothing was "
+            "computed or changed: an invocation never executes "
+            "at a scope other than the one it names, and an "
+            "unrecognized argument is never silently dropped. "
+            "The sanctioned arguments are "
+            f"{_CAPABILITY_ARG_SCHEMAS[capability]}.",
+            _args_refusal_detail(capability, unknown_keys),
+            None,
         )
     raw_project_id = (
         args.get("project_id")

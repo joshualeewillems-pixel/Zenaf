@@ -102,6 +102,7 @@ export type SheetNavView =
   | 'aria_atelier'
   | 'living_palace'
   | 'rumi_garden'
+  | 'lucian_workshop'
 
 /**
  * Cross-component ask: jump the open seat sheet to that seat's review
@@ -359,7 +360,8 @@ const SEAT_MENU: Array<{ id: NodeMenuItemId; title: string; desc: string }> = [
     from imports, awaiting your verdict); the Conductor owns the Workspace
     Organizer (preview-only planning) and the Atelier (the well in the
     rock garden); the Fox owns the Scroll (the shelf of scrolls — the
-    whole hierarchy, and what they draw of it).
+    whole hierarchy, and what they draw of it); the Crane owns the
+    Workshop (the kintsugi bench, 2026-11-30).
     Everything else left the global menu the same way:
     Today lives in every seat's menu above and in YOU's, Review is already
     per-seat, Settings and Content live with YOU, and Connect is gone —
@@ -379,6 +381,9 @@ const SEAT_NAV_ITEMS: Record<string, Array<{ id: string; title: string; desc: st
   guardian: [
     { id: 'living_palace', title: 'The Living Palace', desc: 'Your whole world as a house — its buildings, floors and rooms, and what each one holds.', nav: 'living_palace' },
     { id: 'provenance', title: 'Provenance', desc: 'Where your material came from — and where it went.', nav: 'provenance' },
+  ],
+  ambassador: [
+    { id: 'lucian_workshop', title: 'The Workshop', desc: 'The kintsugi maker’s bench — a broken bowl, a vessel mended with gold, a vessel whole.', nav: 'lucian_workshop' },
   ],
   skeptic: [
     { id: 'bench', title: 'The Bench', desc: 'Your work as bonsai — grown from the record, examined branch by branch.', nav: 'bench' },
@@ -408,6 +413,7 @@ export const SEAT_HOME_NAV: Record<string, SheetNavView> = {
   skeptic: 'bench',
   guardian: 'living_palace',
   mentor: 'rumi_garden',
+  ambassador: 'lucian_workshop',
 }
 
 /** Seat-owned sheet items (Maverick only, founder 2026-11-12): Mint —

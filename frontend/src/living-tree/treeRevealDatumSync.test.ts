@@ -179,8 +179,8 @@ describe('tree datum sync on a data-only status update', () => {
     // Scroll, the Bench), so their sheets no longer open from the tree —
     // their hit groups below still prove the datum reached their
     // nodes. The Guardian joined them 2026-11-25: her tap lands on
-    // the Living Palace. The Mentor joined them 2026-11-30: his tap
-    // lands on the Garden.
+    // the Living Palace. The Mentor and the Ambassador joined them
+    // 2026-11-30: their taps land on the Garden and the Workshop.
     expect(hitGroup('arch-champion')).toBeTruthy()
     expect(hitGroup('arch-conductor')).toBeTruthy()
     expect(hitGroup('arch-maverick')).toBeTruthy()
@@ -198,6 +198,10 @@ describe('tree datum sync on a data-only status update', () => {
     clickHitGroup('arch-mentor')
     await flush()
     expect(navigations).toContain('rumi_garden')
+    // The ambassador's tap lands on the Workshop — no sheet opens for him.
+    clickHitGroup('arch-ambassador')
+    await flush()
+    expect(navigations).toContain('lucian_workshop')
     expect(dialog()).toBeNull()
     for (const seat of SEATS.filter(
       (s) =>
@@ -206,7 +210,8 @@ describe('tree datum sync on a data-only status update', () => {
         s.id !== 'maverick' &&
         s.id !== 'skeptic' &&
         s.id !== 'guardian' &&
-        s.id !== 'mentor',
+        s.id !== 'mentor' &&
+        s.id !== 'ambassador',
     )) {
       clickHitGroup(seat.nodeId)
       await flush()

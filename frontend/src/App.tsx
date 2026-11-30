@@ -59,6 +59,7 @@ import { JynxScrollView } from './jynx-scroll'
 import { LivingPalaceView } from './living-palace'
 import { AriaAtelierView } from './aria-atelier'
 import { GardenView } from './garden'
+import { LucianWorkshopView } from './lucian-workshop'
 import { veSelectionFromEntityRef, veSelectionFromMapPayload } from './vision-map/mapCouncilActions'
 import { resolveInspectEntityRef } from './vision-map/mapTriadInspector'
 import type { MapNodePayload } from './vision-map/ontology'
@@ -4554,6 +4555,7 @@ function App() {
     | 'aria_atelier'
     | 'living_palace'
     | 'rumi_garden'
+    | 'lucian_workshop'
     | 'vision_execution'
     | 'agent_intake'
     | 'review'
@@ -5542,15 +5544,16 @@ function App() {
           <AriaAtelierView />
         ) : mainView === 'rumi_garden' ? (
           <GardenView />
+        ) : mainView === 'lucian_workshop' ? (
+          <LucianWorkshopView />
         ) : mainView === 'living_palace' ? (
           <LivingPalaceView
             onFollowGuest={(seat) => {
               // Guests-1's second door, through the existing
               // seat-landing mechanism: follow the guest into its
-              // seat's home surface (SEAT_HOME_NAV — Rumi's is the
-              // Garden since 2026-11-30). There is no ambassador
-              // entry — Lucian has no world yet, and the Palace
-              // offers him no follow door.
+              // seat's home surface (SEAT_HOME_NAV — Rumi's Garden
+              // and Lucian's Workshop both resolve through it
+              // since 2026-11-30).
               const target = SEAT_HOME_NAV[seat]
               if (target) setMainView(target)
             }}

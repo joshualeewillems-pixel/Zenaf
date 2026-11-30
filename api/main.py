@@ -184,6 +184,23 @@ try:
 except Exception as e:  # noqa: BLE001 — app boot outranks recovery
     print(f"Encounter recovery sweep not installed: {e}")
 
+# Candidate derivation (A4): the personality seed mechanism sat behind
+# a manual endpoint nobody invoked, so approved signals never became
+# reviewable candidates. The derivation sweep runs on the same 60s
+# cadence as the sweeps above; every pass re-checks license, consent,
+# scope, and approval state, excludes the flagged manual-retrofit
+# cohort structurally, and only ever PROPOSES candidates — approval
+# and publication stay on the existing review path. Guarded like the
+# others: the app must boot even if derivation cannot.
+try:
+    from local_ai.personality.sweep import (
+        start_sweep_loop as _start_candidate_derivation_sweep,
+    )
+
+    _start_candidate_derivation_sweep()
+except Exception as e:  # noqa: BLE001 — app boot outranks derivation
+    print(f"Candidate derivation sweep not installed: {e}")
+
 # Vision → Execution Engine: separate domain (ideas, initiatives, projects, tasks, people, assets). Not part of /run or file sorter.
 try:
     from api.routes.vision_execution import router as vision_execution_router

@@ -66,10 +66,56 @@ def _cue_sentences(text: str, cues: tuple[str, ...]) -> list[str]:
     return out
 
 
+#: Provenance source of the historical manual-retrofit rows (Oct 2026).
+#: Their provenance asserts "approved_by: joshua" while their canonical
+#: status stayed pending — an inconsistency that per-record founder
+#: clearance alone may resolve. Derivation must never consume them,
+#: even if a bulk review ever flips their status: the exclusion is
+#: structural (this predicate, applied in the derivation read path),
+#: not a convention about their current status.
+RETROFIT_SOURCE = "retrofit-manual"
+
+#: Claim-feedback valences that carry no affirmative training content:
+#: "rejected" is the record of an inference the user said was wrong,
+#: and "observed" is the codebase's standing no-training-weight mark
+#: (the unresolved verdict and the read-back gate both write it).
+#: Seeding a profile candidate from either would invert the verdict.
+_CLAIM_FEEDBACK_NO_TRAINING_VALENCES = ("rejected", "observed")
+
+
+def derivation_block_reason(sig) -> str | None:
+    """Why this signal must not feed candidate derivation, or None.
+
+    The structural exclusion every derivation read path applies:
+    flagged rows are never touched, promoted, or consumed — they stay
+    exactly as recorded until per-record founder clearance.
+    """
+    prov = sig.provenance or {}
+    if prov.get("source") == RETROFIT_SOURCE:
+        return (
+            "manual-retrofit row: provenance asserts an approval the "
+            "canonical status does not record; per-record founder "
+            "clearance only"
+        )
+    if "approved_by" in prov and sig.status != "approved":
+        return (
+            "provenance asserts an approval the canonical status "
+            "does not record; excluded from derivation"
+        )
+    if sig.kind == "claim_feedback" and sig.valence in _CLAIM_FEEDBACK_NO_TRAINING_VALENCES:
+        return (
+            f"claim-feedback verdict with valence {sig.valence!r} "
+            "carries no affirmative training content"
+        )
+    return None
+
+
 def seed_from_signals(personality_store, signals_store, user_id: str, limit: int = 200) -> list[ProfileCandidate]:
     """Propose candidates from approved training signals. Never publishes.
 
-    Skips signals already seeded (tracked via candidate `source` markers).
+    Skips signals already seeded (tracked via candidate `source` markers)
+    and signals derivation is structurally barred from consuming
+    (see `derivation_block_reason`).
     """
     from .store import PersonalityStore  # noqa: F401  (typing aid only)
 
@@ -81,6 +127,8 @@ def seed_from_signals(personality_store, signals_store, user_id: str, limit: int
     now = datetime.now(timezone.utc)
 
     for sig in signals[:limit]:
+        if derivation_block_reason(sig) is not None:
+            continue
         marker = f"seed:signal:{sig.signal_id}"
         if marker in existing_sources:
             continue
@@ -193,6 +241,8 @@ def seed_contextual_fingerprints(
 
     groups: dict[tuple[str | None, str], list] = {}
     for sig in signals[:limit]:
+        if derivation_block_reason(sig) is not None:
+            continue
         if getattr(sig, "layer", "") != "decision":
             continue
         ctx = get_signal_context(sig)

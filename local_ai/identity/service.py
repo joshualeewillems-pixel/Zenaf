@@ -7,11 +7,12 @@ Ownership model:
 - build_takeout() exports everything; delete_all() deletes the owner's
   deletable footprint and returns a signed receipt. The wired
   (route) path runs the Steward D2 Scope S erasure — presence data,
-  the narrative steward record, fellowship observations, and (under
-  the five-store generation, S4 governance completion) the owner's
-  vision execution record, each verified by recount and provenance
-  check. Scope S is a partial-footprint erasure: it does not reach
-  the activity log's contents, conversations, meetings, claims,
+  the narrative steward record, fellowship observations, the owner's
+  vision execution record (five-store generation, S4 governance
+  completion), and the owner's activity record (six-store
+  generation, A2 durable transport, coverage/3), each verified by
+  recount and provenance check. Scope S is a partial-footprint
+  erasure: it does not reach conversations, meetings, claims,
   account infrastructure (until account closure), backups, or
   snapshots, and no surface may describe it as deleting everything
   Zenaf retains (packet §8.5).
@@ -423,6 +424,7 @@ def build_takeout(
     presence_store: Any = None,
     requesting_user_id: str | None = None,
     owner_resolver: Any = None,
+    log_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Export everything Zenaf holds about the owner.
 
@@ -437,6 +439,13 @@ def build_takeout(
     The v1 sections are unchanged. VE material is exported
     regardless of training-signal approval: export eligibility and
     training eligibility are independent axes.
+
+    Takeout v3 (A2 durable transport, coverage/3) adds the owner's
+    ``activity`` section — their event timeline from the durable
+    activity record, in chronology — composed for the resolved
+    owner only, from the same ownership rule the erasure census
+    uses (actor == owner). Another user's events are never in the
+    bundle, and an export never creates the record file.
 
     When ``requesting_user_id`` is given (the wired route path), it
     must resolve to the installation owner (§9.1, security
@@ -504,8 +513,17 @@ def build_takeout(
         if isinstance(value, list)
     }
 
+    if owner_id:
+        from local_ai import activity as _activity_mod
+
+        activity_events = _activity_mod.activity_export_for_actor(
+            owner_id, log_path
+        )
+    else:
+        activity_events = []
+
     return {
-        "takeout_version": 2,
+        "takeout_version": 3,
         "exported_at": datetime.now(timezone.utc).isoformat(),
         "license": lic.model_dump(mode="json"),
         "signature_valid": verify_mapping(_license_payload(lic), lic.signature),
@@ -513,11 +531,13 @@ def build_takeout(
         "training_signals": [s.model_dump(mode="json") for s in signals],
         "import_sessions": [s.model_dump(mode="json") for s in sessions],
         "vision_execution": ve_section,
+        "activity": activity_events,
         "counts": {
             "scope_events": len(store.list_scope_events()),
             "approved_signals": len(signals),
             "import_sessions": len(sessions),
             "vision_execution": ve_counts,
+            "activity_events": len(activity_events),
         },
     }
 

@@ -538,7 +538,7 @@ def test_k9_5_preservation_inherits_conversation_lifecycle(
         requesting_user_id=GOV_USER,
         owner_resolver=lambda: GOV_USER,
     )
-    assert bundle["takeout_version"] == 2
+    assert bundle["takeout_version"] == 3
     assert DISTINCTIVE_ARG not in json.dumps(bundle)
     assert "capability_invocations" not in json.dumps(bundle)
     assert [p["id"] for p in bundle["vision_execution"]["projects"]] == [
@@ -555,11 +555,11 @@ def test_k9_5_preservation_inherits_conversation_lifecycle(
     # a new retention class.
     classification = S.erasure_table_classification(ve)
     assert "unclassified" not in classification.values()
-    assert "conversations" in erasure_mod.COVERAGE_STATEMENT_V2
-    assert "Not erased by this action" in erasure_mod.COVERAGE_STATEMENT_V2
+    assert "conversations" in erasure_mod.COVERAGE_STATEMENT_V3
+    assert "Not erased by this action" in erasure_mod.COVERAGE_STATEMENT_V3
 
     # The real Scope S erasure (the wired delete flow): the VE
-    # record is erased to a zero recount under coverage/2 — and
+    # record is erased to a zero recount under coverage/3 — and
     # the conversation, outside Scope S by its classification,
     # is untouched by it, exactly as before K9.
     receipt = identity_service.delete_all(
@@ -575,7 +575,7 @@ def test_k9_5_preservation_inherits_conversation_lifecycle(
         log_path=log,
         owner_resolver=lambda: GOV_USER,
     )
-    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V2
+    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V3
     assert all(
         v == "verified" for v in receipt.summary["stores"].values()
     )

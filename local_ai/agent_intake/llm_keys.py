@@ -100,8 +100,17 @@ def generate(
     user_id: str | None = None,
     operation: str = "intake",
     timeout: int = 120,
+    reasoning_effort: str | None = None,
 ) -> str:
-    """Generate text via the intake provider. Raises RuntimeError when unusable."""
+    """Generate text via the intake provider. Raises RuntimeError when unusable.
+
+    ``reasoning_effort`` is forwarded only to the Meta provider —
+    the one wired provider whose generate() accepts it — and only
+    when set: with it unset (None), every provider is called
+    exactly as before, so the parameter's absence from the wire is
+    preserved byte-for-byte. Other providers ignore it (their APIs
+    are not passed a value they never accepted).
+    """
     pid, key = _resolve_dispatch(provider_id, api_key, user_id, operation)
     if pid == "anthropic":
         from local_ai.providers import anthropic as provider
@@ -110,6 +119,10 @@ def generate(
     if pid == "meta":
         from local_ai.providers import meta as provider
 
+        if reasoning_effort:
+            return provider.generate(
+                key, prompt, timeout=timeout, reasoning_effort=reasoning_effort
+            )
         return provider.generate(key, prompt, timeout=timeout)
     if pid == "openai":
         from local_ai.providers import openai as provider
@@ -186,6 +199,7 @@ def generate_with_usage(
     user_id: str | None = None,
     operation: str = "intake",
     timeout: int = 120,
+    reasoning_effort: str | None = None,
 ) -> tuple[str, dict | None]:
     """generate()'s twin: identical dispatch, plus reported usage.
 
@@ -193,6 +207,8 @@ def generate_with_usage(
     usage block normalized by :func:`_normalize_usage`. Providers
     that report no usage yield None — never a synthesized figure.
     Raises RuntimeError when unusable, exactly like generate().
+    ``reasoning_effort`` follows generate()'s rule: forwarded only
+    to the Meta provider, and only when set.
     """
     pid, key = _resolve_dispatch(provider_id, api_key, user_id, operation)
     if pid == "anthropic":
@@ -202,7 +218,12 @@ def generate_with_usage(
     elif pid == "meta":
         from local_ai.providers import meta as provider
 
-        text, usage = provider.generate_with_usage(key, prompt, timeout=timeout)
+        if reasoning_effort:
+            text, usage = provider.generate_with_usage(
+                key, prompt, timeout=timeout, reasoning_effort=reasoning_effort
+            )
+        else:
+            text, usage = provider.generate_with_usage(key, prompt, timeout=timeout)
     elif pid == "openai":
         from local_ai.providers import openai as provider
 

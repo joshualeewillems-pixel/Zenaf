@@ -61,7 +61,12 @@ from .capability_access import (
     retry_admission_note as capability_retry_admission_note,
     validation_retry_note as capability_validation_retry_note,
 )
-from .reply import GENERATION_MANIFEST_KEY, VoiceReply, generate_voice_reply
+from .reply import (
+    GENERATION_MANIFEST_KEY,
+    VoiceReply,
+    generate_voice_reply,
+    talk_reasoning_effort,
+)
 from .chalk_tail import ChalkParseResult, parse_chalk_tail
 from .declaration_tail import DeclarationParseResult, parse_declaration_tail
 from .palace_room import (
@@ -1228,6 +1233,14 @@ class ConversationService:
                 generate_fn=self._generate_fn,
                 generate_with_usage_fn=self._generate_with_usage_fn,
                 timing_label="talk",
+                # Talk reasoning-effort trial (2026-11-29): the
+                # one static per-surface setting, resolved from
+                # configuration per generation — every generation
+                # this turn runs (initial, capability follow-up,
+                # validation retry) goes through this callable, so
+                # every one carries the same resolved effort; None
+                # (trial unset) passes nothing at all.
+                reasoning_effort=talk_reasoning_effort(),
                 extra_instructions=extra_instructions,
                 # Continuation background knowledge (demonstration
                 # spec §6): this seat's slice, resolved from the

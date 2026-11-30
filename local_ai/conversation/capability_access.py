@@ -273,11 +273,16 @@ CAPABILITY_ADVERTISEMENT = (
     # PR-D3): the sibling computed form — the kernel's
     # target-less baseline over the whole portfolio, presented
     # as the computed arrangement it is, distinct from the
-    # recorded standing below.
+    # recorded standing below. Gloss sharpened 2026-11-29
+    # (founder-authorized correction): across whole-portfolio
+    # samples the seat under-elected this capability against
+    # recorded standing, so the two glosses now mirror each
+    # other on the one distinction that decides the election —
+    # this one COMPUTES (all undertakings, together), the one
+    # below only READS what is recorded.
     '[[invoke: temporal.portfolio {}]] '
-    "(the whole portfolio's computed baseline arrangement "
-    "if nothing changes, "
-    "not recorded standing). "
+    "(computes ALL undertakings' arrangement together "
+    "if nothing changes — computed, not recorded standing). "
     # The portfolio form (remediation F1): the same capability
     # with no project_id reads the WHOLE portfolio's recorded
     # standing — the fold's spans per undertaking plus the
@@ -285,10 +290,9 @@ CAPABILITY_ADVERTISEMENT = (
     "Invoke "
     "[[invoke: temporal.standing {}]] (no project_id): the "
     "portfolio's recorded standing (spans, capacity "
-    "headline) — the fold's recorded "
-    "standing, not a computed "
-    "arrangement; present it as recorded standing, never as a "
-    "schedule, a finish, or a verdict."
+    "headline) — recorded, not computed; present it as "
+    "recorded standing, never as a schedule, a finish, or "
+    "a verdict."
 )
 
 #: The compact op schema of the diagnosis patch grammar (PR-D5):
@@ -662,6 +666,59 @@ def _recorded_effort_line(effort: dict[str, Any]) -> str:
     )
 
 
+def _recorded_capacity(
+    user_id: str, project_id: str
+) -> dict[str, Any] | None:
+    """The recorded capacity context for one undertaking's
+    standing (founder-authorized correction, 2026-11-29): the
+    capacity person's recorded weekly figure, when a profile
+    exists for them. The person is resolved exactly as the
+    temporal assembler resolves them — the project's owner,
+    else the account's single person (remediation S7 PR1's
+    capacity parity, shared with the subject context's capacity
+    line) — and the figure is read from the profile itself.
+
+    A RECORDED figure, labelled as such wherever it is
+    presented: context for interpreting the undertaking's
+    recorded standing, kept distinct from any computed
+    arrangement (a stored diagnosis's standing carries its own
+    capacity — the figure its computation ran against, read
+    from its frozen basis; this line serves the fold path,
+    which had no capacity context at all). None when no person
+    resolves or no profile is recorded: a standing answer must
+    not fall with its capacity line, and must not invent one."""
+    try:
+        from local_ai.vision_execution import storage as S
+        from local_ai.vision_execution import temporal_diagnosis as TD
+
+        project = S.get_project(project_id, user_id)
+        if project is None:
+            return None
+        person_id = project.get("owner_id") or TD.single_person_id(
+            user_id
+        )
+        if not person_id:
+            return None
+        profile = S.get_capacity_profile(str(person_id), user_id)
+        if profile is None:
+            return None
+        hours = profile.get("weekly_capacity_hours")
+        if not isinstance(hours, (int, float)) or isinstance(
+            hours, bool
+        ):
+            return None
+        person = S.get_person(str(person_id), user_id)
+        return {
+            "person_id": str(person_id),
+            "person_name": (
+                str(person.get("name") or "") if person else ""
+            ),
+            "hours_per_week": float(hours),
+        }
+    except Exception:
+        return None
+
+
 def _capacity_from_basis(basis: dict[str, Any] | None) -> float | None:
     """The capacity a stored computation actually ran against,
     read from its own frozen basis — the entity version vector's
@@ -862,7 +919,9 @@ def _temporal_standing(
 
     With a project_id: the undertaking's recorded standing — the
     latest diagnosis proposal's stored arrangement summary when
-    one exists, else the fold's spans for the project.
+    one exists, else the fold's spans for the project, with the
+    recorded effort and the recorded capacity line
+    (:func:`_recorded_capacity`) when a profile exists.
 
     Without one: the whole portfolio's recorded standing — the
     fold's spans for every undertaking plus the capacity headline
@@ -987,6 +1046,22 @@ def _temporal_standing(
     if effort is not None:
         detail["recorded_effort"] = effort
         summary += f"; {_recorded_effort_line(effort)}"
+    # Recorded capacity context (2026-11-29 correction): the
+    # portfolio surfaces have always carried the capacity
+    # headline; a single undertaking's fold standing carried
+    # none, so the seat could state an undertaking's effort
+    # with nothing to weigh it against. The line is the
+    # portfolio surface's own form ("Capacity — <name>: N
+    # h/week recorded") — a recorded figure, whose it is,
+    # labelled recorded.
+    capacity = _recorded_capacity(user_id, project_id)
+    if capacity is not None:
+        detail["recorded_capacity"] = capacity
+        label = capacity["person_name"] or "the capacity person"
+        summary += (
+            f"; Capacity — {label}: "
+            f"{_num(capacity['hours_per_week'])} h/week recorded"
+        )
     summary += "."
     return "ok", summary, detail, {"fold_seq": fold_seq, "kernel_version": None}
 
@@ -1998,6 +2073,37 @@ def _temporal_correct(
     return "ok", summary, detail, basis_out
 
 
+#: The no-match epistemic clause (founder's rule, 2026-11-29):
+#: a failed search is not evidence that something does not
+#: exist. Every search outcome in this module reports the
+#: SEARCH's outcome — what the search found — never a claim
+#: about what exists; the record may simply hold the thing
+#: under other words, and the honest next step is to ask for
+#: the name as the visitor knows it.
+_NO_MATCH_CLAUSE = (
+    "A search that finds no match does not show that the "
+    "thing does not exist; it may be recorded under other "
+    "words."
+)
+
+
+def _suggestions_suffix(suggestions: list[dict[str, str]]) -> str:
+    """The one presentation of unbound suggestions, shared by
+    every search outcome that carries them (the seam's
+    not-found refusal and records.discover alike, so the seat
+    meets the same words whichever surface produced them): the
+    near titles are CANDIDATES the seat can offer the visitor —
+    titles it can name in the conversation — marked as
+    suggestions, never as matches, never bound."""
+    return (
+        " Suggestions — not matched, offered as candidates to "
+        f"put to the visitor: {_named(suggestions, cap=3)} — "
+        "near titles only; ask the visitor whether one of "
+        "these is meant; a suggestion is not a match and is "
+        "never bound."
+    )
+
+
 def _records_discover(
     user_id: str,
     seat_id: str,
@@ -2090,16 +2196,12 @@ def _records_discover(
         summary += f": {'; '.join(entries)}."
     else:
         summary = (
-            f"records.discover: no {kind} records matching "
-            f"'{query}' are on record — nothing was retrieved."
+            f"records.discover: the search found no {kind} "
+            f"records matching '{query}' — nothing was "
+            f"retrieved. {_NO_MATCH_CLAUSE}"
         )
     if outcome.suggestions:
-        summary += (
-            " Suggestions — not matched: "
-            f"{_named(outcome.suggestions, cap=3)} — near titles "
-            "only; ask the visitor whether one of these is "
-            "meant; a suggestion is not a match."
-        )
+        summary += _suggestions_suffix(outcome.suggestions)
     return "ok", summary, detail, None
 
 
@@ -2235,12 +2337,12 @@ def execute_capability(
             named = _named(resolution.candidates, cap=5)
             remainder = len(resolution.candidates) - 5
             summary = (
-                f"{capability}: the name '{project_id}' could "
-                f"refer to more than one undertaking on record: "
+                f"{capability}: the name '{project_id}' matches "
+                f"more than one undertaking — candidates: "
                 f"{named}"
                 + (f", and {remainder} more" if remainder > 0 else "")
                 + ". Nothing was computed. Ask the visitor which "
-                "of these they mean, then invoke again with that "
+                "candidate they mean, then invoke again with that "
                 "name or its id."
             )
             result = _result(
@@ -2269,17 +2371,13 @@ def execute_capability(
                 }
             else:
                 summary = (
-                    f"{capability}: no undertaking matching "
-                    f"'{project_id}' is on record — nothing was "
-                    "computed."
+                    f"{capability}: the search found no "
+                    f"undertaking matching '{project_id}' — "
+                    f"nothing was computed. {_NO_MATCH_CLAUSE}"
                 )
                 if resolution.suggestions:
-                    summary += (
-                        " Near titles on record: "
-                        f"{_named(resolution.suggestions, cap=3)} "
-                        "— ask the visitor whether one of these "
-                        "is meant; a suggestion is not the "
-                        "undertaking."
+                    summary += _suggestions_suffix(
+                        resolution.suggestions
                     )
                 result = _result(
                     "refused",

@@ -295,7 +295,7 @@ def test_v3_discover_suggestions_are_marked_and_unbound(ve_conn):
     assert out["detail"]["matches_total"] == 0
     suggestion_ids = {s["id"] for s in out["detail"]["suggestions"]}
     assert suggestion_ids == {w["tier2"]["id"]}
-    assert "no project records matching 'Validation trial'" in (
+    assert "the search found no project records matching 'Validation trial'" in (
         out["summary_text"]
     )
     assert "Suggestions — not matched" in out["summary_text"]

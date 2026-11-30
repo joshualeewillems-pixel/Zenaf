@@ -320,7 +320,9 @@ def test_r4_not_found_with_suggestions_only(ve_conn):
     assert out["status"] == "refused"
     assert out["resolution"] == "not_found"
     assert out["reference"] == "Validation trial"
-    assert "no undertaking matching 'Validation trial'" in out["summary_text"]
+    assert "the search found no undertaking matching 'Validation trial'" in (
+        out["summary_text"]
+    )
     # The near title is offered as a question, never bound.
     assert "Tier 2 — Validation trials" in out["summary_text"]
     assert "ask the visitor whether one of these is meant" in (
@@ -346,9 +348,9 @@ def test_r5_other_accounts_records_never_resolve_or_leak(ve_conn):
     assert seam["status"] == "refused"
     assert seam["resolution"] == "not_found"
     # The summary may echo the reference the visitor themselves
-    # supplied ("no undertaking matching 'Zebra Horizon'") — and
-    # nothing else: BOB's title is never offered back as a
-    # candidate or a near title.
+    # supplied ("the search found no undertaking matching 'Zebra
+    # Horizon'") — and nothing else: BOB's title is never offered
+    # back as a candidate or a near title.
     assert seam["summary_text"].count("Zebra") == 1
     assert all("Zebra" not in s["title"] for s in seam["suggestions"])
     # The same title resolves fine for its owner — the boundary

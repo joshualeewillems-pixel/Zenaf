@@ -22,6 +22,12 @@
  * RNG, so a given tree paints identically on every load. Painting is
  * verified structurally in paint.test.ts (a recording context);
  * on-device painting is the founder's acceptance, still owed.
+ *
+ * The bench scene's ground is the shared scenery (scenery.ts —
+ * founder construction, 2026-11-29) when the view supplies it as
+ * the model's underlay: one wide background, one long fence, one
+ * gravel ground, Severine's table. The tree, pot and every painter
+ * above the ground are unchanged.
  */
 import { seedRng, type PythonRandom } from './rng'
 import {
@@ -629,27 +635,32 @@ export function drawFooting(
 /* Environment (build_bench_scene §12)                                 */
 /* ------------------------------------------------------------------ */
 
-function drawEnvironment(ctx: CanvasRenderingContext2D, register: BenchRegister): void {
-  if (register === 'wood') {
-    ctx.fillStyle = rgba([150, 120, 86], 1)
-    ctx.fillRect(0, 584, SCENE_W, 16)
-    ctx.fillStyle = rgba([120, 93, 64], 1)
-    ctx.fillRect(0, 600, SCENE_W, SCENE_H - 600)
-    ctx.strokeStyle = rgba([98, 74, 50], 1)
-    ctx.lineWidth = 1
-    for (const gx of [90, 260, 470, 640]) {
-      strokePath(ctx, [
-        [gx, 604],
-        [gx + 26, SCENE_H - 8],
-      ])
-    }
-    ctx.strokeStyle = rgba([84, 62, 40], 1)
-    ctx.lineWidth = 2
+function drawWoodSurface(ctx: CanvasRenderingContext2D): void {
+  ctx.fillStyle = rgba([150, 120, 86], 1)
+  ctx.fillRect(0, 584, SCENE_W, 16)
+  ctx.fillStyle = rgba([120, 93, 64], 1)
+  ctx.fillRect(0, 600, SCENE_W, SCENE_H - 600)
+  ctx.strokeStyle = rgba([98, 74, 50], 1)
+  ctx.lineWidth = 1
+  for (const gx of [90, 260, 470, 640]) {
     strokePath(ctx, [
-      [0, 584],
-      [SCENE_W, 584],
+      [gx, 604],
+      [gx + 26, SCENE_H - 8],
     ])
-    // pot + rim + soil
+  }
+  ctx.strokeStyle = rgba([84, 62, 40], 1)
+  ctx.lineWidth = 2
+  strokePath(ctx, [
+    [0, 584],
+    [SCENE_W, 584],
+  ])
+}
+
+/** The pot + rim + soil — the tree's own furniture, painted over
+ *  whatever surface the scene stands on (the procedural bench, or
+ *  Severine's table when the scenery underlay is present). */
+function drawPot(ctx: CanvasRenderingContext2D, register: BenchRegister): void {
+  if (register === 'wood') {
     tracePolygon(ctx, [
       [362, 548],
       [438, 548],
@@ -677,11 +688,6 @@ function drawEnvironment(ctx: CanvasRenderingContext2D, register: BenchRegister)
       ctx.fill()
     }
   } else {
-    // Sumi register: the environment in ink, as study 2 paints it.
-    ctx.beginPath()
-    ctx.fillStyle = rgba(SUMI_INK, A_TWIG * 0.6)
-    ctx.ellipse(400, 591, 105, 9, 0, 0, Math.PI * 2)
-    ctx.fill()
     tracePolygon(ctx, [
       [362, 548],
       [438, 548],
@@ -694,6 +700,20 @@ function drawEnvironment(ctx: CanvasRenderingContext2D, register: BenchRegister)
     ctx.fillRect(356, 540, 88, 10)
     ctx.fillStyle = rgba(SUMI_INK, 0.75)
     ctx.fillRect(359, 543, 82, 7)
+  }
+}
+
+function drawEnvironment(ctx: CanvasRenderingContext2D, register: BenchRegister): void {
+  if (register === 'wood') {
+    drawWoodSurface(ctx)
+    drawPot(ctx, register)
+  } else {
+    // Sumi register: the environment in ink, as study 2 paints it.
+    ctx.beginPath()
+    ctx.fillStyle = rgba(SUMI_INK, A_TWIG * 0.6)
+    ctx.ellipse(400, 591, 105, 9, 0, 0, Math.PI * 2)
+    ctx.fill()
+    drawPot(ctx, register)
     ctx.strokeStyle = rgba(SUMI_INK, A_BRANCH)
     ctx.lineWidth = 1.4
     strokePath(ctx, [
@@ -731,6 +751,13 @@ export interface SceneModel {
   showExploratory: boolean
   selectedId: string | null
   pencil: { start: Pt; u: Pt; length: number } | null
+  /** The shared-scenery underlay (scenery.ts): the wide background,
+   *  the long fence, the one gravel ground and Severine's table,
+   *  painted in place of the paper fill + procedural bench surface.
+   *  Wood register only — the sumi scene keeps its ink environment.
+   *  The pot is still painted by the scene, over the table. Absent
+   *  (or still loading), the scene paints exactly as before. */
+  underlay?: ((ctx: CanvasRenderingContext2D) => void) | null
 }
 
 /** Seat colour hex (#rrggbb) -> RGB for the coil. */
@@ -745,9 +772,14 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
   const { grown, register } = model
   ctx.save()
   ctx.clearRect(0, 0, SCENE_W, SCENE_H)
-  ctx.fillStyle = rgba(register === 'wood' ? PAPER : SUMI_GROUND, 1)
-  ctx.fillRect(0, 0, SCENE_W, SCENE_H)
-  drawEnvironment(ctx, register)
+  if (register === 'wood' && model.underlay) {
+    model.underlay(ctx)
+    drawPot(ctx, register)
+  } else {
+    ctx.fillStyle = rgba(register === 'wood' ? PAPER : SUMI_GROUND, 1)
+    ctx.fillRect(0, 0, SCENE_W, SCENE_H)
+    drawEnvironment(ctx, register)
+  }
 
   const infoByHandle = new Map(
     [...model.branches, ...model.twigs].map((b) => [b.id, b]),

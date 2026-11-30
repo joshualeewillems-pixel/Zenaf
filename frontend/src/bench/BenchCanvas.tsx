@@ -6,9 +6,20 @@
  * each wire coil (branch or twig), one on the footing triangle,
  * one on the pencil stroke. The canvas is the interface;
  * the buttons are invisible, named, and keyboard-reachable.
+ *
+ * The scene stands in the shared scenery (scenery.ts): the wide
+ * background, the long bamboo fence, the one gravel ground and
+ * Severine's table under the tree. A horizontal drag on the scene
+ * walks the fence line with parallax; the tree never moves.
  */
-import { useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { footingTriangle, paintScene, SCENE_H, SCENE_W, type SceneModel } from './paint'
+import {
+  clampPan,
+  drawScenery,
+  loadScenery,
+  type BenchSceneryImages,
+} from './scenery'
 import type { Pt } from './growth'
 
 export interface TapTargets {
@@ -89,14 +100,62 @@ export default function BenchCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const targets = useMemo(() => buildTapTargets(model, branchNames), [model, branchNames])
 
+  /* The shared scenery (founder construction, 2026-11-29): loaded
+   * once; until the paintings arrive the scene paints its plain
+   * ground, exactly as before. Dragging horizontally on the scene
+   * walks the fence line — the fence travels, the background drifts
+   * at a fraction of the rate (parallax). The tree does not move:
+   * it stands on Severine's table, and the world passes behind it. */
+  const [scenery, setScenery] = useState<BenchSceneryImages | null>(null)
+  const [pan, setPan] = useState(0)
+  const dragRef = useRef<{ pointerId: number; startX: number; startPan: number } | null>(null)
+
+  useEffect(() => {
+    let live = true
+    loadScenery()
+      .then((images) => {
+        if (live) setScenery(images)
+      })
+      .catch(() => {
+        // the plain ground remains; a later mount retries
+      })
+    return () => {
+      live = false
+    }
+  }, [])
+
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return // jsdom / no-2d: the tap targets still carry the surface
     ctx.setTransform(2, 0, 0, 2, 0, 0)
-    paintScene(ctx, model)
-  }, [model])
+    const underlay = scenery
+      ? (c: CanvasRenderingContext2D) => drawScenery(c, scenery, pan, SCENE_W, SCENE_H)
+      : null
+    paintScene(ctx, { ...model, underlay })
+  }, [model, scenery, pan])
+
+  const onPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    // Only a drag that starts on the scene itself walks the fence;
+    // the tap targets are buttons above it and keep their taps.
+    if (e.target !== canvasRef.current) return
+    dragRef.current = { pointerId: e.pointerId, startX: e.clientX, startPan: pan }
+    ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
+  }, [pan])
+
+  const onPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current
+    if (!drag || e.pointerId !== drag.pointerId) return
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (!rect || rect.width === 0) return
+    const dxScene = ((e.clientX - drag.startX) / rect.width) * SCENE_W
+    setPan(clampPan(drag.startPan - dxScene))
+  }, [])
+
+  const onPointerEnd = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragRef.current?.pointerId === e.pointerId) dragRef.current = null
+  }, [])
 
   const selectedTip =
     targets.branches.find((b) => b.id === selectedId)?.tip ??
@@ -104,14 +163,22 @@ export default function BenchCanvas({
     null
 
   return (
-    <div className="relative w-full" style={{ aspectRatio: `${SCENE_W}/${SCENE_H}` }}>
+    <div
+      className="relative w-full"
+      style={{ aspectRatio: `${SCENE_W}/${SCENE_H}` }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerEnd}
+      onPointerCancel={onPointerEnd}
+    >
       <canvas
         ref={canvasRef}
         width={SCENE_W * 2}
         height={SCENE_H * 2}
-        className="absolute inset-0 w-full h-full block rounded-lg"
+        className="absolute inset-0 w-full h-full block rounded-lg cursor-grab active:cursor-grabbing"
+        style={{ touchAction: 'pan-y' }}
         role="img"
-        aria-label="The tree on the bench"
+        aria-label="The tree on Severine's bench — drag sideways to walk the fence line"
       />
       {selectedTip && (
         <div

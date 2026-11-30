@@ -36,6 +36,7 @@ import SeatGate from '../components/SeatGate'
 import { useImagePreloadGate } from '../imagePreload'
 import { SEAT_COLORS } from '../council/colors'
 import championLogo from '../assets/seats/champion-logo.png'
+import championMedallion from './assets/champion-logo-medallion.png'
 import ensoSunUrl from '../assets/living-sky/enso-sun.webp'
 import ensoMoonUrl from '../assets/living-sky/enso-moon.webp'
 import moonFaceUrl from '../assets/living-sky/moon-face.webp'
@@ -1410,10 +1411,21 @@ function OverviewBoard({
                   parchment halo behind the lettering lifts it
                   off the ribbon's grain; there is no patch. (The
                   banner repeats the page's h1, so it is hidden
-                  from assistive tech; the key beside it is not.) */}
+                  from assistive tech; the key beside it is not.)
+                  The lion rides as the board's own medallion
+                  asset (assets/champion-logo-medallion.png):
+                  the canonical seat logo is an opaque RGB
+                  square — its corners are baked near-black, so
+                  a bare <img> stood on the ribbon as a black
+                  box (founder's phone, 2026-11-30). The
+                  medallion carries the same artwork with the
+                  corners cut to true alpha along the disc's own
+                  fitted edge (centre 125.5, r 121.5–124.5 of
+                  252), so the mark sits ON the banner as the
+                  round medallion it is. */}
               <div data-testid="board-banner" aria-hidden="true" style={{ position: 'absolute', inset: 0 }}>
                 <img
-                  src={championLogo}
+                  src={championMedallion}
                   alt=""
                   style={{
                     position: 'absolute',

@@ -301,14 +301,20 @@ def test_coverage3_registered_and_earlier_statements_untouched():
     assert "under separate review" not in registry["coverage/3"]
     assert "your activity record" in registry["coverage/3"]
     # The /1.3 generation keeps its own six-store binding
-    # (SCOPE_S_STORES_V3); the current generation is /1.4
-    # (the character-development join, coverage/4).
+    # (SCOPE_S_STORES_V3); the /1.4 generation (the
+    # character-development join, coverage/4) keeps its own
+    # seven-store binding (SCOPE_S_STORES_V4); the current
+    # generation is /1.5 (Foundation A composed the provenance
+    # registry in, coverage/5, eight-store).
     assert erasure_mod._generation_stores("delete:execute/1.3") == (
         erasure_mod.SCOPE_S_STORES_V3
     )
-    assert erasure_mod.COVERAGE_ID == "coverage/4"
-    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.4"
     assert erasure_mod._generation_stores("delete:execute/1.4") == (
+        erasure_mod.SCOPE_S_STORES_V4
+    )
+    assert erasure_mod.COVERAGE_ID == "coverage/5"
+    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.5"
+    assert erasure_mod._generation_stores("delete:execute/1.5") == (
         erasure_mod.SCOPE_S_STORES
     )
     assert "activity" in erasure_mod.SCOPE_S_STORES
@@ -361,7 +367,7 @@ def test_erasure_removes_owner_events_and_derivatives_only(env):
 
     receipt = env.delete()
     assert receipt.summary["stores"]["activity"] == "verified"
-    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V4
+    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V5
     assert receipt.summary["activity_events"] == 3
 
     # The owner's events are gone — recount zero through the

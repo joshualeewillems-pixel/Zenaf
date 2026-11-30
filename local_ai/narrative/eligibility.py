@@ -86,12 +86,19 @@ OPERATION_SCOPE = "delete:execute"
 #: under coverage/3. The character-development join (founder's
 #: ruling 2026-11-29) adds the seven-store generation
 #: ``delete:execute/1.4``: the development store joins the
-#: manifest (sixth, before identity) under coverage/4. Each
-#: generation keeps classifying, executing, resuming, and
-#: replaying under its OWN binding; a token/version/store-set
-#: disagreement is a conflict, never a reinterpretation. Still
-#: later tokens fail closed here: this build cannot open them
-#: and binds no record under them.
+#: manifest (sixth, before identity) under coverage/4.
+#: Foundation A (Gate B authorized 2026-11-29) composes the
+#: eight-store generation ``delete:execute/1.5``: the provenance
+#: registry joins the manifest (seventh, before identity)
+#: under coverage/5, alongside the activity and development
+#: records — the two same-day builds took distinct generation
+#: numbers because one token never names two manifests, and
+#: the join landed first, so the registry composition is the
+#: successor generation. Each generation keeps classifying,
+#: executing, resuming, and replaying under its OWN binding; a
+#: token/version/store-set disagreement is a conflict, never a
+#: reinterpretation. Still later tokens fail closed here: this
+#: build cannot open them and binds no record under them.
 _SCOPE_S_STORE_NAMES = frozenset(
     ("presence", "narrative", "observations", "identity")
 )
@@ -125,6 +132,18 @@ _SEVEN_STORE_NAMES = frozenset(
         "identity",
     )
 )
+_EIGHT_STORE_NAMES = frozenset(
+    (
+        "presence",
+        "narrative",
+        "observations",
+        "vision_execution",
+        "activity",
+        "development",
+        "provenance",
+        "identity",
+    )
+)
 _GENERATION_TOKENS: dict[str, dict[str, Any]] = {
     "delete:execute": {"scope_version": None, "stores": _SCOPE_S_STORE_NAMES},
     "delete:execute/1.1": {
@@ -142,6 +161,10 @@ _GENERATION_TOKENS: dict[str, dict[str, Any]] = {
     "delete:execute/1.4": {
         "scope_version": "1.4",
         "stores": _SEVEN_STORE_NAMES,
+    },
+    "delete:execute/1.5": {
+        "scope_version": "1.5",
+        "stores": _EIGHT_STORE_NAMES,
     },
 }
 
@@ -1312,6 +1335,146 @@ def audit_observation_store(
     return {"checked": checked, "removed": removed, "failures": failures}
 
 
+def audit_provenance_store(
+    store: Any,
+    user_id: str,
+    *,
+    erased_ids: Iterable[str] = (),
+    erased_hashes: Iterable[str] = (),
+    held_ids: Iterable[str] = (),
+) -> dict[str, Any]:
+    """Post-erasure audit of the provenance registry (Foundation A,
+    packet §5.3(b) / N4).
+
+    Verifies, from the registry's own surviving records — never
+    from the erasure step's report:
+
+    - the §2 invariant: no surviving non-held row references an
+      erased artifact id through any channel (link endpoint,
+      variation_of, JSON value at any depth, opaque-text substring,
+      source_hash equality), and no dispute survives on an erased
+      artifact;
+    - the §4.3 reach invariant: every surviving non-held artifact's
+      cached reach equals a fresh computation from the surviving
+      records, the dispute freeze ignored — a cache that disagrees
+      is a finding whether the step touched the artifact or not;
+    - determinate-class absence: a fresh classification of the
+      current registry finds nothing left for this user to erase,
+      sever, detach, or recompute.
+
+    Held rows are counted as checked but their own fields are held
+    material — references FROM a held row are not findings (they
+    resolve with the held cell, and the store reports incomplete
+    on the hold regardless). The audit removes nothing; residue is
+    the flow's mop-up problem. Returns counts plus the (family,
+    id) failure list; receipts carry the counts only.
+    """
+    from local_ai.provenance.reach import DECAY, WEIGHTS, downstream_distances
+    from local_ai.provenance.store import _json_leaf_strings
+
+    erased = set(erased_ids)
+    hashes = set(erased_hashes)
+    held = set(held_ids)
+    checked = 0
+    failures: list[tuple[str, str]] = []
+
+    artifacts = store.list_artifacts()
+    # Raw reads for events and links: an unparseable context is
+    # itself audit material (packet §1.3 unknown-payload rule),
+    # so the audit never routes event reads through the parsed
+    # accessors that would raise on it.
+    snapshot = store.registry_snapshot()
+    events_by_artifact: dict[str, list[dict[str, Any]]] = {}
+    for event in snapshot["events"]:
+        events_by_artifact.setdefault(event["artifact_id"], []).append(event)
+
+    def _references(text: Any) -> bool:
+        if not isinstance(text, str) or not text:
+            return False
+        return any(eid in text for eid in erased)
+
+    for art in artifacts:
+        checked += 1
+        aid = art["artifact_id"]
+        if aid in held:
+            continue
+        if art.get("variation_of") in erased:
+            failures.append(("variation_of", aid))
+        if art.get("source_hash") in hashes:
+            failures.append(("source_hash", aid))
+        if _references(art.get("title")) or _references(art.get("styled_by")):
+            failures.append(("reference", aid))
+        description = art.get("description") or ""
+        desc_hit = False
+        try:
+            doc = json.loads(description)
+        except (ValueError, TypeError):
+            doc = None
+        if isinstance(doc, (dict, list)):
+            desc_hit = any(
+                leaf in erased or _references(leaf)
+                for leaf in _json_leaf_strings(doc)
+            )
+        else:
+            desc_hit = _references(description)
+        cast_hit = any(
+            isinstance(c, str) and (c in erased or _references(c))
+            for c in (art.get("archetype_cast") or [])
+        )
+        if desc_hit or cast_hit:
+            failures.append(("reference", aid))
+        # §4.3: cached reach equals fresh computation, freeze ignored.
+        distances = downstream_distances(store, aid)
+        total = 0.0
+        for node_id, dist in distances.items():
+            for event in events_by_artifact.get(node_id, []):
+                total += WEIGHTS.get(event["type"], 0.0) * (DECAY ** dist)
+        if total != float(art["reach_cached"]):
+            failures.append(("reach", aid))
+
+    for link in snapshot["links"]:
+        checked += 1
+        if link["child_id"] in erased or link["parent_id"] in erased:
+            failures.append(
+                ("link", f"{link['child_id']}>{link['parent_id']}")
+            )
+    for event in snapshot["events"]:
+        checked += 1
+        raw_context = event.get("context") or "{}"
+        try:
+            doc = json.loads(raw_context)
+        except (ValueError, TypeError):
+            doc = None
+        if isinstance(doc, (dict, list)):
+            hit = any(
+                leaf in erased or _references(leaf)
+                for leaf in _json_leaf_strings(doc)
+            )
+        else:
+            hit = _references(raw_context)
+        if hit:
+            failures.append(("event_context", event["event_id"]))
+
+    for dispute in store.list_disputes():
+        checked += 1
+        if dispute["artifact_id"] in erased:
+            failures.append(("dispute", dispute["dispute_id"]))
+            continue
+        if dispute["dispute_id"] in held:
+            continue
+        if _references(dispute.get("evidence")) or _references(
+            dispute.get("resolution_note")
+        ):
+            failures.append(("dispute_text", dispute["dispute_id"]))
+
+    plan = store.classify_for_erasure(user_id)
+    for entry in plan["entries"]:
+        if entry["disposition"] in ("erase", "sever", "detach", "recompute"):
+            failures.append(("classification", entry["id"]))
+
+    return {"checked": checked, "removed": 0, "failures": failures}
+
+
 __all__ = [
     "AdmittedSource",
     "BarrierVerdict",
@@ -1321,6 +1484,7 @@ __all__ = [
     "ProvenanceResolver",
     "audit_narrative_store",
     "audit_observation_store",
+    "audit_provenance_store",
     "check_barrier_integrity",
     "default_operation_reader",
     "parse_time",

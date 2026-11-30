@@ -12,7 +12,9 @@ Ownership model:
   completion), the owner's activity record (six-store
   generation, A2 durable transport, coverage/3), and the owner's
   character development record (seven-store generation, the
-  character-development join, coverage/4), each verified by
+  character-development join, coverage/4), and the owner's
+  registered works in the provenance registry (eight-store
+  generation, Foundation A, coverage/5), each verified by
   recount and — where the store keeps provenance — a provenance
   check. Scope S is a partial-footprint
   erasure: it does not reach conversations, meetings, claims,
@@ -750,7 +752,10 @@ def delete_all(
       transport, coverage/3) the owner's activity record is erased
       after it, and under the seven-store generation (the
       character-development join, coverage/4) the owner's
-      character development record after that, then the consent
+      character development record after that, and under the
+      eight-store generation (Foundation A, coverage/5) the
+      owner's registered works in the provenance registry after
+      that, then the consent
       ledger is cleared and the license tombstoned; each store is
       verified by independent recount and — where the store keeps
       provenance — by a provenance check of what remains, and the

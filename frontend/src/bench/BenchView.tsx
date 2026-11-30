@@ -7,7 +7,12 @@
  * in the user's Vision Execution record as a potted bonsai, grown —
  * not drawn — by the canonical growth grammar (growth.ts, proven
  * against growth_demo3.py), captioned with its true kind. Tapping a
- * tree brings it to the Bench at working size. The grammar is the
+ * tree brings it to the Bench at working size. Both scenes stand in
+ * the shared scenery (founder construction, 2026-11-29 — scenery.ts):
+ * one wide background and one long bamboo fence behind the Shelf
+ * and behind the Bench alike; on the Bench the tree stands on
+ * Severine's own table over the one gravel ground, and a sideways
+ * drag walks the fence line. The grammar is the
  * founder's (corrected 2026-11-24): a tree is an initiative, its
  * branches are the initiative's projects, and tasks branch off as
  * TWIGS (a project standing as its own tree carries its tasks as
@@ -35,6 +40,7 @@ import SplitShell from '../components/SplitShell'
 import { trunkPoint, PARAMS, type Pt } from './growth'
 import { hexToRgb, type SceneModel } from './paint'
 import BenchCanvas, { ShelfCanvas } from './BenchCanvas'
+import { bgWideUrl, fenceLongUrl } from './scenery'
 import { approveProposal, declineProposal, fetchBenchEntities, fetchBenchFoliage, fetchPendingProposals } from './benchApi'
 import {
   buildIdeaTree,
@@ -595,7 +601,25 @@ function Shelf({
         <h1 className="text-lg font-semibold text-stone-100 m-0">The Shelf</h1>
         <p className="text-sm text-stone-400 m-0">Tap a tree to bring it to the bench.</p>
       </div>
-      <div className="rounded-2xl border border-stone-700/60 p-3 space-y-3" style={{ background: 'linear-gradient(180deg,#efe6cd,#f7f1de 72%)' }}>
+      <div className="relative overflow-hidden rounded-2xl border border-stone-700/60 p-3" style={{ background: 'linear-gradient(180deg,#efe6cd,#f7f1de 72%)' }}>
+        {/* The shared scenery (founder construction, 2026-11-29):
+            the same wide background and long bamboo fence that
+            stand behind the bench stand behind the shelf — one
+            place, two scenes. Painted layers only; the shelf's
+            behaviour is unchanged. */}
+        <div aria-hidden="true" className="absolute inset-0 z-0 pointer-events-none">
+          <img
+            src={bgWideUrl}
+            alt=""
+            className="absolute inset-x-0 top-0 w-full h-[68%] object-cover opacity-60"
+          />
+          <img
+            src={fenceLongUrl}
+            alt=""
+            className="absolute inset-x-0 top-[15%] w-full h-[48%] object-cover opacity-90"
+          />
+        </div>
+        <div className="relative z-10 space-y-3">
         {trees.length === 0 && (
           <p className="text-sm text-stone-600 m-0 px-1 py-2">The shelf is empty — no projects, initiatives, ideas or loose tasks in the record yet.</p>
         )}
@@ -649,6 +673,7 @@ function Shelf({
         ))}
         <div className="mx-1.5 mt-1 h-11 rounded-lg border border-[#d8cba6] flex items-center justify-center text-[#5a5344] text-[0.82rem] tracking-[0.14em] uppercase" style={{ background: 'repeating-linear-gradient(0deg, rgba(120,95,50,.14) 0 3px, transparent 3px 7px), #efe6cd' }}>
           The bench
+        </div>
         </div>
       </div>
     </section>

@@ -15,6 +15,7 @@ import { seatTint, TINTS } from './growth'
 import { paintScene, type SceneModel } from './paint'
 import {
   buildInitiativeTree,
+  buildLooseTaskTree,
   buildProjectTree,
   type BenchEntities,
   type BenchProposal,
@@ -24,6 +25,8 @@ import {
 class RecordingContext {
   fills: string[] = []
   strokes: string[] = []
+  rects: string[] = []
+  clears = 0
   fillStyle: string | CanvasGradient | CanvasPattern = ''
   strokeStyle: string | CanvasGradient | CanvasPattern = ''
   lineWidth = 1
@@ -36,9 +39,12 @@ class RecordingContext {
   lineTo() {}
   closePath() {}
   clip() {}
-  clearRect() {}
+  clearRect() {
+    this.clears += 1
+  }
   fillRect() {
     this.fills.push(String(this.fillStyle))
+    this.rects.push(String(this.fillStyle))
   }
   fill() {
     this.fills.push(String(this.fillStyle))
@@ -163,5 +169,98 @@ describe('paintScene — foliage is painted only where evidenced', () => {
     const maeve = `rgba(${maevelPetal[0]},${maevelPetal[1]},${maevelPetal[2]},`
     expect(fills.length).toBeGreaterThan(0)
     expect(fills.every((f) => f.startsWith(maeve))).toBe(true)
+  })
+})
+
+describe('paintScene — the room serves every register (founder correction, 2026-11-30)', () => {
+  const PAPER_FILL = 'rgba(243,236,220,1)'
+  const SUMI_FILL = 'rgba(247,241,222,1)'
+  const woodTasks = [
+    task({ id: 't-a', title: 'Confirm bookings' }),
+    task({ id: 't-b', title: 'Invoice the job', status: 'In Progress' }),
+  ]
+
+  function sumiTree(): BenchTreeModel {
+    return buildLooseTaskTree(task({ id: 't-loose', project_id: null, title: 'Normalize the UI mapping' }))
+  }
+
+  it('a SUMI tree with an underlay paints the room, not the paper card', () => {
+    let underlayPainted = false
+    const ctx = new RecordingContext()
+    const model: SceneModel = {
+      ...sceneForTree(sumiTree()),
+      underlay: () => {
+        underlayPainted = true
+      },
+    }
+    expect(model.register).toBe('sumi')
+    paintScene(ctx as unknown as CanvasRenderingContext2D, model)
+    expect(underlayPainted).toBe(true)
+    // no opaque ground fill anywhere — the tree stands in the room
+    expect(ctx.rects).not.toContain(SUMI_FILL)
+    expect(ctx.rects).not.toContain(PAPER_FILL)
+    // the ink pot still paints, over the table
+    expect(ctx.fills).toContain('rgba(26,24,22,0.95)')
+  })
+
+  it('a WOOD tree with an underlay likewise paints no paper fill', () => {
+    let underlayPainted = false
+    const ctx = new RecordingContext()
+    const model: SceneModel = {
+      ...sceneFor(woodTasks),
+      underlay: () => {
+        underlayPainted = true
+      },
+    }
+    expect(model.register).toBe('wood')
+    paintScene(ctx as unknown as CanvasRenderingContext2D, model)
+    expect(underlayPainted).toBe(true)
+    expect(ctx.rects).not.toContain(PAPER_FILL)
+    // the terracotta pot still paints, over the table
+    expect(ctx.fills).toContain('rgba(162,103,74,1)')
+  })
+
+  it('without an underlay the scene paints its plain ground, exactly as before', () => {
+    const ctx = new RecordingContext()
+    paintScene(ctx as unknown as CanvasRenderingContext2D, sceneForTree(sumiTree()))
+    expect(ctx.rects).toContain(SUMI_FILL)
+  })
+})
+
+describe('paintScene — bare composition (the Shelf)', () => {
+  it('paints only the tree: no ground fill, no clear, no underlay — the caller composes the room', () => {
+    let underlayPainted = false
+    const ctx = new RecordingContext()
+    const model: SceneModel = {
+      ...sceneFor([
+        task({ id: 't-a', title: 'Confirm bookings' }),
+        task({ id: 't-b', title: 'Invoice the job', status: 'In Progress' }),
+      ]),
+      bare: true,
+      underlay: () => {
+        underlayPainted = true
+      },
+    }
+    paintScene(ctx as unknown as CanvasRenderingContext2D, model)
+    expect(underlayPainted).toBe(false)
+    expect(ctx.clears).toBe(0)
+    expect(ctx.rects).not.toContain('rgba(243,236,220,1)')
+    // the tree itself paints: wood, trunk, and its pot
+    expect(ctx.fills.length).toBeGreaterThan(10)
+    expect(ctx.fills).toContain('rgba(162,103,74,1)')
+  })
+
+  it('a bare SUMI tree paints its ink and its pot, and no ground', () => {
+    const ctx = new RecordingContext()
+    const model: SceneModel = {
+      ...sceneForTree(
+        buildLooseTaskTree(task({ id: 't-loose', project_id: null, title: 'Normalize the UI mapping' })),
+      ),
+      bare: true,
+    }
+    paintScene(ctx as unknown as CanvasRenderingContext2D, model)
+    expect(ctx.clears).toBe(0)
+    expect(ctx.rects).not.toContain('rgba(247,241,222,1)')
+    expect(ctx.fills).toContain('rgba(26,24,22,0.95)')
   })
 })

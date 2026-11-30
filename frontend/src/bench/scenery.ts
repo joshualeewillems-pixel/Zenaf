@@ -13,9 +13,16 @@
  * scale law is testable: Severine's table spans ~92% of the frame
  * width, low and close, its slab surface on the line the tree's
  * pot stands on (stage scale, ruled 23:20 PT, accepted 23:26 PT).
- * Walking the fence line: a bounded horizontal pan — the fence
- * (the 3× loopable painting) travels at full rate, the background
- * drifts at a fraction of it (parallax).
+ *
+ * Which screen moves (founder correction, 2026-11-30): the fence
+ * dynamic belongs to the SHELF (scene 1) — walking the fence line
+ * is how you move along the shelf, the fence travelling at full
+ * rate and the background drifting at a fraction of it (parallax).
+ * The BENCH (scene 2) is a still room: one tree, work happens
+ * there, the world does not slide around behind it — its scenery
+ * is this same layout painted at pan 0, fixed. PR #539 put the
+ * drag-pan on the wrong screen; this module now serves the walk
+ * to the shelf only.
  *
  * KNOWN CONFLICT (flagged, not hidden): the table painting is wide
  * and low (content ≈2.9:1). At 92% of the live scene's fixed
@@ -39,8 +46,6 @@ export interface BenchSceneryImages {
   table: HTMLImageElement
 }
 
-/** How far the fence line can be walked in this slice (scene units). */
-export const PAN_MAX = 420
 /** The background drifts at this fraction of the fence's travel. */
 export const PARALLAX = 0.35
 
@@ -83,14 +88,25 @@ export interface SceneryLayout {
   tableSlabTopY: number
 }
 
-export function clampPan(pan: number): number {
-  return Math.min(PAN_MAX, Math.max(0, pan))
+/** Clamp a fence-line walk to its stretch: [0, max]. */
+export function clampPan(pan: number, max: number): number {
+  return Math.min(max, Math.max(0, pan))
 }
 
 export function sceneryLayout(panRaw: number, sceneW: number, sceneH: number): SceneryLayout {
-  const pan = clampPan(panRaw)
-  // Background: painted 2:1; drawn at frame height, cropped by parallax.
-  const bg: DrawRect = { x: -pan * PARALLAX, y: 0, w: sceneH * 2, h: sceneH }
+  const pan = Math.max(0, panRaw)
+  // Background: painted 2:1; drawn at frame height, cropped by
+  // parallax. The shelf's walk can run longer than the painting's
+  // slack, so the drift pins at the painting's right edge rather
+  // than exposing the frame — the fence keeps walking, the
+  // background simply arrives.
+  const bgW = sceneH * 2
+  const bg: DrawRect = {
+    x: -Math.min(pan * PARALLAX, Math.max(0, bgW - sceneW)),
+    y: 0,
+    w: bgW,
+    h: sceneH,
+  }
   // Fence: painted 3:1 and loopable — tiles at the band height.
   const tileW = FENCE_H * 3
   const off = -(pan % tileW)
@@ -141,6 +157,113 @@ export function drawScenery(
   }
   ctx.drawImage(images.apron, apron.x, apron.y, apron.w, apron.h)
   ctx.drawImage(images.table, table.x, table.y, table.w, table.h)
+}
+
+/** The Shelf's room: the same wide background, the same long
+ *  fence, the same gravel ground — without the bench's table.
+ *  The shelf's boards hang on this fence (drawShelfBoard), and
+ *  walking the shelf line pans this room: fence at full rate,
+ *  background at the parallax fraction. */
+export function drawShelfRoom(
+  ctx: CanvasRenderingContext2D,
+  images: BenchSceneryImages,
+  pan: number,
+  sceneW: number,
+  sceneH: number,
+): void {
+  const { bg, fenceTiles, apron } = sceneryLayout(pan, sceneW, sceneH)
+  ctx.drawImage(images.bg, bg.x, bg.y, bg.w, bg.h)
+  for (const tile of fenceTiles) {
+    ctx.drawImage(images.fence, tile.x, tile.y, tile.w, tile.h)
+  }
+  ctx.drawImage(images.apron, apron.x, apron.y, apron.w, apron.h)
+}
+
+/* ------------------------------------------------------------------ */
+/* The Shelf (scene 1) — shelf boards along the fence line.         */
+/*                                                                  */
+/* The shelf is not a grid of pictures: it is boards mounted on     */
+/* the shared fence, and the record's trees STAND on the boards as  */
+/* objects in the room — pot base on the board's top edge, contact  */
+/* shadow under the pot, name set on the ground beneath. Moving     */
+/* along the shelf is walking the fence line (the pan above). Two   */
+/* boards: the trees alternate along the walk — upper board, lower  */
+/* board, upper, lower — the lower board offset by half a spacing,  */
+/* so reading the line left to right reads the shelf in order, and  */
+/* a lower tree's canopy rises between the upper board's pots.      */
+/* ------------------------------------------------------------------ */
+
+/** Shelf trees are the small trees: the grown scene at this scale. */
+export const SHELF_TREE_SCALE = 0.3
+/** Horizontal spacing between neighbouring pots on a board. */
+export const SHELF_SPACING = 210
+/** The board's thickness (its front face). */
+export const SHELF_BOARD_H = 15
+/** Board top edges: both stand on the fence band (y 64–464 in the
+ *  room layout); the lower board stands at the fence's foot. */
+export const SHELF_BOARD_TOPS: readonly [number, number] = [218, 452]
+/** Clear space at each end of the walked line. */
+const SHELF_MARGIN = 130
+/** Canopy apex to pot base in grown scene coordinates: the growth
+ *  grammar's apex is fixed (measured y ≈ 69 against the pot base
+ *  at POT_BASE_Y, on wood and sumi trees alike), so every tree
+ *  rises the same height above the board it stands on. */
+export const SHELF_RISE = POT_BASE_Y - 69
+
+export interface ShelfPlacement {
+  /** Index into the shelf's tree list (shelf order). */
+  index: number
+  /** 0 = upper board, 1 = lower board. */
+  board: 0 | 1
+  /** Pot centre in walked-world coordinates (before the pan). */
+  worldX: number
+  /** The top edge of the board this tree stands on. */
+  boardTopY: number
+}
+
+export interface ShelfLayout {
+  placements: ShelfPlacement[]
+  /** How far the shelf line can be walked (scene units). */
+  panMax: number
+}
+
+export function shelfLayout(count: number, sceneW: number): ShelfLayout {
+  const placements: ShelfPlacement[] = []
+  const perBoard: [number, number] = [0, 0]
+  for (let i = 0; i < count; i++) {
+    const board = (i % 2) as 0 | 1
+    const k = perBoard[board]++
+    placements.push({
+      index: i,
+      board,
+      worldX: SHELF_MARGIN + (board === 1 ? SHELF_SPACING / 2 : 0) + k * SHELF_SPACING,
+      boardTopY: SHELF_BOARD_TOPS[board],
+    })
+  }
+  let rightmost = 0
+  for (const p of placements) rightmost = Math.max(rightmost, p.worldX + SHELF_SPACING / 2)
+  return { placements, panMax: Math.max(0, rightmost + SHELF_MARGIN - sceneW) }
+}
+
+/** One shelf board, painted as a board: a lit top edge, a warm
+ *  front face, and the soft shadow it throws on the fence below.
+ *  The board runs the whole walked line (x0–x1 in screen coords). */
+export function drawShelfBoard(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  x1: number,
+  topY: number,
+): void {
+  const grad = ctx.createLinearGradient(0, topY, 0, topY + SHELF_BOARD_H)
+  grad.addColorStop(0, '#a07c50')
+  grad.addColorStop(0.27, '#8a6a44')
+  grad.addColorStop(1, '#6e5233')
+  ctx.fillStyle = grad
+  ctx.fillRect(x0, topY, x1 - x0, SHELF_BOARD_H)
+  ctx.fillStyle = 'rgba(255,255,255,0.35)'
+  ctx.fillRect(x0, topY, x1 - x0, 1)
+  ctx.fillStyle = 'rgba(60,40,10,0.22)'
+  ctx.fillRect(x0, topY + SHELF_BOARD_H + 2, x1 - x0, 5)
 }
 
 /* ------------------------------------------------------------------ */

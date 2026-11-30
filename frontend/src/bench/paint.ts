@@ -656,6 +656,24 @@ function drawWoodSurface(ctx: CanvasRenderingContext2D): void {
   ])
 }
 
+/** The pot's contact shadow: a soft pool of shade where the pot
+ *  meets the surface it stands on — Severine's table slab on the
+ *  bench, a shelf board on the shelf. Painted with the pot, over
+ *  whatever surface the scene composes beneath it, so the tree
+ *  stands IN its room in either register. */
+function drawPotShadow(ctx: CanvasRenderingContext2D): void {
+  ctx.save()
+  ctx.beginPath()
+  ctx.fillStyle = rgba([58, 40, 22], 0.16)
+  ctx.ellipse(400, 587, 76, 8, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.beginPath()
+  ctx.fillStyle = rgba([58, 40, 22], 0.22)
+  ctx.ellipse(400, 586, 58, 6, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+}
+
 /** The pot + rim + soil — the tree's own furniture, painted over
  *  whatever surface the scene stands on (the procedural bench, or
  *  Severine's table when the scenery underlay is present). */
@@ -754,10 +772,20 @@ export interface SceneModel {
   /** The shared-scenery underlay (scenery.ts): the wide background,
    *  the long fence, the one gravel ground and Severine's table,
    *  painted in place of the paper fill + procedural bench surface.
-   *  Wood register only — the sumi scene keeps its ink environment.
-   *  The pot is still painted by the scene, over the table. Absent
-   *  (or still loading), the scene paints exactly as before. */
+   *  The room serves EVERY tree — a tree's painting register does
+   *  not change the room it stands in (founder correction,
+   *  2026-11-30: the sumi carve-out was a builder flag, never a
+   *  ruling). The pot is still painted by the scene, over the
+   *  table, with its contact shadow on the slab. Absent (or still
+   *  loading), the scene paints exactly as before. */
   underlay?: ((ctx: CanvasRenderingContext2D) => void) | null
+  /** Bare composition (the Shelf): paint ONLY the tree itself —
+   *  contact shadow, pot, wood, footing — with no background fill,
+   *  no surface, and no clear, so the caller can compose the room
+   *  (scenery, shelf boards) and stand several bare trees side by
+   *  side on one canvas. The tree is an object in the caller's
+   *  world, never a picture on a filled card. */
+  bare?: boolean
 }
 
 /** Seat colour hex (#rrggbb) -> RGB for the coil. */
@@ -771,11 +799,19 @@ export function hexToRgb(hex: string): RGB {
 export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): void {
   const { grown, register } = model
   ctx.save()
-  ctx.clearRect(0, 0, SCENE_W, SCENE_H)
-  if (register === 'wood' && model.underlay) {
+  if (model.bare) {
+    // The Shelf's composition: the caller has painted the room and
+    // the board this tree stands on; paint only the tree itself,
+    // and clear nothing — bare trees composite side by side.
+    drawPotShadow(ctx)
+    drawPot(ctx, register)
+  } else if (model.underlay) {
+    ctx.clearRect(0, 0, SCENE_W, SCENE_H)
     model.underlay(ctx)
+    drawPotShadow(ctx)
     drawPot(ctx, register)
   } else {
+    ctx.clearRect(0, 0, SCENE_W, SCENE_H)
     ctx.fillStyle = rgba(register === 'wood' ? PAPER : SUMI_GROUND, 1)
     ctx.fillRect(0, 0, SCENE_W, SCENE_H)
     drawEnvironment(ctx, register)

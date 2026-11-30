@@ -217,16 +217,17 @@ def takeout(
     summary=(
         "Delete presence data, your narrative steward record, "
         "fellowship observations, your vision execution "
-        "record, and your activity record (signed receipt)"
+        "record, your activity record, and your character "
+        "development record (signed receipt)"
     ),
     # The coverage statement renders BY ID from the registry
     # (amendment §4; Gate B Increment 1 §3.3): the binding is
     # mechanical, not editorial — these are the same words the
     # receipt carries, drawn from the single registered text.
-    # Fresh operations bind the current coverage (coverage/3, the
-    # six-store statement, A2 durable transport); earlier
-    # generations' receipts keep rendering their own bound
-    # statements by id.
+    # Fresh operations bind the current coverage (coverage/4, the
+    # seven-store statement, the character-development join);
+    # earlier generations' receipts keep rendering their own
+    # bound statements by id.
     description=COVERAGE_STATEMENTS[COVERAGE_ID],
 )
 def delete_everything(

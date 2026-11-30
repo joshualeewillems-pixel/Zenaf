@@ -48,7 +48,15 @@ version → ancestors; links → lineage) under the existing contracts:
 erasure reduces rows to content-free tombstones where the row's
 existence is itself lineage (states, acts, verdicts, designations)
 and deletes content rows outright (preserved components, summary
-history, expression-link notes).
+history, expression-link notes). The store also joins the Scope S
+erasure OPERATION (the ``delete:execute/1.3`` generation, coverage/3)
+and takeout v2: :meth:`DevelopmentStore.erasure_census` is the
+operation's classification/recount source, the erase primitive's
+commit routes through the store's boundary state so the flow's
+caller-owned boundary owns the step's transaction, and
+:meth:`DevelopmentStore.export_user_material` is the takeout
+section's source — the same record families, in the store's own
+shaped form, for the exporting user only.
 """
 
 from __future__ import annotations
@@ -62,6 +70,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from local_ai.identity.boundary import BoundaryState
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DATA_DIR = REPO_ROOT / "data" / "development"
@@ -239,6 +249,24 @@ _DELETE_TABLES: tuple[str, ...] = (
     "character_authorship",
 )
 
+#: The user-key column per table: the column a user's rows are
+#: keyed by, for the erasure census, the erase primitive, and the
+#: takeout export alike — one mapping, so the three can never drift
+#: apart. The author-keyed families key by ``author_id`` (the
+#: developmental loop's own subject); the two visitor-keyed
+#: preservation families key by ``user_id``.
+DEV_USER_KEY_COLUMNS: dict[str, str] = {
+    "character_authorship": "author_id",
+    "character_states": "author_id",
+    "perspective_material": "author_id",
+    "authorial_acts": "author_id",
+    "verdict_records": "author_id",
+    "designations": "author_id",
+    "preserved_components": "user_id",
+    "summary_history": "user_id",
+    "expression_links": "author_id",
+}
+
 
 def _utcnow() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -264,6 +292,11 @@ class DevelopmentStore:
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        #: Boundary participation for the Scope S erasure flow
+        #: (four-gap §1): the flow stands a caller-owned boundary
+        #: on this state for the erasure step; with no boundary
+        #: standing, the state's commit passes through untouched.
+        self.boundary_state = BoundaryState("development")
         with self._lock:
             self._conn.executescript(_SCHEMA)
             self._conn.commit()
@@ -914,21 +947,79 @@ class DevelopmentStore:
 
     # -- erasure ------------------------------------------------------------
 
+    def erasure_census(self, user_id: str) -> dict[str, Any]:
+        """Census of one user's material, for the Scope S erasure
+        operation's classification and recounts (and the takeout
+        symmetry check): per-table row counts, content-bearing
+        counts, and row ids over ``DEV_ERASURE_USER_TABLES``.
+
+        A tombstone-table row is content-bearing while any of the
+        content columns the erase primitive blanks is non-empty; a
+        delete-table row is content-bearing by standing (the
+        primitive removes it outright). ``actionable`` is the
+        number of rows the erase primitive still has work on —
+        delete-table rows plus content-bearing tombstone rows — so
+        a fully executed step recounts actionable == 0 even though
+        content-free tombstone rows remain standing as lineage.
+        READ-ONLY: never writes, never creates the database file
+        beyond the constructor's own open.
+        """
+        tables: dict[str, int] = {}
+        content: dict[str, int] = {}
+        ids: dict[str, list[str]] = {}
+        with self._lock:
+            for table in DEV_ERASURE_USER_TABLES:
+                key = DEV_USER_KEY_COLUMNS[table]
+                id_column = "character_id" if table == "character_authorship" else "id"
+                rows = self._conn.execute(
+                    f"SELECT {id_column} AS rid FROM {table} "
+                    f"WHERE {key} = ? ORDER BY rid",
+                    (user_id,),
+                ).fetchall()
+                tables[table] = len(rows)
+                ids[table] = [str(r["rid"]) for r in rows]
+                columns = _TOMBSTONE_TABLES.get(table)
+                if columns is None:
+                    content[table] = len(rows)
+                else:
+                    where = " OR ".join(f"{c} != ''" for c in columns)
+                    row = self._conn.execute(
+                        f"SELECT COUNT(*) AS n FROM {table} "
+                        f"WHERE {key} = ? AND ({where})",
+                        (user_id,),
+                    ).fetchone()
+                    content[table] = int(row["n"])
+        actionable = sum(
+            tables[table]
+            if table in _DELETE_TABLES
+            else content[table]
+            for table in DEV_ERASURE_USER_TABLES
+        )
+        return {
+            "tables": tables,
+            "content": content,
+            "ids": ids,
+            "actionable": actionable,
+        }
+
     def erase_user_material(self, user_id: str) -> dict[str, int]:
         """Erase one user's developmental material under the existing
         contracts: lineage rows reduce to content-free tombstones;
         pure-content rows are deleted. Traverses this store's
         dependency edges by construction — every table in
         ``DEV_ERASURE_USER_TABLES`` is treated in this one operation,
-        keyed by the user's author/user id wherever it appears.
-        Returns per-table affected counts.
+        keyed by the user's author/user id wherever it appears
+        (``DEV_USER_KEY_COLUMNS``). Returns per-table affected counts.
+
+        The closing commit routes through the store's boundary
+        state: under the Scope S flow's caller-owned boundary the
+        commit is suppressed into the flow's transaction; outside
+        it, it commits exactly as before.
         """
         counts: dict[str, int] = {}
         with self._lock:
             for table in _DELETE_TABLES:
-                key = "author_id" if table == "character_authorship" else "user_id"
-                if table == "expression_links":
-                    key = "author_id"
+                key = DEV_USER_KEY_COLUMNS[table]
                 cur = self._conn.execute(
                     f"DELETE FROM {table} WHERE {key} = ?", (user_id,)
                 )
@@ -941,8 +1032,68 @@ class DevelopmentStore:
                     (user_id,),
                 )
                 counts[table] = cur.rowcount
-            self._conn.commit()
+            self.boundary_state.commit(self._conn)
         return counts
+
+    def vacuum(self) -> None:
+        """File hygiene after erasure (the flow's VACUUM step,
+        mirroring the narrative and observations stores)."""
+        with self._lock:
+            self._conn.execute("VACUUM")
+
+    # -- takeout export -------------------------------------------------------
+
+    def export_user_material(
+        self, user_id: str
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Every record family this store holds for one user, in
+        the store's own shaped form (the takeout v2 ``development``
+        section's source): the same shapes the store's getters
+        serve — states with parsed content, acts with parsed
+        authority/targets/ops, verdicts with parsed before/after
+        material, designation flags as booleans, preserved
+        components parsed. Scoped to ``user_id`` by each table's
+        user-key column; another user's rows are never read.
+        Families follow ``DEV_ERASURE_USER_TABLES`` order, so the
+        export's coverage and the erasure enumeration are the same
+        list by construction.
+        """
+        out: dict[str, list[dict[str, Any]]] = {}
+        with self._lock:
+            for table in DEV_ERASURE_USER_TABLES:
+                key = DEV_USER_KEY_COLUMNS[table]
+                rows = self._conn.execute(
+                    f"SELECT * FROM {table} WHERE {key} = ? "
+                    "ORDER BY created_at, rowid",
+                    (user_id,),
+                ).fetchall()
+                out[table] = [self._export_row(table, r) for r in rows]
+        return out
+
+    @staticmethod
+    def _export_row(table: str, row: sqlite3.Row) -> dict[str, Any]:
+        if table == "character_states":
+            return _state_dict(row)
+        out = dict(row)
+        if table == "authorial_acts":
+            out["authority"] = json.loads(out.pop("authority_json") or "{}")
+            out["targets"] = json.loads(out.pop("targets_json") or "[]")
+            out["ops"] = json.loads(out.pop("ops_json") or "[]")
+        elif table == "verdict_records":
+            out["before_material"] = json.loads(
+                out.pop("before_material_json") or "[]"
+            )
+            out["after_material"] = json.loads(
+                out.pop("after_material_json") or "[]"
+            )
+        elif table == "designations":
+            out["confers_eligibility"] = bool(out["confers_eligibility"])
+            out["confers_training_authorization"] = bool(
+                out["confers_training_authorization"]
+            )
+        elif table == "preserved_components":
+            out["components"] = json.loads(out.pop("components_json") or "{}")
+        return out
 
 
 def _state_dict(row: sqlite3.Row) -> dict[str, Any]:

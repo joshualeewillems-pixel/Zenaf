@@ -180,10 +180,13 @@ describe('Scene 1 harness render', () => {
     expect(build!.querySelectorAll('[data-scroll]')).toHaveLength(4)
     // The fabric stands as ONE image — the frozen builder's own
     // raster — and no per-rhomb drawing of any kind stands in for
-    // it (no polygons, no transformed frame images).
+    // it: the only polygons in the scene are the scrolls'
+    // invisible tap targets (fill-opacity 0), never drawing.
     expect(scene!.querySelectorAll('[data-testid="scene-fabric"]')).toHaveLength(1)
     expect(scene!.querySelectorAll('[data-testid="scene-wall-dark"]')).toHaveLength(1)
-    expect(scene!.querySelectorAll('polygon')).toHaveLength(0)
+    for (const p of scene!.querySelectorAll('polygon')) {
+      expect(p.getAttribute('fill-opacity')).toBe('0')
+    }
     expect(scene!.querySelectorAll('image[transform^="matrix"]')).toHaveLength(0)
 
     const outRoom = process.env.SCENE_HARNESS_OUT ?? '/tmp/scene-one-room.html'
@@ -191,7 +194,7 @@ describe('Scene 1 harness render', () => {
 
     // Open the build tree's first tier project on the sheet:
     // a tap on its cluster scroll in the cubby loads it there.
-    const hit = [...build!.querySelectorAll('[data-scroll="project:bp0"] rect')].find(
+    const hit = [...build!.querySelectorAll('[data-scroll="project:bp0"] rect, [data-scroll="project:bp0"] polygon')].find(
       (r) => r.getAttribute('fill-opacity') === '0',
     )
     await act(async () => {

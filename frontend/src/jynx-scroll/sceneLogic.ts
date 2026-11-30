@@ -664,6 +664,33 @@ export const TABLE_FABRIC_CUTS = [
 export const TASK_SCROLL_W = 158
 export const TASK_SCROLL_H = (TASK_SCROLL_W * 478) / 1272
 
+/** The task scroll's silhouette contour: the asset's opaque
+ *  outline (alpha > 128), measured from scroll-task.png itself
+ *  column by column and simplified, in the pile group's local
+ *  coordinates (origin at the pile centre, the desk's surface
+ *  at y = 0, the scroll standing upward into negative y). The
+ *  shape is not its bounding box — the corners are transparent
+ *  air — so a pile's tap target follows this outline, and a
+ *  scroll standing behind a pile keeps the taps that land on
+ *  the parts of it that actually show (founder's dead taps,
+ *  2026-11-30). A flipped pile mirrors the outline's x. */
+export const TASK_SCROLL_CONTOUR: [number, number][] = [
+  [-74.5, -52.5], [-70.1, -57.9], [-65.6, -59.2], [-61.1, -58.3], [-56.6, -56.5],
+  [-52.2, -55.9], [-47.7, -55.3], [-43.2, -54.7], [-38.8, -54.0], [-34.3, -53.4],
+  [-29.8, -52.9], [-25.3, -52.3], [-20.9, -51.8], [-16.4, -51.2], [-11.9, -50.7],
+  [-7.5, -50.2], [-3.0, -50.8], [1.5, -49.2], [6.0, -48.6], [10.4, -48.1],
+  [14.9, -47.4], [19.4, -47.0], [23.8, -46.5], [28.3, -46.0], [32.8, -45.3],
+  [37.3, -44.7], [41.7, -44.1], [46.2, -43.6], [50.7, -43.1], [55.2, -42.5],
+  [59.6, -42.0], [64.1, -41.5], [68.6, -41.9], [73.0, -40.4], [77.5, -31.7],
+  [77.5, -6.7], [73.0, -3.5], [68.6, -1.6], [64.1, -0.4], [59.6, -0.7],
+  [55.2, -2.0], [50.7, -3.4], [46.2, -4.3], [41.7, -5.2], [37.3, -6.0],
+  [32.8, -6.7], [28.3, -7.7], [23.8, -8.3], [19.4, -9.1], [14.9, -9.9],
+  [10.4, -10.8], [6.0, -11.6], [1.5, -12.2], [-3.0, -4.7], [-7.5, -0.5],
+  [-11.9, -1.1], [-16.4, -1.9], [-20.9, -2.6], [-25.3, -3.7], [-29.8, -17.4],
+  [-34.3, -18.3], [-38.8, -19.0], [-43.2, -19.6], [-47.7, -20.1], [-52.2, -20.9],
+  [-56.6, -21.7], [-61.1, -22.6], [-65.6, -23.6], [-70.1, -25.6], [-74.5, -31.4],
+]
+
 export interface PilePlacement {
   /** The child's index in the parent's row order. */
   index: number

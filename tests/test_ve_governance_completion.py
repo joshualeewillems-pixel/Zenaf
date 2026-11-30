@@ -15,7 +15,7 @@ file verifies the completion that retired the declaration:
      covered rows to a zero recount, leaves the second user's
      rows byte-identical, leaves the account-infrastructure
      tables intact (the owner row included), and seals a receipt
-     bound to coverage/2 with a vision_execution status line.
+     bound to coverage/5 with a vision_execution status line.
   3. **Legacy generations** — a legacy four-store record and a
      /1.1 four-store record still verify and replay under their
      own bindings; a /1.1 standing operation resumes and
@@ -51,6 +51,7 @@ from local_ai.identity.erasure import (
     COVERAGE_STATEMENT_V2,
     COVERAGE_STATEMENT_V3,
     COVERAGE_STATEMENT_V4,
+    COVERAGE_STATEMENT_V5,
     LEGACY_REPLAY_LABEL,
     _save_operation_row,
 )
@@ -76,6 +77,16 @@ SEVEN_STORES = {
     "development",
     "identity",
 }
+EIGHT_STORES = {
+    "presence",
+    "narrative",
+    "observations",
+    "vision_execution",
+    "activity",
+    "development",
+    "provenance",
+    "identity",
+}
 SIX_STORES = {
     "presence",
     "narrative",
@@ -89,6 +100,7 @@ FIVE_STORES = {
     "narrative",
     "observations",
     "vision_execution",
+    "provenance",
     "identity",
 }
 FOUR_STORES = {"presence", "narrative", "observations", "identity"}
@@ -442,11 +454,11 @@ def test_complete_erasure_covers_ve_store(env):
 
     receipt = env.delete()
 
-    assert set(receipt.summary["stores"]) == SEVEN_STORES
+    assert set(receipt.summary["stores"]) == EIGHT_STORES
     assert all(
         v == "verified" for v in receipt.summary["stores"].values()
     )
-    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V4
+    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V5
     assert receipt.summary["vision_execution_rows"] >= 30
 
     # The owner's covered rows are gone — recount zero everywhere.
@@ -474,13 +486,13 @@ def test_complete_erasure_covers_ve_store(env):
     assert _count(ve, "SELECT COUNT(*) FROM user_llm_profile WHERE user_id = ?", (USER,)) == 1
     assert _count(ve, "SELECT COUNT(*) FROM user_notification_settings WHERE user_id = ?", (USER,)) == 1
 
-    # The sealed record binds the seven-store generation.
+    # The sealed record binds the eight-store generation.
     completed = env.reader().completed
     assert completed is not None
     assert completed.scope == erasure_mod.OPERATION_TOKEN
-    assert completed.scope_version == "1.4"
-    assert completed.coverage_id == "coverage/4"
-    assert set(completed.stores) == SEVEN_STORES
+    assert completed.scope_version == "1.5"
+    assert completed.coverage_id == "coverage/5"
+    assert set(completed.stores) == EIGHT_STORES
 
 
 def test_erasure_without_ve_database_creates_nothing(tmp_path):

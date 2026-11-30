@@ -87,6 +87,32 @@ def refresh_reach(store: ProvenanceStore, artifact_id: str) -> float:
     return score
 
 
+def recompute_for_erasure(store: ProvenanceStore, artifact_id: str) -> float:
+    """Foundation A (packet §4.2 / N7): recompute reach from the
+    surviving primitives and WRITE the cache, without the dispute
+    freeze. This is the one sanctioned bypass of the freeze: an
+    erasure must be able to take the erased material's contribution
+    out of a number even while a dispute on the surviving artifact
+    stays open (the dispute, its flag, and the freeze itself all
+    survive — only the erased contribution leaves). Ordinary callers
+    keep using compute_reach / refresh_reach, whose behavior is
+    unchanged; this function is called only by the erasure step,
+    only for artifacts in the step's affected set, and only after
+    the step's deletions have run."""
+    artifact = store.get_artifact(artifact_id)
+    if artifact is None:
+        raise KeyError(f"unknown artifact: {artifact_id}")
+    distances = downstream_distances(store, artifact_id)
+    total = 0.0
+    for node_id, dist in distances.items():
+        for event in store.events_for(node_id):
+            total += WEIGHTS.get(event["type"], 0.0) * (DECAY ** dist)
+    store.update_artifact(
+        artifact_id, reach_cached=total, reach_updated_at=_now_iso()
+    )
+    return total
+
+
 def ancestors(store: ProvenanceStore, artifact_id: str) -> list[str]:
     """All ancestors of an artifact (transitively, linked edges), nearest first."""
     seen: list[str] = []

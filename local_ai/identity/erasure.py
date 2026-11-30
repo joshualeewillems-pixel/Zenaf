@@ -139,6 +139,37 @@ protocol, in the S4 shape:
 - A missing development database is an empty store: the census
   is zero, the step verifies as nothing-to-erase, and counting
   never creates the file (the presence/VE discipline).
+Foundation A (provenance erasure packet Rev 2; Gate B authorized
+by the founder 2026-11-29) composes the eight-store generation
+onto the same protocol — again no parallel subsystem:
+
+- Fresh operations open under ``delete:execute/1.5`` binding the
+  eight-store manifest (presence, narrative, observations,
+  vision_execution, activity, development, provenance,
+  identity — the registry step seventh, identity last as
+  always) and coverage/5. The number is /1.5, not /1.4: the
+  character-development join binds /1.4 to a different
+  seven-store manifest (the development store in place of
+  provenance, under coverage/4); one token never names two
+  manifests, and /1.5 is the composed successor of both
+  same-day generations.
+- The registry step executes the packet's disposition matrix:
+  determinate rows are erased, severed, detached, and recomputed;
+  jointly held rows (A3/A4 artifacts, P2 disputes) are NEVER
+  written by the step — they are counted, the store reports
+  incomplete under the hold clause, and the held rows stand
+  byte-identical until a specific decision resolves them.
+- Classification is the registry store's own snapshot classifier;
+  its entries carry real dispositions (erase / sever / detach /
+  recompute / held), and the scrub set (erased ids + erased hash
+  values) is projected from the classification into the signed
+  work row at capture time, per the Joint Erasure Protocol
+  Amendment §2's producer discipline.
+- Verification is the store's recount (determinate entries zero)
+  plus the registry audit (packet §2 invariant over surviving
+  rows, §4.3 reach invariant with the dispute freeze ignored),
+  with the bounded mop-up loop re-invoking the reference sweep.
+
 """
 
 from __future__ import annotations
@@ -185,10 +216,23 @@ COVERAGE_STATEMENT = (
 )
 
 #: The stores Scope S covers, in the protocol's fixed step order.
-#: This is the CURRENT (seven-store) manifest, bound by fresh
-#: operations under coverage/4 (the character-development join,
-#: founder's ruling 2026-11-29).
+#: This is the CURRENT (eight-store) manifest, bound by fresh
+#: operations under coverage/5 (the character-development join
+#: composed with Foundation A, 2026-11-29).
 SCOPE_S_STORES: tuple[str, ...] = (
+    "presence",
+    "narrative",
+    "observations",
+    "vision_execution",
+    "activity",
+    "development",
+    "provenance",
+    "identity",
+)
+
+#: The seven-store manifest the /1.4 generation binds, in its
+#: fixed step order (the character-development join).
+SCOPE_S_STORES_V4: tuple[str, ...] = (
     "presence",
     "narrative",
     "observations",
@@ -209,8 +253,8 @@ SCOPE_S_STORES_V3: tuple[str, ...] = (
     "identity",
 )
 
-#: The five-store manifest the /1.2 generation binds, in its
-#: fixed step order (S4 governance completion).
+#: The five-store manifest the /1.2 generation binds (S4
+#: governance completion), in its fixed step order.
 SCOPE_S_STORES_V2: tuple[str, ...] = (
     "presence",
     "narrative",
@@ -299,6 +343,7 @@ COVERAGE_STATEMENT_V3 = (
 #: the development store joins (conversations, meetings, and
 #: claims remain outside this action; the development records
 #: name conversations but are not the conversations).
+
 COVERAGE_STATEMENT_V4 = (
     "Erased: your narrative record (threads, readings, evidence, "
     "interpretations, and derived relationships held by the narrative "
@@ -320,6 +365,61 @@ COVERAGE_STATEMENT_V4 = (
     "and settings, which remain until account closure), your "
     "conversations, meetings, and claims, and anything held in "
     "backups or snapshots, which this action cannot reach. "
+
+    "Material you create after this erasure is new and is not "
+    "covered by it."
+)
+
+#: The eight-store coverage statement (Foundation A, Gate B
+#: 2026-11-29, composed on the character-development join's
+#: seven-store statement): coverage/4's register and structure,
+#: extended with the registered-works enumeration, the narrowed
+#: held sentence (the three held classes only), the severance
+#: and engagement sentences, the reach-recalculation sentence
+#: (frozen numbers included), and the journal split with its
+#: pipeline dependency (packet §3.7 as amended by §5.4's four
+#: deltas). The activity record is named as erased, in A2's
+#: words; the development record in the join's words; the
+#: "(under separate review)" exclusion stays gone.
+COVERAGE_STATEMENT_V5 = (
+    "Erased: your narrative record (threads, readings, evidence, "
+    "interpretations, and derived relationships held by the narrative "
+    "steward), your fellowship observations, your vision "
+    "execution record (initiatives, projects, tasks, checklists, "
+    "persons and capacity profiles, assets, ideas, decisions — "
+    "including temporal spans and allocations — signals, council "
+    "workspaces and stream runs, and diagnoses with their version "
+    "history), your activity record (the event timeline of "
+    "actions taken in your account), your character development "
+    "record (your authored corrections and their verdicts, "
+    "character states and the perspective material they carry, "
+    "designations, expression links, and preserved prompt "
+    "components and summary history), and your registered works "
+    "in the provenance registry — the artifact records, lineage "
+    "links, engagement events, and disputes that are yours "
+    "alone — verified by recount and by a provenance check of "
+    "the records that remain. "
+    "A content-free marker remains so the erased material cannot be "
+    "silently re-derived from older records. Not erased by this "
+    "action: your account infrastructure (sessions, credentials, "
+    "and settings, which remain until account closure), registry "
+    "records that are another user's work, and records you hold "
+    "jointly with another user — including disputes you have open "
+    "on another user's work — which are held and reported to you "
+    "by count, never silently deleted and never silently kept; "
+    "your engagement on other people's works is erased, and the "
+    "links from your erased works into theirs are severed; "
+    "numbers on surviving works that were calculated using your "
+    "material are recalculated from what remains — including "
+    "numbers that were frozen by an open dispute; your journal "
+    "entries themselves, which live in a separate store — a "
+    "separate action for the journal store itself is being "
+    "prepared; until it exists, this action does not reach "
+    "journal text (their registry records are erased); your "
+    "conversations, meetings, and claims, anything already "
+    "exported by you, such as quote cards you downloaded, and "
+    "anything held in backups or snapshots, which this action "
+    "cannot reach. "
     "Material you create after this erasure is new and is not "
     "covered by it."
 )
@@ -333,21 +433,27 @@ COVERAGE_STATEMENT_V4 = (
 #: the five-store statement above. ``coverage/3`` is the
 #: six-store statement (A2 durable transport); ``coverage/4``
 #: is the seven-store statement (the character-development
-#: join). (The registry follows the LANDED sequence — four,
-#: five, six, seven stores under decimal generations — which
-#: the S4 ruling established when coverage/2 bound the
-#: vision-execution five-store text.)
+#: join); ``coverage/5`` is the eight-store statement
+#: (Foundation A). (The registry follows the LANDED sequence —
+#: four, five, six, seven, eight stores under decimal
+#: generations — which the S4 ruling established when
+#: coverage/2 bound the vision-execution five-store text.)
 COVERAGE_STATEMENTS: dict[str, str] = {
     "coverage/1": COVERAGE_STATEMENT,
     "coverage/2": COVERAGE_STATEMENT_V2,
     "coverage/3": COVERAGE_STATEMENT_V3,
     "coverage/4": COVERAGE_STATEMENT_V4,
+    "coverage/5": COVERAGE_STATEMENT_V5,
 }
 
-#: The coverage id every fresh (seven-store) operation binds.
-COVERAGE_ID = "coverage/4"
+#: The coverage id every fresh (eight-store) operation binds.
+COVERAGE_ID = "coverage/5"
+
+#: The coverage id the seven-store generation bound.
+COVERAGE_ID_V4 = "coverage/4"
 
 #: The coverage id the six-store generation bound.
+
 COVERAGE_ID_V3 = "coverage/3"
 
 #: The coverage id the five-store generation bound.
@@ -359,7 +465,8 @@ COVERAGE_ID_V1 = "coverage/1"
 #: Protocol generation for new operations (footprint §3.5,
 #: founder's compatibility correction 2026-11-15; S4 governance
 #: completion 2026-11-28; A2 durable transport 2026-11-29;
-#: character-development join 2026-11-29): a
+#: character-development join 2026-11-29; Foundation A
+#: 2026-11-29): a
 #: distinct versioned token over its generation's manifest. The
 #: landed ``delete:execute`` token is preserved for historical
 #: records only; a legacy binary refuses a ``delete:execute/1.1``
@@ -368,12 +475,16 @@ COVERAGE_ID_V1 = "coverage/1"
 #: transaction requirements — and the same holds, generation by
 #: generation, for a /1.1 binary facing a ``delete:execute/1.2``
 #: five-store operation, a /1.2 binary facing a
-#: ``delete:execute/1.3`` six-store operation, and a /1.3 binary
-#: facing a ``delete:execute/1.4`` seven-store operation. The
+#: ``delete:execute/1.3`` six-store operation, a /1.3 binary
+#: facing a ``delete:execute/1.4`` seven-store operation, and a
+#: /1.4 binary facing a ``delete:execute/1.5`` eight-store
+#: operation. The
 #: grant scope in scopes.py is unchanged — the token is the
 #: operation record's binding, not the grant.
-OPERATION_TOKEN = "delete:execute/1.4"
-OPERATION_SCOPE_VERSION = "1.4"
+OPERATION_TOKEN = "delete:execute/1.5"
+OPERATION_SCOPE_VERSION = "1.5"
+OPERATION_TOKEN_V1_4 = "delete:execute/1.4"
+OPERATION_SCOPE_VERSION_V1_4 = "1.4"
 OPERATION_TOKEN_V1_3 = "delete:execute/1.3"
 OPERATION_SCOPE_VERSION_V1_3 = "1.3"
 OPERATION_TOKEN_V1_2 = "delete:execute/1.2"
@@ -407,6 +518,11 @@ _GENERATIONS: dict[
         SCOPE_S_STORES_V3,
         COVERAGE_ID_V3,
     ),
+    OPERATION_TOKEN_V1_4: (
+        OPERATION_SCOPE_VERSION_V1_4,
+        SCOPE_S_STORES_V4,
+        COVERAGE_ID_V4,
+    ),
     OPERATION_TOKEN: (OPERATION_SCOPE_VERSION, SCOPE_S_STORES, COVERAGE_ID),
 }
 
@@ -420,7 +536,8 @@ def _generation_stores(token: str | None) -> tuple[str, ...]:
 def _is_classified_generation(token: str | None) -> bool:
     """True for the generations that run the classification
     protocol (/1.1 four-store, /1.2 five-store, /1.3 six-store,
-    /1.4 seven-store) — as opposed to the landed legacy
+    /1.4 seven-store, /1.5 eight-store) — as opposed to the
+    landed legacy
     generation, for which no
     classification is ever invented (FPC §7)."""
     generation = _GENERATIONS.get(token or "")
@@ -527,6 +644,30 @@ def _resolve_development_store(development_db_path: Path | None = None):
     if not path.exists():
         return None
     return DevelopmentStore(path)
+
+
+def _resolve_provenance_store(
+    provenance_store: Any = None, provenance_db_path: Path | None = None
+):
+    """The provenance registry store for the erasure steps, or
+    None when no registry database exists (Foundation A).
+
+    The VE discipline, one store over: an explicit store wins,
+    then an explicit path (opened only when the file exists),
+    then the store's default path — again only when its file
+    already exists. Counting must not resurrect the database by
+    constructing it: a missing file is an empty registry, whose
+    census is zero and whose step verifies as nothing-to-erase.
+    """
+    if provenance_store is not None:
+        return provenance_store
+    from local_ai.provenance.store import DEFAULT_DB_PATH, ProvenanceStore
+
+    path = Path(provenance_db_path) if provenance_db_path else DEFAULT_DB_PATH
+    if not path.exists():
+        return None
+    return ProvenanceStore(path)
+
 
 
 def _save_operation_row(
@@ -642,6 +783,7 @@ def _incomplete_coverage(
     *,
     five_store: bool = False,
     six_store: bool = False,
+    provenance_held: int = 0,
 ) -> str:
     """The incomplete attempt's coverage statement (§8.2): says
     the erasure is incomplete and names the unverified stores —
@@ -649,7 +791,18 @@ def _incomplete_coverage(
     not-erased tail speaks the operation's own generation: a
     five-store operation does not claim projects survive it, and
     a six-store operation does not claim the activity record
-    survives it."""
+    survives it (the seven-store generation speaks the six-store
+    tail — neither projects nor the activity record survive it,
+    and the registry's own not-erased material is the held
+    sentence's subject, below).
+
+    Foundation A (packet §5.3): when the registry is incomplete
+    SOLELY because jointly held records were held, the receipt
+    carries the hold clause — the determinate material is stated
+    as erased and verified, the held records are counted, and no
+    claim is made about them. ``provenance_held`` is that count;
+    it is nonzero only when the registry step ran and found held
+    records."""
     verified_text = ", ".join(verified) if verified else "none"
     if six_store:
         not_erased = (
@@ -675,7 +828,7 @@ def _incomplete_coverage(
             "claims, and anything held in backups or snapshots, "
             "which this action cannot reach."
         )
-    return (
+    text = (
         "This erasure is INCOMPLETE. Verified as erased: "
         f"{verified_text}. Not verified as erased: "
         f"{', '.join(unverified)}. Nothing in this receipt claims "
@@ -684,6 +837,19 @@ def _incomplete_coverage(
         "boundary and never widens. Not erased by this action in "
         f"any case: {not_erased}"
     )
+    if provenance_held:
+        text += (
+            " Provenance: everything that was yours alone was "
+            f"erased and verified. {provenance_held} registered "
+            "records were held because they are shared with, or "
+            "belong in part to, another user; they were not "
+            "deleted, and this receipt makes no claim about them. "
+            "They can be resolved by a specific decision, and "
+            "deletion can be invoked again afterward — it "
+            "continues under its original boundary and never "
+            "widens."
+        )
+    return text
 
 
 # ---------------------------------------------------------------------------
@@ -715,6 +881,7 @@ def _store_readset(
     ve_connection: Any = None,
     activity_log_path: Path | str | None = None,
     development_store: Any = None,
+    provenance_store: Any = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
     """One landed store's classifier read set: (entries, counts,
     fingerprint payload). READ-ONLY — the target enumeration the
@@ -722,7 +889,11 @@ def _store_readset(
     (amendment §1.1). Every landed disposition is ``erase``: the
     landed steps are deterministic on (covered user, boundary),
     and the classification is their captured enumeration, not a
-    second decider (footprint §3.5)."""
+    second decider (footprint §3.5). Foundation A's registry is
+    the exception that proves the rule's shape: its entries carry
+    the packet matrix's real dispositions (erase / sever /
+    detach / recompute / held), computed by the registry store's
+    own snapshot classifier."""
     if name == "presence":
         db_path = (
             Path(presence_db_path)
@@ -876,6 +1047,44 @@ def _store_readset(
             "ids": census["ids"],
         }
         return entries, counts, payload
+    if name == "provenance":
+        zero_counts = {
+            "artifacts": 0,
+            "journal_twins": 0,
+            "artifacts_held": 0,
+            "links": 0,
+            "links_severed": 0,
+            "events": 0,
+            "events_with_subject": 0,
+            "events_by_actor": 0,
+            "events_held_with_subject": 0,
+            "disputes": 0,
+            "disputes_held": 0,
+            "reputation": 0,
+            "pointers_detached": 0,
+            "dependency_groups": 0,
+        }
+        if provenance_store is None:
+            # No registry database exists: the census is zero,
+            # and counting has not resurrected the file (the
+            # presence discipline, one store over).
+            return [], zero_counts, {
+                "classification": [],
+                "counts": zero_counts,
+                "scrub_set": [],
+                "scrub_hashes": [],
+                "registry_digest": "",
+            }
+        plan = provenance_store.classify_for_erasure(user)
+        payload = {
+            "classification": plan["entries"],
+            "counts": plan["counts"],
+            "scrub_set": plan["erased_ids"],
+            "scrub_hashes": plan["erased_hashes"],
+            "registry_digest": plan["registry_digest"],
+        }
+        return plan["entries"], plan["counts"], payload
+
     if name == "identity":
         events = identity_store.list_scope_events()
         lic = identity_store.get_license()
@@ -985,10 +1194,23 @@ def _run_classification_phase(
             "remains opened and unclassified."
         )
     classification_sha = _classification_sha256(classification)
+    # The scrub set (amendment §2 producer discipline): projected
+    # from the classification at capture time — the erased ids and
+    # erased hash values later steps sweep from surviving records.
+    # Only the registry has one; other generations' sets are empty.
+    scrub_set: list[str] = []
+    scrub_hashes: list[str] = []
+    if "provenance" in stores:
+        _entries, _counts, prov_payload = _store_readset(
+            "provenance", covered_user, **readset
+        )
+        scrub_set = list(prov_payload.get("scrub_set") or [])
+        scrub_hashes = list(prov_payload.get("scrub_hashes") or [])
     payload: dict[str, Any] = {
         "operation_id": operation_id,
         "classification": classification,
-        "scrub_set": [],
+        "scrub_set": scrub_set,
+        "scrub_hashes": scrub_hashes,
         "classification_sha256": classification_sha,
         "created_at": _utcnow(),
         "sealed_at": None,
@@ -1044,6 +1266,17 @@ def _already_executed(
         # total is not the executed test — the census's actionable
         # count is.)
         return counts.get("actionable", 1) == 0
+    if name == "provenance":
+        # Executed = no determinate disposition remains in a
+        # fresh classification. Held entries may stand — they
+        # are the executed end-state of a held operation.
+        entries = payload.get("classification") or []
+        return not any(
+            entry.get("disposition")
+            in ("erase", "sever", "detach", "recompute")
+            for entry in entries
+        )
+
     if name == "identity":
         lic = payload.get("license")
         return (
@@ -1089,6 +1322,8 @@ def run_erasure_flow(
     ve_db_path: Path | None = None,
     development_store: Any = None,
     development_db_path: Path | None = None,
+    provenance_store: Any = None,
+    provenance_db_path: Path | None = None,
     owner_resolver: Any = None,
     log_path: Path | str | None = None,
 ) -> DeletionReceipt:
@@ -1105,6 +1340,7 @@ def run_erasure_flow(
         ProvenanceResolver,
         audit_narrative_store,
         audit_observation_store,
+        audit_provenance_store,
         read_operation_records,
         render_bound_coverage,
     )
@@ -1146,6 +1382,12 @@ def run_erasure_flow(
     if dev_store is None:
         dev_store = _resolve_development_store(development_db_path)
 
+    # The provenance registry store, resolved the same way (an
+    # explicit store wins; a path or the default resolves only
+    # when its file already exists — a missing file is an empty
+    # registry, never a reason to create one).
+    prov_store = _resolve_provenance_store(provenance_store, provenance_db_path)
+
     records = read_operation_records(identity_store, user)
     if records.conflict:
         raise ErasureRefused(
@@ -1172,6 +1414,20 @@ def run_erasure_flow(
     # entity ids — a surviving event that references either is a
     # derivative the wipe missed.
     activity_erased_ids: set[str] = set()
+    # The registry step's reference sets (Foundation A): the
+    # erased ids + hash values, the recompute-affected ids, and
+    # the held ids — from this run's step report, or from the
+    # standing classification's entries + scrub projection on a
+    # resume. In-process only; never persisted outside the signed
+    # work row's scrub projection.
+    prov_erased_ids: set[str] = set()
+    prov_erased_hashes: set[str] = set()
+    prov_affected_ids: set[str] = set()
+    prov_held_ids: set[str] = set()
+    # True when the registry's incompleteness is solely the hold
+    # (determinate material erased and verified): the receipt's
+    # hold clause may then speak (§5.3).
+    prov_hold_only = False
 
     # Gate B Increment 1: generation + lifecycle tracking. A
     # standing record's token fixes its operation's generation for
@@ -1195,6 +1451,7 @@ def run_erasure_flow(
         ve_connection=ve_conn,
         activity_log_path=log_path,
         development_store=dev_store,
+        provenance_store=prov_store,
     )
 
     if records.standing is not None:
@@ -1309,6 +1566,36 @@ def run_erasure_flow(
                     entry_id = entry.get("id")
                     if entry_id:
                         activity_erased_ids.add(str(entry_id))
+                # Same harvest for the registry (Foundation A):
+                # the audit's reference sets come from the bound
+                # classification's provenance entries and the
+                # work row's scrub projection.
+                prov_section = (
+                    (payload.get("classification") or {}).get(
+                        "provenance"
+                    )
+                    or {}
+                )
+                for entry in prov_section.get("entries") or []:
+                    entry_id = entry.get("id")
+                    if not entry_id:
+                        continue
+                    if (
+                        entry.get("kind") == "artifact"
+                        and entry.get("disposition") == "erase"
+                    ):
+                        prov_erased_ids.add(str(entry_id))
+                    elif entry.get("disposition") == "held":
+                        prov_held_ids.add(str(entry_id))
+                    elif entry.get("disposition") == "recompute":
+                        prov_affected_ids.add(str(entry_id))
+                prov_erased_hashes.update(
+                    str(h) for h in (payload.get("scrub_hashes") or [])
+                )
+                prov_erased_ids.update(
+                    str(i) for i in (payload.get("scrub_set") or [])
+                )
+                prov_erased_ids.discard(user)
             else:  # pragma: no cover — standing implies the above
                 raise ErasureRefused(
                     f"Deletion refused: the standing operation's "
@@ -1395,7 +1682,10 @@ def run_erasure_flow(
         for store_obj, name in (
             (narrative_store, "narrative"),
             (observation_store, "observations"),
+            (prov_store, "provenance"),
         ):
+            if store_obj is None:
+                continue
             if store_obj.get_erasure_tombstone(user) is not None:
                 raise ErasureRefused(
                     f"Deletion refused: an erasure tombstone stands "
@@ -1532,7 +1822,15 @@ def run_erasure_flow(
     for store_obj, name in (
         (narrative_store, "narrative"),
         (observation_store, "observations"),
+        (prov_store, "provenance"),
     ):
+        if store_obj is None or (
+            name == "provenance" and "provenance" not in op_stores
+        ):
+            # The registry barrier belongs only to operations
+            # whose manifest covers the registry: a prior
+            # generation's resume never writes one.
+            continue
         tomb = store_obj.get_erasure_tombstone(user)
         if tomb is None:
             store_obj.write_erasure_tombstone(user, boundary, operation_id)
@@ -1786,6 +2084,7 @@ def run_erasure_flow(
                                 user,
                                 bound_portion=bound_fingerprint.get(
                                     "development", ""
+
                                 ),
                                 readset=readset,
                             )
@@ -1809,6 +2108,86 @@ def run_erasure_flow(
         except Exception as exc:  # noqa: BLE001
             failures["development"] = str(exc)
             stores_status["development"] = "incomplete"
+    if "provenance" in op_stores:
+        # The registry step (Foundation A): composed like the
+        # other store steps — the gate check, the step, and the
+        # step's own recount inside one caller-owned BEGIN
+        # IMMEDIATE boundary on the registry store's connection.
+        # The step executes the classification's determinate
+        # dispositions (erase / sever / detach / recompute); held
+        # rows are never written, and a nonzero determinate
+        # recount inside the boundary marks it rollback-only.
+        try:
+            if prov_store is None:
+                # No registry database exists: nothing to erase,
+                # and the step has not created one.
+                counts["provenance_artifacts"] = 0
+                counts["provenance_held_records"] = 0
+                stores_status["provenance"] = "deleted"
+            else:
+                # The audit's reference sets: this run's
+                # classification, captured before the boundary
+                # (the gate inside proves it is still the bound
+                # one before anything is deleted).
+                plan = prov_store.classify_for_erasure(user)
+                prov_erased_ids.update(plan["erased_ids"])
+                prov_erased_hashes.update(plan["erased_hashes"])
+                prov_affected_ids.update(plan["affected_ids"])
+                prov_held_ids.update(plan["held_ids"])
+                with StoreBoundary(
+                    prov_store.boundary_state,
+                    prov_store._conn,
+                    gate=(
+                        (
+                            lambda: _store_gate(
+                                "provenance",
+                                user,
+                                bound_portion=bound_fingerprint.get(
+                                    "provenance", ""
+
+                                ),
+                                readset=readset,
+                            )
+                        )
+                        if new_generation
+                        else None
+                    ),
+                    on_refusal=_refusal_recorder("provenance"),
+                ) as prov_boundary:
+                    prov_report = prov_store.erase_for_user(user)
+                    prov_recount = prov_store.erasure_recount(user)
+                    if prov_recount["determinate_entries"] != 0:
+                        prov_boundary.mark_rollback_only(
+                            "provenance recount inside the boundary "
+                            "is not zero after erase_for_user"
+                        )
+                    prov_boundary.assert_intact()
+                pc = prov_report["counts"]
+                counts["provenance_artifacts"] = pc["artifacts"]
+                counts["provenance_journal_twins"] = pc["journal_twins"]
+                counts["provenance_links"] = pc["links"]
+                counts["provenance_links_severed"] = pc["links_severed"]
+                counts["provenance_events"] = pc["events"]
+                counts["provenance_disputes"] = pc["disputes"]
+                counts["provenance_reputation"] = pc["reputation"]
+                counts["provenance_pointers_detached"] = pc[
+                    "pointers_detached"
+                ]
+                counts["provenance_references_scrubbed"] = pc[
+                    "references_scrubbed"
+                ]
+                counts["provenance_reach_recomputed"] = pc[
+                    "reach_recomputed"
+                ]
+                counts["provenance_reach_recomputed_frozen"] = pc[
+                    "reach_recomputed_frozen"
+                ]
+                counts["provenance_held_records"] = pc["held_records"]
+                stores_status["provenance"] = "deleted"
+        except Exception as exc:  # noqa: BLE001
+            failures["provenance"] = str(exc)
+            stores_status["provenance"] = "incomplete"
+
     try:
         with StoreBoundary(
             identity_store.boundary_state,
@@ -2015,6 +2394,64 @@ def run_erasure_flow(
                     "development",
                     "recount did not converge to zero",
                 )
+    if stores_status.get("provenance") == "deleted":
+        if prov_store is None:
+            stores_status["provenance"] = "verified"
+        else:
+            audit_p: dict[str, Any] = {
+                "checked": 0,
+                "removed": 0,
+                "failures": [],
+            }
+            verified = False
+            for _ in range(_MAX_VERIFICATION_PASSES):
+                audit_p = audit_provenance_store(
+                    prov_store,
+                    user,
+                    erased_ids=prov_erased_ids,
+                    erased_hashes=prov_erased_hashes,
+                    held_ids=prov_held_ids,
+                )
+                prov_recount = prov_store.erasure_recount(user)
+                if (
+                    prov_recount["determinate_entries"] == 0
+                    and not audit_p["failures"]
+                ):
+                    verified = True
+                    break
+                # Mop-up: residue the audit can name is swept by
+                # the store's own reference sweep, then re-audited.
+                scrubbed = prov_store.scrub_erased_references(
+                    prov_erased_ids,
+                    prov_erased_hashes,
+                    held_ids=prov_held_ids,
+                )
+                if scrubbed == 0:
+                    break
+            counts["provenance_audit_checked"] = audit_p["checked"]
+            held_records = counts.get("provenance_held_records", 0)
+            if verified and held_records:
+                # Determinate material is erased and verified;
+                # the store is incomplete SOLELY on the hold —
+                # the receipt speaks the hold clause (§5.3), and
+                # the held rows stand byte-identical.
+                prov_hold_only = True
+                stores_status["provenance"] = "incomplete"
+                failures.setdefault(
+                    "provenance",
+                    f"{held_records} registered records held "
+                    "(jointly held material is never deleted by "
+                    "this operation)",
+                )
+            elif verified:
+                stores_status["provenance"] = "verified"
+            else:
+                stores_status["provenance"] = "incomplete"
+                failures.setdefault(
+                    "provenance",
+                    "recount/provenance audit did not converge to zero",
+
+                )
     if stores_status["identity"] == "deleted":
         lic_after = identity_store.get_license()
         if not identity_store.list_scope_events() and (
@@ -2031,7 +2468,10 @@ def run_erasure_flow(
     for store_obj, name in (
         (narrative_store, "narrative"),
         (observation_store, "observations"),
+        (prov_store, "provenance"),
     ):
+        if store_obj is None or name not in op_stores:
+            continue
         try:
             store_obj.vacuum()
         except Exception as exc:  # noqa: BLE001
@@ -2068,6 +2508,8 @@ def run_erasure_flow(
     if complete:
         narrative_store.set_erasure_tombstone_counts(user, counts)
         observation_store.set_erasure_tombstone_counts(user, counts)
+        if prov_store is not None and "provenance" in op_stores:
+            prov_store.set_erasure_tombstone_counts(user, counts)
         if new_generation:
             # Seal (FPC §1): the completion row — binding the
             # classification hash and the per-class counts — and
@@ -2126,6 +2568,11 @@ def run_erasure_flow(
                                 and "activity" not in op_stores
                             ),
                             six_store="activity" in op_stores,
+                            provenance_held=(
+                                counts.get("provenance_held_records", 0)
+                                if prov_hold_only
+                                else 0
+                            ),
                         ),
                     )
                 return _user_receipt(
@@ -2184,6 +2631,11 @@ def run_erasure_flow(
                 and "activity" not in op_stores
             ),
             six_store="activity" in op_stores,
+            provenance_held=(
+                counts.get("provenance_held_records", 0)
+                if prov_hold_only
+                else 0
+            ),
         ),
     )
 

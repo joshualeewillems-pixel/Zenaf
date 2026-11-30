@@ -2417,6 +2417,41 @@ class ConversationService:
                     "native development: preservation failed; turn stands"
                 )
 
+        # Native character development — drawn-upon evidence
+        # (Stage 4): when this turn actually SERVED developmental
+        # carriage to its author, record ONE expression link in the
+        # development store, keyed to the assistant message whose
+        # generation manifest carried the material. The link asserts
+        # association only — that a later encounter drew on carried
+        # development — never that the expression succeeded; no
+        # evaluation, scoring, or success judgment is performed.
+        # Same gate and guard discipline as preservation above:
+        # flag off, non-author, or no carriage served → nothing is
+        # computed or written, and a failure never breaks the turn.
+        if native_development_enabled() and dev_material_ids:
+            try:
+                _dev = self._development_service()
+                if _dev is not None and _dev.is_author_interaction(
+                    user_id=user_id, character_id=arch_id
+                ):
+                    _dev.link_expression(
+                        author_id=user_id,
+                        character_id=arch_id,
+                        linked_kind="expression",
+                        lineage_act_id=None,
+                        ref=assistant_msg["id"],
+                        note=(
+                            f"carried under character state {dev_state_id}"
+                            if dev_state_id
+                            else ""
+                        ),
+                    )
+            except Exception:
+                logger.exception(
+                    "native development: expression linkage failed; "
+                    "turn stands"
+                )
+
         self._touch_thread(user_id, conversation_id, arch_id, voice_reply.display_name)
 
         # Capability C S1: joining is a sent turn, never a tap. A

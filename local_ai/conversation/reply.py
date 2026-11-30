@@ -397,6 +397,36 @@ def meeting_canonical_enabled(archetype_id: str) -> bool:
     )
 
 
+#: Talk reasoning-effort trial (founder-approved 2026-11-29 as a
+#: REVERSIBLE TRIAL, not permanent adoption): one static,
+#: per-surface setting for Talk generations, read from the
+#: environment in the house flag idiom (read per call, so the
+#: trial starts, stops, or changes by configuration alone — no
+#: code change, no restart of anything but the reading process).
+#: Unset, empty, or unrecognized = None = the provider default:
+#: no reasoning_effort is passed anywhere and Talk dispatch is
+#: byte-identical to before the trial existed. The supported
+#: values are the Meta provider's own (providers/meta.py).
+TALK_REASONING_EFFORT_ENV = "ZENAF_TALK_REASONING_EFFORT"
+_REASONING_EFFORT_VALUES = ("minimal", "low", "medium", "high", "xhigh")
+
+
+def talk_reasoning_effort() -> str | None:
+    """The Talk surface's configured reasoning effort, or None.
+
+    Only the Talk conversation dispatch (ConversationService)
+    consults this; meetings, the voice route, and every other
+    surface never read it and keep the provider default exactly
+    as before. An unrecognized value resolves to None (provider
+    default) rather than being passed to the wire unvalidated.
+    """
+    raw = os.environ.get(TALK_REASONING_EFFORT_ENV)
+    if raw is None:
+        return None
+    value = raw.strip().lower()
+    return value if value in _REASONING_EFFORT_VALUES else None
+
+
 def _strand_blend_lines(weights: dict[str, float]) -> list[str]:
     """Strand-blend lines, mirroring the blend section of
     build_archetype_prompt_lines. Mirrored (not reused) deliberately:
@@ -551,6 +581,7 @@ def build_generation_manifest(
     thread_summary: str | None,
     refs: dict[str, Any] | None = None,
     usage: dict[str, Any] | None = None,
+    reasoning_effort: str | None = None,
 ) -> dict[str, Any]:
     """Assemble one turn's generation manifest (fingerprint only).
 
@@ -602,6 +633,14 @@ def build_generation_manifest(
     # timestamps only — never component text.
     if refs:
         manifest["refs"] = dict(refs)
+    # Talk reasoning-effort trial (2026-11-29): the effort this
+    # generation actually ran at, stamped only when one was set —
+    # an unset generation's manifest carries no such key, exactly
+    # as before the trial. Provenance for the trial: it lets the
+    # founder's ordinary-use judgment be read against the setting
+    # each reply was produced under.
+    if reasoning_effort:
+        manifest["reasoning_effort"] = reasoning_effort
     return manifest
 
 
@@ -1499,6 +1538,14 @@ def generate_voice_reply(
     # "meeting" for first-meeting turns. The default covers the
     # /voice/chat demo route, which is a talk-style voice turn.
     timing_label: str = "talk",
+    # Talk reasoning-effort trial (2026-11-29): the static
+    # per-surface effort the Talk dispatch resolved from
+    # configuration (see talk_reasoning_effort). Only
+    # ConversationService passes it; meetings and the voice route
+    # leave it None and keep the provider default. When None, the
+    # provider call below is made with exactly the arguments it
+    # has always been made with — the parameter is not passed.
+    reasoning_effort: str | None = None,
 ) -> VoiceReply:
     """One exchange with a single council voice. Raises RuntimeError on LLM failure."""
     prompt, meta = build_voice_prompt(
@@ -1546,6 +1593,12 @@ def generate_voice_reply(
     # and sanitize_weave below are application time, not provider
     # time. The finally logs even when the call raises, and the
     # exception propagates unchanged.
+    # Talk reasoning-effort trial: the effort rides the dispatch
+    # only when one was resolved — with none, both calls below are
+    # made with exactly their historical arguments.
+    _effort_kwargs: dict[str, Any] = (
+        {"reasoning_effort": reasoning_effort} if reasoning_effort else {}
+    )
     _start = time.perf_counter()
     try:
         if gen_with_usage is not None:
@@ -1555,6 +1608,7 @@ def generate_voice_reply(
                 user_id=user_id,
                 operation="voice-chat",
                 timeout=90,
+                **_effort_kwargs,
             )
             if isinstance(reported_usage, dict):
                 usage = reported_usage
@@ -1565,6 +1619,7 @@ def generate_voice_reply(
                 user_id=user_id,
                 operation="voice-chat",
                 timeout=90,
+                **_effort_kwargs,
             )
     finally:
         logger.info(
@@ -1598,6 +1653,7 @@ def generate_voice_reply(
             },
             thread_summary=thread_summary,
             usage=usage,
+            reasoning_effort=reasoning_effort,
         )
     except Exception:
         logger.exception(

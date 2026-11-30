@@ -42,6 +42,7 @@ const SHEET_NAV_VIEWS = [
   'bench',
   'aria_atelier',
   'living_palace',
+  'rumi_garden',
 ]
 
 function allRows(isAdmin: boolean): YouDirectoryRow[] {
@@ -119,15 +120,16 @@ describe('buildYouDirectory', () => {
     expect(homes('Signal review')).toEqual(['skeptic'])
     expect(homes('Mint')).toEqual(['maverick'])
     expect(homes('The Atelier')).toEqual(['conductor'])
+    expect(homes('The Garden')).toEqual(['mentor'])
   })
 
-  it('totals 48 working actions for an admin: 5 universal + 22 distinctive + 21 strip chips', () => {
+  it('totals 49 working actions for an admin: 5 universal + 23 distinctive + 21 strip chips', () => {
     const { universal, groups } = buildYouDirectory({ isAdmin: true })
     const universalActions = universal.filter((r) => r.kind === 'sheet' || r.kind === 'nav').length
     const distinctive = groups.reduce((n, g) => n + g.rows.length, 0)
     expect(universalActions).toBe(5)
-    expect(distinctive).toBe(22)
-    expect(universalActions + distinctive + groups.length * 3).toBe(48)
+    expect(distinctive).toBe(23)
+    expect(universalActions + distinctive + groups.length * 3).toBe(49)
   })
 
   it('the scoped strip never appears as distinctive rows', () => {

@@ -101,6 +101,7 @@ export type SheetNavView =
   | 'jynx_scroll'
   | 'aria_atelier'
   | 'living_palace'
+  | 'rumi_garden'
 
 /**
  * Cross-component ask: jump the open seat sheet to that seat's review
@@ -349,7 +350,8 @@ const SEAT_MENU: Array<{ id: NodeMenuItemId; title: string; desc: string }> = [
 
 /** Seat-owned destinations (the distributed menu, 2026-10-22): a full-screen
     surface belongs to the seat whose slice of the system it is, and its
-    sheet carries the door. The Mentor owns the execution surface (the
+    sheet carries the door. The Mentor owns the Garden (his world —
+    the planted works and the stream) and the execution surface (the
     vision map and its tables); the Firebrand owns the Campaign Board
     (projects as campaigns — routes, terrain, obstacles); the Bear owns
     provenance (where your material came from
@@ -370,6 +372,7 @@ const SEAT_NAV_ITEMS: Record<string, Array<{ id: string; title: string; desc: st
     { id: 'jynx_scroll', title: 'The Scroll', desc: 'Their shelf of scrolls — every initiative, project, and task, and what they draw of them.', nav: 'jynx_scroll' },
   ],
   mentor: [
+    { id: 'rumi_garden', title: 'The Garden', desc: 'His garden — the planted works, the stones, and the stream, with Rumi beside it.', nav: 'rumi_garden' },
     { id: 'vision_map', title: 'Vision map', desc: 'The execution surface — initiatives, projects, and their stones.', nav: 'vision_map' },
     { id: 'vision_tables', title: 'Vision (tables)', desc: 'The same work, as tables.', nav: 'vision_execution' },
   ],
@@ -404,6 +407,7 @@ export const SEAT_HOME_NAV: Record<string, SheetNavView> = {
   conductor: 'aria_atelier',
   skeptic: 'bench',
   guardian: 'living_palace',
+  mentor: 'rumi_garden',
 }
 
 /** Seat-owned sheet items (Maverick only, founder 2026-11-12): Mint —

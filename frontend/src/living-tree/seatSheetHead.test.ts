@@ -3,7 +3,7 @@
  * Seat talk sheet header cleanup (founder, 2026-11-12):
  *
  * - The sheet chrome no longer shows the fellowship title/subtitle
- *   ("The Gardener" / "Mentor") on seat TALK sheets — the seat's
+ *   ("The Crane" / "Ambassador") on seat TALK sheets — the seat's
  *   identity row (Other actions, emblem, name/tag) renders in the
  *   header where the title block sat, alongside Viability and the
  *   close control. Other sheets (the you-node menu, a seat's
@@ -21,7 +21,7 @@
  *   open the meeting overlay.
  *
  * Two fetch shapes: the honest seed fallback (empty status list —
- * every seat unrevealed) with an 'intro' marker on the Mentor, and a
+ * every seat unrevealed) with an 'intro' marker on the Ambassador, and a
  * live payload where the Champion is revealed (face_revealed) and
  * everyone else is not.
  *
@@ -53,7 +53,7 @@ function stubProvider(node: unknown, item: string, opts?: Record<string, unknown
   return React.createElement('div', null, `stub-${item}`)
 }
 
-/** Seed fallback: no seat revealed; the Mentor carries an intro marker. */
+/** Seed fallback: no seat revealed; the Ambassador carries an intro marker. */
 function installFallbackFetch() {
   const fetchMock = vi.fn((url: string) => {
     if (url.includes('/council/archetypes/status')) {
@@ -64,7 +64,7 @@ function installFallbackFetch() {
         ok({
           seeded: true,
           markers: {
-            mentor: {
+            ambassador: {
               attention: true,
               reason: 'intro',
               invitation_count: 0,
@@ -79,18 +79,20 @@ function installFallbackFetch() {
   vi.stubGlobal('fetch', fetchMock)
 }
 
-/** Live payload: the Mentor is met (face_revealed); nobody else is.
+/** Live payload: the Ambassador is met (face_revealed); nobody else is.
  *  (The Champion served as the example until 2026-11-24, when his tap
  *  started landing on the Campaign Board — his home surface — so his
- *  sheet no longer opens from the tree; the Mentor carries the
- *  generic revealed-seat sheet behaviour now.) */
+ *  sheet no longer opens from the tree; the Mentor carried the
+ *  generic revealed-seat sheet behaviour until 2026-11-30, when his
+ *  tap started landing on the Garden; the Ambassador — the one seat
+ *  with no world yet — carries it now.) */
 function installRevealedFetch() {
   const fetchMock = vi.fn((url: string) => {
     if (url.includes('/council/archetypes/status')) {
       return Promise.resolve(
         ok({
           archetypes: STOCK_ARCHETYPE_FALLBACK.map((a) =>
-            a.id === 'mentor' ? { ...a, face_revealed: true } : { ...a },
+            a.id === 'ambassador' ? { ...a, face_revealed: true } : { ...a },
           ),
         }),
       )
@@ -147,7 +149,7 @@ const NODE_ID_BY_INITIALS: Record<string, string> = {
 }
 
 const NODE_ID_BY_LOGO_MARK: Record<string, string> = {
-  'mentor-logo': 'arch-mentor',
+  'ambassador-logo': 'arch-ambassador',
 }
 
 function nodeByInitials(initials: string): Element {
@@ -220,14 +222,14 @@ describe('seat talk sheet header cleanup (founder, 2026-11-12)', () => {
     installFallbackFetch()
     renderTree()
     await flush()
-    clickNode('ME')
+    clickNode('AM')
     await flush()
     const h = head()
     expect(h).not.toBeNull()
     // No title/subtitle block: no h2, and the fellowship name appears
     // nowhere as chrome text.
     expect(h?.querySelector('h2')).toBeNull()
-    expect(dialog()?.textContent).not.toContain('The Gardener')
+    expect(dialog()?.textContent).not.toContain('The Crane')
     // The identity row is in the header, where the title block was.
     expect(h?.querySelector('.lavatar-head')).not.toBeNull()
     expect(buttonByLabel('Other actions')).toBeDefined()
@@ -253,7 +255,7 @@ describe('seat talk sheet header cleanup (founder, 2026-11-12)', () => {
     const close = head()?.querySelector('.nsh-close') as HTMLElement | null
     if (!close) throw new Error('close control not found')
     await click(close)
-    clickNode('ME')
+    clickNode('AM')
     await flush()
     await click(buttonByLabel('Other actions'))
     const today = Array.from(dialog()?.querySelectorAll('button.lrow') ?? []).find(
@@ -261,8 +263,8 @@ describe('seat talk sheet header cleanup (founder, 2026-11-12)', () => {
     )
     if (!today) throw new Error('Today menu row not found')
     await click(today)
-    expect(head()?.querySelector('h2')?.textContent).toBe('The Gardener')
-    expect(head()?.querySelector('p')?.textContent).toBe('Mentor')
+    expect(head()?.querySelector('h2')?.textContent).toBe('The Crane')
+    expect(head()?.querySelector('p')?.textContent).toBe('Ambassador')
     expect(head()?.querySelector('.lavatar-head')).toBeNull()
   })
 
@@ -270,7 +272,7 @@ describe('seat talk sheet header cleanup (founder, 2026-11-12)', () => {
     installFallbackFetch()
     renderTree()
     await flush()
-    clickNode('ME')
+    clickNode('AM')
     await flush()
     const row = head()?.querySelector('.lavatar-head')
     expect(row?.querySelector('img')).toBeNull()
@@ -281,11 +283,11 @@ describe('seat talk sheet header cleanup (founder, 2026-11-12)', () => {
     installFallbackFetch()
     renderTree()
     await flush()
-    clickNode('ME')
+    clickNode('AM')
     await flush()
-    const emblem = buttonByLabel('Mentor emblem')
+    const emblem = buttonByLabel('Ambassador emblem')
     const name = Array.from(dialog()?.querySelectorAll('button') ?? []).find(
-      (b) => (b.textContent ?? '').trim() === 'Mentor',
+      (b) => (b.textContent ?? '').trim() === 'Ambassador',
     )
     if (!name) throw new Error('display-name button not found')
     expect(emblem.getAttribute('aria-expanded')).toBe('false')
@@ -305,12 +307,12 @@ describe('seat talk sheet header cleanup (founder, 2026-11-12)', () => {
     installRevealedFetch()
     renderTree()
     await flush()
-    clickNodeByLogo('mentor-logo')
+    clickNodeByLogo('ambassador-logo')
     await flush()
     const row = head()?.querySelector('.lavatar-head')
     const img = row?.querySelector('img.lavatar-img')
     expect(img).toBeTruthy()
-    expect(img?.getAttribute('src') ?? '').toContain('mentor-logo')
+    expect(img?.getAttribute('src') ?? '').toContain('ambassador-logo')
     expect(row?.querySelector('.lavatar-qqq')).toBeNull()
   })
 
@@ -318,7 +320,7 @@ describe('seat talk sheet header cleanup (founder, 2026-11-12)', () => {
     installFallbackFetch()
     renderTree()
     await flush()
-    clickNode('ME')
+    clickNode('AM')
     await flush()
     const door = Array.from(dialog()?.querySelectorAll('button') ?? []).find(
       (b) => (b.textContent ?? '').trim() === 'Begin the first meeting →',
@@ -330,7 +332,7 @@ describe('seat talk sheet header cleanup (founder, 2026-11-12)', () => {
     installRevealedFetch()
     renderTree()
     await flush()
-    clickNodeByLogo('mentor-logo')
+    clickNodeByLogo('ambassador-logo')
     await flush()
     const labels = Array.from(dialog()?.querySelectorAll('button') ?? []).map((b) =>
       (b.textContent ?? '').trim(),
@@ -344,7 +346,7 @@ describe('seat talk sheet header cleanup (founder, 2026-11-12)', () => {
     renderTree()
     await flush()
     // Seat talk sheet (the special-cased provider call).
-    clickNode('ME')
+    clickNode('AM')
     await flush()
     expect(typeof lastProviderOpts?.onOpenMeeting).toBe('function')
     // You-node Talk (the generic provider call).

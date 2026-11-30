@@ -58,6 +58,7 @@ import { BenchView } from './bench'
 import { JynxScrollView } from './jynx-scroll'
 import { LivingPalaceView } from './living-palace'
 import { AriaAtelierView } from './aria-atelier'
+import { GardenView } from './garden'
 import { veSelectionFromEntityRef, veSelectionFromMapPayload } from './vision-map/mapCouncilActions'
 import { resolveInspectEntityRef } from './vision-map/mapTriadInspector'
 import type { MapNodePayload } from './vision-map/ontology'
@@ -4552,6 +4553,7 @@ function App() {
     | 'jynx_scroll'
     | 'aria_atelier'
     | 'living_palace'
+    | 'rumi_garden'
     | 'vision_execution'
     | 'agent_intake'
     | 'review'
@@ -5538,15 +5540,18 @@ function App() {
           <JynxScrollView />
         ) : mainView === 'aria_atelier' ? (
           <AriaAtelierView />
+        ) : mainView === 'rumi_garden' ? (
+          <GardenView />
         ) : mainView === 'living_palace' ? (
           <LivingPalaceView
             onFollowGuest={(seat) => {
               // Guests-1's second door, through the existing
-              // seat-landing mechanism. SEAT_HOME_NAV has no mentor
-              // entry (his landing is the map, per SEAT_NAV_ITEMS)
-              // and no ambassador entry — Lucian has no world yet,
-              // and the Palace offers him no follow door.
-              const target = seat === 'mentor' ? 'vision_map' : SEAT_HOME_NAV[seat]
+              // seat-landing mechanism: follow the guest into its
+              // seat's home surface (SEAT_HOME_NAV — Rumi's is the
+              // Garden since 2026-11-30). There is no ambassador
+              // entry — Lucian has no world yet, and the Palace
+              // offers him no follow door.
+              const target = SEAT_HOME_NAV[seat]
               if (target) setMainView(target)
             }}
           />

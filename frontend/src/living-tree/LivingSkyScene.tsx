@@ -48,7 +48,7 @@ import {
   type TickSeg,
 } from './astro'
 import { SKY_PATH_D, STARS } from './skyData'
-import { HIT_NODES, PAINTSTACK_TRANSFORM } from './skyGeometry'
+import { HIT_NODES, PAINTSTACK_TRANSFORM, SKY_PLATE_RECT } from './skyGeometry'
 import { USER_WEAVE_COLOR } from '../council/colors'
 import plateUrl from '../assets/living-sky/plate.webp'
 import washUrl from '../assets/living-sky/wash-dawn.webp'
@@ -455,7 +455,13 @@ export function LivingSkyScene({
           </clipPath>
         </defs>
         <g clipPath="url(#lsky-frame-clip)">
-          <image href={plateUrl} x={-61.3} y={0} width={522.6} height={783.9} />
+          <image
+            href={plateUrl}
+            x={SKY_PLATE_RECT.x}
+            y={SKY_PLATE_RECT.y}
+            width={SKY_PLATE_RECT.w}
+            height={SKY_PLATE_RECT.h}
+          />
           {/* Grades paint the PLATE ONLY: the celestial group sits
               above them, so the multiply/tint stack never crushes
               the sun, moon and stars (settled layer order). */}

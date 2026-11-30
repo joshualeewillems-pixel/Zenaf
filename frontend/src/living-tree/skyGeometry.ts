@@ -20,6 +20,19 @@
 
 export const PAINTSTACK_TRANSFORM = 'translate(7.65%, 15.31%) scale(0.8469)'
 
+/**
+ * The world plate's rect in sky-scene units (the 400×660 space
+ * `astro.stateAt` positions the sun and moon in): the plate
+ * image (1024×1536, aspect 2:3) is placed wider than the scene
+ * and cropped on the left/right, its full height spanning
+ * 783.9 units. LivingSkyScene paints the plate here; any other
+ * surface that stands the same sky behind a different frame
+ * (Rumi's Garden) maps this rect onto its own backdrop so the
+ * celestial bodies keep the positions the astronomy gives
+ * them — one geometry, no forked constants.
+ */
+export const SKY_PLATE_RECT = { x: -61.3, y: 0, w: 522.6, h: 783.9 }
+
 export interface SkyHitNode {
   /** Production datum id — the exact id `onTap` has always received. */
   id: string

@@ -15,7 +15,10 @@
  *
  * Back to front:
  *  1. The Living Sky — the living-sky plate, full-bleed across
- *     the whole viewport as the scene's backdrop. Any pixel
+ *     the whole viewport as the scene's backdrop, with the
+ *     sky's own sun and moon standing over it (GardenSky: the
+ *     Tree's astronomy and geometry, not a second celestial
+ *     system; founder correction, 2026-11-30). Any pixel
  *     the painting doesn't cover is sky, never a solid fill;
  *     the sky also shows through the painting's own
  *     transparent surround, around its deckled edge — the
@@ -54,6 +57,7 @@ import stoneMedium from './assets/stone-medium.png'
 import stoneRound from './assets/stone-round.png'
 import stoneSmall from './assets/stone-small.png'
 import { createGardenStream } from './gardenStream'
+import GardenSky from './GardenSky'
 import {
   GARDEN_STONES,
   GARDEN_WORKS,
@@ -176,6 +180,12 @@ export default function GardenScene({
         data-testid="garden-sky"
         className="absolute inset-0 h-full w-full object-cover"
       />
+      {/* The sky's celestial bodies — the Living Sky's own sun
+          and moon, from its own astronomy (GardenSky) — standing
+          over the backdrop plate and behind the garden painting,
+          so the painting's pavilion and banks occlude them
+          exactly where the painted ground stands. */}
+      <GardenSky width={viewport.w} height={viewport.h} />
       <div
         className="absolute"
         style={{

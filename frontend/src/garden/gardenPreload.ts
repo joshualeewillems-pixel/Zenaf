@@ -9,6 +9,9 @@
  */
 import { createImagePreloader } from '../imagePreload'
 import skyPlate from '../assets/living-sky/plate.webp'
+import ensoSun from '../assets/living-sky/enso-sun.webp'
+import ensoMoon from '../assets/living-sky/enso-moon.webp'
+import moonFace from '../assets/living-sky/moon-face.webp'
 import gardenPlate from './assets/garden-plate.webp'
 import channelMask from './assets/channel-mask.png'
 import tokenGrowing from './assets/token-growing.png'
@@ -24,6 +27,9 @@ import stoneSmall from './assets/stone-small.png'
 
 export const GARDEN_ASSET_URLS: string[] = [
   skyPlate,
+  ensoSun,
+  ensoMoon,
+  moonFace,
   gardenPlate,
   channelMask,
   tokenGrowing,

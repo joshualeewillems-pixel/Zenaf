@@ -201,7 +201,7 @@ def test_advertisement_offers_the_portfolio_form():
     assert "[[invoke: temporal.standing {}]]" in text
     # Honest about what the portfolio form IS: the fold's
     # recorded standing, not a kernel arrangement.
-    assert "not a computed arrangement" in text
+    assert "recorded, not computed" in text
     assert "recorded standing" in text
 
 

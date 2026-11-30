@@ -440,7 +440,7 @@ def test_p7_advertisement_and_preparation_bounds(ve_conn, conv_store, gate_open)
     w = _world()
     ad = CA.CAPABILITY_ADVERTISEMENT
     assert "[[invoke: temporal.portfolio {}]]" in ad
-    assert "computed baseline arrangement" in ad
+    assert "computes ALL undertakings' arrangement together" in ad
     assert "not recorded standing" in ad
     # The standing advertisement (recorded, not computed) is intact.
     assert "[[invoke: temporal.standing {}]]" in ad
@@ -465,7 +465,7 @@ def test_p7_advertisement_and_preparation_bounds(ve_conn, conv_store, gate_open)
     assert len(block) <= CP.PREPARATION_CHAR_CAP, len(block)
     assert "[…truncated]" not in block
     assert "[[invoke: temporal.portfolio {}]]" in block
-    assert "computed baseline arrangement" in block
+    assert "computes ALL undertakings' arrangement together" in block
     assert "[[invoke: temporal.standing {}]]" in block
     assert "never as a schedule, a finish, or a verdict" in block
     assert "establishment is the visitor's act" in block

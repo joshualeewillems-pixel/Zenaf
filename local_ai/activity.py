@@ -102,8 +102,24 @@ def new_id() -> str:
 
 
 def _activity_log_path() -> Path:
-    root = Path(__file__).resolve().parent.parent
-    return root / "activity.log"
+    """The durable activity record's home (A2, founder's ruling
+    2026-11-29: COVER).
+
+    The log lives under the canonical data directory — the same
+    volume every store anchors to via ``hosted_config.data_dir()``
+    — in its own ``activity`` store directory, following the
+    /app/data stores' pattern. It is the ONE write path's single
+    home: this function is the seam every writer and reader
+    resolves, so the record survives machine replacement with its
+    identity, chronology, and format unchanged. Before the ruling
+    the path resolved to the machine-local repo root, and the
+    record died with each machine; events from that era are gone
+    and are not reconstructed — the durable record starts at this
+    cutover.
+    """
+    from local_ai.hosted_config import data_dir
+
+    return data_dir() / "activity" / "activity.log"
 
 
 def log_activity(event: ActivityEvent) -> None:
@@ -111,6 +127,7 @@ def log_activity(event: ActivityEvent) -> None:
     path = _activity_log_path()
     line = json.dumps(asdict(event), ensure_ascii=False)
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as f:
             f.write(line + "\n")
     except Exception as e:
@@ -220,5 +237,208 @@ def get_recent_activity(limit: int = 100) -> list[ActivityEvent]:
     # Reverse so newest first
     events.reverse()
     return events[:limit]
+
+
+# ---------------------------------------------------------------------------
+# Scope S store primitives (A2 durable transport, founder's ruling
+# 2026-11-29: COVER — coverage/3). The activity record is a covered
+# store under the erasure protocol: these are its census / wipe /
+# recount / survivor-audit / export primitives, composed by
+# local_ai/identity/erasure.py and service.build_takeout exactly
+# like the other stores' primitives. Ownership of an event is its
+# ``actor``: every writer records the acting user's id there (or
+# "system" for installation-level events, which belong to no user
+# and are never a user erasure's target). Retention follows the
+# Memory Economics and Compression Contract — no expiry is imposed
+# here; erasure under coverage/3 is the governance action that
+# removes a user's events, and durability alone grants no reader
+# any new access: every reader keeps the semantics it already had.
+# ---------------------------------------------------------------------------
+
+
+def _parse_activity_line(line: str) -> ActivityEvent | None:
+    """Parse one log line; None for blank/unparseable lines."""
+    line = line.strip()
+    if not line:
+        return None
+    try:
+        d = json.loads(line)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(d, dict):
+        return None
+    return ActivityEvent(
+        id=d.get("id", ""),
+        type=d.get("type", ""),
+        entity_type=d.get("entity_type", ""),
+        entity_id=d.get("entity_id", ""),
+        related_entity_id=d.get("related_entity_id"),
+        actor=d.get("actor"),
+        source=d.get("source", ""),
+        detail=d.get("detail"),
+        created_at=d.get("created_at", ""),
+    )
+
+
+def _resolve_activity_path(path: Path | str | None) -> Path:
+    return Path(path) if path is not None else _activity_log_path()
+
+
+def read_activity_events(
+    path: Path | str | None = None,
+) -> list[ActivityEvent]:
+    """All parseable events in file order (chronology). Read-only:
+    a missing file is an empty record, never created by reading."""
+    resolved = _resolve_activity_path(path)
+    if not resolved.exists():
+        return []
+    events: list[ActivityEvent] = []
+    try:
+        with resolved.open("r", encoding="utf-8") as f:
+            for line in f:
+                event = _parse_activity_line(line)
+                if event is not None:
+                    events.append(event)
+    except OSError as e:
+        logger.warning("Failed to read activity log: %s", e)
+        return []
+    return events
+
+
+def activity_events_for_actor(
+    actor: str, path: Path | str | None = None
+) -> list[ActivityEvent]:
+    """The events one user owns (actor == user id), in file order.
+    The activity store's census/read set for erasure and its
+    export source for takeout."""
+    return [e for e in read_activity_events(path) if e.actor == actor]
+
+
+def activity_event_count_for_actor(
+    actor: str, path: Path | str | None = None
+) -> int:
+    """The activity store's recount for one user."""
+    return len(activity_events_for_actor(actor, path))
+
+
+def _rewrite_activity_log(
+    path: Path,
+    keep: Any,
+) -> int:
+    """Rewrite the log keeping the lines ``keep(raw, event)``
+    accepts; returns the number of lines removed.
+
+    Survivors are preserved byte-for-byte and in order — the
+    record's chronology is load-bearing for replay. The rewrite is
+    atomic (temp file in the same directory + os.replace), so a
+    failure leaves either the old record or the new one, never a
+    partial one. Unparseable lines parse to None and are kept
+    unless ``keep`` decides otherwise: they are attributable to no
+    one and no erasure may claim them.
+    """
+    if not path.exists():
+        return 0
+    raw_lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    kept: list[str] = []
+    removed = 0
+    for raw in raw_lines:
+        event = _parse_activity_line(raw)
+        if keep(raw, event):
+            kept.append(raw)
+        else:
+            removed += 1
+    if removed == 0:
+        return 0
+    import os
+
+    tmp = path.with_name(path.name + ".rewrite-tmp")
+    try:
+        with tmp.open("w", encoding="utf-8") as f:
+            f.writelines(kept)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    return removed
+
+
+def activity_erase_for_actor(
+    actor: str, path: Path | str | None = None
+) -> int:
+    """The activity store's wipe: remove exactly the given user's
+    event lines. Every other line — other users' events, system
+    events, unparseable lines — survives byte-for-byte, in order.
+    Returns the number of lines removed."""
+    resolved = _resolve_activity_path(path)
+    return _rewrite_activity_log(
+        resolved,
+        lambda raw, event: event is None or event.actor != actor,
+    )
+
+
+def activity_audit_survivors(
+    actor: str,
+    erased_entity_ids: set[str],
+    path: Path | str | None = None,
+) -> dict[str, Any]:
+    """The activity store's provenance audit of the survivors
+    (the VE audit's semantics, one store over): no surviving event
+    may be the erased user's own, and no surviving event scoped to
+    the user or unscoped (system) may reference an erased entity
+    id — such a survivor is a derivative the wipe missed and is
+    removed here (the bounded mop-up the flow drives). A surviving
+    event scoped to ANOTHER user that references an erased entity
+    is reported as a failure and never deleted: owner scoping is
+    absolute, and the honest outcome is an incomplete erasure, not
+    another user's data destroyed.
+    """
+    resolved = _resolve_activity_path(path)
+    events = read_activity_events(resolved)
+    checked = len(events)
+    failures: list[str] = []
+    doomed: set[str] = set()
+    for event in events:
+        if event.actor == actor:
+            doomed.add(event.id)
+            continue
+        references_erased = bool(
+            erased_entity_ids
+            and (
+                event.entity_id in erased_entity_ids
+                or (
+                    event.related_entity_id is not None
+                    and event.related_entity_id in erased_entity_ids
+                )
+            )
+        )
+        if not references_erased:
+            continue
+        if event.actor is None or event.actor == "system":
+            doomed.add(event.id)
+        else:
+            failures.append(
+                f"activity event {event.id} is scoped to another "
+                "user but references an erased entity"
+            )
+    removed = 0
+    if doomed:
+        removed = _rewrite_activity_log(
+            resolved,
+            lambda raw, event: event is None or event.id not in doomed,
+        )
+    return {"checked": checked, "removed": removed, "failures": failures}
+
+
+def activity_export_for_actor(
+    actor: str, path: Path | str | None = None
+) -> list[dict[str, Any]]:
+    """The takeout section source: the user's events as plain
+    dicts, in file order (chronology preserved)."""
+    return [asdict(e) for e in activity_events_for_actor(actor, path)]
 
 

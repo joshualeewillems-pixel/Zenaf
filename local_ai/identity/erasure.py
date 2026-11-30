@@ -85,6 +85,33 @@ subsystem:
   account closure: the owner row lives there, and wiping
   credentials mid-operation would break the operation's own
   authenticated resumption.
+
+The A2 durable-transport ruling (founder, 2026-11-29: COVER)
+layers the six-store generation onto the same protocol:
+
+- Fresh operations open under ``delete:execute/1.3`` binding the
+  six-store manifest (presence, narrative, observations,
+  vision_execution, activity, identity — the activity step fifth,
+  identity last as always) and coverage/3, which names the
+  activity record as erased by this action and exported in
+  takeout. The earlier generations keep their own bindings:
+  coverage/1 and coverage/2 still name the activity log's
+  contents as not erased, because under those generations it was
+  true — the record was volatile and outside the protocol.
+- The activity record itself now lives durably under the data
+  volume (local_ai/activity.py), so the step has something to
+  erase: census = the owner's event lines (actor == owner),
+  captured in classification; wipe = the activity module's own
+  rewrite primitive (the owner's lines removed, every other line
+  preserved byte-for-byte and in order, atomically replaced);
+  verification = recount + a provenance audit of the survivors
+  (no surviving event is the owner's, and no surviving
+  owner-scoped or unscoped event references an erased entity
+  id), with the bounded mop-up loop. Retention follows the
+  Memory Economics and Compression Contract — no expiry is
+  imposed; erasure is the governance action. Durability grants
+  no reader new access: the record's readers keep exactly the
+  semantics they had against the volatile log.
 """
 
 from __future__ import annotations
@@ -131,10 +158,21 @@ COVERAGE_STATEMENT = (
 )
 
 #: The stores Scope S covers, in the protocol's fixed step order.
-#: This is the CURRENT (five-store) manifest, bound by fresh
-#: operations under coverage/2 (S4 governance completion,
-#: founder's ruling 2026-11-28).
+#: This is the CURRENT (six-store) manifest, bound by fresh
+#: operations under coverage/3 (A2 durable transport, founder's
+#: ruling 2026-11-29).
 SCOPE_S_STORES: tuple[str, ...] = (
+    "presence",
+    "narrative",
+    "observations",
+    "vision_execution",
+    "activity",
+    "identity",
+)
+
+#: The five-store manifest the /1.2 generation binds, in its
+#: fixed step order (S4 governance completion).
+SCOPE_S_STORES_V2: tuple[str, ...] = (
     "presence",
     "narrative",
     "observations",
@@ -179,38 +217,79 @@ COVERAGE_STATEMENT_V2 = (
     "covered by it."
 )
 
+#: The six-store coverage statement (A2 durable transport,
+#: founder's ruling 2026-11-29: COVER): coverage/2's register and
+#: structure, extended to name the activity record — the event
+#: timeline of actions taken in the owner's account — as erased
+#: by this action. The "(under separate review)" exclusion is
+#: gone: the review the earlier statements deferred is this
+#: ruling. The activity record is held durably under the same
+#: governance as the other covered stores and is included in the
+#: owner's data exports (takeout v3); retention follows the
+#: Memory Economics and Compression Contract — no fixed expiry —
+#: and durability alone grants no one new access to it.
+COVERAGE_STATEMENT_V3 = (
+    "Erased: your narrative record (threads, readings, evidence, "
+    "interpretations, and derived relationships held by the narrative "
+    "steward), your fellowship observations, your vision "
+    "execution record (initiatives, projects, tasks, checklists, "
+    "persons and capacity profiles, assets, ideas, decisions — "
+    "including temporal spans and allocations — signals, council "
+    "workspaces and stream runs, and diagnoses with their version "
+    "history), and your activity record (the event timeline of "
+    "actions taken in your account), verified by recount and by a "
+    "provenance check of the records that remain. "
+    "A content-free marker remains so the erased material cannot be "
+    "silently re-derived from older records. Not erased by this "
+    "action: your account infrastructure (sessions, credentials, "
+    "and settings, which remain until account closure), your "
+    "conversations, meetings, and claims, and anything held in "
+    "backups or snapshots, which this action cannot reach. "
+    "Material you create after this erasure is new and is not "
+    "covered by it."
+)
+
 #: The coverage statement registry (amendment §4; Gate B
 #: Increment 1 §3.6): coverage id → the exact statement text.
 #: Append-only — entries are never edited in place; a wording
 #: change is a new id, approved as ruled text. ``coverage/1`` is
 #: the landed four-store statement, preserved verbatim: the
 #: COVERAGE_STATEMENT constant IS this entry. ``coverage/2`` is
-#: the five-store statement above.
+#: the five-store statement above. ``coverage/3`` is the
+#: six-store statement (A2 durable transport).
 COVERAGE_STATEMENTS: dict[str, str] = {
     "coverage/1": COVERAGE_STATEMENT,
     "coverage/2": COVERAGE_STATEMENT_V2,
+    "coverage/3": COVERAGE_STATEMENT_V3,
 }
 
-#: The coverage id every fresh (five-store) operation binds.
-COVERAGE_ID = "coverage/2"
+#: The coverage id every fresh (six-store) operation binds.
+COVERAGE_ID = "coverage/3"
+
+#: The coverage id the five-store generation bound.
+COVERAGE_ID_V2 = "coverage/2"
 
 #: The coverage id the four-store generations bound.
 COVERAGE_ID_V1 = "coverage/1"
 
 #: Protocol generation for new operations (footprint §3.5,
 #: founder's compatibility correction 2026-11-15; S4 governance
-#: completion 2026-11-28): a distinct versioned token over its
-#: generation's manifest. The landed ``delete:execute`` token is
-#: preserved for historical records only; a legacy binary refuses
-#: a ``delete:execute/1.1`` operation as an unbound token
-#: (conflict, zero writes) instead of resuming it without its
-#: classification, work record, and transaction requirements —
-#: and the same holds, one generation up, for a /1.1 binary facing
-#: a ``delete:execute/1.2`` five-store operation. The grant scope
-#: in scopes.py is unchanged — the token is the operation
-#: record's binding, not the grant.
-OPERATION_TOKEN = "delete:execute/1.2"
-OPERATION_SCOPE_VERSION = "1.2"
+#: completion 2026-11-28; A2 durable transport 2026-11-29): a
+#: distinct versioned token over its generation's manifest. The
+#: landed ``delete:execute`` token is preserved for historical
+#: records only; a legacy binary refuses a ``delete:execute/1.1``
+#: operation as an unbound token (conflict, zero writes) instead
+#: of resuming it without its classification, work record, and
+#: transaction requirements — and the same holds, generation by
+#: generation, for a /1.1 binary facing a ``delete:execute/1.2``
+#: five-store operation and a /1.2 binary facing a
+#: ``delete:execute/1.3`` six-store operation. The grant scope in
+#: scopes.py is unchanged — the token is the operation record's
+#: binding, not the grant.
+OPERATION_TOKEN = "delete:execute/1.3"
+OPERATION_SCOPE_VERSION = "1.3"
+OPERATION_TOKEN_V1_2 = "delete:execute/1.2"
+OPERATION_SCOPE_VERSION_V1_2 = "1.2"
 OPERATION_TOKEN_V1_1 = "delete:execute/1.1"
 OPERATION_SCOPE_VERSION_V1_1 = "1.1"
 LEGACY_OPERATION_TOKEN = "delete:execute"
@@ -230,6 +309,11 @@ _GENERATIONS: dict[
         SCOPE_S_STORES_V1,
         COVERAGE_ID_V1,
     ),
+    OPERATION_TOKEN_V1_2: (
+        OPERATION_SCOPE_VERSION_V1_2,
+        SCOPE_S_STORES_V2,
+        COVERAGE_ID_V2,
+    ),
     OPERATION_TOKEN: (OPERATION_SCOPE_VERSION, SCOPE_S_STORES, COVERAGE_ID),
 }
 
@@ -242,9 +326,9 @@ def _generation_stores(token: str | None) -> tuple[str, ...]:
 
 def _is_classified_generation(token: str | None) -> bool:
     """True for the generations that run the classification
-    protocol (/1.1 four-store, /1.2 five-store) — as opposed to
-    the landed legacy generation, for which no classification is
-    ever invented (FPC §7)."""
+    protocol (/1.1 four-store, /1.2 five-store, /1.3 six-store)
+    — as opposed to the landed legacy generation, for which no
+    classification is ever invented (FPC §7)."""
     generation = _GENERATIONS.get(token or "")
     return bool(generation and generation[0] is not None)
 
@@ -436,14 +520,25 @@ def _incomplete_coverage(
     verified: list[str],
     *,
     five_store: bool = False,
+    six_store: bool = False,
 ) -> str:
     """The incomplete attempt's coverage statement (§8.2): says
     the erasure is incomplete and names the unverified stores —
     store names and counts only, no completion language. The
     not-erased tail speaks the operation's own generation: a
-    five-store operation does not claim projects survive it."""
+    five-store operation does not claim projects survive it, and
+    a six-store operation does not claim the activity record
+    survives it."""
     verified_text = ", ".join(verified) if verified else "none"
-    if five_store:
+    if six_store:
+        not_erased = (
+            "your account infrastructure (sessions, credentials, "
+            "and settings, which remain until account closure), "
+            "your conversations, meetings, and claims, "
+            "and anything held in backups or snapshots, which "
+            "this action cannot reach."
+        )
+    elif five_store:
         not_erased = (
             "your account infrastructure (sessions, credentials, "
             "and settings, which remain until account closure), "
@@ -497,6 +592,7 @@ def _store_readset(
     presence_upload_root: Path | None,
     presence_db_path: Path | None,
     ve_connection: Any = None,
+    activity_log_path: Path | str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
     """One landed store's classifier read set: (entries, counts,
     fingerprint payload). READ-ONLY — the target enumeration the
@@ -592,6 +688,30 @@ def _store_readset(
             "ids": {table: targets.get(table, []) for table in covered},
         }
         return entries, {"total": sum(counts.values()), "tables": counts}, payload
+    if name == "activity":
+        from local_ai import activity as activity_mod
+
+        # The census is the owner's event lines (actor == owner),
+        # read from the durable record. Reading never creates the
+        # file (the presence discipline): a missing record is an
+        # empty store.
+        events = activity_mod.activity_events_for_actor(
+            user, activity_log_path
+        )
+        entries = [
+            {
+                "id": event.id,
+                "kind": "activity_event",
+                "disposition": "erase",
+                "group": "",
+            }
+            for event in events
+        ]
+        return (
+            entries,
+            {"activity_events": len(events)},
+            {"activity_events": sorted(event.id for event in events)},
+        )
     if name == "identity":
         events = identity_store.list_scope_events()
         lic = identity_store.get_license()
@@ -751,6 +871,8 @@ def _already_executed(
         return counts.get("observations", 1) == 0
     if name == "vision_execution":
         return counts.get("total", 1) == 0
+    if name == "activity":
+        return counts.get("activity_events", 1) == 0
     if name == "identity":
         lic = payload.get("license")
         return (
@@ -852,7 +974,7 @@ def run_erasure_flow(
     license_id = lic.license_id if lic is not None else "none"
 
     # The operation's store manifest: fresh operations bind the
-    # current five-store generation; a standing record's token
+    # current six-store generation; a standing record's token
     # fixes its own generation's manifest for its whole life
     # (reset in the standing branch below, before any use).
     op_stores: tuple[str, ...] = SCOPE_S_STORES
@@ -864,6 +986,11 @@ def run_erasure_flow(
     # standing classification's entries on a resume where the step
     # already executed): the survivor audit's reference set.
     ve_erased_ids: set[str] = set()
+    # Event ids the activity step erases (same provenance): the
+    # activity survivor audit's reference set, alongside the VE
+    # entity ids — a surviving event that references either is a
+    # derivative the wipe missed.
+    activity_erased_ids: set[str] = set()
 
     # Gate B Increment 1: generation + lifecycle tracking. A
     # standing record's token fixes its operation's generation for
@@ -885,6 +1012,7 @@ def run_erasure_flow(
         presence_upload_root=presence_upload_root,
         presence_db_path=presence_db_path,
         ve_connection=ve_conn,
+        activity_log_path=log_path,
     )
 
     if records.standing is not None:
@@ -987,6 +1115,18 @@ def run_erasure_flow(
                     if entry_id:
                         ve_erased_ids.add(str(entry_id))
                 ve_erased_ids.discard(user)
+                # Same provenance for the activity audit: the
+                # bound classification's own activity entries.
+                activity_section = (
+                    (payload.get("classification") or {}).get(
+                        "activity"
+                    )
+                    or {}
+                )
+                for entry in activity_section.get("entries") or []:
+                    entry_id = entry.get("id")
+                    if entry_id:
+                        activity_erased_ids.add(str(entry_id))
             else:  # pragma: no cover — standing implies the above
                 raise ErasureRefused(
                     f"Deletion refused: the standing operation's "
@@ -1392,6 +1532,51 @@ def run_erasure_flow(
         except Exception as exc:  # noqa: BLE001
             failures["vision_execution"] = str(exc)
             stores_status["vision_execution"] = "incomplete"
+    if "activity" in op_stores:
+        # The activity step (A2 durable transport): composed like
+        # the other store steps — the gate check, the wipe, and
+        # the step's own recount. The store is the durable JSONL
+        # record, so there is no SQLite boundary; the wipe
+        # primitive's atomic replace gives the step its
+        # executed-or-untouched shape (the presence step's shape,
+        # one store over), and the gate is evaluated before the
+        # rewrite exactly as the boundary steps evaluate theirs.
+        try:
+            from local_ai import activity as activity_mod
+
+            if new_generation and not _store_gate(
+                "activity",
+                user,
+                bound_portion=bound_fingerprint.get("activity", ""),
+                readset=readset,
+            ):
+                raise RuntimeError(
+                    "activity gate refused: the record no longer "
+                    "matches the classification and does not stand "
+                    "executed"
+                )
+            activity_erased_ids.update(
+                event.id
+                for event in activity_mod.activity_events_for_actor(
+                    user, log_path
+                )
+            )
+            removed_activity = activity_mod.activity_erase_for_actor(
+                user, log_path
+            )
+            if (
+                activity_mod.activity_event_count_for_actor(user, log_path)
+                != 0
+            ):
+                raise RuntimeError(
+                    "activity recount inside the step is not zero "
+                    "after the wipe"
+                )
+            counts["activity_events"] = removed_activity
+            stores_status["activity"] = "deleted"
+        except Exception as exc:  # noqa: BLE001
+            failures["activity"] = str(exc)
+            stores_status["activity"] = "incomplete"
     try:
         with StoreBoundary(
             identity_store.boundary_state,
@@ -1547,6 +1732,34 @@ def run_erasure_flow(
                     "vision_execution",
                     "recount/provenance audit did not converge to zero",
                 )
+    if stores_status.get("activity") == "deleted":
+        from local_ai import activity as activity_mod
+
+        audit_a: dict[str, Any] = {"checked": 0, "removed": 0, "failures": []}
+        verified = False
+        reference_ids = ve_erased_ids | activity_erased_ids
+        for _ in range(_MAX_VERIFICATION_PASSES):
+            audit_a = activity_mod.activity_audit_survivors(
+                user, reference_ids, log_path
+            )
+            recount_a = activity_mod.activity_event_count_for_actor(
+                user, log_path
+            )
+            if recount_a == 0 and not audit_a["failures"]:
+                verified = True
+                break
+            if audit_a["removed"] == 0:
+                break
+        counts["activity_audit_checked"] = audit_a["checked"]
+        counts["activity_audit_removed"] = audit_a["removed"]
+        if verified:
+            stores_status["activity"] = "verified"
+        else:
+            stores_status["activity"] = "incomplete"
+            failures.setdefault(
+                "activity",
+                "recount/provenance audit did not converge to zero",
+            )
     if stores_status["identity"] == "deleted":
         lic_after = identity_store.get_license()
         if not identity_store.list_scope_events() and (
@@ -1644,7 +1857,11 @@ def run_erasure_flow(
                         coverage=_incomplete_coverage(
                             ["the coverage statement binding"],
                             list(op_stores),
-                            five_store="vision_execution" in op_stores,
+                            five_store=(
+                                "vision_execution" in op_stores
+                                and "activity" not in op_stores
+                            ),
+                            six_store="activity" in op_stores,
                         ),
                     )
                 return _user_receipt(
@@ -1698,7 +1915,11 @@ def run_erasure_flow(
         coverage=_incomplete_coverage(
             unverified,
             verified_names,
-            five_store="vision_execution" in op_stores,
+            five_store=(
+                "vision_execution" in op_stores
+                and "activity" not in op_stores
+            ),
+            six_store="activity" in op_stores,
         ),
     )
 

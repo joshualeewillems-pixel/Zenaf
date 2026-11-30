@@ -119,10 +119,11 @@ def test_takeout_includes_license_and_ledger(store):
     lic = ident.issue_license(store=store)
     ident.grant_scope("train:self", note="test", store=store)
     bundle = ident.build_takeout(store=store)
-    # Takeout v2 (S4 governance completion): the v1 sections are
+    # Takeout v3 (A2 durable transport): the v1 sections are
     # unchanged; the bundle additionally carries the owner's
-    # vision_execution section (empty here — no VE database).
-    assert bundle["takeout_version"] == 2
+    # vision_execution section (empty here — no VE database) and
+    # activity section.
+    assert bundle["takeout_version"] == 3
     assert "vision_execution" in bundle
     assert bundle["license"]["license_id"] == lic.license_id
     assert bundle["signature_valid"] is True

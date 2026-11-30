@@ -80,11 +80,14 @@ OPERATION_SCOPE = "delete:execute"
 #: completion (founder's ruling 2026-11-28) adds the five-store
 #: generation ``delete:execute/1.2``: the vision_execution store
 #: joins the manifest (fourth, before identity) under coverage/2.
-#: Each generation keeps classifying, executing, resuming, and
-#: replaying under its OWN binding; a token/version/store-set
-#: disagreement is a conflict, never a reinterpretation. Still
-#: later tokens (/3, six stores) fail closed here: this build
-#: cannot open them and binds no record under them.
+#: The A2 durable-transport ruling (founder, 2026-11-29: COVER)
+#: adds the six-store generation ``delete:execute/1.3``: the
+#: activity record joins the manifest (fifth, before identity)
+#: under coverage/3. Each generation keeps classifying,
+#: executing, resuming, and replaying under its OWN binding; a
+#: token/version/store-set disagreement is a conflict, never a
+#: reinterpretation. Still later tokens fail closed here: this
+#: build cannot open them and binds no record under them.
 _SCOPE_S_STORE_NAMES = frozenset(
     ("presence", "narrative", "observations", "identity")
 )
@@ -97,6 +100,16 @@ _FIVE_STORE_NAMES = frozenset(
         "identity",
     )
 )
+_SIX_STORE_NAMES = frozenset(
+    (
+        "presence",
+        "narrative",
+        "observations",
+        "vision_execution",
+        "activity",
+        "identity",
+    )
+)
 _GENERATION_TOKENS: dict[str, dict[str, Any]] = {
     "delete:execute": {"scope_version": None, "stores": _SCOPE_S_STORE_NAMES},
     "delete:execute/1.1": {
@@ -106,6 +119,10 @@ _GENERATION_TOKENS: dict[str, dict[str, Any]] = {
     "delete:execute/1.2": {
         "scope_version": "1.2",
         "stores": _FIVE_STORE_NAMES,
+    },
+    "delete:execute/1.3": {
+        "scope_version": "1.3",
+        "stores": _SIX_STORE_NAMES,
     },
 }
 

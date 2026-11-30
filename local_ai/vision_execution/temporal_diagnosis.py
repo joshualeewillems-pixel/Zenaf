@@ -137,16 +137,18 @@ GOVERNANCE_REGISTRATION: dict[str, Any] = {
         "requires a founder ruling)"
     ),
     "erasure_coverage": (
-        "covered by Scope S coverage/2 (five-store generation "
-        "delete:execute/1.2: presence, narrative, observations, "
-        "vision_execution, identity): diagnosis_proposals is a "
-        "covered table of the vision_execution store, erased in "
-        "the VE step of the wired erasure flow under the ruled "
-        "coverage/2 statement, verified by recount and by a "
-        "provenance audit of the survivors"
+        "covered by Scope S coverage/3 (six-store generation "
+        "delete:execute/1.3: presence, narrative, observations, "
+        "vision_execution, activity, identity): diagnosis_proposals "
+        "is a covered table of the vision_execution store, erased "
+        "in the VE step of the wired erasure flow under the ruled "
+        "coverage/3 statement, verified by recount and by a "
+        "provenance audit of the survivors (the five-store "
+        "generation delete:execute/1.2 under coverage/2 preceded "
+        "it and keeps its own binding for its records)"
     ),
     "export_coverage": (
-        "included in takeout v2 (vision_execution section: "
+        "included in takeout v3 (vision_execution section: "
         "diagnosis proposals with complete version history, "
         "authorship, and basis)"
     ),

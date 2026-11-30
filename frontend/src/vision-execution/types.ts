@@ -63,6 +63,10 @@ export interface Initiative {
   recommendation: string
   kill_criteria: string
   notes: string
+  /** Backend-seeded initiative key (e.g. "meet-your-council" for the
+   *  keystone initiative); "" for visitor-created initiatives. Backend
+   *  always serializes it; optional here because older fixtures omit it. */
+  seed_key?: string
   created_at: string
   updated_at: string
   /** Derived (read-only): 0–100 score from AI evaluation_priority; null when missing */

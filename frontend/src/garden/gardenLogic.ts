@@ -106,6 +106,75 @@ export const STREAM_CENTERLINE: Array<[number, number]> = [
 
 export const STREAM_LABEL = 'The stream'
 
+/* ------------------------------------------------------------------ */
+/* The cover transform (founder correction, 2026-11-30)                */
+/* ------------------------------------------------------------------ */
+
+/** The v8 plate's own pixel size — every placement in this file
+ *  is normalized to it. */
+export const PLATE_W = 941
+export const PLATE_H = 1672
+
+/**
+ * The composition's heart, read off the v8 plate: the pavilion
+ * (top) and the bridge (mid-frame). The cover anchor keeps both
+ * in frame on a tall phone viewport — the painting bleeds off
+ * the screen's edges rather than sitting inside the frame like
+ * a picture on a wall, but its heart is never cropped away.
+ */
+export const PAVILION_REGION = { x0: 0.08, y0: 0.05, x1: 0.56, y1: 0.36 }
+export const BRIDGE_REGION = { x0: 0.27, y0: 0.43, x1: 0.73, y1: 0.57 }
+
+/** The cover focal point: the centre of the pavilion∪bridge
+ *  union, in normalized plate space. */
+export const GARDEN_FOCAL = {
+  x: (PAVILION_REGION.x0 + BRIDGE_REGION.x1) / 2,
+  y: (PAVILION_REGION.y0 + BRIDGE_REGION.y1) / 2,
+}
+
+export interface GardenCoverTransform {
+  /** Screen px per plate px (uniform — the painting never distorts). */
+  scale: number
+  /** Screen px of the plate's top-left corner (≤ 0 on the cropped axis). */
+  offsetX: number
+  offsetY: number
+  /** The plate layer's size in screen px (≥ the viewport on both axes). */
+  layerW: number
+  layerH: number
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.min(hi, Math.max(lo, v))
+}
+
+/**
+ * Scale the plate to COVER a viewport of `viewW`×`viewH` screen
+ * px: the layer is at least as large as the viewport on both
+ * axes (no margins, no visible plate boundary), and on the
+ * cropped axis it is positioned so the focal point sits as
+ * close to the viewport's centre as the cover allows. Every
+ * layer placed in plate space — water, works, stones, the
+ * stream hit-path — rides this same transform, so placements
+ * stay registered to the painting at any viewport aspect.
+ */
+export function gardenCoverTransform(viewW: number, viewH: number): GardenCoverTransform {
+  const scale = Math.max(viewW / PLATE_W, viewH / PLATE_H)
+  const layerW = PLATE_W * scale
+  const layerH = PLATE_H * scale
+  const offsetX = clamp(viewW / 2 - GARDEN_FOCAL.x * layerW, viewW - layerW, 0)
+  const offsetY = clamp(viewH / 2 - GARDEN_FOCAL.y * layerH, viewH - layerH, 0)
+  return { scale, offsetX, offsetY, layerW, layerH }
+}
+
+/** A normalized plate point → screen px under the cover transform. */
+export function platePointToScreen(
+  t: GardenCoverTransform,
+  nx: number,
+  ny: number,
+): [number, number] {
+  return [t.offsetX + nx * t.layerW, t.offsetY + ny * t.layerH]
+}
+
 export type GardenFocus =
   | { kind: 'work'; id: string }
   | { kind: 'stone'; id: string }

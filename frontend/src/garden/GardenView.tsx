@@ -59,7 +59,7 @@ export default function GardenView() {
   }
 
   const world = (
-    <section aria-label="Rumi's Garden" className="min-h-full bg-stone-950/60 px-3 py-4">
+    <section aria-label="Rumi's Garden" className="relative min-h-full bg-stone-950/60 min-[1024px]:h-full">
       <GardenScene staged={staged} onStage={setStaged} />
     </section>
   )

@@ -12,7 +12,7 @@
  * stubbed (the chat seam is covered by its own suite) and the
  * water engine is fail-soft under jsdom (no 2d rasteriser), so
  * the canvas stands empty here; the containment law itself is
- * in gardenWater's mask composite, not in this render.
+ * in gardenStream's mask composite, not in this render.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as React from 'react'
@@ -36,6 +36,7 @@ vi.mock('../chat/CouncilChat', async () => {
 })
 
 import GardenView from './GardenView'
+import skyPlateUrl from '../assets/living-sky/plate.webp'
 /** The garden door: warm by default in this suite. */
 vi.mock('./gardenPreload', () => ({
   GARDEN_ASSET_URLS: [] as string[],
@@ -99,6 +100,17 @@ describe("Rumi's Garden", () => {
     expect(scene!.querySelectorAll('[data-testid^="garden-work-"]').length).toBe(6)
     expect(scene!.querySelectorAll('[data-testid^="garden-stone-"]').length).toBe(5)
     expect(scene!.querySelector('[data-testid="garden-stream"]')).not.toBeNull()
+  })
+
+  it('stands the Living Sky full-bleed as the backdrop — the real sky file', () => {
+    const sky = container.querySelector('[data-testid="garden-sky"]')
+    expect(sky).not.toBeNull()
+    expect(sky!.getAttribute('src')).toBe(skyPlateUrl)
+    // The sky is the scene's backdrop, not a layer inside the
+    // cover-scaled plate stack: it is the viewport's own first
+    // child, behind the plate layer that carries the painting.
+    const scene = container.querySelector('[data-testid="garden-scene"]')!
+    expect(scene.firstElementChild).toBe(sky)
   })
 
   it("sits Rumi's conversation beside the garden, unstaged at first", () => {

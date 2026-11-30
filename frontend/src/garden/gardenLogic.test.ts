@@ -11,12 +11,18 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
+  BRIDGE_REGION,
   GARDEN_CONVERSATION_ID,
   GARDEN_STONES,
   GARDEN_WORKS,
+  PAVILION_REGION,
+  PLATE_H,
+  PLATE_W,
   STREAM_CENTERLINE,
   focusLabel,
   gardenChatContext,
+  gardenCoverTransform,
+  platePointToScreen,
   sameFocus,
 } from './gardenLogic'
 
@@ -65,6 +71,96 @@ describe('the garden fixture', () => {
     }
     expect(STREAM_CENTERLINE[0][1]).toBeLessThan(0.25)
     expect(STREAM_CENTERLINE[STREAM_CENTERLINE.length - 1][1]).toBeGreaterThan(0.95)
+  })
+})
+
+describe('the cover transform (founder correction, 2026-11-30)', () => {
+  /* A tall phone viewport — the founder's own screen size class. */
+  const PHONE = { w: 390, h: 844 }
+
+  it('covers every corner of a 390×844 phone viewport — no plate edge shows', () => {
+    const t = gardenCoverTransform(PHONE.w, PHONE.h)
+    // The layer is at least viewport-sized on both axes…
+    expect(t.layerW).toBeGreaterThanOrEqual(PHONE.w)
+    expect(t.layerH).toBeGreaterThanOrEqual(PHONE.h)
+    // …uniformly scaled (the painting never distorts)…
+    expect(t.layerW / PLATE_W).toBeCloseTo(t.scale, 9)
+    expect(t.layerH / PLATE_H).toBeCloseTo(t.scale, 9)
+    // …and positioned so each screen corner falls inside the plate:
+    // the inverse map of every corner lands within [0,1]².
+    for (const [sx, sy] of [
+      [0, 0],
+      [PHONE.w, 0],
+      [0, PHONE.h],
+      [PHONE.w, PHONE.h],
+    ]) {
+      const nx = (sx - t.offsetX) / t.layerW
+      const ny = (sy - t.offsetY) / t.layerH
+      expect(nx).toBeGreaterThanOrEqual(0)
+      expect(nx).toBeLessThanOrEqual(1)
+      expect(ny).toBeGreaterThanOrEqual(0)
+      expect(ny).toBeLessThanOrEqual(1)
+    }
+    expect(t.offsetX).toBeLessThanOrEqual(0)
+    expect(t.offsetY).toBeLessThanOrEqual(0)
+  })
+
+  it('keeps the pavilion and the bridge in frame on the tall phone', () => {
+    const t = gardenCoverTransform(PHONE.w, PHONE.h)
+    for (const region of [PAVILION_REGION, BRIDGE_REGION]) {
+      const [x0, y0] = platePointToScreen(t, region.x0, region.y0)
+      const [x1, y1] = platePointToScreen(t, region.x1, region.y1)
+      expect(x0).toBeGreaterThanOrEqual(0)
+      expect(y0).toBeGreaterThanOrEqual(0)
+      expect(x1).toBeLessThanOrEqual(PHONE.w)
+      expect(y1).toBeLessThanOrEqual(PHONE.h)
+    }
+  })
+
+  it('lands every work and stone on screen at 390×844, on its painted ground', () => {
+    const t = gardenCoverTransform(PHONE.w, PHONE.h)
+    for (const item of [...GARDEN_WORKS, ...GARDEN_STONES]) {
+      const [sx, sy] = platePointToScreen(t, item.x, item.y)
+      expect(sx).toBeGreaterThan(0)
+      expect(sx).toBeLessThan(PHONE.w)
+      expect(sy).toBeGreaterThan(0)
+      expect(sy).toBeLessThan(PHONE.h)
+      // The mapping is the placement itself, scaled — the token's
+      // screen position is its plate position under the transform.
+      expect(sx).toBeCloseTo(t.offsetX + item.x * t.layerW, 9)
+      expect(sy).toBeCloseTo(t.offsetY + item.y * t.layerH, 9)
+    }
+    // The stream's whole course stays on screen too.
+    for (const [nx, ny] of STREAM_CENTERLINE) {
+      const [sx, sy] = platePointToScreen(t, nx, ny)
+      expect(sx).toBeGreaterThan(0)
+      expect(sx).toBeLessThan(PHONE.w)
+      expect(sy).toBeGreaterThanOrEqual(0)
+      expect(sy).toBeLessThanOrEqual(PHONE.h)
+    }
+  })
+
+  it('covers wide and short viewports too, anchored on the same heart', () => {
+    for (const view of [
+      { w: 1440, h: 900 },
+      { w: 760, h: 880 },
+      { w: 844, h: 390 },
+    ]) {
+      const t = gardenCoverTransform(view.w, view.h)
+      expect(t.layerW).toBeGreaterThanOrEqual(view.w)
+      expect(t.layerH).toBeGreaterThanOrEqual(view.h)
+      expect(t.offsetX).toBeLessThanOrEqual(0)
+      expect(t.offsetY).toBeLessThanOrEqual(0)
+      expect(t.offsetX + t.layerW).toBeGreaterThanOrEqual(view.w)
+      expect(t.offsetY + t.layerH).toBeGreaterThanOrEqual(view.h)
+      // The focal point — the pavilion∪bridge heart — is on screen
+      // at every aspect.
+      const [fx, fy] = platePointToScreen(t, 0.405, 0.31)
+      expect(fx).toBeGreaterThanOrEqual(0)
+      expect(fx).toBeLessThanOrEqual(view.w)
+      expect(fy).toBeGreaterThanOrEqual(0)
+      expect(fy).toBeLessThanOrEqual(view.h)
+    }
   })
 })
 

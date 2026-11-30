@@ -592,6 +592,25 @@ def _seed_author_material(tmp_path):
     return out
 
 
+def _expression_links(tmp_path):
+    """Read expression_links rows straight from the tmp dev DB.
+
+    No store accessor exists at this base for links with
+    ``lineage_act_id IS NULL`` (``expression_links_for_act`` keys on
+    a lineage act), so — as ``test_erasure_enumeration_*`` already
+    does in this file — read the table directly via sqlite3.
+    """
+    conn = sqlite3.connect(tmp_path / "dev.db")
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            "SELECT * FROM expression_links ORDER BY created_at ASC, id ASC"
+        ).fetchall()
+    finally:
+        conn.close()
+    return [dict(r) for r in rows]
+
+
 def test_talk_turn_carries_and_preserves_for_author(tmp_path, monkeypatch):
     seeded = _seed_author_material(tmp_path)
     svc, store, cap = _talk(tmp_path, monkeypatch, flag=True)
@@ -604,6 +623,10 @@ def test_talk_turn_carries_and_preserves_for_author(tmp_path, monkeypatch):
     manifest = assistant["context"]["generation_manifest"]
     refs = manifest["refs"]
     assert refs["character_state_id"] == seeded["verdict"]["after_state_id"]
+    # The manifest names exactly the material ids this turn served.
+    assert refs["carried_material_ids"] == [
+        m["id"] for m in seeded["verdict"]["after_material"]
+    ]
     assert refs["capability_slice_id"] == CHAR
     # A second turn's manifest names the history window's message ids.
     svc.turn(AUTHOR, CHAR, "And in the afternoon?")
@@ -620,6 +643,59 @@ def test_talk_turn_carries_and_preserves_for_author(tmp_path, monkeypatch):
     dev_store.close()
     store.close()
     assert result.reply.reply == "Fake reply."
+
+
+def test_talk_turn_records_one_expression_link_for_carried_turn(
+    tmp_path, monkeypatch
+):
+    seeded = _seed_author_material(tmp_path)
+    svc, store, _cap = _talk(tmp_path, monkeypatch, flag=True)
+    svc.turn(AUTHOR, CHAR, "Good morning")
+    hist = store.history(AUTHOR, "skeleton")
+    assistant = [m for m in hist if m["role"] == "voice"][-1]
+    links = _expression_links(tmp_path)
+    # Exactly one link: an association record only — the assistant
+    # message whose manifest carried the material, under the
+    # character state in force. No evaluation is recorded.
+    assert len(links) == 1
+    link = links[0]
+    assert link["linked_kind"] == "expression"
+    assert link["ref"] == assistant["id"]
+    assert link["author_id"] == AUTHOR
+    assert link["character_id"] == CHAR
+    assert link["lineage_act_id"] is None
+    assert seeded["verdict"]["after_state_id"] in link["note"]
+    store.close()
+
+
+def test_talk_turn_visitor_records_no_expression_link(tmp_path, monkeypatch):
+    _seed_author_material(tmp_path)
+    svc, store, _cap = _talk(tmp_path, monkeypatch, flag=True)
+    svc.turn("visitor-9", CHAR, "Good morning")
+    assert _expression_links(tmp_path) == []
+    store.close()
+
+
+def test_talk_turn_flag_off_records_no_expression_link(tmp_path, monkeypatch):
+    _seed_author_material(tmp_path)
+    svc, store, _cap = _talk(tmp_path, monkeypatch, flag=False)
+    svc.turn(AUTHOR, CHAR, "Good morning")
+    assert _expression_links(tmp_path) == []
+    store.close()
+
+
+def test_talk_turn_author_without_carriage_records_no_link(
+    tmp_path, monkeypatch
+):
+    # Authorship registered, but no carried material exists.
+    dev_store = DevelopmentStore(db_path=tmp_path / "dev.db")
+    dev_store.register_authorship(CHAR, AUTHOR)
+    dev_store.close()
+    svc, store, cap = _talk(tmp_path, monkeypatch, flag=True)
+    svc.turn(AUTHOR, CHAR, "Good morning")
+    assert "revisable standing" not in cap.prompts[0]
+    assert _expression_links(tmp_path) == []
+    store.close()
 
 
 def test_talk_turn_visitor_gets_no_carriage_or_preservation(tmp_path, monkeypatch):

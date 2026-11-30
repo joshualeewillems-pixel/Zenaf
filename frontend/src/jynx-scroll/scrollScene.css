@@ -1,0 +1,26 @@
+/**
+ * Jynx — the Scroll: the scene's press discipline.
+ *
+ * The worktable is a long-press away (LONG_PRESS_MS in
+ * JynxScrollView), and on iOS a held finger is also the text-
+ * selection gesture: unsuppressed, the press that opens the
+ * table dropped the system's selection handles over the page
+ * and the visitor ended up selecting the room instead of
+ * opening it (founder, on-device, 2026-11-30).
+ *
+ * The scene — both screens, the wall and the worktable, and
+ * every press target standing in them — is a painted surface,
+ * not a document: nothing in it is text to copy, so selection
+ * and the touch callout are suppressed over the whole scene
+ * subtree. The suppression is scoped to this class alone; the
+ * conversation beside the scene is outside it and keeps
+ * ordinary selection. The same suppression the Atelier and
+ * the Vision map already carry (atelier.css's
+ * .cairn-stone-base, mapAesthetics.css).
+ */
+.jynx-scroll-scene,
+.jynx-scroll-scene * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}

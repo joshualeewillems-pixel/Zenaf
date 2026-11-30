@@ -9,9 +9,12 @@ Ownership model:
   (route) path runs the Steward D2 Scope S erasure — presence data,
   the narrative steward record, fellowship observations, the owner's
   vision execution record (five-store generation, S4 governance
-  completion), and the owner's activity record (six-store
-  generation, A2 durable transport, coverage/3), each verified by
-  recount and provenance check. Scope S is a partial-footprint
+  completion), the owner's activity record (six-store
+  generation, A2 durable transport, coverage/3), and the owner's
+  character development record (seven-store generation, the
+  character-development join, coverage/4), each verified by
+  recount and — where the store keeps provenance — a provenance
+  check. Scope S is a partial-footprint
   erasure: it does not reach conversations, meetings, claims,
   account infrastructure (until account closure), backups, or
   snapshots, and no surface may describe it as deleting everything
@@ -418,6 +421,53 @@ def _ve_takeout_section(owner_id: str) -> dict[str, Any]:
     return section
 
 
+def _empty_development_takeout_section(
+    owner_id: str | None,
+) -> dict[str, Any]:
+    """The takeout development section with no developmental
+    material: the shape is stable whether or not a development
+    database exists. Family names are the store's own erasure
+    enumeration, in its order."""
+    from local_ai.development.store import DEV_ERASURE_USER_TABLES
+
+    section: dict[str, Any] = {"owner_id": owner_id}
+    for table in DEV_ERASURE_USER_TABLES:
+        section[table] = []
+    return section
+
+
+def _development_takeout_section(
+    owner_id: str,
+    *,
+    development_store: Any = None,
+    development_db_path: Path | None = None,
+) -> dict[str, Any]:
+    """The owner's character development material for takeout
+    (the character-development join, founder's ruling 2026-11-29:
+    the developmental record is portable on the same terms as the
+    vision execution record; the section joins the bundle's
+    current v3 form additively).
+
+    The section's source is the developmental store's own export:
+    every record family in its erasure enumeration, in the
+    store's shaped form, scoped to the owner only. Export
+    eligibility is independent of the loop's activation flag —
+    portability is the takeout right, and an export must never
+    create the database: when no development database exists the
+    section is the stable empty shape.
+    """
+    from .erasure import _resolve_development_store
+
+    dev_store = development_store
+    if dev_store is None:
+        dev_store = _resolve_development_store(development_db_path)
+    if dev_store is None:
+        return _empty_development_takeout_section(owner_id)
+    section: dict[str, Any] = {"owner_id": owner_id}
+    section.update(dev_store.export_user_material(owner_id))
+    return section
+
+
 def build_takeout(
     *,
     store: IdentityStore | None = None,
@@ -425,6 +475,8 @@ def build_takeout(
     requesting_user_id: str | None = None,
     owner_resolver: Any = None,
     log_path: Path | str | None = None,
+    development_store: Any = None,
+    development_db_path: Path | None = None,
 ) -> dict[str, Any]:
     """Export everything Zenaf holds about the owner.
 
@@ -446,6 +498,12 @@ def build_takeout(
     owner only, from the same ownership rule the erasure census
     uses (actor == owner). Another user's events are never in the
     bundle, and an export never creates the record file.
+
+    The character-development join (2026-11-29) adds the owner's
+    developmental record as a ``development`` section in the same
+    v3 bundle — every record family in the store's erasure
+    enumeration, for the owner only, in the store's shaped forms;
+    the v3 sections are unchanged and ``takeout_version`` stays 3.
 
     When ``requesting_user_id`` is given (the wired route path), it
     must resolve to the installation owner (§9.1, security
@@ -522,6 +580,21 @@ def build_takeout(
     else:
         activity_events = []
 
+    development_section = (
+        _development_takeout_section(
+            owner_id,
+            development_store=development_store,
+            development_db_path=development_db_path,
+        )
+        if owner_id
+        else _empty_development_takeout_section(None)
+    )
+    development_counts = {
+        key: len(value)
+        for key, value in development_section.items()
+        if isinstance(value, list)
+    }
+
     return {
         "takeout_version": 3,
         "exported_at": datetime.now(timezone.utc).isoformat(),
@@ -532,12 +605,14 @@ def build_takeout(
         "import_sessions": [s.model_dump(mode="json") for s in sessions],
         "vision_execution": ve_section,
         "activity": activity_events,
+        "development": development_section,
         "counts": {
             "scope_events": len(store.list_scope_events()),
             "approved_signals": len(signals),
             "import_sessions": len(sessions),
             "vision_execution": ve_counts,
             "activity_events": len(activity_events),
+            "development": development_counts,
         },
     }
 
@@ -651,6 +726,8 @@ def delete_all(
     observation_store: Any = None,
     ve_connection: Any = None,
     ve_db_path: Path | None = None,
+    development_store: Any = None,
+    development_db_path: Path | None = None,
     log_path: Path | str | None = None,
     owner_resolver: Any = None,
 ) -> DeletionReceipt:
@@ -669,9 +746,14 @@ def delete_all(
       narrative steward record, fellowship observations, and —
       under the five-store generation (S4 governance completion,
       coverage/2) — the owner's vision execution record are erased
-      in that order, then the consent ledger is cleared and
-      the license tombstoned; each store is verified by independent
-      recount and by a provenance check of what remains, and the
+      in that order; under the six-store generation (A2 durable
+      transport, coverage/3) the owner's activity record is erased
+      after it, and under the seven-store generation (the
+      character-development join, coverage/4) the owner's
+      character development record after that, then the consent
+      ledger is cleared and the license tombstoned; each store is
+      verified by independent recount and — where the store keeps
+      provenance — by a provenance check of what remains, and the
       receipt is composed from those verifications. Partial failure
       produces a signed incomplete receipt, and a later invocation
       resumes the same operation under its original boundary.
@@ -707,6 +789,8 @@ def delete_all(
             presence_db_path=presence_db_path,
             ve_connection=ve_connection,
             ve_db_path=ve_db_path,
+            development_store=development_store,
+            development_db_path=development_db_path,
             log_path=log_path,
             owner_resolver=owner_resolver,
         )

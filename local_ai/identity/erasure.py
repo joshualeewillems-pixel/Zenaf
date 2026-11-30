@@ -112,6 +112,33 @@ layers the six-store generation onto the same protocol:
   imposed; erasure is the governance action. Durability grants
   no reader new access: the record's readers keep exactly the
   semantics they had against the volatile log.
+
+The character-development join (founder's ruling 2026-11-29 —
+"join first": the join lands before the developmental loop's
+activation) layers the seven-store generation onto the same
+protocol, in the S4 shape:
+
+- Fresh operations open under ``delete:execute/1.4`` binding the
+  seven-store manifest (presence, narrative, observations,
+  vision_execution, activity, development, identity — the
+  development step sixth, identity still last) and coverage/4.
+  The earlier generations keep classifying, executing, resuming,
+  and replaying under their own bindings.
+- The development step is composed like the VE step: census =
+  the developmental store's own erasure census (per-table rows,
+  content-bearing rows, and ids across its erasure enumeration)
+  captured in classification under the bracketed fingerprint;
+  erase = the store's OWN erase primitive inside a caller-owned
+  BEGIN IMMEDIATE boundary on the store's connection (its commit
+  routes through its boundary state); verification = the census
+  recount — no content-bearing row and no delete-table row
+  remains for the covered user. The store's rows are
+  self-contained (its references point outward, at conversations
+  this action does not erase), so the recount is its complete
+  verification; no survivor-provenance audit is claimed for it.
+- A missing development database is an empty store: the census
+  is zero, the step verifies as nothing-to-erase, and counting
+  never creates the file (the presence/VE discipline).
 """
 
 from __future__ import annotations
@@ -158,10 +185,22 @@ COVERAGE_STATEMENT = (
 )
 
 #: The stores Scope S covers, in the protocol's fixed step order.
-#: This is the CURRENT (six-store) manifest, bound by fresh
-#: operations under coverage/3 (A2 durable transport, founder's
-#: ruling 2026-11-29).
+#: This is the CURRENT (seven-store) manifest, bound by fresh
+#: operations under coverage/4 (the character-development join,
+#: founder's ruling 2026-11-29).
 SCOPE_S_STORES: tuple[str, ...] = (
+    "presence",
+    "narrative",
+    "observations",
+    "vision_execution",
+    "activity",
+    "development",
+    "identity",
+)
+
+#: The six-store manifest the /1.3 generation binds, in its
+#: fixed step order (A2 durable transport).
+SCOPE_S_STORES_V3: tuple[str, ...] = (
     "presence",
     "narrative",
     "observations",
@@ -249,6 +288,42 @@ COVERAGE_STATEMENT_V3 = (
     "covered by it."
 )
 
+#: The seven-store coverage statement (the character-development
+#: join, founder's ruling 2026-11-29): coverage/3's register and
+#: structure, extended to enumerate the developmental store's
+#: record families in plain words. The development store's
+#: lineage rows reduce to content-free tombstones under its own
+#: erasure contract — the marker sentence below speaks for them
+#: as it does for the narrative tombstones. The not-erased tail
+#: is coverage/3's, unchanged: nothing in it becomes false when
+#: the development store joins (conversations, meetings, and
+#: claims remain outside this action; the development records
+#: name conversations but are not the conversations).
+COVERAGE_STATEMENT_V4 = (
+    "Erased: your narrative record (threads, readings, evidence, "
+    "interpretations, and derived relationships held by the narrative "
+    "steward), your fellowship observations, your vision "
+    "execution record (initiatives, projects, tasks, checklists, "
+    "persons and capacity profiles, assets, ideas, decisions — "
+    "including temporal spans and allocations — signals, council "
+    "workspaces and stream runs, and diagnoses with their version "
+    "history), your activity record (the event timeline of "
+    "actions taken in your account), and your character "
+    "development record (your authored corrections and their "
+    "verdicts, character states and the perspective material "
+    "they carry, designations, expression links, and preserved "
+    "prompt components and summary history), verified by recount and by a "
+    "provenance check of the records that remain. "
+    "A content-free marker remains so the erased material cannot be "
+    "silently re-derived from older records. Not erased by this "
+    "action: your account infrastructure (sessions, credentials, "
+    "and settings, which remain until account closure), your "
+    "conversations, meetings, and claims, and anything held in "
+    "backups or snapshots, which this action cannot reach. "
+    "Material you create after this erasure is new and is not "
+    "covered by it."
+)
+
 #: The coverage statement registry (amendment §4; Gate B
 #: Increment 1 §3.6): coverage id → the exact statement text.
 #: Append-only — entries are never edited in place; a wording
@@ -256,15 +331,24 @@ COVERAGE_STATEMENT_V3 = (
 #: the landed four-store statement, preserved verbatim: the
 #: COVERAGE_STATEMENT constant IS this entry. ``coverage/2`` is
 #: the five-store statement above. ``coverage/3`` is the
-#: six-store statement (A2 durable transport).
+#: six-store statement (A2 durable transport); ``coverage/4``
+#: is the seven-store statement (the character-development
+#: join). (The registry follows the LANDED sequence — four,
+#: five, six, seven stores under decimal generations — which
+#: the S4 ruling established when coverage/2 bound the
+#: vision-execution five-store text.)
 COVERAGE_STATEMENTS: dict[str, str] = {
     "coverage/1": COVERAGE_STATEMENT,
     "coverage/2": COVERAGE_STATEMENT_V2,
     "coverage/3": COVERAGE_STATEMENT_V3,
+    "coverage/4": COVERAGE_STATEMENT_V4,
 }
 
-#: The coverage id every fresh (six-store) operation binds.
-COVERAGE_ID = "coverage/3"
+#: The coverage id every fresh (seven-store) operation binds.
+COVERAGE_ID = "coverage/4"
+
+#: The coverage id the six-store generation bound.
+COVERAGE_ID_V3 = "coverage/3"
 
 #: The coverage id the five-store generation bound.
 COVERAGE_ID_V2 = "coverage/2"
@@ -274,7 +358,8 @@ COVERAGE_ID_V1 = "coverage/1"
 
 #: Protocol generation for new operations (footprint §3.5,
 #: founder's compatibility correction 2026-11-15; S4 governance
-#: completion 2026-11-28; A2 durable transport 2026-11-29): a
+#: completion 2026-11-28; A2 durable transport 2026-11-29;
+#: character-development join 2026-11-29): a
 #: distinct versioned token over its generation's manifest. The
 #: landed ``delete:execute`` token is preserved for historical
 #: records only; a legacy binary refuses a ``delete:execute/1.1``
@@ -282,12 +367,15 @@ COVERAGE_ID_V1 = "coverage/1"
 #: of resuming it without its classification, work record, and
 #: transaction requirements — and the same holds, generation by
 #: generation, for a /1.1 binary facing a ``delete:execute/1.2``
-#: five-store operation and a /1.2 binary facing a
-#: ``delete:execute/1.3`` six-store operation. The grant scope in
-#: scopes.py is unchanged — the token is the operation record's
-#: binding, not the grant.
-OPERATION_TOKEN = "delete:execute/1.3"
-OPERATION_SCOPE_VERSION = "1.3"
+#: five-store operation, a /1.2 binary facing a
+#: ``delete:execute/1.3`` six-store operation, and a /1.3 binary
+#: facing a ``delete:execute/1.4`` seven-store operation. The
+#: grant scope in scopes.py is unchanged — the token is the
+#: operation record's binding, not the grant.
+OPERATION_TOKEN = "delete:execute/1.4"
+OPERATION_SCOPE_VERSION = "1.4"
+OPERATION_TOKEN_V1_3 = "delete:execute/1.3"
+OPERATION_SCOPE_VERSION_V1_3 = "1.3"
 OPERATION_TOKEN_V1_2 = "delete:execute/1.2"
 OPERATION_SCOPE_VERSION_V1_2 = "1.2"
 OPERATION_TOKEN_V1_1 = "delete:execute/1.1"
@@ -314,6 +402,11 @@ _GENERATIONS: dict[
         SCOPE_S_STORES_V2,
         COVERAGE_ID_V2,
     ),
+    OPERATION_TOKEN_V1_3: (
+        OPERATION_SCOPE_VERSION_V1_3,
+        SCOPE_S_STORES_V3,
+        COVERAGE_ID_V3,
+    ),
     OPERATION_TOKEN: (OPERATION_SCOPE_VERSION, SCOPE_S_STORES, COVERAGE_ID),
 }
 
@@ -326,8 +419,9 @@ def _generation_stores(token: str | None) -> tuple[str, ...]:
 
 def _is_classified_generation(token: str | None) -> bool:
     """True for the generations that run the classification
-    protocol (/1.1 four-store, /1.2 five-store, /1.3 six-store)
-    — as opposed to the landed legacy generation, for which no
+    protocol (/1.1 four-store, /1.2 five-store, /1.3 six-store,
+    /1.4 seven-store) — as opposed to the landed legacy
+    generation, for which no
     classification is ever invented (FPC §7)."""
     generation = _GENERATIONS.get(token or "")
     return bool(generation and generation[0] is not None)
@@ -406,6 +500,33 @@ def _resolve_ve_connection(ve_db_path: Path | None = None):
     if not ve_storage.resolved_vision_execution_db_path().exists():
         return None
     return ve_storage.get_connection()
+
+
+def _resolve_development_store(development_db_path: Path | None = None):
+    """The developmental store for the erasure steps, or None when
+    no development database exists.
+
+    Counting must not resurrect the database by constructing the
+    store (the presence/VE discipline): a missing file means an
+    empty development store, whose census is zero and whose step
+    verifies as nothing-to-erase. An explicit path opens that
+    file; the default is the store's own default path (which
+    honors the store's environment override), resolved only when
+    the file already exists.
+    """
+    from local_ai.development.store import (
+        DevelopmentStore,
+        default_db_path,
+    )
+
+    path = (
+        Path(development_db_path)
+        if development_db_path is not None
+        else default_db_path()
+    )
+    if not path.exists():
+        return None
+    return DevelopmentStore(path)
 
 
 def _save_operation_row(
@@ -593,6 +714,7 @@ def _store_readset(
     presence_db_path: Path | None,
     ve_connection: Any = None,
     activity_log_path: Path | str | None = None,
+    development_store: Any = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
     """One landed store's classifier read set: (entries, counts,
     fingerprint payload). READ-ONLY — the target enumeration the
@@ -712,6 +834,48 @@ def _store_readset(
             {"activity_events": len(events)},
             {"activity_events": sorted(event.id for event in events)},
         )
+    if name == "development":
+        from local_ai.development.store import DEV_ERASURE_USER_TABLES
+
+        covered = DEV_ERASURE_USER_TABLES
+        if development_store is None:
+            # No development database exists: the census is zero,
+            # and counting has not resurrected the file (the
+            # presence/VE discipline, one store over).
+            counts = {table: 0 for table in covered}
+            return [], {
+                "total": 0,
+                "actionable": 0,
+                "tables": counts,
+                "content": dict(counts),
+            }, {
+                "counts": counts,
+                "content": dict(counts),
+                "ids": {table: [] for table in covered},
+            }
+        census = development_store.erasure_census(user)
+        entries = [
+            {
+                "id": row_id,
+                "kind": table,
+                "disposition": "erase",
+                "group": "",
+            }
+            for table in covered
+            for row_id in census["ids"].get(table, [])
+        ]
+        counts = {
+            "total": sum(census["tables"].values()),
+            "actionable": census["actionable"],
+            "tables": census["tables"],
+            "content": census["content"],
+        }
+        payload = {
+            "counts": census["tables"],
+            "content": census["content"],
+            "ids": census["ids"],
+        }
+        return entries, counts, payload
     if name == "identity":
         events = identity_store.list_scope_events()
         lic = identity_store.get_license()
@@ -873,6 +1037,13 @@ def _already_executed(
         return counts.get("total", 1) == 0
     if name == "activity":
         return counts.get("activity_events", 1) == 0
+    if name == "development":
+        # Executed = nothing actionable remains: the delete-table
+        # rows are gone and every tombstone row is content-free.
+        # (Tombstone ROWS remain standing as lineage, so the row
+        # total is not the executed test — the census's actionable
+        # count is.)
+        return counts.get("actionable", 1) == 0
     if name == "identity":
         lic = payload.get("license")
         return (
@@ -916,6 +1087,8 @@ def run_erasure_flow(
     presence_db_path: Path | None = None,
     ve_connection: Any = None,
     ve_db_path: Path | None = None,
+    development_store: Any = None,
+    development_db_path: Path | None = None,
     owner_resolver: Any = None,
     log_path: Path | str | None = None,
 ) -> DeletionReceipt:
@@ -965,6 +1138,14 @@ def run_erasure_flow(
     if ve_conn is None:
         ve_conn = _resolve_ve_connection(ve_db_path)
 
+    # The developmental store, resolved the same way: an explicit
+    # store wins, then an explicit path, then the store's default
+    # path — and only when its database already exists (a missing
+    # file is an empty store, never a reason to create one).
+    dev_store = development_store
+    if dev_store is None:
+        dev_store = _resolve_development_store(development_db_path)
+
     records = read_operation_records(identity_store, user)
     if records.conflict:
         raise ErasureRefused(
@@ -974,7 +1155,7 @@ def run_erasure_flow(
     license_id = lic.license_id if lic is not None else "none"
 
     # The operation's store manifest: fresh operations bind the
-    # current six-store generation; a standing record's token
+    # current seven-store generation; a standing record's token
     # fixes its own generation's manifest for its whole life
     # (reset in the standing branch below, before any use).
     op_stores: tuple[str, ...] = SCOPE_S_STORES
@@ -1013,6 +1194,7 @@ def run_erasure_flow(
         presence_db_path=presence_db_path,
         ve_connection=ve_conn,
         activity_log_path=log_path,
+        development_store=dev_store,
     )
 
     if records.standing is not None:
@@ -1577,6 +1759,56 @@ def run_erasure_flow(
         except Exception as exc:  # noqa: BLE001
             failures["activity"] = str(exc)
             stores_status["activity"] = "incomplete"
+    if "development" in op_stores:
+        # The development step (the character-development join):
+        # composed like the VE step — the gate check, the store's
+        # OWN erase primitive, and the step's own recount inside
+        # one caller-owned BEGIN IMMEDIATE boundary on the store's
+        # connection. The primitive reduces lineage rows to
+        # content-free tombstones and deletes content rows
+        # outright; the recount is the census's actionable count,
+        # and a nonzero recount inside the boundary marks it
+        # rollback-only, refusing the whole step.
+        try:
+            if dev_store is None:
+                # No development database exists: nothing to
+                # erase, and the step has not created one.
+                counts["development_rows"] = 0
+                stores_status["development"] = "deleted"
+            else:
+                with StoreBoundary(
+                    dev_store.boundary_state,
+                    dev_store._conn,
+                    gate=(
+                        (
+                            lambda: _store_gate(
+                                "development",
+                                user,
+                                bound_portion=bound_fingerprint.get(
+                                    "development", ""
+                                ),
+                                readset=readset,
+                            )
+                        )
+                        if new_generation
+                        else None
+                    ),
+                    on_refusal=_refusal_recorder("development"),
+                ) as dev_boundary:
+                    erased = dev_store.erase_user_material(user)
+                    recount = dev_store.erasure_census(user)
+                    if recount["actionable"] != 0:
+                        dev_boundary.mark_rollback_only(
+                            "development recount inside the "
+                            "boundary is not zero after "
+                            "erase_user_material"
+                        )
+                    dev_boundary.assert_intact()
+                counts["development_rows"] = sum(erased.values())
+                stores_status["development"] = "deleted"
+        except Exception as exc:  # noqa: BLE001
+            failures["development"] = str(exc)
+            stores_status["development"] = "incomplete"
     try:
         with StoreBoundary(
             identity_store.boundary_state,
@@ -1760,6 +1992,29 @@ def run_erasure_flow(
                 "activity",
                 "recount/provenance audit did not converge to zero",
             )
+    if stores_status.get("development") == "deleted":
+        # Verification for the development store is the
+        # independent recount (the census's actionable count):
+        # the store's rows are self-contained — its references
+        # point outward at records this action does not erase —
+        # so no survivor-provenance audit exists for it or is
+        # claimed. Tombstone rows standing content-free are the
+        # store's erased state, not a remainder.
+        if dev_store is None:
+            stores_status["development"] = "verified"
+        else:
+            recount = dev_store.erasure_census(user)
+            counts["development_actionable_remaining"] = recount[
+                "actionable"
+            ]
+            if recount["actionable"] == 0:
+                stores_status["development"] = "verified"
+            else:
+                stores_status["development"] = "incomplete"
+                failures.setdefault(
+                    "development",
+                    "recount did not converge to zero",
+                )
     if stores_status["identity"] == "deleted":
         lic_after = identity_store.get_license()
         if not identity_store.list_scope_events() and (
@@ -1791,6 +2046,15 @@ def run_erasure_flow(
                 stores_status["vision_execution"] = "incomplete"
             failures.setdefault(
                 "vision_execution", f"VACUUM failed: {exc}"
+            )
+    if dev_store is not None and "development" in op_stores:
+        try:
+            dev_store.vacuum()
+        except Exception as exc:  # noqa: BLE001
+            if stores_status["development"] == "verified":
+                stores_status["development"] = "incomplete"
+            failures.setdefault(
+                "development", f"VACUUM failed: {exc}"
             )
 
     # -- Receipts (§8.2 step 6): composed last, from the recounts.

@@ -250,6 +250,8 @@ def test_registration_erasure_claim_matches_reality():
     coverage was extended; the S4 governance completion extended
     it (coverage/2, founder's ruling 2026-11-28) and the A2
     durable transport extended it again (coverage/3, six-store,
+    founder's ruling 2026-11-29) and the character-development
+    join extended it once more (coverage/4, seven-store,
     founder's ruling 2026-11-29), the registration updated in
     the same stroke each time, and this test now pins the
     covered truth — it fails again if the store set, the
@@ -262,10 +264,11 @@ def test_registration_erasure_claim_matches_reality():
         "observations",
         "vision_execution",
         "activity",
+        "development",
         "identity",
     }
-    assert erasure.COVERAGE_ID == "coverage/3"
-    assert "coverage/3" in reg["erasure_coverage"]
+    assert erasure.COVERAGE_ID == "coverage/4"
+    assert "coverage/4" in reg["erasure_coverage"]
     assert "not covered" not in reg["erasure_coverage"]
     # The diagnosis table is a covered table of the VE store in
     # the store's own classification — the registration's claim

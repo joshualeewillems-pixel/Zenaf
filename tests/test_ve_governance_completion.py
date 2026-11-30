@@ -50,6 +50,7 @@ from local_ai.identity.erasure import (
     COVERAGE_STATEMENT,
     COVERAGE_STATEMENT_V2,
     COVERAGE_STATEMENT_V3,
+    COVERAGE_STATEMENT_V4,
     LEGACY_REPLAY_LABEL,
     _save_operation_row,
 )
@@ -66,6 +67,15 @@ OTHER = "ve-other"
 TS0 = "2026-11-01T00:00:00+00:00"
 T_OLD = "2026-11-15T00:00:00+00:00"
 
+SEVEN_STORES = {
+    "presence",
+    "narrative",
+    "observations",
+    "vision_execution",
+    "activity",
+    "development",
+    "identity",
+}
 SIX_STORES = {
     "presence",
     "narrative",
@@ -432,11 +442,11 @@ def test_complete_erasure_covers_ve_store(env):
 
     receipt = env.delete()
 
-    assert set(receipt.summary["stores"]) == SIX_STORES
+    assert set(receipt.summary["stores"]) == SEVEN_STORES
     assert all(
         v == "verified" for v in receipt.summary["stores"].values()
     )
-    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V3
+    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V4
     assert receipt.summary["vision_execution_rows"] >= 30
 
     # The owner's covered rows are gone — recount zero everywhere.
@@ -464,13 +474,13 @@ def test_complete_erasure_covers_ve_store(env):
     assert _count(ve, "SELECT COUNT(*) FROM user_llm_profile WHERE user_id = ?", (USER,)) == 1
     assert _count(ve, "SELECT COUNT(*) FROM user_notification_settings WHERE user_id = ?", (USER,)) == 1
 
-    # The sealed record binds the six-store generation.
+    # The sealed record binds the seven-store generation.
     completed = env.reader().completed
     assert completed is not None
     assert completed.scope == erasure_mod.OPERATION_TOKEN
-    assert completed.scope_version == "1.3"
-    assert completed.coverage_id == "coverage/3"
-    assert set(completed.stores) == SIX_STORES
+    assert completed.scope_version == "1.4"
+    assert completed.coverage_id == "coverage/4"
+    assert set(completed.stores) == SEVEN_STORES
 
 
 def test_erasure_without_ve_database_creates_nothing(tmp_path):

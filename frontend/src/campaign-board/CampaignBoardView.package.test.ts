@@ -22,6 +22,14 @@
  *  6. The detail maps pan and pinch on two fingers, clamped;
  *     a double-tap resets; a waypoint drag under zoom commits
  *     through the inverse transform.
+ *  7. The crown correction (founder, 2026-11-29, later
+ *     evening, from his phone recording): the banner and the
+ *     key stand in a frame-pinned crown overlay — static
+ *     while the scene scrolls — with NO pasted rectangles:
+ *     the key's box has no fill and no border, the banner has
+ *     no patch, and the painting's own words are erased from
+ *     the artwork itself (tone-matched; the asset bytes are
+ *     checked elsewhere, the structure here).
  *
  * Painting itself — the artwork and sprites on a real screen —
  * is NOT established here: jsdom does not paint. What this
@@ -341,6 +349,47 @@ describe('CampaignBoardView — the 2026-11-29 package', () => {
     expect(lion!.getAttribute('href')).toContain('champion-logo')
     // The page's own heading agrees with the banner.
     expect(container.querySelector('h1')!.textContent).toBe('Valen’s Campaign Board')
+  })
+
+  /* ------------- Direction 7: the crown correction ------------- */
+
+  it('the crown stands in a frame-pinned overlay, not on the scene — and nothing wears a rectangle', async () => {
+    await renderBoard()
+
+    // The crown band: sticky at the frame's top, zero-height,
+    // carrying a shallow overlay in the board's own units.
+    const crown = container.querySelector('[data-testid="board-crown"]') as HTMLElement
+    expect(crown).toBeTruthy()
+    expect(crown.style.position).toBe('sticky')
+    expect(crown.style.top).toBe('0px')
+    const crownSvg = crown.querySelector('svg')
+    expect(crownSvg).toBeTruthy()
+    expect(crownSvg!.getAttribute('viewBox')).toBe('0 0 480 150')
+
+    // Banner and key both live in the overlay…
+    const banner = container.querySelector('[data-testid="board-banner"]')
+    const key = container.querySelector('[data-testid="board-key"]')
+    expect(crown.contains(banner)).toBe(true)
+    expect(crown.contains(key)).toBe(true)
+
+    // …and the scene svg carries neither: it scrolls beneath
+    // the crown without them.
+    const sceneSvg = [...container.querySelectorAll('svg')].find(
+      (s) => s.getAttribute('viewBox') !== '0 0 480 150',
+    )
+    expect(sceneSvg).toBeTruthy()
+    expect(sceneSvg!.querySelector('[data-testid="board-banner"]')).toBeNull()
+    expect(sceneSvg!.querySelector('[data-testid="board-key"]')).toBeNull()
+
+    // No pasted rectangles: the banner has no patch rect, and
+    // the key's box has neither fill nor border — the lettering
+    // stands on the (erased) painting itself.
+    expect(banner!.querySelector('rect')).toBeNull()
+    const keyBox = key!.firstElementChild as HTMLElement
+    expect(keyBox.style.background).toBe('')
+    expect(keyBox.style.backgroundColor).toBe('')
+    expect(keyBox.style.border).toBe('')
+    expect(keyBox.style.borderWidth).toBe('')
   })
 
   /* ---------------- Direction 4: un-nest, then map ---------------- */

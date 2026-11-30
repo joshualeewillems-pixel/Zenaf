@@ -790,20 +790,37 @@ const OV_CASTLE_CLEAR = 186
  *  sentence without its scenery. The first tap un-nests it to
  *  the full scene (OV_LANE_H plus its layers). */
 const OV_LANE_COMPACT_H = 116
-/** The painted banner's footprint on the board (founder,
- *  2026-11-29): the ribbon the painting lettered "Zenaf —
- *  Campaign Board" spans roughly x 113–355, y 41–86 of the
- *  board, with its △ mark above at y 24–39. The board covers
- *  that ground with its own parchment patch and re-letters the
- *  banner in place: Valen's name, Valen's lion. */
-const OV_BANNER = { x: 104, y: 12, w: 264, h: 80, cx: 236 }
+/** The banner's seats, measured from the painting itself
+ *  (founder correction, 2026-11-29, later evening — no pasted
+ *  rectangles): the painted ribbon spans board x ≈105–351,
+ *  y ≈32–77; its lettering centred at x 228 with its baseline
+ *  at y ≈66; the painted △ stood centred at (251, 36), laurel
+ *  branches to either side. The painting's own words are
+ *  ERASED from the artwork now — tone-matched out of
+ *  campaign-map.jpg, ribbon shading and scroll stains kept —
+ *  and the board letters the banner directly on the empty
+ *  ribbon, in the crown overlay below: the champion's lion
+ *  in the △'s seat, the name on the ribbon's own line. */
+const OV_BANNER = { cx: 228, lionCx: 251, lionTop: 23, textY: 66 }
 /** The painted legend scroll's footprint — the key square
  *  (founder, 2026-11-29, refined the same evening): the scroll
  *  stands at roughly x 358–466, y 23–124 of the board. The key
- *  lives INSIDE that square and no larger: a fixed parchment
- *  box whose contents scroll internally, with a fade at the
- *  cut edge to say so. */
+ *  lives INSIDE that square and no larger. Its painted words
+ *  are erased from the artwork (same correction), so the key
+ *  now stands on the scroll's own blank parchment with a
+ *  transparent background — no box, no fill; its contents
+ *  still scroll internally, fading to nothing at the cut
+ *  edge to say so. */
 const OV_KEY_BOX = { x: 354, y: 18, w: 116, h: 108 }
+/** The crown overlay's band (founder correction, 2026-11-29,
+ *  later evening — "Key should be static, the rest scroll"):
+ *  the banner and the key no longer ride the scene. They stand
+ *  in this shallow overlay at the top of the board's frame,
+ *  pinned while the scene scrolls beneath them, at the same
+ *  stations they held on the painting. The band is only as
+ *  tall as the crown it carries: banner foot ≈92, the key
+ *  square's foot at 126. */
+const OV_CROWN_H = 150
 /** Fixed cluster width for an unspanned project's ticks + flag: a
  *  camp grouping, never a scaled length. */
 /** Where an unspanned lane's obstacle markers cluster: past
@@ -860,17 +877,23 @@ const OV_ART_H = 1402
  * own legend square at the top right — the square the painted
  * scroll occupied, no larger (the founder's refinement, same
  * evening: contained, or it does not ship). The painted
- * legend's generic words sit under the key's parchment and
- * never show through; the strip at the board's foot that the
- * tally's legend used to occupy is gone — the key moved, it
- * was not duplicated. Every definition here is true of the
- * drawing: the tally units are OV_TALLY_UNITS, the line
- * standings are spanStandingStyle's grammar, the terrain
- * thresholds are declareTerrain's rules, and the marks are
- * the ones the lanes draw. The full set does not fit the
- * square at legible size, so the square scrolls internally:
- * a fade at its cut edge and a parchment-toned scrollbar say
- * so. */
+ * legend's generic words are erased from the artwork itself
+ * now (founder correction, later that evening), so the key
+ * stands on the scroll's blank parchment with NO box of its
+ * own — transparent background, no border; a soft parchment
+ * halo behind the lettering keeps it legible over the
+ * painting's grain. It renders in the crown overlay, pinned
+ * to the board's frame while the scene scrolls beneath. The
+ * strip at the board's foot that the tally's legend used to
+ * occupy is gone — the key moved, it was not duplicated.
+ * Every definition here is true of the drawing: the tally
+ * units are OV_TALLY_UNITS, the line standings are
+ * spanStandingStyle's grammar, the terrain thresholds are
+ * declareTerrain's rules, and the marks are the ones the
+ * lanes draw. The full set does not fit the square at legible
+ * size, so the square scrolls internally: its contents fade
+ * to transparent at the cut edge, and a parchment-toned
+ * scrollbar says so. */
 function BoardKey() {
   const row: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 5, marginTop: 3.5 }
   const mark: React.CSSProperties = {
@@ -896,19 +919,26 @@ function BoardKey() {
     <img data-testid="key-sprite" data-sprite={name} src={src} alt="" style={{ height: h }} />
   )
   return (
-    <foreignObject x={OV_KEY_BOX.x} y={OV_KEY_BOX.y} width={OV_KEY_BOX.w} height={OV_KEY_BOX.h} data-testid="board-key">
+    <foreignObject
+      x={OV_KEY_BOX.x}
+      y={OV_KEY_BOX.y}
+      width={OV_KEY_BOX.w}
+      height={OV_KEY_BOX.h}
+      data-testid="board-key"
+      style={{ pointerEvents: 'auto' }}
+    >
       <div
         style={{
           width: '100%',
           height: '100%',
           boxSizing: 'border-box',
-          position: 'relative',
-          overflow: 'hidden',
-          background: 'linear-gradient(160deg, #f8f0da, #eee1bd)',
-          border: '1.2px solid #9a7b24',
-          borderRadius: 5,
           fontFamily: "Georgia, 'Times New Roman', serif",
           color: INK,
+          /* No rectangle (founder correction, 2026-11-29):
+             the lettering stands on the painting itself; the
+             halo is light, not a fill — it only lifts the ink
+             off the parchment's grain. */
+          textShadow: '0 0 3px rgba(241,232,208,0.9), 0 0 8px rgba(241,232,208,0.55)',
         }}
       >
         <div
@@ -920,6 +950,10 @@ function BoardKey() {
             boxSizing: 'border-box',
             scrollbarWidth: 'thin',
             scrollbarColor: '#b39b57 transparent',
+            /* the scroll's hint, without a coloured card edge:
+               the contents themselves fade to transparent */
+            maskImage: 'linear-gradient(to bottom, black calc(100% - 9px), transparent 100%)',
+            WebkitMaskImage: 'linear-gradient(to bottom, black calc(100% - 9px), transparent 100%)',
           }}
         >
           <div style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: 1.6, textAlign: 'center' }}>THE KEY</div>
@@ -1053,18 +1087,6 @@ function BoardKey() {
             <span style={def}>no timeframe recorded</span>
           </div>
         </div>
-        {/* the scroll's hint: the contents fade at the cut edge */}
-        <div
-          style={{
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: 14,
-            background: 'linear-gradient(rgba(238,225,189,0), #eee1bd)',
-            pointerEvents: 'none',
-          }}
-        />
       </div>
     </foreignObject>
   )
@@ -1161,7 +1183,73 @@ function OverviewBoard({
   return (
     <section aria-label="Campaign Board — all projects">
       <h1 className="text-lg font-semibold text-stone-100 px-1 pb-2">Valen’s Campaign Board</h1>
-      <div className="rounded-2xl overflow-hidden border border-[#9a7b24]/50 shadow-lg">
+      <div className="relative" data-testid="board-frame">
+        {/* The crown stands still (founder correction,
+            2026-11-29, later evening — "Key should be static,
+            the rest scroll"): banner and key live in this
+            overlay, pinned to the top of the board's frame by
+            the sticky band while the scene scrolls beneath
+            them. The band is zero-height and the overlay
+            paints over the scene's crown; the overlay's units
+            are the board's own, so at rest the lion sits in
+            the painted △'s seat, the name on the ribbon's
+            line, and the key in the legend scroll's square —
+            the painting beneath both now blank, its words
+            tone-matched out of the artwork, so nothing here
+            needs a rectangle to stand on. The frame itself
+            must stay overflow-visible, or the sticky band
+            would pin to the frame instead of the view. */}
+        <div data-testid="board-crown" style={{ position: 'sticky', top: 0, zIndex: 20, height: 0 }}>
+          <svg
+            viewBox={`0 0 ${OV_W} ${OV_CROWN_H}`}
+            className="w-full block"
+            style={{ overflow: 'visible', pointerEvents: 'none' }}
+          >
+            {/* The banner, lettered on the painting's own
+                ribbon (founder, 2026-11-29; corrected the
+                same evening): the painting's ribbon read
+                "Zenaf — Campaign Board" under a △; the words
+                and the mark are erased from the artwork, and
+                the board letters its own in their seats — the
+                champion's lion where the △ stood, the name in
+                italic serif on the ribbon's line. A whisper of
+                parchment stroke behind the lettering lifts it
+                off the ribbon's grain; there is no patch. (The
+                banner repeats the page's h1, so it is hidden
+                from assistive tech; the key beside it is not.) */}
+            <g data-testid="board-banner" aria-hidden="true">
+              <image
+                href={championLogo}
+                x={OV_BANNER.lionCx - 13}
+                y={OV_BANNER.lionTop}
+                width={26}
+                height={26}
+                style={{ pointerEvents: 'none' }}
+              />
+              <text
+                x={OV_BANNER.cx}
+                y={OV_BANNER.textY}
+                textAnchor="middle"
+                fontSize="17"
+                fontStyle="italic"
+                fontFamily="Georgia, 'Times New Roman', serif"
+                fill={INK}
+                style={{
+                  pointerEvents: 'none',
+                  paintOrder: 'stroke',
+                  stroke: 'rgba(241,232,208,0.6)',
+                  strokeWidth: 2.4,
+                  strokeLinejoin: 'round',
+                }}
+              >
+                Valen’s Campaign Board
+              </text>
+            </g>
+            {/* The key, in the painting's own legend square. */}
+            <BoardKey />
+          </svg>
+        </div>
+        <div className="rounded-2xl overflow-hidden border border-[#9a7b24]/50 shadow-lg">
         <svg
           viewBox={`0 0 ${OV_W} ${height}`}
           className="w-full block"
@@ -1174,11 +1262,14 @@ function OverviewBoard({
               It fills the panel's width at the top and fades
               into the parchment at its lower edge. The painting
               is washed to half strength over the parchment —
-              at full strength its own painted lettering (the
-              banner, the legend scroll) fought the board's
+              at full strength its own detail fought the board's
               lettering (founder's verdict on the first pass,
               2026-11-27 evening); washed, it reads as the land
-              under the camps.
+              under the camps. (The painting's own lettering —
+              the banner's words, the legend scroll's entries —
+              is erased from the artwork itself since the
+              founder's correction of 2026-11-29, later evening:
+              tone-matched out, shading kept.)
               The crown stands at full strength (founder,
               2026-11-29): a second drawing of the painting,
               unwashed, masked to the top band — banner,
@@ -1234,48 +1325,13 @@ function OverviewBoard({
               <rect x={0} y={0} width={OV_W} height={OV_ART_FULL_H} fill="url(#ov-art-crown-fade)" />
             </mask>
           </defs>
-          {/* The banner, re-lettered (founder, 2026-11-29):
-              the painting's ribbon read "Zenaf — Campaign
-              Board"; the board is Valen's. A parchment patch
-              covers the painted ribbon and its △ mark, and the
-              banner is re-rendered in the same place, in the
-              painting's own manner: the champion's lion where
-              the △ stood, the name in italic serif beneath. */}
-          <g data-testid="board-banner">
-            <rect
-              x={OV_BANNER.x}
-              y={OV_BANNER.y}
-              width={OV_BANNER.w}
-              height={OV_BANNER.h}
-              rx={7}
-              fill={PARCHMENT}
-              stroke="#9a7b24"
-              strokeWidth="1.2"
-              style={{ pointerEvents: 'none' }}
-            />
-            <image
-              href={championLogo}
-              x={OV_BANNER.cx - 13}
-              y={OV_BANNER.y + 5}
-              width={26}
-              height={26}
-              style={{ pointerEvents: 'none' }}
-            />
-            <text
-              x={OV_BANNER.cx}
-              y={OV_BANNER.y + 57}
-              textAnchor="middle"
-              fontSize="17"
-              fontStyle="italic"
-              fontFamily="Georgia, 'Times New Roman', serif"
-              fill={INK}
-              style={{ pointerEvents: 'none' }}
-            >
-              Valen’s Campaign Board
-            </text>
-          </g>
-          {/* The key, in the painting's own legend square. */}
-          <BoardKey />
+          {/* The banner and the key are NOT drawn here any
+              more: they stand in the crown overlay above the
+              frame (founder correction, 2026-11-29, later
+              evening), pinned while this scene scrolls. The
+              painting's ribbon and legend scroll stand blank
+              beneath them — their painted words erased from
+              the artwork itself. */}
           {overview.length === 0 && (
             <text x={OV_W / 2} y={height / 2} textAnchor="middle" fontSize="14" fill={INK}>
               No projects yet — the board is empty.
@@ -2081,6 +2137,7 @@ function OverviewBoard({
             </g>
           )}
         </svg>
+        </div>
       </div>
     </section>
   )

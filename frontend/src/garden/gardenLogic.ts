@@ -175,6 +175,42 @@ export function platePointToScreen(
   return [t.offsetX + nx * t.layerW, t.offsetY + ny * t.layerH]
 }
 
+/* ------------------------------------------------------------------ */
+/* The Living Sky backdrop (founder correction, 2026-11-30)            */
+/* ------------------------------------------------------------------ */
+
+/** The Living Sky world plate's own pixel size (pinned at the
+ *  file level by gardenAssets.test.ts: 1024×1536). */
+export const SKY_PLATE_W = 1024
+export const SKY_PLATE_H = 1536
+
+export interface SkyBackdropRect {
+  /** Screen px of the displayed plate's top-left corner
+   *  (≤ 0 on the cropped axis). */
+  left: number
+  top: number
+  /** The displayed plate's size in screen px (≥ the viewport
+   *  on both axes). */
+  width: number
+  height: number
+}
+
+/**
+ * Where the sky plate actually lands when the scene renders it
+ * as a full-bleed `object-cover` backdrop: scaled to cover the
+ * viewport, centred on the cropped axis. The celestial layer
+ * (GardenSky) is placed over exactly this rect, so the sun and
+ * moon stand on the backdrop at the positions the Living Sky's
+ * own astronomy gives them relative to the painting — the
+ * Garden and the Tree show the same sky at the same moment.
+ */
+export function skyBackdropRect(viewW: number, viewH: number): SkyBackdropRect {
+  const scale = Math.max(viewW / SKY_PLATE_W, viewH / SKY_PLATE_H)
+  const width = SKY_PLATE_W * scale
+  const height = SKY_PLATE_H * scale
+  return { left: (viewW - width) / 2, top: (viewH - height) / 2, width, height }
+}
+
 export type GardenFocus =
   | { kind: 'work'; id: string }
   | { kind: 'stone'; id: string }

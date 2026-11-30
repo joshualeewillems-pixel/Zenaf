@@ -37,6 +37,8 @@ vi.mock('../chat/CouncilChat', async () => {
 
 import GardenView from './GardenView'
 import skyPlateUrl from '../assets/living-sky/plate.webp'
+import { APTOS_LAT, APTOS_LON, stateAt } from '../living-tree/astro'
+import { SKY_PLATE_RECT } from '../living-tree/skyGeometry'
 /** The garden door: warm by default in this suite. */
 vi.mock('./gardenPreload', () => ({
   GARDEN_ASSET_URLS: [] as string[],
@@ -111,6 +113,54 @@ describe("Rumi's Garden", () => {
     // child, behind the plate layer that carries the painting.
     const scene = container.querySelector('[data-testid="garden-scene"]')!
     expect(scene.firstElementChild).toBe(sky)
+  })
+
+  it('stands the sky’s sun and moon over the backdrop, from the Tree’s own astronomy', () => {
+    const scene = container.querySelector('[data-testid="garden-scene"]')!
+    const bodies = scene.querySelector('[data-testid="garden-sky-bodies"]')
+    expect(bodies).not.toBeNull()
+    // The celestial layer stands over the sky plate and behind
+    // the garden painting: the scene's second child, after the
+    // backdrop itself.
+    expect(scene.children[1]).toBe(bodies)
+    // Its frame is the plate's rect in sky space — the same
+    // constant LivingSkyScene paints the plate into, not a
+    // garden-forked copy.
+    const svg = bodies!.querySelector('[data-testid="garden-sky-svg"]')!
+    expect(svg.getAttribute('viewBox')).toBe(
+      `${SKY_PLATE_RECT.x} ${SKY_PLATE_RECT.y} ${SKY_PLATE_RECT.w} ${SKY_PLATE_RECT.h}`,
+    )
+    const sun = bodies!.querySelector('[data-testid="garden-sky-sun"]')
+    const moon = bodies!.querySelector('[data-testid="garden-sky-moon"]')
+    expect(sun).not.toBeNull()
+    expect(moon).not.toBeNull()
+    // Positions are stateAt's, computed for this moment from
+    // the same source the Tree reads (tolerance covers the
+    // seconds between the scene's paint and this read).
+    const now = new Date()
+    const minutes = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60
+    const st = stateAt(minutes, now, APTOS_LAT, APTOS_LON)
+    const parseTranslate = (el: Element) => {
+      const t = el.getAttribute('transform') ?? ''
+      const m = /translate\((-?[\d.]+) (-?[\d.]+)\)/.exec(t)
+      return m ? [parseFloat(m[1]), parseFloat(m[2])] : null
+    }
+    if (st.sun.up && st.sun.pos) {
+      expect(sun!.getAttribute('opacity')).toBe('1')
+      const [x, y] = parseTranslate(sun!)!
+      expect(Math.abs(x - st.sun.pos.x)).toBeLessThan(2)
+      expect(Math.abs(y - st.sun.pos.y)).toBeLessThan(2)
+    } else {
+      expect(sun!.getAttribute('opacity')).toBe('0')
+    }
+    if (st.moon.up) {
+      expect(moon!.getAttribute('opacity')).toBe('1')
+      const [x, y] = parseTranslate(moon!)!
+      expect(Math.abs(x - st.moon.x)).toBeLessThan(2)
+      expect(Math.abs(y - st.moon.y)).toBeLessThan(2)
+    } else {
+      expect(moon!.getAttribute('opacity')).toBe('0')
+    }
   })
 
   it("sits Rumi's conversation beside the garden, unstaged at first", () => {

@@ -20,10 +20,13 @@ import {
   PLATE_W,
   STREAM_CENTERLINE,
   focusLabel,
+  SKY_PLATE_H,
+  SKY_PLATE_W,
   gardenChatContext,
   gardenCoverTransform,
   platePointToScreen,
   sameFocus,
+  skyBackdropRect,
 } from './gardenLogic'
 
 describe('the garden fixture', () => {
@@ -207,5 +210,34 @@ describe('tentative population carriage', () => {
 
   it('keeps one conversation for the garden', () => {
     expect(GARDEN_CONVERSATION_ID).toBe('rumi-garden:garden')
+  })
+})
+
+describe('the sky backdrop rect (founder correction, 2026-11-30)', () => {
+  it('covers the viewport on both axes, at the plate’s own aspect', () => {
+    for (const [w, h] of [
+      [390, 844],
+      [1440, 900],
+      [760, 880],
+      [844, 390],
+    ]) {
+      const r = skyBackdropRect(w, h)
+      expect(r.width).toBeGreaterThanOrEqual(w)
+      expect(r.height).toBeGreaterThanOrEqual(h)
+      // One axis fits exactly; the plate never distorts.
+      expect(Math.min(r.width - w, r.height - h)).toBeCloseTo(0, 6)
+      expect(r.width / r.height).toBeCloseTo(SKY_PLATE_W / SKY_PLATE_H, 9)
+      // Centred on the cropped axis — object-cover's own placement.
+      expect(r.left).toBeCloseTo((w - r.width) / 2, 6)
+      expect(r.top).toBeCloseTo((h - r.height) / 2, 6)
+    }
+  })
+
+  it('at phone size the plate fits the height and overflows the sides', () => {
+    const r = skyBackdropRect(390, 844)
+    expect(r.width).toBeCloseTo(562.7, 0)
+    expect(r.height).toBeCloseTo(844, 6)
+    expect(r.top).toBeCloseTo(0, 6)
+    expect(r.left).toBeLessThan(0)
   })
 })

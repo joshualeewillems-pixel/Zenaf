@@ -52,6 +52,37 @@ export function maskAlphaFromLuminance(data: Uint8ClampedArray): void {
   }
 }
 
+/**
+ * Flow direction (founder correction, 2026-11-30): painted raw,
+ * the field's apparent drift runs UP-frame — its phases advance
+ * against the wave vectors, so the ink climbs and leans left.
+ * The Garden's channel runs the other way: in under the bridge
+ * at the top, out the bottom mouth — downstream is down-frame,
+ * leaning slightly left along the centreline's own net course.
+ * The compositor therefore paints the field under a vertical
+ * flip (this matrix: (x, y) → (x, h − y)), whose mirror turns
+ * the drift downstream without touching the engine: the flip
+ * is a property of this composite, never of Aria's water, and
+ * her own screens are unchanged. The gate arithmetic lives
+ * here, pure, so tests pin the direction against the recorded
+ * centreline.
+ */
+export type CanvasMatrix = [number, number, number, number, number, number]
+
+export function fieldOrientationTransform(w: number, h: number): CanvasMatrix {
+  void w
+  return [1, 0, 0, -1, 0, h]
+}
+
+/** A direction vector under a matrix from fieldOrientationTransform. */
+export function orientDirection(
+  m: CanvasMatrix,
+  vx: number,
+  vy: number,
+): [number, number] {
+  return [m[0] * vx + m[2] * vy, m[1] * vx + m[3] * vy]
+}
+
 export interface GardenStream {
   available: boolean
   start: () => void
@@ -110,7 +141,13 @@ export function createGardenStream(canvas: HTMLCanvasElement, mask: HTMLImageEle
     sceneCtx.clearRect(0, 0, W, H)
     sceneCtx.fillStyle = WATER_GROUND
     sceneCtx.fillRect(0, 0, W, H)
+    /* The field is painted under the downstream flip (see
+     * fieldOrientationTransform): its native drift climbs, the
+     * channel's water must descend. */
+    sceneCtx.save()
+    sceneCtx.transform(...fieldOrientationTransform(W, H))
     field.paintField(sceneCtx, 0, 0, W, H)
+    sceneCtx.restore()
     // The mask is the law: water exists only inside the channel.
     sceneCtx.globalCompositeOperation = 'destination-in'
     sceneCtx.drawImage(maskCanvas, 0, 0)

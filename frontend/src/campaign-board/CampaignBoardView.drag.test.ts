@@ -194,12 +194,20 @@ describe('CampaignBoardView — drag stability', () => {
       ground!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     await flush()
-    const hit = [...container.querySelectorAll('svg rect')].find(
-      (r) => r.getAttribute('fill-opacity') === '0' && !r.hasAttribute('data-initiative-ground'),
-    )
-    expect(hit).toBeTruthy()
+    // Un-nest, then map (founder, 2026-11-29): the spanned
+    // lane's first tap expands it, the second opens the focus
+    // board this suite drives.
+    const laneHit = () =>
+      [...container.querySelectorAll('svg rect')].find(
+        (r) => r.getAttribute('fill-opacity') === '0' && !r.hasAttribute('data-initiative-ground'),
+      )
+    expect(laneHit()).toBeTruthy()
     await act(async () => {
-      hit!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      laneHit()!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await flush()
+    await act(async () => {
+      laneHit()!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     await flush()
     // jsdom measures nothing; give the focus svg a real box so

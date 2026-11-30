@@ -232,7 +232,26 @@ describe('CampaignBoardView', () => {
     return hit!
   }
 
+  /** Un-nest, then map (founder, 2026-11-29): a spanned lane's
+   *  first tap expands it; the second opens its focus board.
+   *  This helper performs both taps and lands on the focus
+   *  board, as the suite's focus assertions expect. */
+  /** The innermost <g> carrying a text. Since the focus scene
+   *  stands under the viewport group (founder, 2026-11-29 —
+   *  the pan/zoom transform), an outer group's text contains
+   *  every label on the map; the node itself is the match with
+   *  the least text around the sought words. */
+  function innermostGroupWith(text: string): Element | undefined {
+    return [...container.querySelectorAll('g')]
+      .filter((g) => g.textContent?.includes(text))
+      .sort((a, b) => (a.textContent?.length ?? 0) - (b.textContent?.length ?? 0))[0]
+  }
+
   async function clickRoute() {
+    await act(async () => {
+      routeHit().dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await flush()
     await act(async () => {
       routeHit().dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
@@ -286,10 +305,12 @@ describe('CampaignBoardView', () => {
     expect(container.textContent).toContain('= 1 week')
     expect(container.textContent).toContain('= 1 day')
     // The stage never shrinks below the whole painting: at the
-    // board's width the art stands ~600 tall, plus the key
-    // strip — even with every ground closed.
+    // board's width the art stands ~600 tall — even with every
+    // ground closed. (2026-11-29: the key moved into the
+    // painting's own legend square, so the stage is the
+    // painting alone; the strip below it is gone.)
     const svg = container.querySelector('svg')!
-    expect(Number(svg.getAttribute('viewBox')!.split(' ')[3])).toBeGreaterThanOrEqual(643)
+    expect(Number(svg.getAttribute('viewBox')!.split(' ')[3])).toBeGreaterThanOrEqual(599)
 
     // The Spring project's span is 30 days — its route spells
     // exactly one month glyph, on a road 30 day-widths long
@@ -368,9 +389,7 @@ describe('CampaignBoardView', () => {
     // Tapping the signal stages it tentatively — and summons NO
     // card: no standing prose, no detail text, no declare form.
     // Explanation is Valen's, in the chat.
-    const marker = [...container.querySelectorAll('g')].find((g) =>
-      g.textContent?.includes('Venue closed for repair'),
-    )
+    const marker = innermostGroupWith('Venue closed for repair')
     expect(marker).toBeTruthy()
     await act(async () => {
       marker!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -430,10 +449,7 @@ describe('CampaignBoardView', () => {
     await openGround('i1')
     await clickRoute()
 
-    const waypoint = () =>
-      [...container.querySelectorAll('g')].find((g) =>
-        g.textContent?.includes('Confirm the print run'),
-      )
+    const waypoint = () => innermostGroupWith('Confirm the print run')
     expect(waypoint()).toBeTruthy()
     const pointer = (type: string, clientX: number) =>
       new MouseEvent(type, { bubbles: true, clientX })
@@ -495,10 +511,7 @@ describe('CampaignBoardView', () => {
     await openGround('i1')
     await clickRoute()
 
-    const waypoint = () =>
-      [...container.querySelectorAll('g')].find((g) =>
-        g.textContent?.includes('Confirm the print run'),
-      )
+    const waypoint = () => innermostGroupWith('Confirm the print run')
     const pointer = (type: string, clientX: number) =>
       new MouseEvent(type, { bubbles: true, clientX })
 
@@ -799,6 +812,15 @@ describe('CampaignBoardView', () => {
     })
     await flush()
 
+    // Un-nest the dated lane (founder, 2026-11-29): folded, it
+    // carries its sentence — stronghold, camp, route, banner;
+    // the full painted scene (crags, terrain, layers) stands
+    // only once the lane is expanded by its first tap.
+    await act(async () => {
+      routeHit().dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await flush()
+
     const sprites = [...container.querySelectorAll('[data-testid="lane-sprite"]')].map((s) =>
       s.getAttribute('data-sprite'),
     )
@@ -956,11 +978,16 @@ describe('CampaignBoardView', () => {
     // Into the envelope project's focus board: the timeline strip
     // carries the same grammar — bracketed, and lettered with the
     // standing's name. (Lanes sort by title on the board, so the
-    // lane is found by its name, not by position.)
+    // lane is found by its name, not by position. The lane is
+    // spanned, so it takes both taps — un-nest, then map.)
     const lane = [...container.querySelectorAll('g')].find(
       (g) => g.querySelector('text')?.textContent === 'Recovered work',
     )!
     const laneHit = lane.querySelector('rect[fill-opacity="0"]')!
+    await act(async () => {
+      laneHit.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await flush()
     await act(async () => {
       laneHit.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })

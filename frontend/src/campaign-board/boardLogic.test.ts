@@ -4,27 +4,32 @@ import type { TemporalSpanRecord } from '../vision-execution/temporalStandingAda
 import {
   buildOverview,
   buildRoutes,
+  clampViewport,
   computePxPerDay,
   dateAtFraction,
   declareTerrain,
   deriveCapacityPicture,
   deriveDeclarations,
+  deriveInitiativeTerrain,
   deriveObstacles,
   deriveSignalMarkers,
   estimateLabelWidth,
   fractionForDate,
   groupOverviewByInitiative,
   layoutBoardLabels,
+  panViewport,
   projectSpan,
   riverBand,
   shortDate,
   signalsForProject,
   spanStandingStyle,
   stripWaypointLabels,
+  zoomViewport,
   type BoardDecisionRow,
   type BoardLabelItem,
   type BoardSignal,
   type BoardWaypoint,
+  type MapViewport,
 } from './boardLogic'
 
 const NOW = new Date('2026-06-15T12:00:00').getTime()
@@ -1121,5 +1126,99 @@ describe('buildRoutes — stable slots', () => {
     expect(after.a.map((w) => w.task.id)).toEqual(['b', 'a', 'c'])
     for (const w of after.a) expect(w.slot).toBe(slotsBefore.get(w.task.id))
     for (const w of after.b) expect(w.slot).toBe(slotsBefore.get(w.task.id))
+  })
+})
+
+/* ------------------------------------------------------------------ */
+/* Initiative terrain — the header vignette's derivation (2026-11-29)  */
+/* ------------------------------------------------------------------ */
+
+describe('deriveInitiativeTerrain', () => {
+  it('masses the greatest recorded effort across the initiative’s projects', () => {
+    const overview = buildOverview(
+      [project({ id: 'pa' }), project({ id: 'pb' })],
+      [
+        task({ id: 'a1', project_id: 'pa', estimated_hours: 12 }), // 1.5d — a hill
+        task({ id: 'b1', project_id: 'pb', estimated_hours: 24 }), // 3d — a mountain
+      ],
+      NOW,
+    )
+    expect(deriveInitiativeTerrain(overview)).toEqual({ massed: 'mountain', cluster: null })
+  })
+
+  it('a grove anywhere outranks a copse; a lone copse still stands', () => {
+    const kids = (parentId: string, projectId: string, n: number) =>
+      Array.from({ length: n }, (_, i) =>
+        task({ id: `${parentId}-k${i}`, project_id: projectId, parent_task_id: parentId }),
+      )
+    const groveAndCopse = buildOverview(
+      [project({ id: 'pa' }), project({ id: 'pb' })],
+      [
+        task({ id: 'ga', project_id: 'pa' }),
+        ...kids('ga', 'pa', 3),
+        task({ id: 'cb', project_id: 'pb' }),
+        ...kids('cb', 'pb', 2),
+      ],
+      NOW,
+    )
+    expect(deriveInitiativeTerrain(groveAndCopse).cluster).toBe('grove')
+    const copseOnly = buildOverview(
+      [project({ id: 'pb' })],
+      [task({ id: 'cb', project_id: 'pb' }), ...kids('cb', 'pb', 2)],
+      NOW,
+    )
+    expect(deriveInitiativeTerrain(copseOnly)).toEqual({ massed: null, cluster: 'copse' })
+  })
+
+  it('open ground is a massed feature too — and no terrain means nulls, nothing invented', () => {
+    const open = buildOverview(
+      [project({ id: 'pa' })],
+      [task({ id: 'a1', project_id: 'pa', estimated_hours: 4 })], // 0.5d — open ground
+      NOW,
+    )
+    expect(deriveInitiativeTerrain(open)).toEqual({ massed: 'open', cluster: null })
+    const bare = buildOverview([project({ id: 'pa' })], [task({ id: 'a1', project_id: 'pa' })], NOW)
+    expect(deriveInitiativeTerrain(bare)).toEqual({ massed: null, cluster: null })
+    expect(deriveInitiativeTerrain([])).toEqual({ massed: null, cluster: null })
+  })
+})
+
+/* ------------------------------------------------------------------ */
+/* Map viewport — pan / zoom clamps (founder, 2026-11-29)              */
+/* ------------------------------------------------------------------ */
+
+describe('map viewport math', () => {
+  const W = 800
+  const H = 500
+  const identity: MapViewport = { scale: 1, x: 0, y: 0 }
+
+  it('clamps scale to [1, 4] and keeps the scaled scene covering the frame', () => {
+    expect(clampViewport({ scale: 9, x: 0, y: 0 }, W, H).scale).toBe(4)
+    expect(clampViewport({ scale: 0.2, x: -50, y: -50 }, W, H)).toEqual(identity)
+    // At scale 2 the scene is 1600×1000: x may roam [-800, 0], y [-500, 0].
+    expect(clampViewport({ scale: 2, x: -900, y: 40 }, W, H)).toEqual({ scale: 2, x: -800, y: 0 })
+    expect(clampViewport({ scale: 2, x: -300, y: -200 }, W, H)).toEqual({ scale: 2, x: -300, y: -200 })
+  })
+
+  it('zoom keeps the scene point under the focal point fixed', () => {
+    const out = zoomViewport(identity, { x: 400, y: 250 }, 2, W, H)
+    expect(out).toEqual({ scale: 2, x: -400, y: -250 })
+    // The point that was under the focal point still is.
+    expect((400 - out.x) / out.scale).toBe(400)
+    expect((250 - out.y) / out.scale).toBe(250)
+    const again = zoomViewport(out, { x: 200, y: 100 }, 1.5, W, H)
+    expect(again.scale).toBe(3)
+    expect((200 - again.x) / again.scale).toBeCloseTo((200 - out.x) / out.scale, 9)
+    expect((100 - again.y) / again.scale).toBeCloseTo((100 - out.y) / out.scale, 9)
+    // Zooming out past the whole map lands exactly on identity.
+    expect(zoomViewport(out, { x: 400, y: 250 }, 0.1, W, H)).toEqual(identity)
+  })
+
+  it('pan moves the scene and clamps at the frame’s edges', () => {
+    const zoomed = zoomViewport(identity, { x: 400, y: 250 }, 2, W, H)
+    expect(panViewport(zoomed, 60, -30, W, H)).toEqual({ scale: 2, x: -340, y: -280 })
+    expect(panViewport(zoomed, -5000, 5000, W, H)).toEqual({ scale: 2, x: -800, y: 0 })
+    // At identity there is nowhere to pan to.
+    expect(panViewport(identity, 120, 120, W, H)).toEqual(identity)
   })
 })

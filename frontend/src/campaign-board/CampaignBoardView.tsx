@@ -4,8 +4,10 @@
  * A projection of the user's real Vision Execution work: the overview
  * is one shared map — every project nested under its initiative's
  * ground, dated projects running dotted routes whose length is their
- * recorded time span (scale key on the map), undated projects standing
- * unspanned at their camp; clicking a route opens the focus
+ * recorded time span (the key stands in the painting's own legend
+ * square, top right), undated projects standing
+ * unspanned at their camp; taps un-nest, then open maps — a lane's
+ * first tap expands its scene, its second opens the focus
  * board — declared terrain, two speculative routes over the project's
  * recorded tasks, movable waypoints whose position IS the task's due
  * date, and obstacles classified from the record. The focus board also
@@ -56,6 +58,7 @@ import {
   declareTerrain,
   deriveCapacityPicture,
   deriveDeclarations,
+  deriveInitiativeTerrain,
   deriveObstacles,
   deriveSignalMarkers,
   estimateLabelWidth,
@@ -63,6 +66,7 @@ import {
   fullDate,
   groupOverviewByInitiative,
   layoutBoardLabels,
+  panViewport,
   projectSpan,
   riverBand,
   shortDate,
@@ -70,16 +74,20 @@ import {
   spanStandingStyle,
   stripWaypointLabels,
   toLocalDateTimeString,
+  zoomViewport,
   type BoardLabelItem,
   type BoardLabelPlacement,
   type BoardObstacle,
   type BoardWaypoint,
   type HoldDeclaration,
+  type MapViewport,
+  type OverviewGroup,
   type OverviewProject,
   type PersonCapacity,
   type RiverDeclaration,
   type SignalMarker,
   type TerrainFeature,
+  type TerrainKind,
 } from './boardLogic'
 
 const MAP_W = 800
@@ -147,6 +155,96 @@ function routePoints(
   return pts
 }
 
+const IDENTITY_VIEWPORT: MapViewport = { scale: 1, x: 0, y: 0 }
+
+/** Two-finger map gestures for the detail maps (founder,
+ *  2026-11-29): two fingers down together pan the scene by
+ *  their centre's movement and scale it by their spread,
+ *  around the point the gesture began under — clamped by the
+ *  boardLogic viewport math so the map can never be lost
+ *  off-screen. A single pointer is never a map gesture: taps
+ *  and waypoint drags keep their exact behaviour. When
+ *  `canStart` refuses (a waypoint drag is live), the second
+ *  finger is simply not a gesture — the drag in progress is
+ *  never yanked into a pinch. The handlers spread onto the
+ *  map's <svg>; positions are read in the svg's own frame
+ *  units, so they agree with the scene's coordinates at any
+ *  display size. */
+function useMapGestures(opts: {
+  viewportRef: React.MutableRefObject<MapViewport>
+  setViewport: (v: MapViewport) => void
+  canStart?: () => boolean
+  onActiveChange?: (active: boolean) => void
+}) {
+  const pointersRef = useRef(new Map<number, { x: number; y: number }>())
+  const gestureRef = useRef<{ vp: MapViewport; cx: number; cy: number; dist: number } | null>(null)
+  const { viewportRef, setViewport, canStart, onActiveChange } = opts
+
+  const pointInFrame = (e: React.PointerEvent): { x: number; y: number } => {
+    const rect = (e.currentTarget as Element).getBoundingClientRect()
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * MAP_W,
+      y: ((e.clientY - rect.top) / rect.height) * FOCUS_H,
+    }
+  }
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    pointersRef.current.set(e.pointerId, pointInFrame(e))
+    if (pointersRef.current.size !== 2) return
+    if (canStart && !canStart()) return
+    const [a, b] = [...pointersRef.current.values()]
+    gestureRef.current = {
+      vp: viewportRef.current,
+      cx: (a.x + b.x) / 2,
+      cy: (a.y + b.y) / 2,
+      dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+    }
+    onActiveChange?.(true)
+  }
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (!pointersRef.current.has(e.pointerId)) return
+    pointersRef.current.set(e.pointerId, pointInFrame(e))
+    const g = gestureRef.current
+    if (!g || pointersRef.current.size < 2) return
+    const [a, b] = [...pointersRef.current.values()]
+    const cx = (a.x + b.x) / 2
+    const cy = (a.y + b.y) / 2
+    const dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))
+    const zoomed = zoomViewport(g.vp, { x: g.cx, y: g.cy }, dist / g.dist, MAP_W, FOCUS_H)
+    setViewport(panViewport(zoomed, cx - g.cx, cy - g.cy, MAP_W, FOCUS_H))
+  }
+
+  const endPointer = (e: React.PointerEvent) => {
+    pointersRef.current.delete(e.pointerId)
+    if (pointersRef.current.size < 2 && gestureRef.current) {
+      gestureRef.current = null
+      onActiveChange?.(false)
+    }
+  }
+
+  return {
+    onPointerDown,
+    onPointerMove,
+    onPointerUp: endPointer,
+    onPointerCancel: endPointer,
+  }
+}
+
+/** Viewport state with its ref twin: gesture handlers and the
+ *  drag's coordinate mapping read the ref (always current,
+ *  never a stale render), the scene renders from the state. */
+function useMapViewport() {
+  const [viewport, setViewportState] = useState<MapViewport>(IDENTITY_VIEWPORT)
+  const viewportRef = useRef<MapViewport>(IDENTITY_VIEWPORT)
+  const setViewport = useCallback((v: MapViewport) => {
+    viewportRef.current = v
+    setViewportState(v)
+  }, [])
+  const resetViewport = useCallback(() => setViewport(IDENTITY_VIEWPORT), [setViewport])
+  return { viewport, viewportRef, setViewport, resetViewport }
+}
+
 export default function CampaignBoardView() {
   /* The door (founder, 2026-11-28): the board's map and
    * sprites warm behind Valen's pulsing logo before the
@@ -155,6 +253,13 @@ export default function CampaignBoardView() {
   const [entities, setEntities] = useState<BoardEntities | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [focusId, setFocusId] = useState<string | null>(null)
+  /* An initiative's own map (founder, 2026-11-29 — the second
+   * click on an initiative): the envelope scene with its
+   * projects as waypoints. A waypoint tap stages the project
+   * tentatively in the chat; a second tap on it opens the
+   * project's focus board. Staging only — nothing here writes. */
+  const [initiativeMapId, setInitiativeMapId] = useState<string | null>(null)
+  const [mapStagedProjectId, setMapStagedProjectId] = useState<string | null>(null)
   const [selection, setSelection] = useState<Selection>(null)
   /* A no-timeframe project's red !, tapped on the overview:
    * the project stages in Valen's chat under a provisional-
@@ -165,6 +270,11 @@ export default function CampaignBoardView() {
   const [writeError, setWriteError] = useState<string | null>(null)
   const svgRef = useRef<SVGSVGElement | null>(null)
   const dragStart = useRef<{ x: number; taskId: string } | null>(null)
+  /* The focus map's viewport (two-finger pan / pinch, founder
+   * 2026-11-29). While a map gesture is live, waypoint presses
+   * are not drags — the flag is how the waypoint seam knows. */
+  const { viewport: focusViewport, viewportRef: focusViewportRef, setViewport: setFocusViewport, resetViewport: resetFocusViewport } = useMapViewport()
+  const mapGestureActiveRef = useRef(false)
 
   const load = useCallback(async () => {
     try {
@@ -280,11 +390,18 @@ export default function CampaignBoardView() {
     const svg = svgRef.current
     if (!svg) return 0
     const rect = svg.getBoundingClientRect()
-    return ((clientX - rect.left) / rect.width) * MAP_W
-  }, [])
+    // Through the viewport's inverse: a pointer position in
+    // frame units names the scene point under it, at any zoom.
+    const raw = ((clientX - rect.left) / rect.width) * MAP_W
+    const vp = focusViewportRef.current
+    return (raw - vp.x) / vp.scale
+  }, [focusViewportRef])
 
   const onWaypointPointerDown = (e: React.PointerEvent, w: BoardWaypoint) => {
     if (w.done) return
+    // A map gesture owns the surface while it runs: a press
+    // landing mid-pinch is part of the gesture, never a drag.
+    if (mapGestureActiveRef.current) return
     ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
     dragStart.current = { x: e.clientX, taskId: w.task.id }
     dragLiveRef.current = true
@@ -339,6 +456,38 @@ export default function CampaignBoardView() {
     flushQueuedTask()
   }
 
+  /* ------------------------- map gestures -------------------------- */
+
+  /* The focus map's two-finger gestures. A pinch never starts
+   * while a waypoint drag is live (canStart reads the drag
+   * freeze flag), and while a gesture runs the waypoint seam
+   * stands down (mapGestureActiveRef, read on pointer-down). */
+  const focusGestures = useMapGestures({
+    viewportRef: focusViewportRef,
+    setViewport: setFocusViewport,
+    canStart: () => !dragLiveRef.current,
+    onActiveChange: (active) => {
+      mapGestureActiveRef.current = active
+    },
+  })
+
+  /* Every map opens whole: entering a project resets the
+   * viewport, so a zoom left behind on one project never
+   * greets the next project's map already cropped. */
+  useEffect(() => {
+    resetFocusViewport()
+  }, [focusId, resetFocusViewport])
+
+  /* The initiative map reads the same grouping the overview
+   * draws — one derivation, two surfaces. */
+  const initiativeGroups = useMemo(
+    () => (entities ? groupOverviewByInitiative(overview, entities.initiatives) : []),
+    [entities, overview],
+  )
+  const initiativeMapGroup = initiativeMapId
+    ? (initiativeGroups.find((g) => g.initiative?.id === initiativeMapId) ?? null)
+    : null
+
   /* --------------------------- chat wiring --------------------------- */
 
   const selectedTaskId =
@@ -356,14 +505,30 @@ export default function CampaignBoardView() {
               (focus?.signalMarkers.find((m) => m.signal.id === selection.signalId)?.taskId ?? null)
             : null
 
-  const conversationId = focus ? `campaign-board:project:${focus.project.id}` : 'campaign-board:overview'
+  const conversationId = focus
+    ? `campaign-board:project:${focus.project.id}`
+    : initiativeMapGroup
+      ? `campaign-board:initiative:${initiativeMapGroup.initiative!.id}`
+      : 'campaign-board:overview'
   const chatContext: Record<string, unknown> = focus
     ? {
         sheet_type: 'campaign_board',
         entity_type: selectedTaskId ? 'task' : 'project',
         entity_id: selectedTaskId ?? focus.project.id,
       }
-    : provisionalAskId
+    : initiativeMapGroup
+      ? mapStagedProjectId
+        ? {
+            sheet_type: 'campaign_board',
+            entity_type: 'project',
+            entity_id: mapStagedProjectId,
+          }
+        : {
+            sheet_type: 'campaign_board',
+            entity_type: 'initiative',
+            entity_id: initiativeMapGroup.initiative!.id,
+          }
+      : provisionalAskId
       ? {
           sheet_type: 'campaign_board',
           entity_type: 'project',
@@ -378,6 +543,10 @@ export default function CampaignBoardView() {
    * names for the rest — the River, a Hold and its day, the Start
    * and Finish, the keeper of a load. */
   const stagedLabel = ((): string | null => {
+    if (!focus && initiativeMapGroup && mapStagedProjectId) {
+      const staged = initiativeMapGroup.projects.find((o) => o.project.id === mapStagedProjectId)
+      return staged ? staged.project.title : null
+    }
     if (!focus && provisionalAskId) {
       const asked = overview.find((o) => o.project.id === provisionalAskId)
       return asked ? `${asked.project.title} — no timeframe yet` : null
@@ -455,6 +624,9 @@ export default function CampaignBoardView() {
               setSelection={setSelection}
               drag={drag}
               svgRef={svgRef}
+              viewport={focusViewport}
+              gestures={focusGestures}
+              onResetViewport={resetFocusViewport}
               onBack={() => {
                 setFocusId(null)
                 setSelection(null)
@@ -465,11 +637,33 @@ export default function CampaignBoardView() {
               onWaypointPointerCancel={onWaypointPointerCancel}
               writeError={writeError}
             />
+          ) : initiativeMapGroup ? (
+            <InitiativeMap
+              group={initiativeMapGroup}
+              stagedProjectId={mapStagedProjectId}
+              onStageProject={setMapStagedProjectId}
+              onOpenProject={(id) => {
+                setFocusId(id)
+                setSelection(null)
+                setInitiativeMapId(null)
+                setMapStagedProjectId(null)
+                setProvisionalAskId(null)
+              }}
+              onBack={() => {
+                setInitiativeMapId(null)
+                setMapStagedProjectId(null)
+              }}
+            />
           ) : (
             <OverviewBoard
               overview={overview}
               initiatives={entities.initiatives}
               onFocus={(id) => { setFocusId(id); setSelection(null); setProvisionalAskId(null) }}
+              onOpenInitiativeMap={(id) => {
+                setInitiativeMapId(id)
+                setMapStagedProjectId(null)
+                setProvisionalAskId(null)
+              }}
               onProvisionalAsk={(id) => setProvisionalAskId(id)}
             />
           )}
@@ -485,7 +679,7 @@ export default function CampaignBoardView() {
               conversationId={conversationId}
               context={chatContext}
               stagedLabel={stagedLabel}
-              onStagedClear={() => { setSelection(null); setProvisionalAskId(null) }}
+              onStagedClear={() => { setSelection(null); setProvisionalAskId(null); setMapStagedProjectId(null) }}
             />
           </div>
         </div>
@@ -507,11 +701,18 @@ export default function CampaignBoardView() {
  * is tapped open; the unanchored ground's camps — the loose
  * projects — always stand. Inside an open ground, dated projects
  * run dotted routes whose length is their recorded span on the one
- * shared scale (key drawn on the map). Undated projects stand
+ * shared scale (the key stands in the painting's own legend
+ * square, top right). Undated projects stand
  * UNSPANNED at their camp — camp, obstacle ticks, and the finish flag
  * planted at the camp, no invented line; "no dates recorded" is said
- * in the camp popup, never as surface text. Tapping a route opens
- * its focus board; tapping a camp opens its popup.
+ * in the camp popup, never as surface text. Taps un-nest, then
+ * open maps (founder, 2026-11-29): a project's first tap expands
+ * its lane to the full painted scene — terrain, crags, layers —
+ * and a second tap on the expanded lane opens its focus board;
+ * an initiative's first tap un-nests its ground, and a tap on
+ * the open ground opens the initiative's own map (its close
+ * control, re-homed to the ground's header, folds it shut).
+ * Tapping a camp opens its popup.
  */
 
 const OV_W = 480
@@ -545,6 +746,7 @@ function OvSprite({
   h,
   ar,
   name,
+  testId = 'lane-sprite',
 }: {
   src: string
   cx: number
@@ -552,11 +754,16 @@ function OvSprite({
   h: number
   ar: number
   name: string
+  /** The census name this piece answers to: lane pieces are
+   *  'lane-sprite'; the initiative header's vignette pieces
+   *  answer to their own, so a lane census never counts the
+   *  header's imagery as a lane's. */
+  testId?: string
 }) {
   const w = h * ar
   return (
     <image
-      data-testid="lane-sprite"
+      data-testid={testId}
       data-sprite={name}
       href={src}
       x={cx - w / 2}
@@ -578,7 +785,25 @@ const OV_GROUP_GAP = 12
  *  painting (≈174 units at the board's width); the grounds
  *  start a breath below it. */
 const OV_CASTLE_CLEAR = 186
-const OV_KEY_STRIP = 44
+/** A spanned lane folded: title, stronghold and camp, the route
+ *  with its tally, joints and finish, the span's caption — the
+ *  sentence without its scenery. The first tap un-nests it to
+ *  the full scene (OV_LANE_H plus its layers). */
+const OV_LANE_COMPACT_H = 116
+/** The painted banner's footprint on the board (founder,
+ *  2026-11-29): the ribbon the painting lettered "Zenaf —
+ *  Campaign Board" spans roughly x 113–355, y 41–86 of the
+ *  board, with its △ mark above at y 24–39. The board covers
+ *  that ground with its own parchment patch and re-letters the
+ *  banner in place: Valen's name, Valen's lion. */
+const OV_BANNER = { x: 104, y: 12, w: 264, h: 80, cx: 236 }
+/** The painted legend scroll's footprint — the key square
+ *  (founder, 2026-11-29, refined the same evening): the scroll
+ *  stands at roughly x 358–466, y 23–124 of the board. The key
+ *  lives INSIDE that square and no larger: a fixed parchment
+ *  box whose contents scroll internally, with a fade at the
+ *  cut edge to say so. */
+const OV_KEY_BOX = { x: 354, y: 18, w: 116, h: 108 }
 /** Fixed cluster width for an unspanned project's ticks + flag: a
  *  camp grouping, never a scaled length. */
 /** Where an unspanned lane's obstacle markers cluster: past
@@ -630,19 +855,240 @@ const OV_DAY_PITCH = 8.1
 const OV_ART_W = 1122
 const OV_ART_H = 1402
 
+/** The board's key (founder, 2026-11-29): the ACTUAL system
+ * definitions, with their marks, standing in the painting's
+ * own legend square at the top right — the square the painted
+ * scroll occupied, no larger (the founder's refinement, same
+ * evening: contained, or it does not ship). The painted
+ * legend's generic words sit under the key's parchment and
+ * never show through; the strip at the board's foot that the
+ * tally's legend used to occupy is gone — the key moved, it
+ * was not duplicated. Every definition here is true of the
+ * drawing: the tally units are OV_TALLY_UNITS, the line
+ * standings are spanStandingStyle's grammar, the terrain
+ * thresholds are declareTerrain's rules, and the marks are
+ * the ones the lanes draw. The full set does not fit the
+ * square at legible size, so the square scrolls internally:
+ * a fade at its cut edge and a parchment-toned scrollbar say
+ * so. */
+function BoardKey() {
+  const row: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 5, marginTop: 3.5 }
+  const mark: React.CSSProperties = {
+    flex: '0 0 21px',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+  }
+  const def: React.CSSProperties = { fontSize: 8.6, lineHeight: 1.25 }
+  const head: React.CSSProperties = {
+    fontSize: 7,
+    fontWeight: 700,
+    letterSpacing: 1.2,
+    color: '#6d5c22',
+    marginTop: 7,
+  }
+  const lineSample = (borderTop: string): React.CSSProperties => ({
+    display: 'block',
+    width: 20,
+    borderTop,
+  })
+  const keySprite = (src: string, name: string, h: number) => (
+    <img data-testid="key-sprite" data-sprite={name} src={src} alt="" style={{ height: h }} />
+  )
+  return (
+    <foreignObject x={OV_KEY_BOX.x} y={OV_KEY_BOX.y} width={OV_KEY_BOX.w} height={OV_KEY_BOX.h} data-testid="board-key">
+      <div
+        style={{
+          width: '100%',
+          height: '100%',
+          boxSizing: 'border-box',
+          position: 'relative',
+          overflow: 'hidden',
+          background: 'linear-gradient(160deg, #f8f0da, #eee1bd)',
+          border: '1.2px solid #9a7b24',
+          borderRadius: 5,
+          fontFamily: "Georgia, 'Times New Roman', serif",
+          color: INK,
+        }}
+      >
+        <div
+          data-testid="board-key-scroll"
+          style={{
+            height: '100%',
+            overflowY: 'auto',
+            padding: '5px 6px 13px',
+            boxSizing: 'border-box',
+            scrollbarWidth: 'thin',
+            scrollbarColor: '#b39b57 transparent',
+          }}
+        >
+          <div style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: 1.6, textAlign: 'center' }}>THE KEY</div>
+          <div style={head}>THE TALLY</div>
+          {OV_TALLY_UNITS.map((u) => (
+            <div key={u.id} style={row}>
+              <span style={mark}>
+                <span data-testid="key-glyph" style={{ fontSize: 12, fontWeight: 700 }}>
+                  {u.glyph}
+                </span>
+              </span>
+              <span style={def}>= {u.label}</span>
+            </div>
+          ))}
+          <div style={head}>LINE STANDING</div>
+          <div style={row}>
+            <span style={mark}>
+              <span style={lineSample('2px solid #54683f')} />
+            </span>
+            <span style={def}>rests on recorded spans</span>
+          </div>
+          <div style={row}>
+            <span style={mark}>
+              <span
+                style={{
+                  display: 'block',
+                  width: 20,
+                  height: 5,
+                  borderTop: '2px solid #54683f',
+                  borderLeft: '2px solid #54683f',
+                  borderRight: '2px solid #54683f',
+                  boxSizing: 'border-box',
+                }}
+              />
+            </span>
+            <span style={def}>recovered from evidence</span>
+          </div>
+          <div style={row}>
+            <span style={mark}>
+              <span style={lineSample('2px dashed #54683f')} />
+            </span>
+            <span style={def}>a derived forecast</span>
+          </div>
+          <div style={row}>
+            <span style={mark}>
+              <span
+                style={{
+                  display: 'block',
+                  width: 20,
+                  height: 2,
+                  background:
+                    'linear-gradient(90deg, #54683f 0 7px, transparent 7px 10px, #54683f 10px 12px, transparent 12px 15px, #54683f 15px 20px)',
+                }}
+              />
+            </span>
+            <span style={def}>a visitor target</span>
+          </div>
+          <div style={row}>
+            <span style={{ ...mark, opacity: 0.55 }}>
+              <span style={lineSample('2.5px dotted #54683f')} />
+            </span>
+            <span style={def}>a provisional hypothesis alone</span>
+          </div>
+          <div style={head}>THE MARKS</div>
+          <div style={row}>
+            <span style={{ ...mark, fontSize: 11, color: '#b3261e' }}>♦</span>
+            <span style={def}>a dependency joint — a crossing waited on, a gate waited behind</span>
+          </div>
+          <div style={row}>
+            <span style={{ ...mark, fontSize: 9.5, color: '#8c2e1e' }}>◆ ×N</span>
+            <span style={def}>N obstacles on the project</span>
+          </div>
+          <div style={row}>
+            <span style={{ ...mark, fontSize: 11 }}>🔺</span>
+            <span style={def}>the Mountain — one step of 2.5+ effort-days</span>
+          </div>
+          <div style={row}>
+            <span style={mark}>{keySprite(spriteHill, 'hill', 11)}</span>
+            <span style={def}>the Hill — one step of 1–2.5 effort-days</span>
+          </div>
+          <div style={row}>
+            <span style={mark}>{keySprite(spriteOpenGround, 'open', 9)}</span>
+            <span style={def}>Open Ground — one step under 1 effort-day</span>
+          </div>
+          <div style={row}>
+            <span style={{ ...mark, fontSize: 11 }}>🌳</span>
+            <span style={def}>the Grove — a step with 3+ subtasks</span>
+          </div>
+          <div style={row}>
+            <span style={mark}>{keySprite(spriteCopse, 'copse', 11)}</span>
+            <span style={def}>the Copse — a step with exactly 2 subtasks</span>
+          </div>
+          <div style={row}>
+            <span style={mark}>{keySprite(spriteStronghold, 'stronghold', 13)}</span>
+            <span style={def}>a project’s seat — its lane starts here</span>
+          </div>
+          <div style={row}>
+            <span style={mark}>{keySprite(spriteCamp, 'camp', 11)}</span>
+            <span style={def}>the camp — a project’s start</span>
+          </div>
+          <div style={row}>
+            <span style={mark}>{keySprite(spriteFinishBanner, 'finish-banner', 12)}</span>
+            <span style={def}>a recorded finish</span>
+          </div>
+          <div style={row}>
+            <span style={mark}>
+              <span style={{ position: 'relative', display: 'block', width: 12, height: 10 }}>
+                <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 2, background: INK }} />
+                <span
+                  style={{
+                    position: 'absolute',
+                    left: 2,
+                    top: 0,
+                    width: 9,
+                    height: 6,
+                    border: '1.2px solid #a63d2a',
+                    borderLeft: 'none',
+                    boxSizing: 'border-box',
+                  }}
+                />
+              </span>
+            </span>
+            <span style={def}>the finish is not yet dated</span>
+          </div>
+          <div style={row}>
+            <span style={mark}>{keySprite(spriteCrag, 'obstacle-crag', 11)}</span>
+            <span style={def}>an obstacle on the route</span>
+          </div>
+          <div style={row}>
+            <span style={{ ...mark, fontSize: 12, fontWeight: 800, color: '#b3261e' }}>!</span>
+            <span style={def}>no timeframe recorded</span>
+          </div>
+        </div>
+        {/* the scroll's hint: the contents fade at the cut edge */}
+        <div
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 14,
+            background: 'linear-gradient(rgba(238,225,189,0), #eee1bd)',
+            pointerEvents: 'none',
+          }}
+        />
+      </div>
+    </foreignObject>
+  )
+}
+
 function OverviewBoard({
   overview,
   initiatives,
   onFocus,
+  onOpenInitiativeMap,
   onProvisionalAsk,
 }: {
   overview: OverviewProject[]
   initiatives: { id: string; title: string }[]
   onFocus: (projectId: string) => void
+  onOpenInitiativeMap: (initiativeId: string) => void
   onProvisionalAsk: (projectId: string) => void
 }) {
   const [popupId, setPopupId] = useState<string | null>(null)
   const [openInitiativeId, setOpenInitiativeId] = useState<string | null>(null)
+  /* The one un-nested lane (founder, 2026-11-29): a spanned
+   * lane stands folded until tapped; the tap expands it to
+   * the full scene, and the next tap opens its map. */
+  const [expandedProjectId, setExpandedProjectId] = useState<string | null>(null)
   const groups = groupOverviewByInitiative(overview, initiatives)
   // The board's scale: one shared width per day, adapted so
   // the longest route fits the map, capped at the day pitch.
@@ -674,8 +1120,13 @@ function OverviewBoard({
     // it like a Gantt (founder, 2026-11-27).
     let ly = y + headH + OV_GROUP_PAD_TOP
     const lanes = shown.map((o) => {
-      const h = OV_LANE_H + (o.spanned ? o.layers.length : 0) * OV_LAYER_H
-      const lane = { o, laneTop: ly, h, color: PROJECT_COLORS[colorSeq++ % PROJECT_COLORS.length] }
+      // A folded spanned lane is shorter than its scene: the
+      // scenery and the layers are what the first tap adds.
+      const expanded = o.spanned && expandedProjectId === o.project.id
+      const h = o.spanned && !expanded
+        ? OV_LANE_COMPACT_H
+        : OV_LANE_H + (o.spanned ? o.layers.length : 0) * OV_LAYER_H
+      const lane = { o, laneTop: ly, h, expanded, color: PROJECT_COLORS[colorSeq++ % PROJECT_COLORS.length] }
       ly += h
       return lane
     })
@@ -690,14 +1141,15 @@ function OverviewBoard({
   // every ground closed the full painting still stands, and
   // opened grounds span out across it, growing into the
   // parchment below only when their scenes need more room
-  // than the painting gives.
+  // than the painting gives. The stage IS the painting now
+  // (founder, 2026-11-29): the key moved up into the
+  // painting's own legend square, so the strip the board
+  // used to reserve below the painting for it is gone.
   const OV_ART_FULL_H = (OV_W * OV_ART_H) / OV_ART_W
-  const height = Math.max(cursor - OV_GROUP_GAP + OV_KEY_STRIP, OV_ART_FULL_H + OV_KEY_STRIP)
-  const keyY = height - 18
+  const height = Math.max(cursor - OV_GROUP_GAP, OV_ART_FULL_H)
   // The painted map fills the panel's width at the top; on a
-  // tall board it ends (and fades) well above the key strip,
-  // on a short board it is cropped at the strip — the key
-  // always sits on plain parchment.
+  // tall board it ends (and fades) well above the board's
+  // foot, on a short board it is cropped at the foot.
   const artH = OV_ART_FULL_H
   const popupEntry = popupId
     ? laidOut.flatMap((l) => l.lanes).find((l) => l.o.project.id === popupId)
@@ -708,7 +1160,7 @@ function OverviewBoard({
 
   return (
     <section aria-label="Campaign Board — all projects">
-      <h1 className="text-lg font-semibold text-stone-100 px-1 pb-2">Campaign Board</h1>
+      <h1 className="text-lg font-semibold text-stone-100 px-1 pb-2">Valen’s Campaign Board</h1>
       <div className="rounded-2xl overflow-hidden border border-[#9a7b24]/50 shadow-lg">
         <svg
           viewBox={`0 0 ${OV_W} ${height}`}
@@ -726,8 +1178,18 @@ function OverviewBoard({
               banner, the legend scroll) fought the board's
               lettering (founder's verdict on the first pass,
               2026-11-27 evening); washed, it reads as the land
-              under the camps. */}
+              under the camps.
+              The crown stands at full strength (founder,
+              2026-11-29): a second drawing of the painting,
+              unwashed, masked to the top band — banner,
+              mountains, the castle on its rock, the key
+              square — feathering out across the painting's
+              own horizon, where the castle's hill meets the
+              working country at OV_CASTLE_CLEAR. Below that
+              line the wash holds exactly as before, so the
+              grounds' lettering keeps its legibility. */}
           <image
+            data-testid="overview-art-base"
             href={campaignMapArt}
             x={0}
             y={0}
@@ -735,6 +1197,18 @@ function OverviewBoard({
             height={artH}
             opacity={0.5}
             preserveAspectRatio="xMidYMin slice"
+            style={{ pointerEvents: 'none' }}
+          />
+          <image
+            data-testid="overview-art-crown"
+            href={campaignMapArt}
+            x={0}
+            y={0}
+            width={OV_W}
+            height={artH}
+            opacity={1}
+            preserveAspectRatio="xMidYMin slice"
+            mask="url(#ov-art-crown-mask)"
             style={{ pointerEvents: 'none' }}
           />
           <rect
@@ -750,7 +1224,58 @@ function OverviewBoard({
               <stop offset="0" stopColor={PARCHMENT} stopOpacity="0" />
               <stop offset="1" stopColor={PARCHMENT} stopOpacity="1" />
             </linearGradient>
+            <linearGradient id="ov-art-crown-fade" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="#fff" />
+              <stop offset={(OV_CASTLE_CLEAR - 30) / OV_ART_FULL_H} stopColor="#fff" />
+              <stop offset={OV_CASTLE_CLEAR / OV_ART_FULL_H} stopColor="#000" />
+              <stop offset="1" stopColor="#000" />
+            </linearGradient>
+            <mask id="ov-art-crown-mask" maskUnits="userSpaceOnUse" x={0} y={0} width={OV_W} height={OV_ART_FULL_H}>
+              <rect x={0} y={0} width={OV_W} height={OV_ART_FULL_H} fill="url(#ov-art-crown-fade)" />
+            </mask>
           </defs>
+          {/* The banner, re-lettered (founder, 2026-11-29):
+              the painting's ribbon read "Zenaf — Campaign
+              Board"; the board is Valen's. A parchment patch
+              covers the painted ribbon and its △ mark, and the
+              banner is re-rendered in the same place, in the
+              painting's own manner: the champion's lion where
+              the △ stood, the name in italic serif beneath. */}
+          <g data-testid="board-banner">
+            <rect
+              x={OV_BANNER.x}
+              y={OV_BANNER.y}
+              width={OV_BANNER.w}
+              height={OV_BANNER.h}
+              rx={7}
+              fill={PARCHMENT}
+              stroke="#9a7b24"
+              strokeWidth="1.2"
+              style={{ pointerEvents: 'none' }}
+            />
+            <image
+              href={championLogo}
+              x={OV_BANNER.cx - 13}
+              y={OV_BANNER.y + 5}
+              width={26}
+              height={26}
+              style={{ pointerEvents: 'none' }}
+            />
+            <text
+              x={OV_BANNER.cx}
+              y={OV_BANNER.y + 57}
+              textAnchor="middle"
+              fontSize="17"
+              fontStyle="italic"
+              fontFamily="Georgia, 'Times New Roman', serif"
+              fill={INK}
+              style={{ pointerEvents: 'none' }}
+            >
+              Valen’s Campaign Board
+            </text>
+          </g>
+          {/* The key, in the painting's own legend square. */}
+          <BoardKey />
           {overview.length === 0 && (
             <text x={OV_W / 2} y={height / 2} textAnchor="middle" fontSize="14" fill={INK}>
               No projects yet — the board is empty.
@@ -774,12 +1299,19 @@ function OverviewBoard({
               />
               {group.initiative && (
                 <g style={{ pointerEvents: 'none' }}>
-                  {/* the shared camp marker at the head of the ground */}
-                  <path d={`M 22 ${y + 22} L 30 ${y + 11} L 38 ${y + 22} Z`} fill="none" stroke={INK} strokeWidth="1.6" />
-                  <line x1={30} y1={y + 11} x2={30} y2={y + 4} stroke={INK} strokeWidth="1.4" />
-                  <path d={`M 30 ${y + 4} L 37 ${y + 6.5} L 30 ${y + 9} Z`} fill={EMBER} />
+                  {/* The initiative's vignette (founder,
+                      2026-11-29): an initiative carries the
+                      same imagery as its nested objects — the
+                      stronghold its lanes open with, and its
+                      camp at the stronghold's foot, at header
+                      scale. The bare △ that stood here before
+                      is retired. */}
+                  <g data-testid="initiative-vignette">
+                    <OvSprite testId="initiative-vignette-sprite" src={spriteStronghold} name="stronghold" cx={31} base={y + 26} h={24} ar={446 / 326} />
+                    <OvSprite testId="initiative-vignette-sprite" src={spriteCamp} name="camp" cx={57} base={y + 27} h={12} ar={409 / 359} />
+                  </g>
                   <text
-                    x={48}
+                    x={70}
                     y={y + 20}
                     fontSize="11.5"
                     fontWeight="700"
@@ -789,9 +1321,11 @@ function OverviewBoard({
                     {group.initiative.title.toUpperCase()}
                   </text>
                   {/* the ground's count — an aggregate fact about
-                      the parent, lettered beside its name */}
+                      the parent, lettered beside its name; it
+                      steps left while the ground stands open,
+                      where the close control takes the corner */}
                   <text
-                    x={OV_W - 24}
+                    x={isOpen ? OV_W - 54 : OV_W - 24}
                     y={y + 20}
                     textAnchor="end"
                     fontSize="10.5"
@@ -903,16 +1437,73 @@ function OverviewBoard({
                               />
                             </g>
                           )}
+                          {/* The initiative's terrain, massed
+                              (founder, 2026-11-29): the dominant
+                              declared terrain among its projects
+                              stands at the head of its line, with
+                              its grove or copse beside it — an
+                              aggregate vignette in the same sprite
+                              kit the lanes and the focus board
+                              draw with, not a position on the
+                              line: each feature's true place is
+                              its own project's route. Nothing
+                              stands here when no project under
+                              the initiative declares terrain. */}
+                          {(() => {
+                            const t = deriveInitiativeTerrain(group.projects)
+                            const kinds = [t.massed, t.cluster].filter(
+                              (k): k is TerrainKind => k != null,
+                            )
+                            if (kinds.length === 0) return null
+                            const heights: Record<string, number> = {
+                              mountain: 17,
+                              hill: 14,
+                              open: 10,
+                              grove: 16,
+                              copse: 14,
+                            }
+                            let cx = OV_CAMP_X + 2
+                            return (
+                              <g data-testid="initiative-terrain">
+                                {kinds.map((kind) => {
+                                  const s = OV_TERRAIN_SPRITES[kind]
+                                  const h = heights[kind]
+                                  const w = h * s.ar
+                                  const piece = (
+                                    <OvSprite
+                                      key={kind}
+                                      testId="initiative-terrain-sprite"
+                                      src={s.src}
+                                      name={kind}
+                                      cx={cx + w / 2}
+                                      base={y + 39}
+                                      h={h}
+                                      ar={s.ar}
+                                    />
+                                  )
+                                  cx += w + 7
+                                  return piece
+                                })}
+                              </g>
+                            )
+                          })()}
                         </g>
                       )
                     })()}
                 </g>
               )}
               {group.initiative && (
-                /* the ground is the door to its projects: tap
-                   toggles the ground open or closed. Lanes render
-                   after this rect, so their own tap targets stand
-                   above it when the ground is open. */
+                /* Un-nest, then map (founder, 2026-11-29): the
+                   ground's first tap un-nests it — its projects
+                   stand in their lanes. A tap on the OPEN ground
+                   (anywhere its lanes and controls do not stand)
+                   opens the initiative's own map. Folding the
+                   ground shut — the action the ground's tap used
+                   to carry — is re-homed, visibly, on the close
+                   control in its header; opening another ground
+                   still folds this one (one ground open at a
+                   time). Lanes render after this rect, so their
+                   own tap targets stand above it. */
                 <rect
                   x={10}
                   y={y}
@@ -922,15 +1513,46 @@ function OverviewBoard({
                   fillOpacity={0}
                   style={{ cursor: 'pointer' }}
                   data-initiative-ground={group.initiative.id}
-                  aria-label={`${isOpen ? 'Close' : 'Open'} ${group.initiative.title}`}
-                  onClick={() =>
-                    setOpenInitiativeId((cur) =>
-                      cur === group.initiative!.id ? null : group.initiative!.id,
-                    )
+                  aria-label={
+                    isOpen
+                      ? `Open the map of ${group.initiative.title}`
+                      : `Open ${group.initiative.title}`
                   }
+                  onClick={() => {
+                    if (isOpen) onOpenInitiativeMap(group.initiative!.id)
+                    else setOpenInitiativeId(group.initiative!.id)
+                  }}
                 />
               )}
-              {lanes.map(({ o, laneTop, color, h: laneH }) => {
+              {group.initiative && isOpen && (
+                /* The ground's close control — the fold-shut
+                   action, re-homed on the open ground's header
+                   now that the ground's own tap opens its map. */
+                <g
+                  data-testid="ground-close"
+                  role="button"
+                  aria-label={`Close ${group.initiative.title}`}
+                  style={{ cursor: 'pointer' }}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setOpenInitiativeId(null)
+                  }}
+                >
+                  <circle cx={OV_W - 34} cy={y + 14} r={13} fill="#000" fillOpacity={0} />
+                  <circle cx={OV_W - 34} cy={y + 14} r={10} fill="#fbf5df" stroke="#9a7b24" style={{ pointerEvents: 'none' }} />
+                  <text
+                    x={OV_W - 34}
+                    y={y + 18}
+                    textAnchor="middle"
+                    fontSize="11"
+                    fill={INK}
+                    style={{ pointerEvents: 'none' }}
+                  >
+                    ✕
+                  </text>
+                </g>
+              )}
+              {lanes.map(({ o, laneTop, color, h: laneH, expanded }) => {
                 const lineY = laneTop + 74
                 const lineLen = o.span.days * pxPerDay
                 const endX = OV_CAMP_X + lineLen
@@ -946,7 +1568,7 @@ function OverviewBoard({
                     ? endX
                     : OV_CAMP_X + OV_UNSPANNED_CLUSTER + o.obstacles.slice(0, 8).length * 13 + 6
                 return (
-                  <g key={o.project.id}>
+                  <g key={o.project.id} data-testid="project-lane" data-expanded={expanded ? 'true' : 'false'}>
                     <text x={OV_CAMP_X} y={laneTop + 15} fontSize="14" fontWeight="600" fill={INK} style={{ pointerEvents: 'none' }}>
                       {o.project.title}
                     </text>
@@ -956,6 +1578,7 @@ function OverviewBoard({
                     <OvSprite src={spriteStronghold} name="stronghold" cx={OV_CAMP_X + 18} base={lineY - 2} h={56} ar={446 / 326} />
                     <OvSprite src={spriteCamp} name="camp" cx={OV_CAMP_X + 74} base={lineY + 34} h={30} ar={409 / 359} />
                     {o.spanned &&
+                      expanded &&
                       o.terrain
                         .filter((f) => f.kind === 'open')
                         .map((f) => {
@@ -976,7 +1599,7 @@ function OverviewBoard({
                       <>
                         <text
                           x={OV_CAMP_X}
-                          y={laneTop + 122 + o.layers.length * OV_LAYER_H}
+                          y={expanded ? laneTop + 122 + o.layers.length * OV_LAYER_H : laneTop + 104}
                           fontSize="10.5"
                           fill="#6b5a43"
                           style={{ pointerEvents: 'none' }}
@@ -987,8 +1610,11 @@ function OverviewBoard({
                         {/* Hills and copses stand along the route
                             as painted scenery where their anchor
                             steps stand. (Mountains and groves
-                            read in the sentence itself, below.) */}
-                        {o.terrain
+                            read in the sentence itself, below.)
+                            Scenery is what un-nesting adds: a
+                            folded lane carries the sentence only. */}
+                        {expanded &&
+                          o.terrain
                           .filter((f) => f.kind === 'hill' || f.kind === 'copse')
                           .map((f) => {
                             const s = OV_TERRAIN_SPRITES[f.kind]
@@ -1005,8 +1631,10 @@ function OverviewBoard({
                             )
                           })}
                         {/* Obstacles that are not dependency
-                            joints stand on the route as crags. */}
-                        {o.obstacles
+                            joints stand on the route as crags —
+                            scenery too, behind the un-nesting. */}
+                        {expanded &&
+                          o.obstacles
                           .filter((ob) => ob.kind !== 'crossing' && ob.kind !== 'gate')
                           .slice(0, 8)
                           .map((ob) => (
@@ -1124,8 +1752,10 @@ function OverviewBoard({
                             2026-11-27). Each carries its real
                             name, its own tally, its own terrain
                             and joints in line, and its banner
-                            at its own finish. */}
-                        {o.layers.map((layer, li) => {
+                            at its own finish. The layers are the
+                            lane's nested objects: they stand
+                            only once the lane is un-nested. */}
+                        {expanded && o.layers.map((layer, li) => {
                           const ly = lineY + 42 + li * OV_LAYER_H
                           const pinX = OV_CAMP_X + layer.pinFraction * lineLen
                           const layerLen = layer.spanDays * pxPerDay
@@ -1317,7 +1947,12 @@ function OverviewBoard({
                         ◆ ×{o.obstacles.length}
                       </text>
                     )}
-                    {/* the lane is the route's tap target — focus */}
+                    {/* the lane is the route's tap target —
+                        un-nest first, then its map (founder,
+                        2026-11-29). Unspanned and hypothesis
+                        lanes carry no scenery or layers below
+                        them — nothing to un-nest — so their tap
+                        opens the map at once, as it always has. */}
                     <rect
                       x={14}
                       y={laneTop + 2}
@@ -1326,7 +1961,10 @@ function OverviewBoard({
                       fill="#000"
                       fillOpacity={0}
                       style={{ cursor: 'pointer' }}
-                      onClick={() => onFocus(o.project.id)}
+                      onClick={() => {
+                        if (!o.spanned || expanded) onFocus(o.project.id)
+                        else setExpandedProjectId(o.project.id)
+                      }}
                     />
                     {/* the camp's own tap target — its popup */}
                     <circle
@@ -1378,30 +2016,10 @@ function OverviewBoard({
               })}
             </g>
           ))}
-          {/* scale key — the tally's legend (founder,
-              2026-11-27): the glyphs the routes are spelled
-              in, each with its unit. */}
-          <g data-testid="scale-key">
-            {OV_TALLY_UNITS.map((u, i) => (
-              <g key={u.id}>
-                <text
-                  data-testid="key-glyph"
-                  x={OV_CAMP_X + i * 118}
-                  y={keyY + u.dy}
-                  textAnchor="middle"
-                  dominantBaseline="central"
-                  fontSize={u.size}
-                  fontWeight="700"
-                  fill={INK}
-                >
-                  {u.glyph}
-                </text>
-                <text x={OV_CAMP_X + i * 118 + 13} y={keyY + 4} fontSize="11.5" fontWeight="600" fill={INK}>
-                  = {u.label}
-                </text>
-              </g>
-            ))}
-          </g>
+          {/* No key strip stands at the board's foot any
+              more (founder, 2026-11-29): the key moved up into
+              the painting's legend square — moved, not
+              duplicated. */}
           {/* camp popup — the project's facts, incl. the undated fact
               that is never printed on the surface */}
           {popupEntry && (
@@ -1420,7 +2038,7 @@ function OverviewBoard({
                 const panelW = 252
                 const panelH = 98
                 const px = Math.min(Math.max(OV_CAMP_X - 6, 8), OV_W - panelW - 8)
-                const below = popupEntry.laneTop + popupEntry.h + panelH + 6 <= height - OV_KEY_STRIP
+                const below = popupEntry.laneTop + popupEntry.h + panelH + 6 <= height
                 const py = below
                   ? popupEntry.laneTop + popupEntry.h + 2
                   : Math.max(8, popupEntry.laneTop - panelH - 6)
@@ -1469,6 +2087,348 @@ function OverviewBoard({
 }
 
 /* ================================================================== */
+/* Initiative map — an initiative's own map (founder, 2026-11-29)      */
+/* ================================================================== */
+
+/**
+ * The second click on an initiative opens ITS map: the focus
+ * board's scene grammar — the founder's painting at the
+ * accepted wash, a camp at the start, the finish planted or
+ * unplanted by the envelope's firmness, two speculative
+ * routes — with the initiative's PROJECTS as the waypoints.
+ * A dated project stands at its span's start within the
+ * envelope; an undated project stands at its camp, at a rank
+ * place on the road, with no date lettered under it (dates
+ * are not invented here either). A tap stages the project
+ * tentatively in Valen's conversation; a second tap on the
+ * same waypoint opens that project's focus board. Two-finger
+ * pan and pinch work as on the project's map; a double-tap
+ * resets the view.
+ */
+function InitiativeMap({
+  group,
+  stagedProjectId,
+  onStageProject,
+  onOpenProject,
+  onBack,
+}: {
+  group: OverviewGroup
+  stagedProjectId: string | null
+  onStageProject: (projectId: string | null) => void
+  onOpenProject: (projectId: string) => void
+  onBack: () => void
+}) {
+  const { viewport, viewportRef, setViewport, resetViewport } = useMapViewport()
+  const gestures = useMapGestures({ viewportRef, setViewport })
+  const span = group.span
+  const title = group.initiative?.title ?? ''
+  const projects = group.projects
+  const firmFinish = span != null && group.firmEndMs != null && group.firmEndMs >= span.endMs - 1
+
+  const isDated = (o: OverviewProject) => o.spanned || o.hypothesis
+  // Plan A — by date: dated projects in start order; the
+  // undated ride after them at their camps, in board order.
+  const aOrder = [
+    ...projects.filter(isDated).sort((a, b) => a.span.startMs - b.span.startMs),
+    ...projects.filter((o) => !isDated(o)),
+  ]
+  // Plan B — dependencies first: the projects others wait on
+  // stand earliest (most waited-on first), then by start.
+  const waitedOnCount = new Map<string, number>()
+  for (const o of projects) {
+    for (const ob of o.obstacles) {
+      for (const w of ob.waitsOn ?? []) {
+        waitedOnCount.set(w.projectId, (waitedOnCount.get(w.projectId) ?? 0) + 1)
+      }
+    }
+  }
+  const bOrder = [...projects].sort(
+    (a, b) =>
+      (waitedOnCount.get(b.project.id) ?? 0) - (waitedOnCount.get(a.project.id) ?? 0) ||
+      (isDated(a) ? a.span.startMs : Number.POSITIVE_INFINITY) -
+        (isDated(b) ? b.span.startMs : Number.POSITIVE_INFINITY),
+  )
+  const fractionOf = (o: OverviewProject, rank: number, count: number): number =>
+    isDated(o) && span ? fractionForDate(span, o.span.startMs) : (rank + 1) / (count + 1)
+  const slotOf = new Map(projects.map((o, i) => [o.project.id, i]))
+  const colorOf = (o: OverviewProject) =>
+    PROJECT_COLORS[(slotOf.get(o.project.id) ?? 0) % PROJECT_COLORS.length]
+
+  const routePts = (order: OverviewProject[], bandY: number) => [
+    { x: X0, y: MID_Y },
+    ...order.map((o, rank) => ({
+      x: xForFraction(fractionOf(o, rank, order.length)),
+      y: waypointY(bandY, slotOf.get(o.project.id) ?? rank),
+    })),
+    { x: X1, y: MID_Y },
+  ]
+
+  /* Label de-overlap — the focus board's own pass, over the
+   * endpoints and both routes' waypoints. */
+  const waypointName = (o: OverviewProject): string =>
+    o.project.title.length > 26 ? `${o.project.title.slice(0, 25)}…` : o.project.title
+  const labelItems: BoardLabelItem[] = [
+    {
+      id: 'banner:start',
+      anchorX: X0,
+      top: MID_Y + 28 - 11,
+      width: estimateLabelWidth(span ? `Start · ${shortDate(new Date(span.startMs))}` : 'Start', 11),
+      height: 14,
+    },
+    {
+      id: 'banner:finish',
+      anchorX: X1,
+      top: MID_Y + 30 - 11,
+      width: estimateLabelWidth(
+        span ? `Finish · ${shortDate(new Date(span.endMs))}` : 'Finish · not dated',
+        11,
+      ),
+      height: 14,
+    },
+  ]
+  for (const [bandY, order] of [
+    [ROUTE_A_Y, aOrder],
+    [ROUTE_B_Y, bOrder],
+  ] as const) {
+    order.forEach((o, rank) => {
+      const slot = slotOf.get(o.project.id) ?? rank
+      const tier = slot % 2 === 0 ? 30 : 46
+      const sub = isDated(o) ? shortDate(new Date(o.span.startMs)) : ''
+      labelItems.push({
+        id: `waypoint:${bandY}:${o.project.id}`,
+        anchorX: xForFraction(fractionOf(o, rank, order.length)),
+        top: waypointY(bandY, slot) + tier - 11,
+        width: Math.max(
+          estimateLabelWidth(waypointName(o), 11),
+          sub ? estimateLabelWidth(sub, 10) : 0,
+        ),
+        height: sub ? 27 : 14,
+      })
+    })
+  }
+  const labelPlacements = new Map<string, BoardLabelPlacement>(
+    layoutBoardLabels(labelItems, { minX: 8, maxX: MAP_W - 8, minY: 8, maxY: FOCUS_H - 8 }).map(
+      (p) => [p.id, p],
+    ),
+  )
+  const placedLabel = (id: string): BoardLabelPlacement | undefined => labelPlacements.get(id)
+  const startLabel = placedLabel('banner:start')
+  const finishLabel = placedLabel('banner:finish')
+
+  const renderWaypoint = (o: OverviewProject, bandY: number, rank: number, count: number) => {
+    const x = xForFraction(fractionOf(o, rank, count))
+    const slot = slotOf.get(o.project.id) ?? rank
+    const y = waypointY(bandY, slot)
+    const lp = placedLabel(`waypoint:${bandY}:${o.project.id}`)
+    const labelX = lp ? lp.x - x : 0
+    const titleY = lp ? lp.top + 11 - y : 30
+    const subY = lp ? lp.top + 24 - y : 43
+    const staged = stagedProjectId === o.project.id
+    return (
+      <g
+        key={`${bandY}-${o.project.id}`}
+        data-testid="initiative-waypoint"
+        data-project-id={o.project.id}
+        transform={`translate(${x},${y})`}
+        style={{ cursor: 'pointer' }}
+        onClick={() => {
+          // First tap stages the project tentatively in the
+          // conversation; a second tap on the same waypoint
+          // opens its map. Staging only — no write either way.
+          if (staged) onOpenProject(o.project.id)
+          else onStageProject(o.project.id)
+        }}
+      >
+        <circle r="17" fill="transparent" />
+        {staged && <circle r="14" fill="none" stroke={EMBER} strokeWidth="2" />}
+        {isDated(o) ? (
+          <circle r="9" fill={colorOf(o)} stroke="#f1e8d0" strokeWidth="1.6" />
+        ) : (
+          <OvSprite src={spriteCamp} name="camp" cx={0} base={11} h={26} ar={409 / 359} />
+        )}
+        <text x={labelX} y={titleY} textAnchor="middle" fontSize="11" fill={INK} style={{ pointerEvents: 'none' }}>
+          {waypointName(o)}
+        </text>
+        {isDated(o) && (
+          <text x={labelX} y={subY} textAnchor="middle" fontSize="10" fill="#6b5a43" style={{ pointerEvents: 'none' }}>
+            {shortDate(new Date(o.span.startMs))}
+          </text>
+        )}
+      </g>
+    )
+  }
+
+  /* The strip's date labels, de-overlapped like the scene's. */
+  const stripPlacements = new Map<string, BoardLabelPlacement>(
+    layoutBoardLabels(
+      projects.filter(isDated).map((o) => ({
+        id: `strip:${o.project.id}`,
+        anchorX: span ? xForFraction(fractionForDate(span, o.span.startMs)) : X0,
+        top: 38,
+        width: estimateLabelWidth(shortDate(new Date(o.span.startMs)), 9.5),
+        height: 12,
+      })),
+      { minX: 8, maxX: MAP_W - 8, minY: 34, maxY: 62 },
+    ).map((p) => [p.id, p]),
+  )
+
+  return (
+    <section aria-label={`Campaign Board — ${title}`} data-testid="initiative-map">
+      <div className="flex items-center gap-3 px-1 pb-2 flex-wrap">
+        <button
+          type="button"
+          onClick={onBack}
+          className="min-h-[40px] px-3 rounded-full border border-stone-600 text-stone-200 text-sm hover:bg-stone-800"
+        >
+          ← All projects
+        </button>
+        <h1 className="text-lg font-semibold text-stone-100">{title}</h1>
+        <span className="text-xs text-stone-400">
+          {projects.length} {projects.length === 1 ? 'project' : 'projects'}
+          {span
+            ? ` · ${shortDate(new Date(span.startMs))} – ${shortDate(new Date(span.endMs))}${
+                group.firmEndMs == null
+                  ? ' · on provisional hypotheses alone — recorded, not established'
+                  : group.firmEndMs < span.endMs
+                    ? ' · partly on provisional hypotheses — recorded, not established'
+                    : ''
+              }`
+            : ' · dates not recorded yet'}
+        </span>
+      </div>
+
+      <div className="relative rounded-2xl overflow-hidden border border-[#9a7b24]/50 shadow-lg">
+        <svg
+          viewBox={`0 0 ${MAP_W} ${FOCUS_H}`}
+          className="w-full block touch-none"
+          role="img"
+          aria-label={`Campaign map for the initiative ${title}`}
+          {...gestures}
+          onDoubleClick={resetViewport}
+        >
+          <rect width={MAP_W} height={FOCUS_H} fill={PARCHMENT} />
+          <g
+            data-testid="initiative-viewport"
+            transform={
+              viewport.scale === 1 && viewport.x === 0 && viewport.y === 0
+                ? undefined
+                : `translate(${viewport.x} ${viewport.y}) scale(${viewport.scale})`
+            }
+          >
+            {/* The scene stands on the campaign map itself, at
+                the same accepted wash as the project's map. */}
+            <image
+              href={campaignMapArt}
+              x={0}
+              y={0}
+              width={MAP_W}
+              height={FOCUS_H}
+              preserveAspectRatio="xMidYMid slice"
+              opacity={0.5}
+              data-testid="initiative-map-art"
+              style={{ pointerEvents: 'none' }}
+            />
+            <path d={smoothPath(routePts(aOrder, ROUTE_A_Y))} fill="none" stroke="#7a3b2e" strokeWidth="2.6" strokeLinecap="round" strokeDasharray="0.5 8" opacity="0.95" />
+            <path d={smoothPath(routePts(bOrder, ROUTE_B_Y))} fill="none" stroke="#33655f" strokeWidth="2.6" strokeLinecap="round" strokeDasharray="0.5 8" opacity="0.95" />
+            <text x={X0 + 6} y={ROUTE_A_Y - 52} fontSize="11.5" fill="#7a3b2e" fontWeight="600">
+              Plan A · by date
+            </text>
+            <text x={X0 + 6} y={ROUTE_B_Y + 66} fontSize="11.5" fill="#33655f" fontWeight="600">
+              Plan B · dependencies first
+            </text>
+
+            {/* the envelope's start camp */}
+            <g transform={`translate(${X0},${MID_Y})`}>
+              <OvSprite src={spriteCamp} name="camp" cx={0} base={12} h={36} ar={409 / 359} />
+              <text
+                x={startLabel ? startLabel.x - X0 : 0}
+                y={startLabel ? startLabel.top + 11 - MID_Y : 28}
+                textAnchor="middle"
+                fontSize="11"
+                fill={INK}
+              >
+                {span ? `Start · ${shortDate(new Date(span.startMs))}` : 'Start'}
+              </text>
+            </g>
+            {/* the envelope's finish: the planted banner when
+                the envelope's end is firm, the outline flag
+                while it rests on hypotheses — or when no dates
+                are recorded at all */}
+            <g transform={`translate(${X1},${MID_Y})`}>
+              {firmFinish ? (
+                <OvSprite src={spriteFinishBanner} name="finish-banner" cx={0} base={12} h={46} ar={422 / 384} />
+              ) : (
+                <g style={{ pointerEvents: 'none' }}>
+                  <line x1={0} y1={12} x2={0} y2={-14} stroke={INK} strokeWidth="1.8" />
+                  <path d="M 0 -14 L 13 -10.5 L 0 -7 Z" fill="none" stroke={EMBER} strokeWidth="1.2" />
+                </g>
+              )}
+              <text
+                x={finishLabel ? finishLabel.x - X1 : 0}
+                y={finishLabel ? finishLabel.top + 11 - MID_Y : 30}
+                textAnchor="middle"
+                fontSize="11"
+                fill={INK}
+              >
+                {span ? `Finish · ${shortDate(new Date(span.endMs))}` : 'Finish · not dated'}
+              </text>
+            </g>
+
+            {aOrder.map((o, rank) => renderWaypoint(o, ROUTE_A_Y, rank, aOrder.length))}
+            {bOrder.map((o, rank) => renderWaypoint(o, ROUTE_B_Y, rank, bOrder.length))}
+
+            {/* frame */}
+            <g fill="none" stroke="#9a7b24" pointerEvents="none">
+              <rect x="9" y="9" width="782" height="482" strokeWidth="2" opacity="0.55" />
+              <rect x="15" y="15" width="770" height="470" strokeWidth="0.8" opacity="0.4" />
+            </g>
+          </g>
+        </svg>
+      </div>
+
+      {/* timeline strip — the envelope, with each dated
+          project's own span standing on it in its colour */}
+      <div className="rounded-2xl overflow-hidden border border-[#9a7b24]/50 mt-3">
+        <svg viewBox={`0 0 ${MAP_W} 64`} className="w-full block" role="img" aria-label={`Timeline of ${title}`}>
+          <rect width={MAP_W} height={64} fill={PARCHMENT} />
+          {span ? (
+            <>
+              <line x1={X0} y1={30} x2={X1} y2={30} stroke={INK} strokeWidth="1.6" />
+              <text x={X0} y={16} fontSize="10.5" fill={INK}>
+                {shortDate(new Date(span.startMs))}
+              </text>
+              <text x={X1} y={16} textAnchor="end" fontSize="10.5" fill={INK}>
+                {shortDate(new Date(span.endMs))}
+              </text>
+              {projects.filter(isDated).map((o) => {
+                const sx = xForFraction(fractionForDate(span, o.span.startMs))
+                const ex = xForFraction(fractionForDate(span, o.span.endMs))
+                const lp = stripPlacements.get(`strip:${o.project.id}`)
+                return (
+                  <g key={o.project.id}>
+                    <line x1={sx} y1={30} x2={ex} y2={30} stroke={colorOf(o)} strokeWidth="3" opacity="0.75" />
+                    <line x1={sx} y1={24} x2={sx} y2={36} stroke={INK} strokeWidth="1.4" />
+                    {lp && (
+                      <text x={lp.x} y={lp.top + 10} textAnchor="middle" fontSize="9.5" fill="#6b5a43">
+                        {shortDate(new Date(o.span.startMs))}
+                      </text>
+                    )}
+                  </g>
+                )
+              })}
+            </>
+          ) : (
+            <text x={MAP_W / 2} y={36} textAnchor="middle" fontSize="10.5" fill="#6b5a43">
+              No dates recorded under this initiative yet.
+            </text>
+          )}
+        </svg>
+      </div>
+    </section>
+  )
+}
+
+/* ================================================================== */
 /* Focus                                                               */
 /* ================================================================== */
 
@@ -1499,6 +2459,9 @@ function FocusBoard({
   setSelection,
   drag,
   svgRef,
+  viewport,
+  gestures,
+  onResetViewport,
   onBack,
   onWaypointPointerDown,
   onWaypointPointerMove,
@@ -1511,6 +2474,9 @@ function FocusBoard({
   setSelection: (s: Selection) => void
   drag: { taskId: string; fraction: number; moved: boolean } | null
   svgRef: React.Ref<SVGSVGElement>
+  viewport: MapViewport
+  gestures: ReturnType<typeof useMapGestures>
+  onResetViewport: () => void
   onBack: () => void
   onWaypointPointerDown: (e: React.PointerEvent, w: BoardWaypoint) => void
   onWaypointPointerMove: (e: React.PointerEvent, w: BoardWaypoint) => void
@@ -1649,8 +2615,23 @@ function FocusBoard({
           className="w-full block touch-none"
           role="img"
           aria-label={`Campaign map for ${project.title}`}
+          {...gestures}
+          onDoubleClick={onResetViewport}
         >
           <rect width={MAP_W} height={FOCUS_H} fill={PARCHMENT} />
+          {/* The scene under the visitor's viewport (founder,
+              2026-11-29): two-finger pan and pinch move this
+              group; a double-tap (or double-click) resets it to
+              the whole map. At rest the transform is absent and
+              the scene renders exactly as it always has. */}
+          <g
+            data-testid="focus-viewport"
+            transform={
+              viewport.scale === 1 && viewport.x === 0 && viewport.y === 0
+                ? undefined
+                : `translate(${viewport.x} ${viewport.y}) scale(${viewport.scale})`
+            }
+          >
           {/* The scene stands on the campaign map itself
               (founder, 2026-11-28 — "the scene itself should
               also be populated with our map and its artifacts,
@@ -1958,6 +2939,7 @@ function FocusBoard({
           <g fill="none" stroke="#9a7b24" pointerEvents="none">
             <rect x="9" y="9" width="782" height="482" strokeWidth="2" opacity="0.55" />
             <rect x="15" y="15" width="770" height="470" strokeWidth="0.8" opacity="0.4" />
+          </g>
           </g>
         </svg>
       </div>

@@ -911,16 +911,36 @@ def _capability_section(
     conversation_store: Any,
     conversation_id: str | None,
 ) -> list[str] | None:
-    """Capability access for project subjects (remediation S3):
-    the honest advertisement — every seat's faculties, the exact
-    invoke syntax, the discipline — plus the rehydration line for
-    this conversation's earlier invocations about this project.
-    The advertisement is seat-general by construction (this
+    """Capability access (remediation S3), at every level of the
+    hierarchy (context organization pass, 2026-11-29): the honest
+    advertisement — every seat's faculties, the exact invoke
+    syntax, the discipline — plus the rehydration line for this
+    conversation's earlier invocations about the undertaking in
+    view. The advertisement is seat-general by construction (this
     assembler has no seat gate): shared faculties, distinctive
-    perspectives (founder's ruling §1). Non-project subjects get
-    no section: the S3 registry is temporal, and temporality
-    belongs to undertakings."""
-    if entity_type != "project":
+    perspectives (founder's ruling §1).
+
+    The S3 registry is temporal, and temporality belongs to
+    undertakings — but a subject at ANY level of an undertaking's
+    hierarchy keeps the faculty: a project subject advertises
+    against itself; a task subject (a room inside the floor)
+    advertises against its parent project, which is the
+    undertaking its computations address; an initiative subject
+    advertises the faculty itself (its invocations address
+    undertakings by name, as the advertisement states), with no
+    single project to rehydrate against. Until this pass the
+    gate was project-only, and nesting made the prompt poorer:
+    the seat inside a room — where the most focused attention
+    already lives — was the one seat-position with no advertised
+    faculty. Idea subjects get no section: an idea is not yet an
+    undertaking at any level."""
+    if entity_type == "project":
+        rehydration_project_id = str(row["id"])
+    elif entity_type == "task":
+        rehydration_project_id = str(row.get("project_id") or "")
+    elif entity_type == "initiative":
+        rehydration_project_id = ""
+    else:
         return None
     lines = [_cap_access.CAPABILITY_ADVERTISEMENT]
     # Remediation S5: the diagnosis-write faculties are advertised
@@ -929,11 +949,12 @@ def _capability_section(
     # honesty rule, applied to the gated writes).
     if _cap_access.diagnosis_accumulation_enabled():
         lines.append(_cap_access.DIAGNOSIS_WRITE_ADVERTISEMENT)
-    rehydrated = _capability_rehydration_line(
-        conversation_store, user_id, conversation_id, str(row["id"])
-    )
-    if rehydrated:
-        lines.append(rehydrated)
+    if rehydration_project_id:
+        rehydrated = _capability_rehydration_line(
+            conversation_store, user_id, conversation_id, rehydration_project_id
+        )
+        if rehydrated:
+            lines.append(rehydrated)
     return lines
 
 
@@ -1052,8 +1073,9 @@ def build_context_preparation(
         logger.exception("context preparation: surroundings source failed")
 
     # Source 5 — capability access (remediation S3): the
-    # advertisement + rehydration, for project subjects. Its own
-    # section, after the recorded surroundings, so the
+    # advertisement + rehydration, for undertaking subjects at
+    # every level of the hierarchy (project, task, initiative).
+    # Its own section, after the recorded surroundings, so the
     # surroundings cap cannot truncate it; the total preparation
     # cap below remains the last-resort bound, as for every source.
     try:

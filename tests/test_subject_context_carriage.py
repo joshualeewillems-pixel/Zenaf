@@ -163,8 +163,11 @@ def test_task_subtasks_ride_as_children(ve_conn):
     )
     assert block is not None
     assert "Subtasks:" in block
-    assert "- Child one — Todo" in block
-    assert "- Child two — Done" in block
+    # State first, then title (title-vs-state fidelity, context
+    # organization pass): the state is the leading signal of what
+    # the record is, so a title never reads as an outcome.
+    assert "- [Todo] Child one" in block
+    assert "- [Done] Child two" in block
     assert "Unrelated" not in block
 
 
@@ -200,8 +203,8 @@ def test_project_subject_rides_with_its_tasks(ve_conn, conv_store):
     assert "End date: 2026-12-31" in prompt
     assert "Initiative: Zenaf — outsourced executive function" in prompt
     assert "Tasks:" in prompt
-    assert "- Meet the Bear — Done" in prompt
-    assert "- Meet the Crane — Todo" in prompt
+    assert "- [Done] Meet the Bear" in prompt
+    assert "- [Todo] Meet the Crane" in prompt
 
 
 def test_initiative_subject_rides_with_its_projects(ve_conn, conv_store):
@@ -226,8 +229,8 @@ def test_initiative_subject_rides_with_its_projects(ve_conn, conv_store):
     assert "Brief: The standing build programme for the app." in prompt
     assert "Notes: Founder-reviewed weekly." in prompt
     assert "Projects:" in prompt
-    assert "- Tier 0 — In flight — Active" in prompt
-    assert "- Tier 6 — Parked — Parked" in prompt
+    assert "- [Active] Tier 0 — In flight" in prompt
+    assert "- [Parked] Tier 6 — Parked" in prompt
     assert "Someone else's anchor" not in prompt
 
 
@@ -375,7 +378,7 @@ def test_foreign_children_and_parents_never_ride(ve_conn):
         ALICE, {"sheet_type": "campaign_board", "entity_type": "project", "entity_id": project["id"]}
     )
     assert block is not None
-    assert "- Alice task — Todo" in block
+    assert "- [Todo] Alice task" in block
     assert "Bob task" not in block
 
 
@@ -392,7 +395,7 @@ def test_children_are_capped_with_an_omitted_count(ve_conn):
         ALICE, {"sheet_type": "campaign_board", "entity_type": "project", "entity_id": project["id"]}
     )
     assert block is not None
-    assert block.count("\n- Task ") == SC.CHILDREN_CAP
+    assert block.count("\n- [Todo] Task ") == SC.CHILDREN_CAP
     assert "+3 more tasks not shown" in block
 
 

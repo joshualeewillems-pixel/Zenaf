@@ -955,8 +955,10 @@ class ConversationService:
         # gates on sheet + resolution itself and never raises; no
         # room (or another seat, or another sheet) yields no block,
         # and the prompt assembles byte-identically to before. The
-        # two conversational-act instructions ride only when the
-        # room block rides (below, in the extra_instructions tuple).
+        # conversational-act instructions ride with the room block
+        # (below, in the extra_instructions tuple) — the weighing
+        # instruction additionally only on its occasion, the
+        # scales staged as this turn's focus.
         room_context = None
         if arch_id == "guardian":
             room_context = build_room_state_context(
@@ -1192,9 +1194,30 @@ class ConversationService:
                     # verdict + weighing instructions — present
                     # exactly when her room block rides this turn
                     # (guardian, Living Palace sheet, resolved
-                    # subject), absent entirely otherwise.
+                    # subject), absent entirely otherwise. The
+                    # WEIGHING apparatus is additionally gated on
+                    # its occasion (context organization pass,
+                    # 2026-11-29): the visitor's expressed
+                    # attention — the scales staged as this turn's
+                    # palace_focus — is what calls the weighing
+                    # grammar into the prompt. The affordance
+                    # changes what machinery is present, not just
+                    # what the prompt mentions: without the scales
+                    # staged, the weighing instruction is not
+                    # carried at all (the scales' recorded figures
+                    # still ride in the room block, and weighing
+                    # remains ordinary conversation — the seat's
+                    # judgment covers it; the tail grammar is the
+                    # apparatus, and it is occasion-gated). The
+                    # verdict instruction's occasion is the room
+                    # itself (an undecided proposal resting at the
+                    # subject), so it keeps the room gate.
                     _PALACE_VERDICT_INSTRUCTION if room_context else None,
-                    _PALACE_WEIGHING_INSTRUCTION if room_context else None,
+                    _PALACE_WEIGHING_INSTRUCTION
+                    if room_context
+                    and validated_palace_focus(context.get("palace_focus"))
+                    == "scales"
+                    else None,
                 )
                 if block
             )

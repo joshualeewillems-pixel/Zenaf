@@ -157,7 +157,7 @@ def test_subject_context_renders_estimates_ids_and_capacity(ve_conn, conv_store)
             rendered = f"{estimate:g}h estimated"
         else:
             rendered = "no estimate recorded"
-        assert f"- {task['title']} — Todo; {rendered} (id: {task['id']})" in block
+        assert f"- [Todo] {task['title']}; {rendered} (id: {task['id']})" in block
     # Capacity parity: the figure is the assembler's own resolution
     # for this project — owner_id (None) else the account's single
     # person — read through storage exactly as the assembler reads.

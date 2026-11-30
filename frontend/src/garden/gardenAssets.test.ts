@@ -20,9 +20,12 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import skyPlateUrl from '../assets/living-sky/plate.webp'
+import plantBambooUrl from './assets/plant-bamboo.webp'
+import plantBushUrl from './assets/plant-bush.webp'
+import plantTreeUrl from './assets/plant-tree.webp'
 import { GARDEN_ASSET_URLS } from './gardenPreload'
 import { maskAlphaFromLuminance } from './gardenStream'
-import { PLATE_H, PLATE_W } from './gardenLogic'
+import { PLANT_SPRITE_PX, PLATE_H, PLATE_W } from './gardenLogic'
 
 /* The project's tsc carries no Node globals for test files
  * (the Atelier's stageAssets suite records the same limit):
@@ -98,6 +101,32 @@ describe('the garden plate and its channel mask', () => {
     expect(u32be(b, 16)).toBe(PLATE_W)
     expect(u32be(b, 20)).toBe(PLATE_H)
     expect(byteAt(b, 25)).toBe(0)
+  })
+})
+
+describe('the plant sprites — the live vegetation grammar', () => {
+  it('each form’s file decodes to the dimensions gardenLogic lays out by, with real alpha', () => {
+    const cases: Array<[string, string, { w: number; h: number }]> = [
+      ['./assets/plant-tree.webp', plantTreeUrl, PLANT_SPRITE_PX.tree],
+      ['./assets/plant-bush.webp', plantBushUrl, PLANT_SPRITE_PX.bush],
+      ['./assets/plant-bamboo.webp', plantBambooUrl, PLANT_SPRITE_PX.bamboo],
+    ]
+    for (const [rel, , px] of cases) {
+      const b = bytes(rel)
+      expect(b.length).toBeGreaterThan(1_000)
+      const size = webpSize(b)
+      expect(size.w).toBe(px.w)
+      expect(size.h).toBe(px.h)
+      // Cut-out sprites: the surround is transparent, so the
+      // painting shows around the planting.
+      expect(size.alpha).toBe(true)
+    }
+  })
+
+  it('the preload warms the same plant files the scene renders', () => {
+    expect(GARDEN_ASSET_URLS).toContain(plantTreeUrl)
+    expect(GARDEN_ASSET_URLS).toContain(plantBushUrl)
+    expect(GARDEN_ASSET_URLS).toContain(plantBambooUrl)
   })
 })
 

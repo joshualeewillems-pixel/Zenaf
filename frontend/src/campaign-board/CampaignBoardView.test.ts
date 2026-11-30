@@ -308,8 +308,14 @@ describe('CampaignBoardView', () => {
     // board's width the art stands ~600 tall — even with every
     // ground closed. (2026-11-29: the key moved into the
     // painting's own legend square, so the stage is the
-    // painting alone; the strip below it is gone.)
-    const svg = container.querySelector('svg')!
+    // painting alone; the strip below it is gone. Later that
+    // evening the crown — banner and key — moved again, into
+    // its own shallow overlay svg pinned above the frame; the
+    // stage measured here is the scene svg, the one carrying
+    // the painting.)
+    const svg = [...container.querySelectorAll('svg')].find((s) =>
+      s.querySelector('[data-testid="overview-art-base"]'),
+    )!
     expect(Number(svg.getAttribute('viewBox')!.split(' ')[3])).toBeGreaterThanOrEqual(599)
 
     // The Spring project's span is 30 days — its route spells
@@ -605,8 +611,14 @@ describe('CampaignBoardView', () => {
     await flush()
     await flush()
 
-    // ONE map surface — not a stack of per-project rows.
-    expect(container.querySelectorAll('svg')).toHaveLength(1)
+    // ONE map surface — not a stack of per-project rows. (The
+    // crown overlay is a second svg element, but it carries
+    // no map: exactly one svg holds the painting, and every
+    // lane stands in it.)
+    const mapSvgs = [...container.querySelectorAll('svg')].filter((s) =>
+      s.querySelector('[data-testid="overview-art-base"]'),
+    )
+    expect(mapSvgs).toHaveLength(1)
     let text = container.textContent ?? ''
 
     // Parents + loose only by default: both initiatives lettered

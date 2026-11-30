@@ -409,6 +409,18 @@ except Exception as e:
     print(f"Feedback routes not loaded: {e}")
     _router_load_errors.append(f"feedback: {e}")
 
+# Native character development (N1) — the authorial intake surface:
+# POST /development/corrections, POST /development/acts/{id}/confirm,
+# GET /development/pending, GET /development/characters/{id}/standing.
+# The developmental loop's only intake; every endpoint answers 404
+# while ZENAF_NATIVE_DEVELOPMENT is off (shipped dark).
+try:
+    from api.routes.development_routes import router as development_router
+    app.include_router(development_router)
+except Exception as e:
+    print(f"Development routes not loaded: {e}")
+    _router_load_errors.append(f"development: {e}")
+
 # Per-seat "You" profiles — the Zenaf/You switch + QC surface data.
 # GET /you-profile/{archetype_id}, PUT /you-profile/{archetype_id}.
 try:
@@ -472,6 +484,7 @@ EXPECTED_ROUTER_PREFIXES = (
     "/provenance",
     "/pipeline",
     "/steward",
+    "/development",
 )
 
 

@@ -123,6 +123,7 @@ import {
 } from 'react'
 import CouncilChat from '../chat/CouncilChat'
 import SplitShell from '../components/SplitShell'
+import './scrollScene.css'
 import { fetchScrollDrawings, fetchScrollEntities, type ScrollEntities } from './scrollApi'
 import {
   buildScrollShelf,
@@ -724,7 +725,14 @@ export default function JynxScrollView() {
       storageKey="jynx-scroll"
       left={
         <div className="p-3 lg:p-5 space-y-3">
-          <div className="relative">
+          {/* the scene, both screens: a painted surface, never a
+              document — selection and the touch callout are
+              suppressed over the whole subtree so the long-press
+              that opens the worktable cannot also start an iOS
+              text selection (scrollScene.css). The conversation
+              in the other pane is outside this container and
+              keeps ordinary selection. */}
+          <div className="relative jynx-scroll-scene">
             {showBack ? (
               <button
                 type="button"

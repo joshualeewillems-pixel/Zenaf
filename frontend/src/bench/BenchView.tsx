@@ -10,9 +10,13 @@
  * tree brings it to the Bench at working size. Both scenes stand in
  * the shared scenery (founder construction, 2026-11-29 — scenery.ts):
  * one wide background and one long bamboo fence behind the Shelf
- * and behind the Bench alike; on the Bench the tree stands on
- * Severine's own table over the one gravel ground, and a sideways
- * drag walks the fence line. The grammar is the
+ * and behind the Bench alike. The Shelf is boards along that fence:
+ * the trees stand ON the boards as objects in the room, and a
+ * sideways drag walks the shelf line — fence at full rate,
+ * background at parallax (the fence dynamic's one home, founder
+ * correction 2026-11-30). The Bench is a still room: the tree
+ * stands on Severine's own table over the one gravel ground,
+ * fixed framing, in either painting register. The grammar is the
  * founder's (corrected 2026-11-24): a tree is an initiative, its
  * branches are the initiative's projects, and tasks branch off as
  * TWIGS (a project standing as its own tree carries its tasks as
@@ -39,8 +43,7 @@ import CouncilChat from '../chat/CouncilChat'
 import SplitShell from '../components/SplitShell'
 import { trunkPoint, PARAMS, type Pt } from './growth'
 import { hexToRgb, type SceneModel } from './paint'
-import BenchCanvas, { ShelfCanvas } from './BenchCanvas'
-import { bgWideUrl, fenceLongUrl } from './scenery'
+import BenchCanvas, { ShelfScene } from './BenchCanvas'
 import { approveProposal, declineProposal, fetchBenchEntities, fetchBenchFoliage, fetchPendingProposals } from './benchApi'
 import {
   buildIdeaTree,
@@ -593,88 +596,29 @@ function Shelf({
   trees: Array<{ item: ShelfItem; model: BenchTreeModel }>
   onOpen: (kind: RootKind, id: string) => void
 }) {
-  const rows: Array<Array<{ item: ShelfItem; model: BenchTreeModel }>> = []
-  for (let i = 0; i < trees.length; i += 3) rows.push(trees.slice(i, i + 3))
+  const sceneTrees = trees.map(({ item, model }) => ({
+    item,
+    model: sceneModelFor(model, { showExploratory: false, selectedId: null, shelf: true }),
+  }))
   return (
     <section aria-label="The Shelf">
       <div className="flex items-baseline justify-between gap-3 flex-wrap px-1 mb-1.5">
         <h1 className="text-lg font-semibold text-stone-100 m-0">The Shelf</h1>
-        <p className="text-sm text-stone-400 m-0">Tap a tree to bring it to the bench.</p>
+        <p className="text-sm text-stone-400 m-0">Tap a tree to bring it to the bench. Drag sideways to walk the shelf.</p>
       </div>
-      <div className="relative overflow-hidden rounded-2xl border border-stone-700/60 p-3" style={{ background: 'linear-gradient(180deg,#efe6cd,#f7f1de 72%)' }}>
-        {/* The shared scenery (founder construction, 2026-11-29):
-            the same wide background and long bamboo fence that
-            stand behind the bench stand behind the shelf — one
-            place, two scenes. Painted layers only; the shelf's
-            behaviour is unchanged. */}
-        <div aria-hidden="true" className="absolute inset-0 z-0 pointer-events-none">
-          <img
-            src={bgWideUrl}
-            alt=""
-            className="absolute inset-x-0 top-0 w-full h-[68%] object-cover opacity-60"
-          />
-          <img
-            src={fenceLongUrl}
-            alt=""
-            className="absolute inset-x-0 top-[15%] w-full h-[48%] object-cover opacity-90"
-          />
-        </div>
-        <div className="relative z-10 space-y-3">
+      {/* The shelf scene (founder construction, 2026-11-29; axis
+          corrected 2026-11-30): one room — the same wide
+          background, long bamboo fence and gravel ground as the
+          bench — with boards along the fence and the trees
+          standing on them. No cards, no grid: the scene is the
+          shelf, and walking it is horizontal. */}
+      <div className="relative overflow-hidden rounded-2xl border border-stone-700/60">
+        <ShelfScene trees={sceneTrees} onOpen={onOpen} />
         {trees.length === 0 && (
-          <p className="text-sm text-stone-600 m-0 px-1 py-2">The shelf is empty — no projects, initiatives, ideas or loose tasks in the record yet.</p>
+          <p className="absolute inset-x-0 top-[38%] text-center text-sm text-[#4c4636] m-0 px-4 pointer-events-none">
+            The shelf is empty — no projects, initiatives, ideas or loose tasks in the record yet.
+          </p>
         )}
-        {rows.map((row, ri) => (
-          <div key={ri}>
-            <div className="grid grid-cols-3 gap-0 items-start">
-              {row.map(({ item, model }) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-shelf-item={item.id}
-                  data-register={item.register}
-                  aria-label={`Bring ${item.title} to the bench`}
-                  onClick={() => onOpen(item.kind, item.id)}
-                  className="bg-transparent border-0 p-1 cursor-pointer h-[150px] sm:h-[178px]"
-                >
-                  <ShelfCanvas
-                    model={sceneModelFor(model, { showExploratory: false, selectedId: null, shelf: true })}
-                    label={item.title}
-                  />
-                </button>
-              ))}
-            </div>
-            <div
-              aria-hidden="true"
-              className="h-[15px] rounded-sm relative z-[2]"
-              style={{
-                background: 'linear-gradient(180deg,#a07c50 0 4px,#8a6a44 4px,#6e5233 100%)',
-                boxShadow: '0 4px 6px rgba(60,40,10,.30), inset 0 1px 0 rgba(255,255,255,.35)',
-              }}
-            />
-            <div className="grid grid-cols-3 gap-0 items-start">
-              {row.map(({ item }) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-label={`Bring ${item.title} to the bench`}
-                  onClick={() => onOpen(item.kind, item.id)}
-                  className="bg-transparent border-0 px-1.5 pt-0 pb-1 cursor-pointer text-[#26241f]"
-                >
-                  <span className="block text-center text-[0.86rem] leading-tight pt-[7px] min-h-[2.3em]" style={{ fontFamily: 'Georgia, "Iowan Old Style", "Times New Roman", serif' }}>
-                    {item.title}
-                  </span>
-                  <span className="block text-center text-[0.66rem] tracking-[0.14em] uppercase text-[#6f6350] pb-[3px]">
-                    {item.kindLabel}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
-        <div className="mx-1.5 mt-1 h-11 rounded-lg border border-[#d8cba6] flex items-center justify-center text-[#5a5344] text-[0.82rem] tracking-[0.14em] uppercase" style={{ background: 'repeating-linear-gradient(0deg, rgba(120,95,50,.14) 0 3px, transparent 3px 7px), #efe6cd' }}>
-          The bench
-        </div>
-        </div>
       </div>
     </section>
   )

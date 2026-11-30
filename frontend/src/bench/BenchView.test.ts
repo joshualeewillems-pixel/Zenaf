@@ -171,6 +171,21 @@ describe("Severine's Bench — render verification", () => {
     expect(ideaTile?.getAttribute('data-register')).toBe('sumi')
   })
 
+  it('the shelf is one horizontal scene: every tree named exactly once, no card grid', async () => {
+    await renderBench()
+    const section = container!.querySelector('section[aria-label="The Shelf"]')
+    expect(section).not.toBeNull()
+    // one canvas carries the whole scene (the room, the boards)
+    expect(section!.querySelectorAll('canvas')).toHaveLength(1)
+    // each tree stands on the shelf exactly once, as one button
+    expect(section!.querySelectorAll('[data-shelf-item]')).toHaveLength(2)
+    // and its name is set exactly once — never duplicated, never
+    // printed over itself the way the old card rows printed it
+    const text = section!.textContent ?? ''
+    expect(text.split('Winter client season').length - 1).toBe(1)
+    expect(text.split('Take on an apprentice').length - 1).toBe(1)
+  })
+
   it('foliage is marked ONLY on the twig with discussion evidence', async () => {
     await renderBench()
     await click(findButton('', ['data-shelf-item', 'p1']))

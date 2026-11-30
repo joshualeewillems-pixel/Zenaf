@@ -1425,7 +1425,10 @@ def build_voice_prompt(
         # The room the guardian keeps (Palace pass): Talk only,
         # passed only for the guardian on the Living Palace sheet
         # with a resolved selected subject (see
-        # local_ai/conversation/palace_room.py). Its own section,
+        # local_ai/conversation/palace_room.py). The same slot
+        # carries the workshop Lucian keeps on ambassador turns
+        # from his workshop sheet (see workshop_room.py) — the two
+        # are mutually exclusive per turn. Its own section,
         # immediately after the preparation section: the room's
         # instruments and their recorded state, the subject's
         # pending items and accepted readings, its guest objects —

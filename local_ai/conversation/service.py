@@ -75,6 +75,10 @@ from .palace_room import (
     build_room_state_context,
     validated_palace_focus,
 )
+from .workshop_room import (
+    build_workshop_state_context,
+    validated_workshop_focus,
+)
 from .palace_tails import (
     VerdictParseResult,
     WeighingParseResult,
@@ -715,6 +719,19 @@ class ConversationService:
             else:
                 context["palace_focus"] = focus
 
+        # Workshop tentative population (Kintsugi pass, 2026-11-30):
+        # the same discipline on Lucian's sheet — a workshop tap
+        # stages a painted piece in the chat tentatively, and only
+        # the closed focus kinds survive into the sent turn's
+        # context snapshot; anything else is scrubbed, never
+        # honored, never an error.
+        if context is not None and "workshop_focus" in context:
+            focus = validated_workshop_focus(context.get("workshop_focus"))
+            if focus is None:
+                context.pop("workshop_focus", None)
+            else:
+                context["workshop_focus"] = focus
+
         user_msg = self.store.append_message(
             user_id, conversation_id, arch_id, "user", message,
             mode=mode, context=context,
@@ -964,6 +981,20 @@ class ConversationService:
             room_context = build_room_state_context(
                 user_id, context, conversation_store=self.store
             )
+
+        # The workshop Lucian keeps (Kintsugi pass, 2026-11-30):
+        # the room block's sibling at the same seam, ambassador +
+        # workshop sheet only. The pieces are pure metaphor — no
+        # subject resolves and no record is read — so the block is
+        # the amendment's framing plus any staged piece. It rides
+        # the reply builder's room_context slot (below): the two
+        # blocks are mutually exclusive per turn (a turn has one
+        # seat), the guardian's local stays guardian-only so her
+        # verdict/weighing instruction gates above never see it,
+        # and every other conversation assembles byte-identically.
+        workshop_context = None
+        if arch_id == "ambassador":
+            workshop_context = build_workshop_state_context(user_id, context)
 
         # Capability C S5: first joining turn only. If a pending,
         # unexpired invitation exists for this (user, conversation,
@@ -1247,7 +1278,9 @@ class ConversationService:
                 evidence_context=evidence_context,
                 subject_context=subject_context,
                 preparation_context=preparation_context,
-                room_context=room_context,
+                room_context=room_context
+                if room_context is not None
+                else workshop_context,
                 invitation_context=invitation_context,
                 execution_context=execution_context,
                 round_context=round_context,

@@ -22,8 +22,18 @@
  *
  * Two fetch shapes: the honest seed fallback (empty status list —
  * every seat unrevealed) with an 'intro' marker on the Ambassador, and a
- * live payload where the Champion is revealed (face_revealed) and
+ * live payload where the Ambassador is revealed (face_revealed) and
  * everyone else is not.
+ *
+ * Sheet stand-in handover: the Champion carried the revealed-seat
+ * sheet behaviour until 2026-11-24 (his tap landed on the Campaign
+ * Board), the Mentor until 2026-11-30 (his tap landed on the
+ * Garden), the Ambassador after that — until his tap landed on the
+ * Workshop (2026-11-30) and every seat had a home surface. The
+ * setup holds the Ambassador world-less per test (his SEAT_HOME_NAV
+ * entry removed, restored after), so these tests still open his
+ * sheet through the tap handler's fallback — the production door
+ * for a seat without a world.
  *
  * No JSX (vitest includes *.test.ts only): createElement throughout.
  */
@@ -31,7 +41,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
-import { LivingTreeView } from './LivingTree'
+import { LivingTreeView, SEAT_HOME_NAV } from './LivingTree'
 import { STOCK_ARCHETYPE_FALLBACK } from './archetypes'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -43,6 +53,13 @@ function ok(payload: unknown) {
 let container: HTMLDivElement
 let root: Root
 let lastProviderOpts: Record<string, unknown> | undefined
+
+/** The Ambassador's home-surface entry, captured at module load.
+    The sheet tests hold him world-less (see the header note): his
+    entry is deleted before each test and restored after, so a tap
+    on his node takes the tap handler's talk-sheet fallback — the
+    production door for a seat without a home surface. */
+const AMBASSADOR_HOME = SEAT_HOME_NAV['ambassador']
 
 function stubProvider(node: unknown, item: string, opts?: Record<string, unknown>) {
   lastProviderOpts = opts
@@ -84,8 +101,9 @@ function installFallbackFetch() {
  *  started landing on the Campaign Board — his home surface — so his
  *  sheet no longer opens from the tree; the Mentor carried the
  *  generic revealed-seat sheet behaviour until 2026-11-30, when his
- *  tap started landing on the Garden; the Ambassador — the one seat
- *  with no world yet — carries it now.) */
+ *  tap started landing on the Garden; the Ambassador carries it
+ *  now — held world-less by the setup, his own tap having landed
+ *  on the Workshop the same day.) */
 function installRevealedFetch() {
   const fetchMock = vi.fn((url: string) => {
     if (url.includes('/council/archetypes/status')) {
@@ -204,6 +222,9 @@ function head(): Element | null {
 }
 
 beforeEach(() => {
+  // The Ambassador stands in as a seat without a home surface (see
+  // the header's handover note); restored in afterEach.
+  delete SEAT_HOME_NAV['ambassador']
   ;(window.Element.prototype as unknown as { scrollIntoView: () => void }).scrollIntoView =
     () => {}
   container = document.createElement('div')
@@ -212,6 +233,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  if (AMBASSADOR_HOME) SEAT_HOME_NAV['ambassador'] = AMBASSADOR_HOME
   act(() => root.unmount())
   container.remove()
   vi.unstubAllGlobals()

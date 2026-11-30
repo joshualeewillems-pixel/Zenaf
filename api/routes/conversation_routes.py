@@ -192,6 +192,13 @@ class LiveContext(BaseModel):
     # turn against the closed focus kinds — an invalid value is
     # scrubbed by the service, never honored, never a turn failure.
     palace_focus: str | None = Field(default=None, max_length=64)
+    # Workshop tentative population (Kintsugi pass, 2026-11-30):
+    # the piece a workshop tap staged in the chat, set ONLY by the
+    # Lucian Workshop view for ambassador turns. Same discipline as
+    # palace_focus: validated server-side on every turn against the
+    # closed focus kinds — an invalid value is scrubbed by the
+    # service, never honored, never a turn failure.
+    workshop_focus: str | None = Field(default=None, max_length=64)
 
 
 class ConversationTurnBody(BaseModel):

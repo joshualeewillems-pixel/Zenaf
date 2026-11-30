@@ -22,13 +22,25 @@
  * opened (role name until then); the body head keeps the quote and
  * the meeting door.
  *
+ * Sheet stand-in handover (the seat whose tap opens its talk sheet
+ * for the sheet-behaviour tests below): the Champion carried them
+ * until 2026-11-24 (his tap landed on the Campaign Board), the
+ * Mentor until 2026-11-30 (his tap landed on the Garden), the
+ * Ambassador later that day — until his tap landed on the Workshop
+ * and EVERY seat had a home surface. No production tap opens a talk
+ * sheet now; the tap handler's fallback branch is the only opener
+ * left, serving any seat without a world. The setup below holds the
+ * Ambassador in that world-less state (his SEAT_HOME_NAV entry
+ * removed per test, restored after), so the sheet tests still reach
+ * the sheet through the production fallback itself.
+ *
  * No JSX (vitest includes *.test.ts only): createElement throughout.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
-import { buildSeatHeaderMenu, LivingTreeView, seatHeadTag } from './LivingTree'
+import { buildSeatHeaderMenu, LivingTreeView, SEAT_HOME_NAV, seatHeadTag } from './LivingTree'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -54,6 +66,13 @@ let stubReportId: string | null
     payload (e.g. a seat whose first meeting is still to begin). */
 let extraMarkers: Record<string, unknown> = {}
 let navigations: string[]
+
+/** The Ambassador's home-surface entry, captured at module load.
+    The sheet tests hold him world-less (see the header note): his
+    entry is deleted before each test and restored after, so a tap
+    on his node takes the tap handler's talk-sheet fallback — the
+    production door for a seat without a home surface. */
+const AMBASSADOR_HOME = SEAT_HOME_NAV['ambassador']
 
 function StubChat({
   reportId,
@@ -200,6 +219,9 @@ beforeEach(() => {
   navigations = []
   stubReportId = TALK_B
   extraMarkers = {}
+  // The Ambassador stands in as a seat without a home surface (see
+  // the header's handover note); restored in afterEach.
+  delete SEAT_HOME_NAV['ambassador']
   installFetch()
   ;(window.Element.prototype as unknown as { scrollIntoView: () => void }).scrollIntoView =
     () => {}
@@ -209,6 +231,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  if (AMBASSADOR_HOME) SEAT_HOME_NAV['ambassador'] = AMBASSADOR_HOME
   act(() => root.unmount())
   container.remove()
   vi.unstubAllGlobals()
@@ -217,9 +240,9 @@ afterEach(() => {
 describe('direct seat tap (T2)', () => {
   it('a seat tap opens its conversation directly: no menu, head + Other actions present', async () => {
     // The ambassador stands in for a seat whose tap opens its talk
-    // sheet: every other seat now lands on its home surface (the
-    // mentor's Garden included, 2026-11-30), and Lucian has no
-    // world yet.
+    // sheet: the setup holds him world-less (his Workshop home
+    // surface exists — its nav entry is removed per test), so his
+    // tap takes the fallback every world-less seat takes.
     renderTree()
     await flush()
     clickNode('AM')
@@ -286,9 +309,10 @@ describe('seat home surfaces (founder, 2026-11-24)', () => {
   })
 
   it('a seat without a home surface still opens its talk sheet on tap', async () => {
-    // The ambassador is the one seat left without a home surface:
-    // his tap still opens the talk sheet, as every seat's did
-    // before the worlds were built.
+    // A seat without a home surface still opens its talk sheet on
+    // tap, as every seat's did before the worlds were built: the
+    // ambassador stands in for one (the setup removes his Workshop
+    // entry per test; every seat has a world now).
     renderTree()
     await flush()
     clickNode('AM')

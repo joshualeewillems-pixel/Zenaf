@@ -7,7 +7,7 @@ Transcription rules, enforced by tests in
 
 - Content comes from exemplar §1 ONLY. No invented fields.
 - Every field carries ``standing`` (``adopted`` | ``provisional`` |
-  ``open`` | ``unselected``) and ``category``.
+  ``open`` | ``foundational``) and ``category``.
 - Renderer eligibility is TWO independent checks, enforced by
   construction in :mod:`local_ai.council.render`: a field is rendered
   only if its standing is ``adopted`` AND its category is
@@ -39,7 +39,7 @@ Transcription rules, enforced by tests in
 
 from __future__ import annotations
 
-# Standing values: adopted | provisional | open | unselected
+# Standing values: adopted | provisional | open | foundational
 # Category values: identity | conviction | characterization | protected |
 #   relational | provenance | jurisdiction | capability | narrative
 
@@ -58,13 +58,16 @@ WEAVER_RECORD: dict = {
             "category": "identity",
         },
         "personal_name": {
-            # No name text lives here: the record holds the policy
-            # reference and the default; a visitor-chosen name lives
-            # in visitor state and renders only as an address line.
+            # Foundational name (founder direction 2026-12-02 §6):
+            # the name text here is a property of the character
+            # definition, held with the distinct standing
+            # "foundational" — not a visitor selection and not a
+            # naming-milestone outcome. A visitor-chosen name still
+            # lives only in visitor state and renders only as an
+            # address line (see the policy reference).
             "policy_ref": "fellowship.naming.personal_name",
-            "default": "unselected",
-            "favorites": ["Allegra", "Lyra"],
-            "standing": "unselected",
+            "text": "Aria",
+            "standing": "foundational",
             "category": "identity",
         },
         "visual_identity": {

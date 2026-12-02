@@ -8,9 +8,9 @@
  * seven seat groups in the accepted map's order, each with its
  * distinctive rows; every group's scoped strip (Today / Review /
  * Upload through the seat) is structural and never appears as rows.
- * 48 working actions in total for an admin (5 universal + 22
+ * 50 working actions in total for an admin (5 universal + 24
  * distinctive + 7 strips × 3 chips). No planned doorway
- * (Commitments, growth, takeout/delete, mirror, steward verdicts,
+ * (Commitments, growth, takeout/delete, mirror,
  * disputes, twigs, convened sessions) appears anywhere.
  *
  * The Log in / out row became an action row on 2026-11-24 (founder
@@ -37,6 +37,7 @@ const SHEET_NAV_VIEWS = [
   'perspectives',
   'agent_intake',
   'signal_review',
+  'steward_review',
   'workspace',
   'campaign_board',
   'bench',
@@ -118,18 +119,19 @@ describe('buildYouDirectory', () => {
     expect(homes('Vision map')).toEqual(['mentor'])
     expect(homes('Provenance')).toEqual(['guardian'])
     expect(homes('Signal review')).toEqual(['skeptic'])
+    expect(homes('Steward review')).toEqual(['skeptic'])
     expect(homes('Mint')).toEqual(['maverick'])
     expect(homes('The Atelier')).toEqual(['conductor'])
     expect(homes('The Garden')).toEqual(['mentor'])
   })
 
-  it('totals 49 working actions for an admin: 5 universal + 23 distinctive + 21 strip chips', () => {
+  it('totals 50 working actions for an admin: 5 universal + 24 distinctive + 21 strip chips', () => {
     const { universal, groups } = buildYouDirectory({ isAdmin: true })
     const universalActions = universal.filter((r) => r.kind === 'sheet' || r.kind === 'nav').length
     const distinctive = groups.reduce((n, g) => n + g.rows.length, 0)
     expect(universalActions).toBe(5)
-    expect(distinctive).toBe(23)
-    expect(universalActions + distinctive + groups.length * 3).toBe(49)
+    expect(distinctive).toBe(24)
+    expect(universalActions + distinctive + groups.length * 3).toBe(50)
   })
 
   it('the scoped strip never appears as distinctive rows', () => {
@@ -167,7 +169,6 @@ describe('buildYouDirectory', () => {
       'takeout',
       'delete',
       'mirror',
-      'steward',
       'dispute',
       'twig',
       'convened',

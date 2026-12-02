@@ -73,6 +73,7 @@ describe('buildSeatHeaderMenu', () => {
       'Upload',
       'The Bench',
       'Signal review',
+      'Steward review',
     ])
     const conductor = buildSeatHeaderMenu({
       seatKey: 'conductor',

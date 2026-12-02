@@ -178,6 +178,7 @@ import ReviewView from './agent-intake/ReviewView'
 import TodayView from './today/TodayView'
 import TreeTalkSheet from './chat/TreeTalkSheet'
 import SignalReviewView from './presence-review/SignalReviewView'
+import StewardReviewView from './steward-review/StewardReviewView'
 import type { VeRadarBucketId } from './vision-execution/veRadarAwareness'
 import { DomainProvider } from './domain/DomainContext'
 import { AuthGate } from './auth/AuthGate'
@@ -4560,6 +4561,7 @@ function App() {
     | 'agent_intake'
     | 'review'
     | 'signal_review'
+    | 'steward_review'
     | 'provenance'
     | 'settings'
     | 'build_council_submit'
@@ -5499,6 +5501,10 @@ function App() {
               <PauseBanner />
             </div>
             <SignalReviewView />
+          </div>
+        ) : mainView === 'steward_review' ? (
+          <div className="flex-1 flex flex-col min-h-0 overflow-y-auto">
+            <StewardReviewView />
           </div>
         ) : mainView === 'provenance' ? (
           <div className="flex-1 flex flex-col min-h-0">

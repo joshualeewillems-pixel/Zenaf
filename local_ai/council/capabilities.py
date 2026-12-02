@@ -105,6 +105,14 @@ SEAT_IDS = (
 IMPLEMENTATION_STATUSES = ("available", "limited-experimental", "planned")
 VERIFICATION_STATUSES = ("verified", "unverified")
 
+#: Executor classification (§5): WHO can execute a capability —
+#: the system itself, a seat in conversation, the visitor through
+#: their own surface, or nobody yet (planned). Orthogonal to
+#: implementation/verification: an available capability may still
+#: have no executor until one is classified. See
+#: ``executor_classes`` for the derivation rule.
+EXECUTOR_CLASSES = ("system", "seat-executable", "visitor-operated", "planned")
+
 #: Prerequisite keys that gate even STARTING a capability. Anything
 #: else (notably per-claim review approval, which gates the training
 #: ACTION at review time) lives in the human-readable
@@ -181,6 +189,11 @@ class Capability:
     #: never on a planned or gated line. The field is optional and
     #: defaults to ""; the rendering rule is part of _render_lines.
     prompt_note: str = ""
+    #: Executor classification (§5): zero or more of
+    #: EXECUTOR_CLASSES naming who can execute this capability.
+    #: Empty means unclassified — ``executor_classes`` derives
+    #: ("planned",) for planned capabilities and () otherwise.
+    executors: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -884,6 +897,38 @@ CAPABILITIES: tuple[Capability, ...] = (
         prerequisites=("signed_in",),
         prerequisite_note="Signed-in account; drafts only.",
     ),
+    Capability(
+        id="steward_review",
+        name="Steward review queue",
+        detail=(
+            "the visitor's verdict surface for steward proposals "
+            "— births, readings, changes, fittings, revisions, "
+            "oversight, correspondences, reconsiderations, and "
+            "temporal diagnoses"
+        ),
+        primary_seat=None,
+        implementation="available",
+        verification="unverified",
+        evidence=(
+            "GET /steward/review lists pending items and POST "
+            "/steward/review/{kind}/{row_id}/accept|reject|"
+            "unresolve applies verdicts (steward_review_routes, "
+            "mounted; verdict kinds include diagnosis since "
+            "Stage 2 PR 3a — accept approves then establishes a "
+            "temporal diagnosis, reject withdraws it). The "
+            "guardian Palace verdict tail is the existing "
+            "conversational caller of the same verdict machinery. "
+            "No frontend surface calls GET /steward/review and "
+            "the workflow is not playtest-verified."
+        ),
+        prerequisites=("signed_in",),
+        prerequisite_note=(
+            "Signed-in account; verdicts are the visitor's own "
+            "explicit acts on the review surface — no seat "
+            "verdicts a proposal."
+        ),
+        executors=("visitor-operated",),
+    ),
 )
 
 _BY_ID = {c.id: c for c in CAPABILITIES}
@@ -891,6 +936,19 @@ _BY_ID = {c.id: c for c in CAPABILITIES}
 
 def get_capability(capability_id: str) -> Capability | None:
     return _BY_ID.get((capability_id or "").strip().lower())
+
+
+def executor_classes(cap: Capability) -> tuple[str, ...]:
+    """The executor classification of one capability (§5): the
+    entry's declared ``executors`` when it carries any; otherwise
+    ("planned",) for a planned capability (nobody can execute
+    what does not exist yet), else () — available but not yet
+    classified."""
+    if cap.executors:
+        return cap.executors
+    if cap.implementation == "planned":
+        return ("planned",)
+    return ()
 
 
 def normalize_seat(seat: str | None) -> str:

@@ -6349,6 +6349,9 @@ class NarrativeStore:
             # reconsideration proposals route through the same
             # review machinery (review.py ITEM_KINDS must match).
             "oversight", "correspondence", "reconsideration",
+            # Stage 2: temporal diagnosis proposals route through
+            # the same verdict log (review.py ITEM_KINDS must match).
+            "diagnosis",
         ):
             raise ValueError(f"unknown review item kind: {item_kind!r}")
         if verdict not in ("accepted", "rejected", "unresolved"):

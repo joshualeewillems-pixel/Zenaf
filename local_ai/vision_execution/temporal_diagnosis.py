@@ -417,6 +417,30 @@ def latest_diagnosis_proposal(
     return proposals[-1] if proposals else None
 
 
+#: States a steward-review verdict can honestly act on: pending
+#: (accept approves, reject withdraws) and approved (accept
+#: establishes, reject withdraws). ``partially_established`` is
+#: deliberately excluded — it has no withdraw path, so a reject
+#: verdict on it could not be honoured.
+REVIEWABLE_DIAGNOSIS_STATES = ("pending", "approved")
+
+
+def list_reviewable_diagnosis_proposals(
+    user_id: str,
+) -> list[dict[str, Any]]:
+    """The latest diagnosis proposal per project, restricted to
+    the states the steward review queue can act on (pending and
+    approved — see REVIEWABLE_DIAGNOSIS_STATES). Owner-scoped:
+    only the owner's own projects and proposals are read."""
+    S._require_owner_id(user_id)
+    reviewable: list[dict[str, Any]] = []
+    for project in S.list_projects(user_id):
+        latest = latest_diagnosis_proposal(user_id, str(project["id"]))
+        if latest is not None and latest["state"] in REVIEWABLE_DIAGNOSIS_STATES:
+            reviewable.append(latest)
+    return reviewable
+
+
 def _next_version(conn, user_id: str, project_id: str) -> int:
     row = conn.execute(
         "SELECT MAX(version) FROM diagnosis_proposals "

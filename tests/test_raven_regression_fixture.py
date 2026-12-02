@@ -377,11 +377,14 @@ def test_t9_lengths():
             continue
         _d, engage, turn = _frames(script, builder)
         assert (len(engage), len(turn)) == expected_frames[seat], seat
-    # Raven's Talk prompt unchanged (tier is meetings-only; no
-    # record change): 3,088 at baseline, 3,088 after.
+    # Raven's Talk prompt: 3,088 at the S1 baseline. Stage 1
+    # re-pin (2026-12-02, founder direction \u00a71): the Talk
+    # assembly now carries the Raven's jurisdiction attention
+    # lines (framing 380 + focus 352 + deferrals 409 + 3 line
+    # joins = +1,144), so 3,088 -> 4,232; nothing else moves.
     lines, _ = build_voice_prompt(
         "raven-s1", "skeptic", MSG, [], mode="base", canonical=True)
-    assert len("\n".join(lines)) == 3088
+    assert len("\n".join(lines)) == 4232
 
 
 # ---------------------------------------------------------------------------

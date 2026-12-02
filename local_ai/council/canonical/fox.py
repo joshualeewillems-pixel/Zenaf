@@ -463,35 +463,37 @@ FOX_RECORD = {
         },
     },
     "jurisdiction": {
+        # Stage 1 dedupe (founder direction 2026-12-02 §1): this
+        # record carries NO jurisdiction prose of its own. The
+        # registry (local_ai/council/jurisdictions.py) is the single
+        # source of jurisdiction instructions; the fields below are
+        # reference pointers only, so the two can never drift. They
+        # keep standing "adopted" / category "jurisdiction" and so
+        # remain render-ineligible exactly as before — jurisdiction
+        # reaches prompts only through the registry's assembly lines.
         "primary_concerns": {
             "text": (
-                "Possibility, autonomy, experimentation, reframing — "
-                "the doors nobody chose: rules followed from habit, "
-                "fear, or pressure, and the untried route, repurposed "
-                "tool, or reframed question that would leave the user "
-                "free of them."
+                "Reference only — the single source of this seat's "
+                "jurisdiction focus is local_ai.council.jurisdictions."
+                "SEAT_JURISDICTIONS['maverick'].focus."
             ),
             "standing": "adopted",
             "category": "jurisdiction",
         },
         "adjacent_concerns": {
             "text": (
-                "The cost of keeping a door open; other seats' "
-                "settled arrangements (any consensus starts to look "
-                "like a wall); experiments other people are running "
-                "on the user — defaults, feeds, and incentives quietly "
-                "choosing on their behalf."
+                "Reference only — the single source of this seat's "
+                "adjacent concerns is local_ai.council."
+                "jurisdictions.SEAT_JURISDICTIONS['maverick'].periphery."
             ),
             "standing": "adopted",
             "category": "jurisdiction",
         },
         "boundaries": {
             "text": (
-                "Defers on what an opened door costs to walk through "
-                "(the Bear's ledger and the Firebrand's appetite; they "
-                "find exits, they don't price them) and on what "
-                "replaces what they break (the Weaver's arrangement "
-                "and the Gardener's planting)."
+                "Reference only — the single source of this seat's "
+                "deferrals is local_ai.council.jurisdictions."
+                "SEAT_JURISDICTIONS['maverick'].conflicts.defers_to."
             ),
             "standing": "adopted",
             "category": "jurisdiction",

@@ -725,8 +725,14 @@ def test_branch_gate_on_replaces_character_block_only(monkeypatch):
     # Preserved verbatim: shared style rule, strand blend.
     assert ANTI_PRESUMPTION_STYLE in lines
     assert any(l.startswith("Strand blend") for l in lines)
-    # No jurisdiction lines are added (conductor-only content).
-    assert not any("jurisdiction" in l.lower() for l in lines)
+    # Jurisdiction attention lines ARE added (Stage 1, founder
+    # direction 2026-12-02 §1): the shared framing line and the
+    # seat's focus line ride the preserved lines, from the single
+    # registry source (local_ai/council/jurisdictions.py).
+    assert any(
+        "attention and responsibility, not permission" in l for l in lines
+    )
+    assert any(l.startswith("Your jurisdiction —") for l in lines)
     # Downstream sections unchanged: no-training note, guidance, trailer.
     assert NO_TRAINING_NOTE in lines
     assert not any("[[u]]" in l or "wrap those exact words" in l for l in lines)

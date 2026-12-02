@@ -19,7 +19,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from local_ai.council import steward_records as _steward_records
-from local_ai.council.jurisdictions import jurisdiction_prompt_lines
+from local_ai.council.jurisdictions import (
+    jurisdiction_attention_lines,
+    jurisdiction_prompt_lines,
+)
 
 
 # Plain-spoken strand name -> lowercase strand key (see local_ai/strands.py).
@@ -519,14 +522,21 @@ def build_archetype_prompt_lines(
         # jurisdiction registry (local_ai/council/jurisdictions.py).
         # Her warmth line is among them — the registry's record, kept
         # verbatim from WARMTH_REGISTERS during migration — so it is
-        # NOT appended again below. The other six seats still read
-        # their warmth from WARMTH_REGISTERS and gain no lines: their
-        # prompts are unchanged until each seat migrates in turn.
+        # NOT appended again below.
         lines.extend(jurisdiction_prompt_lines(arch.id))
     else:
         register = WARMTH_REGISTERS.get(archetype_id)
         if register:
             lines.append(register)
+        # Stage 1 jurisdiction rendering (founder direction
+        # 2026-12-02 §1): every seat's prompt now renders its
+        # jurisdiction record from the same registry — the shared
+        # framing line, its focus, and its deferrals. The other six
+        # seats keep reading their warmth from WARMTH_REGISTERS
+        # exactly as before (nothing they had is removed); their
+        # register/dictionary lines remain the Conductor's block
+        # only, as in P0.
+        lines.extend(jurisdiction_attention_lines(arch.id))
 
     weights = weights_override if weights_override is not None else arch.strand_weights
     if weights:

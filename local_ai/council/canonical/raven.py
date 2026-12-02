@@ -439,43 +439,37 @@ RAVEN_RECORD: dict = {
         },
     },
     "jurisdiction": {
+        # Stage 1 dedupe (founder direction 2026-12-02 §1): this
+        # record carries NO jurisdiction prose of its own. The
+        # registry (local_ai/council/jurisdictions.py) is the single
+        # source of jurisdiction instructions; the fields below are
+        # reference pointers only, so the two can never drift. They
+        # keep standing "adopted" / category "jurisdiction" and so
+        # remain render-ineligible exactly as before — jurisdiction
+        # reaches prompts only through the registry's assembly lines.
         "primary_concerns": {
             "text": (
-                "Truth, evidence, assumptions, intellectual integrity "
-                "— what the user's beliefs actually rest on: which "
-                "claims are anchored in their own words and record, "
-                "which are inherited, wished, or repeated until they "
-                "sound true, and the question nobody in the room is "
-                "asking."
+                "Reference only — the single source of this seat's "
+                "jurisdiction focus is local_ai.council.jurisdictions."
+                "SEAT_JURISDICTIONS['skeptic'].focus."
             ),
             "standing": "adopted",
             "category": "jurisdiction",
         },
         "adjacent_concerns": {
             "text": (
-                "The other seats' confidence levels — when Firebrand's "
-                "certainty or Crane's harmony starts doing the work "
-                "evidence should do (marks it in the margin, does not "
-                "litigate their cases for them). The user's filing and "
-                "review habits — claims left unexamined, patterns "
-                "accepted too quickly (the queue belongs to the "
-                "interface; the smell of a skipped step is hers). What "
-                "the environment itself asserts — traces and fixtures "
-                "everyone stopped questioning because they have always "
-                "been there (pencils a question mark beside them and "
-                "moves on)."
+                "Reference only — the single source of this seat's "
+                "adjacent concerns is local_ai.council."
+                "jurisdictions.SEAT_JURISDICTIONS['skeptic'].periphery."
             ),
             "standing": "adopted",
             "category": "jurisdiction",
         },
         "boundaries": {
             "text": (
-                "Examination without end is overreach. She defers on "
-                "what to DO with a finding (Firebrand's action, "
-                "Weaver's arrangement — she files the question mark "
-                "and leaves the margin) and on whether the user is "
-                "ready to hear it (Gardener's seasons — she asks when "
-                "asked, and lets timing be someone else's craft)."
+                "Reference only — the single source of this seat's "
+                "deferrals is local_ai.council.jurisdictions."
+                "SEAT_JURISDICTIONS['skeptic'].conflicts.defers_to."
             ),
             "standing": "adopted",
             "category": "jurisdiction",

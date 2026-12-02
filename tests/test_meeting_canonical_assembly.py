@@ -93,7 +93,11 @@ from local_ai.council.canonical.fox import FOX_RECORD
 from local_ai.council.canonical.gardener import GARDENER_RECORD
 from local_ai.council.canonical.raven import RAVEN_RECORD
 from local_ai.council.canonical.weaver import WEAVER_RECORD
-from local_ai.council.jurisdictions import jurisdiction_prompt_lines
+from local_ai.council.jurisdictions import (
+    JURISDICTION_FRAMING_LINE,
+    jurisdiction_attention_lines,
+    jurisdiction_prompt_lines,
+)
 from local_ai.council.render import (
     CHARACTER_CEILING,
     _ELIGIBLE_CATEGORIES,
@@ -150,12 +154,16 @@ def _renderer_units(seat: str) -> list[str]:
 
 def _preserved_lines(seat: str, weights: dict) -> list[str]:
     """The assembly lines the canonical branch preserves verbatim,
-    in order: the shared style rule, the conductor's jurisdiction
-    lines, and the strand blend (recomputed from the same weights
-    the legacy builder uses)."""
+    in order: the shared style rule, the seat's jurisdiction lines
+    (the conductor's full registry block; the other six seats'
+    attention lines — Stage 1, founder direction 2026-12-02 \u00a71),
+    and the strand blend (recomputed from the same weights the
+    legacy builder uses)."""
     lines = [ANTI_PRESUMPTION_STYLE]
     if seat == "conductor":
         lines.extend(jurisdiction_prompt_lines("conductor"))
+    else:
+        lines.extend(jurisdiction_attention_lines(seat))
     lines.extend(R._strand_blend_lines(weights))
     return lines
 
@@ -231,6 +239,14 @@ _R_JURISDICTION = (
     "(local_ai/council/jurisdictions.py), appended verbatim in "
     "preserved_lines on the Weaver canonical branch (reply.py)"
 )
+_R_JURISDICTION_ATTENTION = (
+    "preserved \u2014 jurisdiction_attention_lines(seat) "
+    "(local_ai/council/jurisdictions.py: the shared framing line, "
+    "the seat's focus, its deferrals), appended verbatim in "
+    "preserved_lines on the seat's canonical branch "
+    "(local_ai/conversation/reply.py) \u2014 Stage 1, founder "
+    "direction 2026-12-02 \u00a71"
+)
 _R_WARMTH = (
     "retired — the registry warmth formulation is superseded "
     "character material: the adopted record warmth rides the "
@@ -264,6 +280,9 @@ COVERAGE_MATRIX: dict[str, list[tuple[str, int, str, str]]] = {
         ("tension", 1, "retired", _R_TENSION),
         ("style_rule", 1, "preserved", _R_STYLE),
         ("warmth", 1, "retired", _R_WARMTH),
+        ("jurisdiction_framing", 1, "preserved", _R_JURISDICTION_ATTENTION),
+        ("jurisdiction_focus", 1, "preserved", _R_JURISDICTION_ATTENTION),
+        ("jurisdiction_deferrals", 1, "preserved", _R_JURISDICTION_ATTENTION),
         ("blend_header", 1, "preserved", _R_BLEND),
         ("blend_line", 5, "preserved", _R_BLEND),
     ],
@@ -283,6 +302,9 @@ COVERAGE_MATRIX: dict[str, list[tuple[str, int, str, str]]] = {
         ("tension", 1, "retired", _R_TENSION),
         ("style_rule", 1, "preserved", _R_STYLE),
         ("warmth", 1, "retired", _R_WARMTH),
+        ("jurisdiction_framing", 1, "preserved", _R_JURISDICTION_ATTENTION),
+        ("jurisdiction_focus", 1, "preserved", _R_JURISDICTION_ATTENTION),
+        ("jurisdiction_deferrals", 1, "preserved", _R_JURISDICTION_ATTENTION),
         ("blend_header", 1, "preserved", _R_BLEND),
         ("blend_line", 5, "preserved", _R_BLEND),
     ],
@@ -302,6 +324,9 @@ COVERAGE_MATRIX: dict[str, list[tuple[str, int, str, str]]] = {
         ("tension", 1, "retired", _R_TENSION),
         ("style_rule", 1, "preserved", _R_STYLE),
         ("warmth", 1, "retired", _R_WARMTH),
+        ("jurisdiction_framing", 1, "preserved", _R_JURISDICTION_ATTENTION),
+        ("jurisdiction_focus", 1, "preserved", _R_JURISDICTION_ATTENTION),
+        ("jurisdiction_deferrals", 1, "preserved", _R_JURISDICTION_ATTENTION),
         ("blend_header", 1, "preserved", _R_BLEND),
         ("blend_line", 5, "preserved", _R_BLEND),
     ],
@@ -320,6 +345,9 @@ COVERAGE_MATRIX: dict[str, list[tuple[str, int, str, str]]] = {
         ("tension", 1, "retired", _R_TENSION),
         ("style_rule", 1, "preserved", _R_STYLE),
         ("warmth", 1, "retired", _R_WARMTH),
+        ("jurisdiction_framing", 1, "preserved", _R_JURISDICTION_ATTENTION),
+        ("jurisdiction_focus", 1, "preserved", _R_JURISDICTION_ATTENTION),
+        ("jurisdiction_deferrals", 1, "preserved", _R_JURISDICTION_ATTENTION),
         ("blend_header", 1, "preserved", _R_BLEND),
         ("blend_line", 5, "preserved", _R_BLEND),
     ],
@@ -344,8 +372,10 @@ COVERAGE_MATRIX: dict[str, list[tuple[str, int, str, str]]] = {
         ("style_rule", 1, "preserved", _R_STYLE),
         # The conductor's warmth register rides inside her
         # jurisdiction lines (registry-sourced), so there is no
-        # separate warmth line: all seven are preserved verbatim.
-        ("jurisdiction", 7, "preserved", _R_JURISDICTION),
+        # separate warmth line: all nine are preserved verbatim
+        # (the P0 seven plus, Stage 1 2026-12-02, the shared
+        # framing line and her deferrals line).
+        ("jurisdiction", 9, "preserved", _R_JURISDICTION),
         ("blend_header", 1, "preserved", _R_BLEND),
         ("blend_line", 7, "preserved", _R_BLEND),
     ],
@@ -365,6 +395,9 @@ COVERAGE_MATRIX: dict[str, list[tuple[str, int, str, str]]] = {
         ("tension", 1, "retired", _R_TENSION),
         ("style_rule", 1, "preserved", _R_STYLE),
         ("warmth", 1, "retired", _R_WARMTH),
+        ("jurisdiction_framing", 1, "preserved", _R_JURISDICTION_ATTENTION),
+        ("jurisdiction_focus", 1, "preserved", _R_JURISDICTION_ATTENTION),
+        ("jurisdiction_deferrals", 1, "preserved", _R_JURISDICTION_ATTENTION),
         ("blend_header", 1, "preserved", _R_BLEND),
         ("blend_line", 7, "preserved", _R_BLEND),
     ],
@@ -384,6 +417,9 @@ COVERAGE_MATRIX: dict[str, list[tuple[str, int, str, str]]] = {
         ("tension", 1, "retired", _R_TENSION),
         ("style_rule", 1, "preserved", _R_STYLE),
         ("warmth", 1, "retired", _R_WARMTH),
+        ("jurisdiction_framing", 1, "preserved", _R_JURISDICTION_ATTENTION),
+        ("jurisdiction_focus", 1, "preserved", _R_JURISDICTION_ATTENTION),
+        ("jurisdiction_deferrals", 1, "preserved", _R_JURISDICTION_ATTENTION),
         ("blend_header", 1, "preserved", _R_BLEND),
         ("blend_line", 5, "preserved", _R_BLEND),
     ],
@@ -523,6 +559,12 @@ def _classify_legacy_line(seat: str, line: str) -> str:
         return "style_rule"
     if seat == "conductor" and line in jurisdiction_prompt_lines("conductor"):
         return "jurisdiction"
+    if line == JURISDICTION_FRAMING_LINE:
+        return "jurisdiction_framing"
+    if line.startswith("Your jurisdiction \u2014 "):
+        return "jurisdiction_focus"
+    if line.startswith("Your deferrals \u2014 "):
+        return "jurisdiction_deferrals"
     if line.startswith("Your warmth register: "):
         return "warmth"
     if line == "Strand blend (faculties this seat draws on, by weight):":
@@ -697,17 +739,20 @@ def test_t_a5_no_protected_material_on_talk_or_converged_meeting():
 
 
 # ---------------------------------------------------------------------------
-# T-A6 — Talk byte-identity goldens (pinned pre-WI-2, fc1616a tree)
+# T-A6 — Talk byte-identity goldens (pinned pre-WI-2, fc1616a tree;
+# recaptured for Stage 1 jurisdiction rendering, 2026-12-02 — the
+# only delta is the added jurisdiction attention/framing/deferral
+# lines from the registry, per founder direction 2026-12-02 §1)
 # ---------------------------------------------------------------------------
 
 TALK_GOLDENS = {
-    "mentor": "1e7c54273e043773f630cc24820ae02d0e0aeb6168f2e764857978c115f482ee",
-    "champion": "a74ed842b1352cde09ea2f0761fd099945c0c4529c35afe063cd654625bd38df",
-    "guardian": "ed2be3b55746fd18e2a3e4a0501d522e020070dd573385276cfab4ccba00528c",
-    "ambassador": "d745e8d0459653092d4b8c4d37e7409e44de0771d9c6f700a7e4726182812140",
-    "conductor": "e6df6df1fd37d8863fe578c2308c67dd4328e054cb077ebb2b5620c3f7a1fddc",
-    "skeptic": "c9aa4f1fe9b5bafe9f523c6b57d2c10cc8a43083b4f65c03af88db607fbb0887",
-    "maverick": "caaf46f90304203d9daae67fbac149a6640802b5df6e6292acd99a7f33959906",
+    "mentor": "2fff84b883cf27378ddacc2a305cb8965f01502502e330219000591d43b33ccc",
+    "champion": "1d366037d5edc51474318f0eb5f5e2840dfdee24e2d9c877aca25bd126875e51",
+    "guardian": "287fb8576b07477b08624aff7270068fe6d8f0f3d1fdce312a49aa489a6f06a5",
+    "ambassador": "2decc72c387134a9ea2a9c3a9a12ef55557c29b34785a9c2d8f7f58ff94058c2",
+    "conductor": "febc97c9a0ac3fe07bb6ce9a2e17180e4469255257d990e7eadae5ad004c6714",
+    "skeptic": "3fe953d9d8c37f24c06b316902dd9572dac82f32edb6006c11bbd5e7791332ee",
+    "maverick": "925d65e30bf10846b4f73eea0c3eb923bf377a9216a398d7e2b5bc9abbe4dd8a",
 }
 
 
@@ -775,17 +820,21 @@ def test_generate_framed_passes_canonical_per_migration_control(
 # control stands True); the golden hashes were pinned on the
 # pre-migration tree, since the converged assembly already exists —
 # a migration commit changes only which assembly the meeting path
-# selects, never the converged assembly's bytes.
+# selects, never the converged assembly's bytes. (Recaptured for
+# Stage 1 jurisdiction rendering, 2026-12-02: the converged assembly
+# itself gained the seats' jurisdiction attention lines — framing,
+# focus, deferrals — under founder direction 2026-12-02 §1; that
+# is the only delta.)
 # ---------------------------------------------------------------------------
 
 MEETING_GOLDENS = {
-    "mentor": "e9542af83751bdd4941bb92d531b81cc99b7d3e36bf1b7ca88fecccd8d6dd463",
-    "champion": "a64a2e12b45ee26d5f0b886fe3287ed4fc698b3979639e5ac4a4db9eb776f737",
-    "guardian": "a4576ef191f3489e6cb6feb29a3b0847c3f0c9db95d2d76c33cb2b21bedaaa63",
-    "ambassador": "2c01c4599d2405ed2f7cd2dac179efce078d137ab5a45dada3967b8e8a091f13",
-    "conductor": "a46027918535d1b33126c03b2bf0a633c4b5e8da3af62fed55c19317baf4359c",
-    "skeptic": "f84a4e30df6b75d5310c551db764953b9c77bed16bb0f8961096ea9007ead940",
-    "maverick": "9c8cb518f9d0eb1911d1b4276784332e8d760d4f2b376e591a4bf377d102d895",
+    "mentor": "5587cc8327222f14b86f72faae3ddd57670ef7919a6e774c77525c0011de7157",
+    "champion": "63b3d28ae6c5ca13d4f793ded07b4a34f3a9b4b667d4cd503b16f79335ff9d6d",
+    "guardian": "8968fa819209a45390d37f587500668794cfd6b29807dc4b96d57d25efe002da",
+    "ambassador": "a617d78435ab6e44aca59d9a2d6f5c33c777fb8f60646cdb64920e032a4fcda7",
+    "conductor": "2b9e9b2349daf74af8a850eaf0e9905b118c5dcd14dd8d174595a30e9a8b113b",
+    "skeptic": "d07cf09262ccace6a4dc0f0413811e21a44679c120d735889032acdad460954a",
+    "maverick": "9d89c7ac628b87c04f8aa23c72a064c808f41f1a5eb587ac39e1eb78d318768d",
 }
 
 

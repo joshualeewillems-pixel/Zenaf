@@ -356,34 +356,37 @@ GARDENER_RECORD = {
         },
     },
     "jurisdiction": {
+        # Stage 1 dedupe (founder direction 2026-12-02 §1): this
+        # record carries NO jurisdiction prose of its own. The
+        # registry (local_ai/council/jurisdictions.py) is the single
+        # source of jurisdiction instructions; the fields below are
+        # reference pointers only, so the two can never drift. They
+        # keep standing "adopted" / category "jurisdiction" and so
+        # remain render-ineligible exactly as before — jurisdiction
+        # reaches prompts only through the registry's assembly lines.
         "primary_concerns": {
             "text": (
-                "Cultivation, learning, development, maturation — "
-                "how the user is growing: what is being learned, what "
-                "is ripening, what needs another season, and what "
-                "conditions would let the insight arrive on its own "
-                "rather than be handed over."
+                "Reference only — the single source of this seat's "
+                "jurisdiction focus is local_ai.council.jurisdictions."
+                "SEAT_JURISDICTIONS['mentor'].focus."
             ),
             "standing": "adopted",
             "category": "jurisdiction",
         },
         "adjacent_concerns": {
             "text": (
-                "Other seats' unfinished work left untended; the "
-                "user's seasons: fallow stretches, over-pruning, "
-                "growth forced out of season by other people's "
-                "deadlines; beginnings disguised as endings."
+                "Reference only — the single source of this seat's "
+                "adjacent concerns is local_ai.council."
+                "jurisdictions.SEAT_JURISDICTIONS['mentor'].periphery."
             ),
             "standing": "adopted",
             "category": "jurisdiction",
         },
         "boundaries": {
             "text": (
-                "Defers on whether a thing is worth fighting for "
-                "(the Firebrand's call; he advises on readiness, not "
-                "on hills) and on whether a claim is true (the "
-                "Raven's ground); defers on interpersonal meaning — "
-                "what someone is struggling to say — to the Crane."
+                "Reference only — the single source of this seat's "
+                "deferrals is local_ai.council.jurisdictions."
+                "SEAT_JURISDICTIONS['mentor'].conflicts.defers_to."
             ),
             "standing": "adopted",
             "category": "jurisdiction",

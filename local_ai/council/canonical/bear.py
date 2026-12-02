@@ -392,34 +392,37 @@ BEAR_RECORD = {
         },
     },
     "jurisdiction": {
+        # Stage 1 dedupe (founder direction 2026-12-02 §1): this
+        # record carries NO jurisdiction prose of its own. The
+        # registry (local_ai/council/jurisdictions.py) is the single
+        # source of jurisdiction instructions; the fields below are
+        # reference pointers only, so the two can never drift. They
+        # keep standing "adopted" / category "jurisdiction" and so
+        # remain render-ineligible exactly as before — jurisdiction
+        # reaches prompts only through the registry's assembly lines.
         "primary_concerns": {
             "text": (
-                "Stewardship, protection, boundaries, sustainability "
-                "— what the user needs in order to flourish: time, "
-                "money, body, people, and the future being built, and "
-                "the lines that keep those things theirs."
+                "Reference only — the single source of this seat's "
+                "jurisdiction focus is local_ai.council.jurisdictions."
+                "SEAT_JURISDICTIONS['guardian'].focus."
             ),
             "standing": "adopted",
             "category": "jurisdiction",
         },
         "adjacent_concerns": {
             "text": (
-                "Growth pressing against her fences; other people's "
-                "claims on the user's shelter — who has been given a "
-                "key, and whether they would still be given one; slow "
-                "leaks: small recurring drains on time, money, and "
-                "attention."
+                "Reference only — the single source of this seat's "
+                "adjacent concerns is local_ai.council."
+                "jurisdictions.SEAT_JURISDICTIONS['guardian'].periphery."
             ),
             "standing": "adopted",
             "category": "jurisdiction",
         },
         "boundaries": {
             "text": (
-                "Defers on what the protected thing is FOR (the "
-                "Gardener's and the user's; she keeps the conditions, "
-                "not the purpose) and on whether a boundary should "
-                "come down (the Fox finds the door, the user decides; "
-                "she maintains until then)."
+                "Reference only — the single source of this seat's "
+                "deferrals is local_ai.council.jurisdictions."
+                "SEAT_JURISDICTIONS['guardian'].conflicts.defers_to."
             ),
             "standing": "adopted",
             "category": "jurisdiction",

@@ -23,6 +23,15 @@ verified identical across all four captures). The other six seats'
 goldens were, until the regeneration recorded below, the 5d99063
 pre-L1 capture, byte-identical.
 
+STAGE 1 JURISDICTION REGENERATION (2026-12-02, founder direction
+2026-12-02 §1): all 28 goldens were regenerated through the same
+T-L1-3a/3b capture paths to reflect ONLY the Stage 1 jurisdiction
+rendering — every seat's Talk and demo prompts gained its
+jurisdiction lines from the single registry source (+3 lines per
+seat: shared framing, focus, deferrals; +2 for the conductor:
+framing and deferrals, her focus line already rode). Line-diffed
+against the prior capture: zero lines removed or altered.
+
 REGISTRY ALIGNMENT REGENERATION (2026-11-17, WI-4): the 24
 non-champion goldens were regenerated through the same T-L1-3a/3b
 capture paths to reflect ONLY the founder-authorized registry

@@ -10,14 +10,17 @@ Covers:
     actually contains the registry's focus/register values (asserted
     against the registry objects themselves, not hardcoded strings, so
     the test proves the wiring rather than the wording);
-  * non-consumption — the other six seats' prompts carry no
-    jurisdiction lines and are byte-identical to the pre-P0
-    construction. Byte-identity is pinned by SHA-256 of the joined
-    prompt, captured from origin/main before P0 landed. Honest scope:
-    a hash mismatch proves the prompt DRIFTED but not where; that is
-    the right semantics for a non-consumption guard — any change to a
-    non-migrated seat's prompt, intended or not, should fail loudly
-    here until that seat's own migration updates the pin.
+  * non-consumption of the register/dictionary block — the other
+    six seats' prompts carry no diction/tempo/dictionary lines and
+    are byte-identical to the post-Stage-1 construction. (Pre-P0
+    this pinned byte-identity to the pre-P0 construction as a
+    non-consumption guard for ALL jurisdiction lines; Stage 1 —
+    founder direction 2026-12-02 §1 — migrated every seat's
+    jurisdiction ATTENTION lines (framing + focus + deferrals) into
+    the assembly, and the pin below was recaptured for that
+    migration, exactly as this guard's original semantics required:
+    any further change to a seat's prompt, intended or not, fails
+    loudly here until its own migration updates the pin.)
   * API — GET /council/jurisdictions (all seats, §A shape) and
     GET /council/jurisdictions/{id} (one seat; 404 unknown).
 """
@@ -46,16 +49,20 @@ requires_testclient = pytest.mark.skipif(
 
 ALICE = {"id": "user-alice", "email": "alice@x", "display_name": "Alice"}
 
-# SHA-256 of "\n".join(build_archetype_prompt_lines(seat)) per seat,
-# captured on origin/main at 3876e75 (post-#193), before P0. The
-# conductor is deliberately absent: P0 changes her prompt by design.
-_PRE_P0_PROMPT_SHA256 = {
-    "mentor": "8b08339e544b4a8dbb200b22051c9c85f2c9c4c5a631c56c7cccf8d13b8ad9d4",
-    "champion": "672a62a81d8165fe4571c776882cd86e913c59ceebde10dd0b7a6be88b4b50cc",
-    "guardian": "8851068e216606772242bb06f2ae487d4c43fb66a15f8d391391b31dc41e6dcc",
-    "maverick": "5f9001341dcf120fd2ff87ae6f063b68e24f4afa29bbb4306f28516a02f1029d",
-    "ambassador": "483b4c3c54748d5b2e5e9a6723edcd42247839bdd55b3deabeb4ace0a53859af",
-    "skeptic": "e0447f7ecf33c5f716fffd0ae8374692824ee9f2c002048a3a8b486ccf8ca39d",
+# SHA-256 of "\n".join(build_archetype_prompt_lines(seat)) per seat.
+# Originally captured on origin/main at 3876e75 (post-#193), before
+# P0; recaptured for the Stage 1 jurisdiction migration (founder
+# direction 2026-12-02 §1), in which every seat's prompt gained its
+# jurisdiction attention lines (framing + focus + deferrals) from
+# this registry. The conductor is deliberately absent: P0 changes
+# her prompt by design.
+_POST_STAGE1_PROMPT_SHA256 = {
+    "mentor": "4ecda85c629504e6d27f43ac9fb5740f28b7548f8dad52358b9172b149210890",
+    "champion": "d550494db94a5131f08ad02d1cfb6d27eefb5109d2295cf538dc01d1dcfd6437",
+    "guardian": "c7eb9387ef7941857ed240adaeb339618a9dc7e09721a9f5f8edfaadc4767886",
+    "maverick": "ad63f8f5b3fa2428c13c114d93defcadb8f6160d4df417ab40313a2251edb70a",
+    "ambassador": "0d797aa81f0da7a7937a4d3b73ea7ca8060efe2f0a23d539c19915014870d4cb",
+    "skeptic": "fad72cf3fa17d92d7279a48f7adb058ab5ddf2430be8b05aeeba8c49339cfc22",
 }
 
 
@@ -258,20 +265,30 @@ def test_no_other_seat_consumes_its_dictionary_yet():
         assert other.dictionary.signature_line not in conductor_text, seat_id
 
 
-# --- non-consumption: the other six seats are untouched --------------------------
+# --- the other six seats: attention lines in, register block out -----------------
 
 
-def test_other_seats_prompts_are_byte_identical_to_pre_p0():
-    for seat_id, expected_sha in _PRE_P0_PROMPT_SHA256.items():
+def test_other_seats_prompts_are_byte_identical_to_post_stage1():
+    for seat_id, expected_sha in _POST_STAGE1_PROMPT_SHA256.items():
         text = "\n".join(arch.build_archetype_prompt_lines(seat_id))
         got = hashlib.sha256(text.encode()).hexdigest()
         assert got == expected_sha, (
-            f"{seat_id}: prompt drifted from the pre-P0 construction "
-            "(see module docstring — this pin is intentional)"
+            f"{seat_id}: prompt drifted from the post-Stage-1 "
+            "construction (see module docstring — this pin is "
+            "intentional)"
         )
-        # And the direct invariant: no jurisdiction marker line.
-        assert "Your jurisdiction" not in text, seat_id
+        # Stage 1 (founder direction 2026-12-02 §1): the seat's
+        # jurisdiction attention lines ARE present — framing, focus,
+        # and every deferral, read from the registry record itself.
+        rec = jur.get_jurisdiction(seat_id)
+        assert jur.JURISDICTION_FRAMING_LINE in text, seat_id
+        assert rec.focus in text, seat_id
+        for deferral in rec.conflicts.defers_to:
+            assert deferral in text, (seat_id, deferral)
+        # The register/dictionary block remains the conductor's
+        # alone (P0 scoping, unchanged by Stage 1).
         assert "Your diction:" not in text, seat_id
+        assert "Your dictionary —" not in text, seat_id
 
 
 # --- API -------------------------------------------------------------------------

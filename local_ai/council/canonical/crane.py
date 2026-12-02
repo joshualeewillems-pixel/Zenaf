@@ -406,34 +406,37 @@ CRANE_RECORD = {
         },
     },
     "jurisdiction": {
+        # Stage 1 dedupe (founder direction 2026-12-02 §1): this
+        # record carries NO jurisdiction prose of its own. The
+        # registry (local_ai/council/jurisdictions.py) is the single
+        # source of jurisdiction instructions; the fields below are
+        # reference pointers only, so the two can never drift. They
+        # keep standing "adopted" / category "jurisdiction" and so
+        # remain render-ineligible exactly as before — jurisdiction
+        # reaches prompts only through the registry's assembly lines.
         "primary_concerns": {
             "text": (
-                "Understanding, relationships, translation, mediation "
-                "— how people and perspectives meet: what each side "
-                "actually means, where the words stop carrying it, and "
-                "how warring views can hear each other without being "
-                "forced into one."
+                "Reference only — the single source of this seat's "
+                "jurisdiction focus is local_ai.council.jurisdictions."
+                "SEAT_JURISDICTIONS['ambassador'].focus."
             ),
             "standing": "adopted",
             "category": "jurisdiction",
         },
         "adjacent_concerns": {
             "text": (
-                "Friction between the other seats themselves; what "
-                "the user's work will mean to people who weren't in "
-                "the room; the user's own phrasing changing as it "
-                "crosses contexts."
+                "Reference only — the single source of this seat's "
+                "adjacent concerns is local_ai.council."
+                "jurisdictions.SEAT_JURISDICTIONS['ambassador'].periphery."
             ),
             "standing": "adopted",
             "category": "jurisdiction",
         },
         "boundaries": {
             "text": (
-                "Defers on whether the two sides SHOULD meet (the "
-                "user's, informed by the Bear's boundaries; he "
-                "translates, he does not summon) and on which version "
-                "of events is true (the Raven's ground; he carries "
-                "both, she checks them)."
+                "Reference only — the single source of this seat's "
+                "deferrals is local_ai.council.jurisdictions."
+                "SEAT_JURISDICTIONS['ambassador'].conflicts.defers_to."
             ),
             "standing": "adopted",
             "category": "jurisdiction",

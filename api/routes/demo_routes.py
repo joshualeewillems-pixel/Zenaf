@@ -75,7 +75,10 @@ from local_ai.council.canonical.fox import FOX_RECORD
 from local_ai.council.canonical.gardener import GARDENER_RECORD
 from local_ai.council.canonical.raven import RAVEN_RECORD
 from local_ai.council.canonical.weaver import WEAVER_RECORD
-from local_ai.council.jurisdictions import jurisdiction_prompt_lines
+from local_ai.council.jurisdictions import (
+    jurisdiction_attention_lines,
+    jurisdiction_prompt_lines,
+)
 from local_ai.council.render import (
     render_bear_ordinary,
     render_crane_ordinary,
@@ -534,8 +537,10 @@ def _canonical_demo_character_lines(voice_id, arch, weights) -> list[str]:
     Lens Foundation WI-2 (2026-11-17): the demo's character SOURCE
     is the same canonical foundation as Talk and meetings — the
     seat's renderer units — followed by the lines the assembly
-    carries verbatim (the anti-presumption style rule, the
-    conductor's jurisdiction lines, the strand blend). The demo
+    carries verbatim (the anti-presumption style rule, each seat's
+    jurisdiction lines — the conductor's full registry block, the
+    other seats' attention lines (Stage 1, 2026-12-02) — and the
+    strand blend). The demo
     remains its own surface: it keeps its framing line, speak/
     question modes, recusal, and echo machinery, and it carries
     no capability unit (``resolved_capability=None`` — the demo
@@ -557,6 +562,13 @@ def _canonical_demo_character_lines(voice_id, arch, weights) -> list[str]:
     preserved: list[str] = [ANTI_PRESUMPTION_STYLE]
     if voice_id == "conductor":
         preserved.extend(jurisdiction_prompt_lines(voice_id))
+    else:
+        # Stage 1 jurisdiction rendering (founder direction
+        # 2026-12-02 §1), at parity with the Talk assembly: every
+        # seat's demo block carries its jurisdiction attention
+        # lines (shared framing + focus + deferrals) from the
+        # single registry source.
+        preserved.extend(jurisdiction_attention_lines(voice_id))
     if weights:
         preserved.extend(_strand_blend_lines(weights))
     return [*units, *preserved]

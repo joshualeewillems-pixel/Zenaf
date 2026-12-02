@@ -72,6 +72,19 @@ a metaphor is used only when it genuinely clarifies, never from
 obligation. In this build only the Conductor's prompt path consumes
 the dictionary (the P0 pattern, extended); the other six seats'
 prompts stay byte-identical until their own pattern passes.
+
+Stage 1 jurisdiction rendering (founder direction 2026-12-02 §1):
+every seat's assembled prompt now renders its jurisdiction record
+through the shared assembly — the Conductor keeps her full block
+(:func:`jurisdiction_prompt_lines`, now carrying the framing line
+and her deferrals as well), and the other six seats render
+:func:`jurisdiction_attention_lines` (framing + focus + deferrals)
+alongside the character material that already carries their
+register and warmth. This registry is the SINGLE source of
+jurisdiction instructions: the canonical character records
+(local_ai/council/canonical/) no longer carry jurisdiction prose —
+their jurisdiction sections hold reference pointers to this
+registry, so the two cannot drift.
 """
 
 from __future__ import annotations
@@ -209,6 +222,14 @@ SEAT_JURISDICTIONS: dict[str, SeatJurisdiction] = {
                 "Whether a claim is true — the Raven's ground; he "
                 "works with what the user believes, the Raven audits "
                 "what it is built on.",
+                # Migrated in the Stage 1 dedupe (2026-12-02): this
+                # deferral existed only in the Gardener's canonical
+                # record duplicate (its jurisdiction.boundaries
+                # field); the registry is now the single source, so
+                # the content lives here and the record points here.
+                "Interpersonal meaning — what someone is struggling "
+                "to say is the Crane's ground; he notices the "
+                "struggle to say it, the Crane carries the meaning.",
             ),
         ),
         register=SeatRegister(
@@ -893,14 +914,80 @@ def jurisdiction_as_dict(record: SeatJurisdiction) -> dict:
     }
 
 
+#: The shared jurisdiction framing line (founder direction
+#: 2026-12-02 §1), rendered verbatim for every seat alongside its
+#: own record: jurisdiction governs attention and responsibility,
+#: NOT permission or intellectual exclusivity. Deferrals recognize
+#: complementary perspectives; they do not compel referrals and
+#: they never fence a seat off from the council's shared
+#: intelligence — every seat keeps the full shared invoke family
+#: and shared context. One shared line, in the assembly, rather
+#: than a copy edited into each seat's record.
+JURISDICTION_FRAMING_LINE = (
+    "Jurisdiction is attention and responsibility, not permission "
+    "or intellectual exclusivity: every faculty of the council and "
+    "all shared context remain fully yours to exercise on any "
+    "matter. The other seats' ground named here is a complementary "
+    "perspective to recognize and draw on — never a fence around "
+    "your own judgment, and never by itself a reason to send the "
+    "visitor elsewhere."
+)
+
+
+def _jurisdiction_focus_line(record: SeatJurisdiction) -> str:
+    return (
+        "Your jurisdiction — what naturally draws your attention, "
+        f"and the ground you answer for: {record.focus}"
+    )
+
+
+def _jurisdiction_deferrals_line(record: SeatJurisdiction) -> str:
+    return (
+        "Your deferrals — ground you notice but leave to another "
+        "seat's reading, held as recognition of a complementary "
+        "perspective, not as referrals you must make: "
+        + " ".join(record.conflicts.defers_to)
+    )
+
+
+def jurisdiction_attention_lines(archetype_id: str) -> list[str]:
+    """The jurisdiction-as-attention block for a seat: the shared
+    framing line, its focus, and its deferrals, rendered from this
+    registry — the single source of jurisdiction instructions.
+
+    Returns [] for unknown archetype ids. Stage 1 consumers
+    (founder direction 2026-12-02 §1): the shared prompt assembly
+    renders these lines for the six seats whose canonical character
+    blocks already carry their register and warmth (the legacy
+    archetype builder and the Talk/meeting canonical branches in
+    reply.py, plus the demo's canonical assembly). The Conductor
+    receives the same framing and deferral content at the tail of
+    her full block (:func:`jurisdiction_prompt_lines`) instead, so
+    no seat receives the content twice.
+    """
+    record = get_jurisdiction(archetype_id)
+    if record is None:
+        return []
+    return [
+        JURISDICTION_FRAMING_LINE,
+        _jurisdiction_focus_line(record),
+        _jurisdiction_deferrals_line(record),
+    ]
+
+
 def jurisdiction_prompt_lines(archetype_id: str) -> list[str]:
-    """Prompt lines for a seat's jurisdiction: focus + register.
+    """Prompt lines for a seat's jurisdiction: focus + register +
+    dictionary, closing with the shared framing line and the
+    seat's deferrals.
 
     Returns [] for unknown archetype ids. P0 consumers:
     archetypes.build_archetype_prompt_lines sources these lines for
-    the Weaver (conductor) only — the proving-ground seat. The other
-    seats migrate one at a time in later work; until a seat migrates,
-    nothing calls this for it and its prompt is untouched.
+    the Weaver (conductor) only — the proving-ground seat, whose
+    canonical block carries no register/warmth of its own, so the
+    full block rides here. The other six seats render their
+    jurisdiction through :func:`jurisdiction_attention_lines`
+    (Stage 1, founder direction 2026-12-02 §1); their register and
+    dictionary consumption is unchanged.
     """
     record = get_jurisdiction(archetype_id)
     if record is None:
@@ -908,10 +995,7 @@ def jurisdiction_prompt_lines(archetype_id: str) -> list[str]:
     reg = record.register
     dic = record.dictionary
     return [
-        (
-            "Your jurisdiction — what naturally draws your attention, "
-            f"and the ground you answer for: {record.focus}"
-        ),
+        _jurisdiction_focus_line(record),
         f"Your diction: {reg.diction}",
         f"Your tempo: {reg.tempo}",
         f"Your metaphor family: {reg.metaphor_family}",
@@ -929,4 +1013,6 @@ def jurisdiction_prompt_lines(archetype_id: str) -> list[str]:
             f"you say: {dic.perspective}"
         ),
         reg.warmth,
+        JURISDICTION_FRAMING_LINE,
+        _jurisdiction_deferrals_line(record),
     ]

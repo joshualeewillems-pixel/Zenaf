@@ -45,7 +45,10 @@ from local_ai.council.canonical.fox import FOX_RECORD
 from local_ai.council.canonical.gardener import GARDENER_RECORD
 from local_ai.council.canonical.raven import RAVEN_RECORD
 from local_ai.council.canonical.weaver import WEAVER_RECORD
-from local_ai.council.jurisdictions import jurisdiction_prompt_lines
+from local_ai.council.jurisdictions import (
+    jurisdiction_attention_lines,
+    jurisdiction_prompt_lines,
+)
 from local_ai.council.render import (
     render_bear_ordinary,
     render_crane_ordinary,
@@ -967,7 +970,9 @@ def build_voice_prompt(
     # when Weaver steward is active — neither function is called on
     # this path, so neither is modified). Preserved verbatim: the
     # shared anti-presumption style rule, the jurisdiction lines
-    # (registry focus/register/dictionary — complementary content the
+    # (registry focus/register/dictionary, plus — Stage 1, founder
+    # direction 2026-12-02 §1 — the shared framing line and her
+    # deferrals — complementary content the
     # canonical block does not duplicate), and the strand blend, plus
     # every downstream section below (trained sections,
     # reply guidance, question block, extra_instructions, fellowship
@@ -999,9 +1004,15 @@ def build_voice_prompt(
     # carries the adopted indirect-concern warmth — so it is not
     # preserved). Preserved verbatim: the shared anti-presumption
     # style rule and the strand blend, plus every downstream section
-    # below. NO jurisdiction lines are added: jurisdiction lines are
-    # consumed ONLY for the conductor, so the legacy Raven prompt
-    # carries none and the canonical path adds none. NO steward leg:
+    # below. Jurisdiction attention lines ARE added (Stage 1,
+    # founder direction 2026-12-02 §1): the shared framing line,
+    # the seat's focus, and its deferrals, rendered from the single
+    # registry source (jurisdictions.jurisdiction_attention_lines)
+    # and preserved below alongside the style rule — jurisdiction
+    # as attention and responsibility, not permission. The
+    # registry's register/dictionary lines are NOT added: the
+    # canonical voice passages carry the adopted register/warmth.
+    # NO steward leg:
     # Raven has no steward record and none is created. The resolved
     # capability guidance rides INSIDE the character block (assembly
     # order) instead of its legacy downstream slot, so the downstream
@@ -1022,6 +1033,7 @@ def build_voice_prompt(
             resolved_capability=capability_context,
         )
         preserved_lines = [ANTI_PRESUMPTION_STYLE]
+        preserved_lines.extend(jurisdiction_attention_lines(arch_id))
         preserved_lines.extend(_strand_blend_lines(weights))
     # Gardener canonical cutover (single gate, ordinary conversation
     # only): for ordinary Gardener turns, the canonical renderer
@@ -1033,9 +1045,15 @@ def build_voice_prompt(
     # carries the adopted warm-patient warmth — so it is not
     # preserved). Preserved verbatim: the shared anti-presumption
     # style rule and the strand blend, plus every downstream section
-    # below. NO jurisdiction lines are added: jurisdiction lines are
-    # consumed ONLY for the conductor, so the legacy Gardener prompt
-    # carries none and the canonical path adds none. NO steward leg:
+    # below. Jurisdiction attention lines ARE added (Stage 1,
+    # founder direction 2026-12-02 §1): the shared framing line,
+    # the seat's focus, and its deferrals, rendered from the single
+    # registry source (jurisdictions.jurisdiction_attention_lines)
+    # and preserved below alongside the style rule — jurisdiction
+    # as attention and responsibility, not permission. The
+    # registry's register/dictionary lines are NOT added: the
+    # canonical voice passages carry the adopted register/warmth.
+    # NO steward leg:
     # Gardener has no steward record and none is created. The resolved
     # capability guidance rides INSIDE the character block (assembly
     # order) instead of its legacy downstream slot, so the downstream
@@ -1056,6 +1074,7 @@ def build_voice_prompt(
             resolved_capability=capability_context,
         )
         preserved_lines = [ANTI_PRESUMPTION_STYLE]
+        preserved_lines.extend(jurisdiction_attention_lines(arch_id))
         preserved_lines.extend(_strand_blend_lines(weights))
     # Firebrand canonical cutover (single gate, ordinary conversation
     # only): for ordinary Firebrand turns, the canonical renderer
@@ -1067,9 +1086,15 @@ def build_voice_prompt(
     # carries the adopted sparing-direct warmth — so it is not
     # preserved). Preserved verbatim: the shared anti-presumption
     # style rule and the strand blend, plus every downstream section
-    # below. NO jurisdiction lines are added: jurisdiction lines are
-    # consumed ONLY for the conductor, so the legacy Firebrand prompt
-    # carries none and the canonical path adds none. NO steward leg:
+    # below. Jurisdiction attention lines ARE added (Stage 1,
+    # founder direction 2026-12-02 §1): the shared framing line,
+    # the seat's focus, and its deferrals, rendered from the single
+    # registry source (jurisdictions.jurisdiction_attention_lines)
+    # and preserved below alongside the style rule — jurisdiction
+    # as attention and responsibility, not permission. The
+    # registry's register/dictionary lines are NOT added: the
+    # canonical voice passages carry the adopted register/warmth.
+    # NO steward leg:
     # Firebrand has no steward record and none is created. The resolved
     # capability guidance rides INSIDE the character block (assembly
     # order) instead of its legacy downstream slot, so the downstream
@@ -1090,6 +1115,7 @@ def build_voice_prompt(
             resolved_capability=capability_context,
         )
         preserved_lines = [ANTI_PRESUMPTION_STYLE]
+        preserved_lines.extend(jurisdiction_attention_lines(arch_id))
         preserved_lines.extend(_strand_blend_lines(weights))
     # Bear canonical cutover (single gate, ordinary conversation
     # only): for ordinary Bear turns, the canonical renderer
@@ -1101,9 +1127,15 @@ def build_voice_prompt(
     # carry the adopted warm-protective warmth — so it is not
     # preserved). Preserved verbatim: the shared anti-presumption
     # style rule and the strand blend, plus every downstream section
-    # below. NO jurisdiction lines are added: jurisdiction lines are
-    # consumed ONLY for the conductor, so the legacy Bear prompt
-    # carries none and the canonical path adds none. NO steward leg:
+    # below. Jurisdiction attention lines ARE added (Stage 1,
+    # founder direction 2026-12-02 §1): the shared framing line,
+    # the seat's focus, and its deferrals, rendered from the single
+    # registry source (jurisdictions.jurisdiction_attention_lines)
+    # and preserved below alongside the style rule — jurisdiction
+    # as attention and responsibility, not permission. The
+    # registry's register/dictionary lines are NOT added: the
+    # canonical voice passages carry the adopted register/warmth.
+    # NO steward leg:
     # Bear has no steward record and none is created. The resolved
     # capability guidance rides INSIDE the character block (assembly
     # order) instead of its legacy downstream slot, so the downstream
@@ -1124,6 +1156,7 @@ def build_voice_prompt(
             resolved_capability=capability_context,
         )
         preserved_lines = [ANTI_PRESUMPTION_STYLE]
+        preserved_lines.extend(jurisdiction_attention_lines(arch_id))
         preserved_lines.extend(_strand_blend_lines(weights))
     # Crane canonical cutover (single gate, ordinary conversation
     # only): for ordinary Crane turns, the canonical renderer
@@ -1138,7 +1171,10 @@ def build_voice_prompt(
     # strand blend, plus every downstream section below. NO
     # jurisdiction lines are added: jurisdiction lines are consumed
     # ONLY for the conductor, so the legacy Crane prompt carries none
-    # and the canonical path adds none. NO steward leg: Crane has no
+    # and the canonical path adds none. (Superseded by Stage 1,
+    # founder direction 2026-12-02 §1: jurisdiction attention lines
+    # ARE added for Crane as for every seat — see the Raven branch
+    # note above for the shared treatment.) NO steward leg: Crane has no
     # steward record and none is created. The resolved capability
     # guidance rides INSIDE the character block (assembly order)
     # instead of its legacy downstream slot, so the downstream append
@@ -1162,6 +1198,7 @@ def build_voice_prompt(
             resolved_capability=capability_context,
         )
         preserved_lines = [ANTI_PRESUMPTION_STYLE]
+        preserved_lines.extend(jurisdiction_attention_lines(arch_id))
         preserved_lines.extend(_strand_blend_lines(weights))
     # Fox canonical cutover (single gate, ordinary conversation
     # only): for ordinary Fox turns, the canonical renderer
@@ -1173,9 +1210,15 @@ def build_voice_prompt(
     # carry the adopted conspiratorial-enthusiasm warmth — so it is
     # not preserved). Preserved verbatim: the shared anti-presumption
     # style rule and the strand blend, plus every downstream section
-    # below. NO jurisdiction lines are added: jurisdiction lines are
-    # consumed ONLY for the conductor, so the legacy Fox prompt
-    # carries none and the canonical path adds none. NO steward leg:
+    # below. Jurisdiction attention lines ARE added (Stage 1,
+    # founder direction 2026-12-02 §1): the shared framing line,
+    # the seat's focus, and its deferrals, rendered from the single
+    # registry source (jurisdictions.jurisdiction_attention_lines)
+    # and preserved below alongside the style rule — jurisdiction
+    # as attention and responsibility, not permission. The
+    # registry's register/dictionary lines are NOT added: the
+    # canonical voice passages carry the adopted register/warmth.
+    # NO steward leg:
     # Fox has no steward record and none is created. The resolved
     # capability guidance rides INSIDE the character block (assembly
     # order) instead of its legacy downstream slot, so the downstream
@@ -1198,6 +1241,7 @@ def build_voice_prompt(
             resolved_capability=capability_context,
         )
         preserved_lines = [ANTI_PRESUMPTION_STYLE]
+        preserved_lines.extend(jurisdiction_attention_lines(arch_id))
         preserved_lines.extend(_strand_blend_lines(weights))
     if not weaver_canonical and not raven_canonical and not gardener_canonical and not firebrand_canonical and not bear_canonical and not crane_canonical and not fox_canonical:
         prompt_lines = build_archetype_prompt_lines(

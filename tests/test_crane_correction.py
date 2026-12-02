@@ -190,15 +190,21 @@ def test_t1_crane_post_edit_figures():
     Re-pinned 2026-11-17 for the WI-4 registry alignment: the
     voice-chat text clarifier grew the ambassador capability block
     +85, moving every figure by exactly +85 (engage 8,167/8,269,
-    turn 4,875/4,977, meeting prompts 15,309/12,017)."""
+    turn 4,875/4,977, meeting prompts 15,309/12,017).
+    Re-pinned 2026-12-02 for Stage 1 jurisdiction rendering
+    (founder direction 2026-12-02 \u00a71): the legacy meeting
+    assembly now carries the Crane's jurisdiction attention lines
+    (+1,058 = framing 380 + focus 314 + deferrals 361 + 3 line
+    joins), moving the meeting prompts only (15,309 -> 16,367;
+    12,017 -> 13,075); the frames are unmoved."""
     defn, (ef, tf, me, mt) = _crane_prompts()
     ef_all, tf_all = _all_met(defn, MSG)
     assert len(ef) == 8167
     assert len(ef_all) == 8269
     assert len(tf) == 4875
     assert len(tf_all) == 4977
-    assert len(me) == 15309
-    assert len(mt) == 12017
+    assert len(me) == 16367
+    assert len(mt) == 13075
 
 
 def test_t1_fox_engage_post_guard():
@@ -230,10 +236,15 @@ def test_t1_fox_engage_post_guard():
     # Maverick shadow line from the meeting prompts only (-212
     # each), so me 14,724, mt 11,548; engage/turn unmoved.
     # Recomputed by direct measurement on the rebased tree.
+    # Re-pinned 2026-12-02 for Stage 1 jurisdiction rendering
+    # (founder direction 2026-12-02 \u00a71): the legacy meeting
+    # assembly now carries the Fox's jurisdiction attention lines
+    # (+1,106 = framing 380 + focus 310 + deferrals 413 + 3 line
+    # joins), so me 15,830, mt 12,654; engage/turn unmoved.
     assert len(ef) == 7958
     assert len(tf) == 4782
-    assert len(me) == 14724
-    assert len(mt) == 11548
+    assert len(me) == 15830
+    assert len(mt) == 12654
 
 
 # ---------------------------------------------------------------------------
@@ -387,8 +398,15 @@ def test_t4_talk_byte_identical():
     from local_ai.council.canonical.crane import CRANE_RECORD
     from local_ai.council.canonical.fox import FOX_RECORD
 
-    assert len(_talk("ambassador", MSG, True)) == 3001
-    assert len(_talk("ambassador", MSG, False)) == 2706
+    # Stage 1 re-pin (2026-12-02, founder direction \u00a71): every
+    # Talk assembly now carries the seat's jurisdiction attention
+    # lines \u2014 the Crane's add exactly +1,058 on both paths
+    # (canonical 3,001 -> 4,059; legacy 2,706 -> 3,764) and the
+    # Fox's exactly +1,106 (canonical 3,150 -> 4,256; legacy
+    # 2,579 -> 3,685). The renderer figures below are unmoved:
+    # render.py is untouched by Stage 1.
+    assert len(_talk("ambassador", MSG, True)) == 4059
+    assert len(_talk("ambassador", MSG, False)) == 3764
     # Maverick S1 re-pin (2026-11-12, founder-authorized): the
     # canonical Fox Talk grows +88 with the S1 middle-unit rewrite
     # (3,062 -> 3,150); the non-canonical Talk is unchanged (2,791).
@@ -398,8 +416,8 @@ def test_t4_talk_byte_identical():
     # loses the Maverick shadow line with the builder closure
     # (2,791 -> 2,579); canonical Talk and the Crane renders are
     # unchanged.
-    assert len(_talk("maverick", FOX_MSG, True)) == 3150
-    assert len(_talk("maverick", FOX_MSG, False)) == 2579
+    assert len(_talk("maverick", FOX_MSG, True)) == 4256
+    assert len(_talk("maverick", FOX_MSG, False)) == 3685
     assert len("\n".join(R.render_crane_ordinary(CRANE_RECORD, detail="compact"))) == 1283
     assert len("\n".join(R.render_crane_ordinary(CRANE_RECORD, detail="fuller"))) == 1481
     assert len("\n".join(R.render_fox_ordinary(FOX_RECORD, detail="compact"))) == 1479

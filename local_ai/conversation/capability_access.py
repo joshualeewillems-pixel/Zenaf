@@ -89,19 +89,24 @@ adds one seat-general READ capability on the same resolver:
   while the interface-selected subject stays as the interface
   set it.
 
-THE ACCUMULATION GATE (founder's ruling, 2026-11-28 10:55 PT):
-durable diagnosis accumulation for ordinary visitors remains
-gated until the diagnosis governance work is complete
-(whole-VE-store erasure coverage + takeout extension — S4's
-completion). Both write capabilities therefore sit behind
-``ZENAF_DIAGNOSIS_ACCUMULATION``, CLOSED by default in every
-environment (the sketch/chalk flag pattern): with the gate
-closed they are refused with a plain recorded reason, the seat
-keeps its read capabilities and its prose, and nothing is
+THE ACCUMULATION GATE (founder's ruling, 2026-11-28 10:55 PT;
+flip 2026-12-02): durable diagnosis accumulation for ordinary
+visitors was gated until the diagnosis governance work was
+complete (whole-VE-store erasure coverage + takeout extension —
+S4's completion). That precondition is now implemented on main:
+``diagnosis_proposals`` sits in ``ERASURE_COVERED_TABLES`` with
+its reference columns and wipe order (vision_execution/storage),
+and diagnosis proposals are exported in takeout v3
+(identity/service ``build_takeout``) — verified first-hand in
+the Stage 0(a) reconciliation, 2026-12-02. Per the founder
+Seat-Function Direction 2026-12-02 §3, the gate therefore now
+defaults OPEN in every environment: both write capabilities sit
+behind ``ZENAF_DIAGNOSIS_ACCUMULATION``, and only an explicit
+env "0" (or other non-affirmative value) closes it. With the
+gate closed they are refused with a plain recorded reason, the
+seat keeps its read capabilities and its prose, and nothing is
 created. The gate lives HERE, at the conversational write seam;
 the library functions (assemble / propose / edit) are unchanged.
-When the governance completion lands, opening the gate is an env
-setting, not a code change.
 
 Shared faculties (founder's ruling §1): the registry is not
 seat-gated. Every seat may invoke; jurisdiction shapes a seat's
@@ -382,14 +387,21 @@ DIAGNOSIS_WRITE_ADVERTISEMENT = (
 
 
 # ---------------------------------------------------------------------------
-# the accumulation gate — diagnosis writing, closed by default
+# the accumulation gate — diagnosis writing, open by default since
+# the 2026-12-02 flip; an explicit env "0" still closes it
 # ---------------------------------------------------------------------------
 
 #: The env flag gating the WRITE capabilities (founder's ruling,
-#: 2026-11-28 10:55 PT). What opens it: the diagnosis governance
-#: completion — whole-VE-store erasure coverage plus the takeout
-#: extension (S4's completion). Until then, durable diagnosis
-#: accumulation for ordinary visitors does not happen.
+#: 2026-11-28 10:55 PT; flip 2026-12-02). What opened it: the
+#: diagnosis governance completion — whole-VE-store erasure
+#: coverage plus the takeout extension (S4's completion) — is
+#: implemented on main (``diagnosis_proposals`` in
+#: ``ERASURE_COVERED_TABLES``; diagnosis exported in takeout v3),
+#: per the Stage 0(a) reconciliation 2026-12-02, and the founder
+#: Seat-Function Direction 2026-12-02 §3 the gate now defaults
+#: open. An explicit env "0" still closes it, and with it closed,
+#: durable diagnosis accumulation for ordinary visitors does not
+#: happen.
 DIAGNOSIS_ACCUMULATION_ENV = "ZENAF_DIAGNOSIS_ACCUMULATION"
 
 #: The capabilities that write durable proposal material.
@@ -484,17 +496,20 @@ def _args_refusal_detail(
 
 
 def diagnosis_accumulation_enabled() -> bool:
-    """The diagnosis accumulation gate, following the house
-    default-OFF flag pattern (``sketch_shaping_enabled``): an
-    explicit ``ZENAF_DIAGNOSIS_ACCUMULATION`` value wins
-    ("1"/"true"/"yes"/"on" = on; anything else = off), read per
-    call so tests can flip it with ``monkeypatch.setenv``;
-    otherwise OFF in every environment — local, staging, and
-    production."""
+    """The diagnosis accumulation gate: an explicit
+    ``ZENAF_DIAGNOSIS_ACCUMULATION`` value wins
+    ("1"/"true"/"yes"/"on" = on; anything else, including "0"
+    and "false", = off), read per call so tests can flip it with
+    ``monkeypatch.setenv``; otherwise ON in every environment —
+    local, staging, and production — since the 2026-12-02 flip:
+    the S4 governance precondition the gate waited on (erasure
+    coverage + takeout export for diagnosis) is implemented on
+    main, per the Stage 0(a) reconciliation 2026-12-02 and the
+    founder Seat-Function Direction 2026-12-02 §3."""
     raw = os.environ.get(DIAGNOSIS_ACCUMULATION_ENV)
     if raw is not None:
         return raw.strip().lower() in ("1", "true", "yes", "on")
-    return False
+    return True
 
 
 def _accumulation_gate_refusal(capability: str) -> str:

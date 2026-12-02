@@ -32,9 +32,14 @@ What is pinned here:
      different seats, and does not name them with the gate
      closed;
   8. THE ACCUMULATION GATE (founder's ruling 2026-11-28 10:55
-     PT): with ZENAF_DIAGNOSIS_ACCUMULATION unset, the write
-     capabilities are refused with a plain recorded reason and
-     persist nothing.
+     PT; flip 2026-12-02): with the gate explicitly closed
+     (ZENAF_DIAGNOSIS_ACCUMULATION=0), the write capabilities
+     are refused with a plain recorded reason and persist
+     nothing. Since the flip — the S4 governance precondition
+     (erasure coverage + takeout export) implemented on main,
+     per the Stage 0(a) reconciliation and the founder
+     Seat-Function Direction 2026-12-02 §3 — an UNSET env
+     defaults the gate OPEN; that default is pinned below.
 
 Conventions mirror test_capability_access: ALICE = "u1" (owner);
 the VE store is an in-memory connection; the conversation store
@@ -86,7 +91,10 @@ def gate_open(monkeypatch: pytest.MonkeyPatch):
 
 @pytest.fixture()
 def gate_closed(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv(CA.DIAGNOSIS_ACCUMULATION_ENV, raising=False)
+    # Explicit "0", not an unset env: since the 2026-12-02 gate
+    # flip an unset env defaults OPEN, so a closed gate must be
+    # requested explicitly.
+    monkeypatch.setenv(CA.DIAGNOSIS_ACCUMULATION_ENV, "0")
 
 
 def _world(*, with_diagnosis: bool = False) -> dict:
@@ -572,11 +580,32 @@ def test_advertisement_omits_write_faculties_when_gate_closed(
 # ---------------------------------------------------------------------------
 
 
+def test_gate_defaults_open_and_explicit_values_win(monkeypatch):
+    """The flipped default (Stage 2 PR 3c, 2026-12-02): the S4
+    governance precondition this gate waited on is implemented
+    on main — diagnosis_proposals in ERASURE_COVERED_TABLES and
+    diagnosis exported in takeout v3 — so an unset env now means
+    ENABLED. Explicit values still win in both directions."""
+    monkeypatch.delenv(CA.DIAGNOSIS_ACCUMULATION_ENV, raising=False)
+    assert CA.diagnosis_accumulation_enabled() is True
+    monkeypatch.setenv(CA.DIAGNOSIS_ACCUMULATION_ENV, "0")
+    assert CA.diagnosis_accumulation_enabled() is False
+    monkeypatch.setenv(CA.DIAGNOSIS_ACCUMULATION_ENV, "false")
+    assert CA.diagnosis_accumulation_enabled() is False
+    monkeypatch.setenv(CA.DIAGNOSIS_ACCUMULATION_ENV, "1")
+    assert CA.diagnosis_accumulation_enabled() is True
+    monkeypatch.setenv(CA.DIAGNOSIS_ACCUMULATION_ENV, "true")
+    assert CA.diagnosis_accumulation_enabled() is True
+
+
 def test_closed_gate_refuses_diagnose_and_persists_nothing(
     ve_conn, conv_store, gate_closed
 ):
     w = _world()
     tier2_id = w["tier2"]["id"]
+    # Closed here by the fixture's explicit "0" — no longer by an
+    # unset env, which defaults open since the 2026-12-02 flip
+    # (pinned in test_gate_defaults_open_and_explicit_values_win).
     assert CA.diagnosis_accumulation_enabled() is False
     invoke = (
         "Diagnosing.\n"

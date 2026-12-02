@@ -251,7 +251,10 @@ def test_unresolved_identities_on_transient_and_recorded_paths(ve_conn):
 
 
 def test_accumulation_gate_still_refuses_writes(ve_conn, monkeypatch):
-    monkeypatch.delenv(CA.DIAGNOSIS_ACCUMULATION_ENV, raising=False)
+    # Explicit "0": since the 2026-12-02 gate flip an unset env
+    # defaults open, so the closed gate this test pins must be
+    # requested explicitly.
+    monkeypatch.setenv(CA.DIAGNOSIS_ACCUMULATION_ENV, "0")
     w = _world()
     before = _counts(ve_conn)
     diagnosed = CA.execute_capability(

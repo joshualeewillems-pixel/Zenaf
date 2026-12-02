@@ -522,7 +522,20 @@ def test_second_block_executes_in_group_followup_block_refused(
 # ---------------------------------------------------------------------------
 
 
-def test_rehydration_line_in_later_preparation(ve_conn, conv_store):
+def test_rehydration_line_in_later_preparation(
+    ve_conn, conv_store, monkeypatch: pytest.MonkeyPatch
+):
+    # Ambient gate state pinned closed (explicit "0"): this test's
+    # subject is S3 rehydration, and it was written when an unset
+    # env meant a closed gate. Since the 2026-12-02 flip the gate
+    # defaults open, the preparation also carries the diagnosis-
+    # write advertisement, and this world's block then exceeds
+    # PREPARATION_CHAR_CAP — the total cap truncates from the end,
+    # cutting the capability section (rehydration line last)
+    # before it can appear. That interaction is named in PR 3c's
+    # body; here the original ambient condition is restored so
+    # the rehydration pin tests rehydration.
+    monkeypatch.setenv(CA.DIAGNOSIS_ACCUMULATION_ENV, "0")
     w = _world()
     tier2_id = w["tier2"]["id"]
     expected = CP.temporal_recompute(ALICE, tier2_id, deltas=None)

@@ -2269,6 +2269,32 @@ def _records_discover(
             entry["recorded_effort"] = effort
             if effort is not None:
                 facts.append(_recorded_effort_line(effort))
+        elif kind == "decision":
+            for key in ("decision_type", "entity_type", "entity_id", "created_at"):
+                if key in match:
+                    entry[key] = match[key]
+            facts.append(
+                f"{match.get('decision_type', '')} on "
+                f"{match.get('entity_type', '')} {match.get('entity_id', '')}"
+                f" at {match.get('created_at', '')}"
+            )
+        elif kind == "development":
+            for key in (
+                "character_id",
+                "act_count",
+                "verdict_count",
+                "material_count",
+                "expression_link_count",
+            ):
+                if key in match:
+                    entry[key] = match[key]
+            facts.append(
+                f"character {match.get('character_id', '')}: "
+                f"{match.get('act_count', 0)} act(s), "
+                f"{match.get('verdict_count', 0)} verdict(s), "
+                f"{match.get('material_count', 0)} material record(s), "
+                f"{match.get('expression_link_count', 0)} expression link(s)"
+            )
         matches_detail.append(entry)
         label = match["title"] or match["id"]
         entries.append(f"'{label}' ({'; '.join(facts)})")

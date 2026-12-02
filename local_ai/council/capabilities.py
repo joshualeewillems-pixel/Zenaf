@@ -245,7 +245,12 @@ CAPABILITIES: tuple[Capability, ...] = (
             "path transitions an observation when a meeting happens "
             "(ObservationStore.set_status has no production caller) "
             "— observation markers have no production clearing "
-            "path today."
+            "path today. Stage 2 §2: markers now merge a third "
+            "source — live follow-through nudges, seated by kind "
+            "via followthrough seat_role_for_kind, surfaced as "
+            "nudge_count/nudge_reason with reason precedence "
+            "keystone > observation > nudge, and gated by the "
+            "feed's own R6 consumption gate (no second gate)."
         ),
         prerequisites=("signed_in",),
         prerequisite_note="Signed-in account.",
@@ -485,7 +490,19 @@ CAPABILITIES: tuple[Capability, ...] = (
         primary_seat="champion",
         implementation="available",
         verification="unverified",
-        evidence="followthrough /nudges GET, ack/snooze mounted.",
+        evidence=(
+            "followthrough /nudges GET, ack/snooze mounted. "
+            "Stage 2 §2: the feed is now also consumed by "
+            "fellowship attention markers (nudge_count/"
+            "nudge_reason per seat) and by the conversation "
+            "subject context (live nudges for the selected "
+            "record, via list_live_nudges_for_entity), and "
+            "suggested_seat carries seat role ids derived from "
+            "kind via followthrough seat_role_for_kind "
+            "(SEAT_ROLE_BY_KIND) instead of display-name "
+            "literals — the same shared derivation the Today "
+            "ranking now uses."
+        ),
         prerequisites=("signed_in",),
         prerequisite_note="Signed-in account.",
     ),

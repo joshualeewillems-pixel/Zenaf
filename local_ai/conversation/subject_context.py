@@ -68,6 +68,14 @@ what a record is and never reads as an outcome; a record with no
 recorded status says so. Nothing here appends wholesale: each
 section is bounded and counted like the children it joins, and
 the block's cap is unchanged.
+
+Stage 2 §2: the block also carries the subject's LIVE
+follow-through nudges (the store's ``list_live_nudges_for_entity``
+read, which until now had no conversation caller) — kind, the
+recorded why, and the seat role derived from the kind via
+follow-through's shared ``seat_role_for_kind`` — bounded at
+``NUDGE_CAP`` with the remainder counted. A subject with no live
+nudges gains no section: the block is byte-identical to before.
 """
 
 from __future__ import annotations
@@ -99,6 +107,10 @@ CHILDREN_CAP = 10
 #: view's per-kind row cap, since the rendering is the evidence
 #: block's own; the rest are counted, never dropped silently.
 DEPENDENCY_CAP = 5
+
+#: At most this many live follow-through nudges render for the
+#: subject; the rest are counted, never dropped silently.
+NUDGE_CAP = 3
 
 #: The five interface surfaces whose conversations carry a selected
 #: subject through the LiveContext seam. A conversation from any
@@ -437,6 +449,49 @@ def _growth_line(
         lines.append(f"Growth: {_clean(stage)}")
 
 
+def _nudge_lines(
+    lines: list[str], user_id: str, row: dict[str, Any], entity_type: str
+) -> None:
+    """The subject's live follow-through nudges (Stage 2 §2): the
+    store's ``list_live_nudges_for_entity`` read — live rows
+    (unacked, unresolved, snoozed rows included, per W3 §8.2) —
+    rendered as kind, the recorded why, and the seat role derived
+    from the kind via follow-through's shared ``seat_role_for_kind``
+    (never the row's stored hint, which predates the shared
+    derivation for older rows). Bounded at ``NUDGE_CAP`` with the
+    remainder counted. A subject with no live nudges yields no
+    section — absence, never an empty claim — so a nudge-free
+    subject's block is byte-identical to before. Failure-isolated
+    like the growth line: a broken followthrough read degrades to
+    no section, never a broken block."""
+    try:
+        from local_ai.followthrough.service import (
+            FollowthroughService,
+            seat_role_for_kind,
+        )
+
+        nudges = FollowthroughService().list_live_nudges_for_entity(
+            user_id, entity_type, str(row["id"])
+        )
+    except Exception:
+        logger.exception("subject context: live nudge read failed")
+        return
+    if not nudges:
+        return
+    lines.append("Follow-through nudges currently live on this record:")
+    for nudge in nudges[:NUDGE_CAP]:
+        kind = _clean(nudge.get("kind"))
+        why = _clean(nudge.get("why_text") or nudge.get("why"))
+        line = f"- [{kind}] {why}" if why else f"- [{kind}]"
+        role = seat_role_for_kind(kind)
+        if role:
+            line += f" (seat: {role})"
+        lines.append(line)
+    omitted = len(nudges) - NUDGE_CAP
+    if omitted > 0:
+        lines.append(f"+{omitted} more nudges not shown")
+
+
 def _children(
     user_id: str, row: dict[str, Any], entity_type: str
 ) -> tuple[str, list[dict[str, Any]], str] | tuple[None, list, str]:
@@ -547,6 +602,7 @@ def _compose(
     if entity_type == "task":
         _dependency_lines(lines, user_id, row)
     _growth_line(lines, user_id, row, entity_type)
+    _nudge_lines(lines, user_id, row, entity_type)
     # Board declarations ride only on the Campaign Board sheet: the
     # selected project's River and Holds, so Valen — who explains
     # and actuates declarations in conversation — is never asked

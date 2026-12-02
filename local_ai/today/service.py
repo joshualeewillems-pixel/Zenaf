@@ -34,6 +34,8 @@ import json
 from datetime import datetime, timezone
 from typing import Any
 
+from local_ai.followthrough.service import seat_role_for_kind
+
 #: Cards per deck page (the "next" button pages the rest).
 DECK_SIZE = 3
 
@@ -57,20 +59,20 @@ KIND_TIER = {
 #: for ranking/dismissal — it never leaves the server as an assigned
 #: responsibility. The public `suggested_seat` on the nudge is null for
 #: unassigned provenance tasks (W3 §2.9), so ranking, dismissal
-#: weighting, the people-waiting lens, and the sort key read THIS map,
-#: never the public seat. The map is the same hint the engine stored on
-#: the nudge row before W3 (Conductor for dates, Guardian for
-#: stalled/commitments, Gardener for growth stalls). It lives only on the
+#: weighting, the people-waiting lens, and the sort key read the hint
+#: derived from the kind, never the public seat.
+#:
+#: Stage 2 §2: the hint is no longer a private copy of the mapping.
+#: It derives from follow-through's ONE shared derivation,
+#: ``seat_role_for_kind`` (SEAT_ROLE_BY_KIND in
+#: local_ai/followthrough/service.py), and the buckets are keyed by
+#: seat ROLE ID (champion for dates, guardian for stalled/commitments,
+#: mentor for growth stalls) — this module previously keyed them by
+#: display name (Conductor/Guardian/Gardener), a second, divergent
+#: copy of the same mapping. The derived value lives only on the
 #: enriched dict inside this module; it is never serialized in
-#: `_public_item` or `_public_nudge`, never sent to the client, and never
-#: stored as a new column.
-_RANKING_SEAT_BY_KIND = {
-    "date_overdue": "Conductor",
-    "date_approaching": "Conductor",
-    "stalled": "Guardian",
-    "commitment_open": "Guardian",
-    "growth_stall": "Gardener",
-}
+#: `_public_item`, never sent to the client as a ranking field, and
+#: never stored as a new column.
 
 #: Exactly one pre-chewed next action per nudge kind. The briefing minimizes
 #: decisions, not just items.
@@ -179,7 +181,7 @@ class TodayService:
         seat_dismissals: dict[str, int] = {}
         for did in dismissed:
             n = by_id.get(did)
-            seat = _RANKING_SEAT_BY_KIND.get((n or {}).get("kind"))
+            seat = seat_role_for_kind((n or {}).get("kind"))
             if seat:
                 seat_dismissals[seat] = seat_dismissals.get(seat, 0) + 1
 
@@ -280,7 +282,7 @@ class TodayService:
             # W3 §7: the internal ranking seat — the kind hint, read
             # from the kind, never from the public suggested_seat
             # (which is null for unassigned provenance tasks).
-            "ranking_seat": _RANKING_SEAT_BY_KIND.get(kind),
+            "ranking_seat": seat_role_for_kind(kind),
         }
 
     def _people_waiting(self, user_id: str, n: dict[str, Any]) -> bool:

@@ -1002,6 +1002,23 @@ def _weekly_rate_clauses(user_id: str, detail: dict[str, Any]) -> list[str]:
     return clauses
 
 
+def _recorded_decisions_clause(decisions: list[dict[str, Any]]) -> str:
+    """The seat-text clause summarising recorded decisions in
+    scope (Stage 2 prioritization composition, 2026-12-02): each
+    decision as its type and its recorded date, bounded by the
+    derivation's own limit (5). No snapshot contents — the clause
+    says THAT decisions were recorded, of what kind, and when.
+    Callers add it ONLY when the list is non-empty: with no
+    decisions in scope the standing text stays byte-identical to
+    what it was before composition."""
+    items = ", ".join(
+        f"{d.get('decision_type') or 'decision'} "
+        f"({str(d.get('created_at') or '')[:10]})"
+        for d in decisions
+    )
+    return f"Recorded decisions in scope: {items}"
+
+
 def _temporal_standing(
     user_id: str,
     seat_id: str,
@@ -1111,6 +1128,10 @@ def _temporal_standing(
             parts.append(_recorded_effort_line(effort))
         if disp_total:
             parts.append(_displacement_clause(disp_entries, disp_total))
+        recorded = TD.recorded_decision_summaries(user_id, project_id)
+        if recorded:
+            detail["recorded_decisions"] = recorded
+            parts.append(_recorded_decisions_clause(recorded))
         basis_out = {
             "fold_seq": basis.get("fold_seq", fold_seq),
             "kernel_version": basis.get("kernel_version"),
@@ -1156,6 +1177,10 @@ def _temporal_standing(
             f"; Capacity — {label}: "
             f"{_num(capacity['hours_per_week'])} h/week recorded"
         )
+    recorded = TD.recorded_decision_summaries(user_id, project_id)
+    if recorded:
+        detail["recorded_decisions"] = recorded
+        summary += f"; {_recorded_decisions_clause(recorded)}"
     summary += "."
     return "ok", summary, detail, {"fold_seq": fold_seq, "kernel_version": None}
 
@@ -1172,6 +1197,7 @@ def _portfolio_standing(
     Recorded standing only: no diagnosis is consulted and no
     arrangement is computed. Reads only."""
     from local_ai.vision_execution import storage as S
+    from local_ai.vision_execution import temporal_diagnosis as TD
     from local_ai.vision_execution import temporal_standing as TS
 
     fold = TS.derive_temporal_standing(user_id)
@@ -1211,12 +1237,29 @@ def _portfolio_standing(
         "projects": projects_detail,
         "persons": persons,
     }
+    # Prioritization composition (Stage 2, 2026-12-02): the
+    # portfolio scope composes over the owner's recent recorded
+    # decisions — the same shared derivation as the project
+    # scopes, unfiltered by entity. Guarded like the title/name
+    # reads above: a store that cannot answer leaves the standing
+    # exactly as it was.
+    try:
+        recorded = TD.recorded_decision_summaries(user_id, None, limit=5)
+    except Exception:
+        recorded = []
+    if recorded:
+        detail["recorded_decisions"] = recorded
     if not projects_detail and not persons:
-        return (
-            "ok",
+        text = (
             "Portfolio standing at fold "
             f"{_num(fold_seq)}: nothing is recorded yet — no spans, "
-            "no allocations, no capacity profile.",
+            "no allocations, no capacity profile."
+        )
+        if recorded:
+            text += f" {_recorded_decisions_clause(recorded)}."
+        return (
+            "ok",
+            text,
             detail,
             {"fold_seq": fold_seq, "kernel_version": None},
         )
@@ -1225,6 +1268,8 @@ def _portfolio_standing(
         f"{_num(fold_seq)}, not a computed arrangement): "
         f"{len(projects_detail)} undertaking(s) with recorded spans."
     ]
+    if recorded:
+        parts.append(_recorded_decisions_clause(recorded) + ".")
     for person_id in sorted(persons):
         entry = persons[person_id]
         label = names.get(person_id) or person_id

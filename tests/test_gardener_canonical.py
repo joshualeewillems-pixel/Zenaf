@@ -268,7 +268,7 @@ def test_record_sections_and_keys_match_exemplar():
 def test_record_fields_carry_standing_and_category():
     for section, key, field in _walk_fields(GARDENER_RECORD):
         assert field["standing"] in {
-            "adopted", "provisional", "open", "unselected",
+            "adopted", "provisional", "open", "foundational",
         }, (section, key)
         assert field["category"] in {
             "identity", "conviction", "characterization", "protected",
@@ -287,8 +287,8 @@ def test_record_core_values_verbatim():
     assert GARDENER_RECORD["characterization"]["tempo"]["text"] == TEMPO_CLOSE
     assert GARDENER_RECORD["identity"]["role"]["text"] == "Mentor"
     assert GARDENER_RECORD["identity"]["character"]["text"] == "Gardener"
-    assert GARDENER_RECORD["identity"]["personal_name"]["default"] == "unselected"
-    assert GARDENER_RECORD["identity"]["personal_name"]["favorites"] == ["Silas", "Alden"]
+    assert GARDENER_RECORD["identity"]["personal_name"]["text"] == "Rumi"
+    assert GARDENER_RECORD["identity"]["personal_name"]["standing"] == "foundational"
     assert GARDENER_RECORD["identity"]["pronouns"]["text"] == "he / him"
     # Gardener correction (2026-11-07, founder verdict): the new invariant
     # replaces the flat "never hand over an answer" line, and the three

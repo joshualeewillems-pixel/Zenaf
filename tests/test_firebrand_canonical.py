@@ -333,7 +333,7 @@ def test_record_sections_and_keys_match_exemplar():
 def test_record_fields_carry_standing_and_category():
     for section, key, field in _walk_fields(FIREBRAND_RECORD):
         assert field["standing"] in {
-            "adopted", "provisional", "open", "unselected",
+            "adopted", "provisional", "open", "foundational",
         }, (section, key)
         assert field["category"] in {
             "identity", "conviction", "characterization", "protected",
@@ -351,8 +351,8 @@ def test_record_core_values_verbatim():
     assert FIREBRAND_RECORD["characterization"]["personality"]["text"] == PERSONALITY
     assert FIREBRAND_RECORD["identity"]["role"]["text"] == "Champion"
     assert FIREBRAND_RECORD["identity"]["character"]["text"] == "Firebrand"
-    assert FIREBRAND_RECORD["identity"]["personal_name"]["default"] == "unselected"
-    assert FIREBRAND_RECORD["identity"]["personal_name"]["favorites"] == ["Mara", "Valen"]
+    assert FIREBRAND_RECORD["identity"]["personal_name"]["text"] == "Valen"
+    assert FIREBRAND_RECORD["identity"]["personal_name"]["standing"] == "foundational"
     assert FIREBRAND_RECORD["identity"]["pronouns"]["text"] == "he / him"
     # Protected section present, with the adopted picture-record shadow.
     assert "Needs something worth dying for" in (

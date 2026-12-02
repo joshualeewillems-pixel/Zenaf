@@ -66,9 +66,17 @@ FIREBRAND_RECORD = {
             "category": "identity",
         },
         "personal_name": {
-            "default": "unselected",
-            "favorites": ["Mara", "Valen"],
-            "standing": "unselected",
+            # Foundational name (founder direction 2026-12-02 §6):
+            # a property of the character definition, held with the
+            # distinct standing "foundational" — not a visitor
+            # selection, not a naming-milestone outcome, and no
+            # visitor state is implied by its presence here.
+            # Visitor-specific naming lives in the naming lookup /
+            # visitor state and is unchanged. ("Valen" previously
+            # sat in this field's unselected favorites list; it is
+            # the foundational name, not a candidate.)
+            "text": "Valen",
+            "standing": "foundational",
             "category": "identity",
         },
         "visual_identity": {

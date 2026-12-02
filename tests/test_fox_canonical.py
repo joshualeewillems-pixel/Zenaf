@@ -314,7 +314,7 @@ def test_record_sections_and_keys_match_exemplar():
 def test_record_fields_carry_standing_and_category():
     for section, key, field in _walk_fields(FOX_RECORD):
         assert field["standing"] in {
-            "adopted", "provisional", "open", "unselected",
+            "adopted", "provisional", "open", "foundational",
         }, (section, key)
         assert field["category"] in {
             "identity", "conviction", "characterization", "protected",
@@ -336,8 +336,8 @@ def test_record_core_values_verbatim():
     assert FOX_RECORD["characterization"]["tail"]["text"] == TAIL
     assert FOX_RECORD["identity"]["role"]["text"] == "Maverick"
     assert FOX_RECORD["identity"]["character"]["text"] == "Fox"
-    assert FOX_RECORD["identity"]["personal_name"]["default"] == "unselected"
-    assert FOX_RECORD["identity"]["personal_name"]["favorites"] == ["Kit", "Milo"]
+    assert FOX_RECORD["identity"]["personal_name"]["text"] == "Jynx"
+    assert FOX_RECORD["identity"]["personal_name"]["standing"] == "foundational"
     # Pronoun stance DECIDED: no fixed set (not they/them-default).
     assert "No fixed set" in FOX_RECORD["identity"]["pronouns"]["text"]
     assert "unspecified by choice" in FOX_RECORD["identity"]["pronouns"]["text"]

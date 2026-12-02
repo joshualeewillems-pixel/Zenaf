@@ -222,7 +222,7 @@ def test_record_sections_and_keys_match_exemplar():
 def test_record_fields_carry_standing_and_category():
     for section, key, field in _walk_fields(RAVEN_RECORD):
         assert field["standing"] in {
-            "adopted", "provisional", "open", "unselected",
+            "adopted", "provisional", "open", "foundational",
         }, (section, key)
         assert field["category"] in {
             "identity", "conviction", "characterization", "protected",
@@ -242,8 +242,8 @@ def test_record_core_values_verbatim():
     )
     assert RAVEN_RECORD["identity"]["role"]["text"] == "Skeptic"
     assert RAVEN_RECORD["identity"]["character"]["text"] == "Raven"
-    assert RAVEN_RECORD["identity"]["personal_name"]["default"] == "unselected"
-    assert RAVEN_RECORD["identity"]["personal_name"]["favorites"] == ["Severin", "Vance"]
+    assert RAVEN_RECORD["identity"]["personal_name"]["text"] == "Severine"
+    assert RAVEN_RECORD["identity"]["personal_name"]["standing"] == "foundational"
     # Gender verdict 2026-11-01 (Joshua's concurrence): Raven is she/her.
     # The builder's "he / him" pin predates the verdict and is stale.
     assert RAVEN_RECORD["identity"]["pronouns"]["text"] == "she / her"

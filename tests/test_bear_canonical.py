@@ -292,7 +292,7 @@ def test_record_sections_and_keys_match_exemplar():
 def test_record_fields_carry_standing_and_category():
     for section, key, field in _walk_fields(BEAR_RECORD):
         assert field["standing"] in {
-            "adopted", "provisional", "open", "unselected",
+            "adopted", "provisional", "open", "foundational",
         }, (section, key)
         assert field["category"] in {
             "identity", "conviction", "characterization", "protected",
@@ -310,8 +310,8 @@ def test_record_core_values_verbatim():
     assert BEAR_RECORD["characterization"]["personality"]["text"] == PERSONALITY
     assert BEAR_RECORD["identity"]["role"]["text"] == "Guardian"
     assert BEAR_RECORD["identity"]["character"]["text"] == "Bear"
-    assert BEAR_RECORD["identity"]["personal_name"]["default"] == "unselected"
-    assert BEAR_RECORD["identity"]["personal_name"]["favorites"] == ["Bram", "Oswin"]
+    assert BEAR_RECORD["identity"]["personal_name"]["text"] == "Maeve"
+    assert BEAR_RECORD["identity"]["personal_name"]["standing"] == "foundational"
     assert BEAR_RECORD["identity"]["pronouns"]["text"] == "she / her"
     # Protected section present, with the adopted possessiveness shadow.
     assert "protection that has become retention" in (

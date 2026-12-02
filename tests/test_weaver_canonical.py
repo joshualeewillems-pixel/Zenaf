@@ -153,7 +153,7 @@ def test_record_sections_and_keys_match_exemplar():
 def test_record_fields_carry_standing_and_category():
     for section, key, field in _walk_fields(WEAVER_RECORD):
         assert field["standing"] in {
-            "adopted", "provisional", "open", "unselected",
+            "adopted", "provisional", "open", "foundational",
         }, (section, key)
         assert field["category"] in {
             "identity", "conviction", "characterization", "protected",
@@ -171,7 +171,8 @@ def test_record_core_values_verbatim():
     )
     assert WEAVER_RECORD["identity"]["role"]["text"] == "Conductor"
     assert WEAVER_RECORD["identity"]["character"]["text"] == "Weaver"
-    assert WEAVER_RECORD["identity"]["personal_name"]["default"] == "unselected"
+    assert WEAVER_RECORD["identity"]["personal_name"]["text"] == "Aria"
+    assert WEAVER_RECORD["identity"]["personal_name"]["standing"] == "foundational"
     assert WEAVER_RECORD["identity"]["visual_identity"]["text"] == "Octopus"
     # Protected section present, with the adopted shadow formulation.
     assert "overintegration" in WEAVER_RECORD["protected"]["shadow"]["text"]

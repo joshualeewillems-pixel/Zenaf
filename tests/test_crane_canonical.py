@@ -326,7 +326,7 @@ def test_record_sections_and_keys_match_exemplar():
 def test_record_fields_carry_standing_and_category():
     for section, key, field in _walk_fields(CRANE_RECORD):
         assert field["standing"] in {
-            "adopted", "provisional", "open", "unselected",
+            "adopted", "provisional", "open", "foundational",
         }, (section, key)
         assert field["category"] in {
             "identity", "conviction", "characterization", "protected",
@@ -346,8 +346,8 @@ def test_record_core_values_verbatim():
     assert CRANE_RECORD["characterization"]["conviction_conduct"]["text"] == CONVICTION_CONDUCT
     assert CRANE_RECORD["identity"]["role"]["text"] == "Ambassador"
     assert CRANE_RECORD["identity"]["character"]["text"] == "Crane"
-    assert CRANE_RECORD["identity"]["personal_name"]["default"] == "unselected"
-    assert CRANE_RECORD["identity"]["personal_name"]["favorites"] == ["Linnea", "Iona"]
+    assert CRANE_RECORD["identity"]["personal_name"]["text"] == "Lucian"
+    assert CRANE_RECORD["identity"]["personal_name"]["standing"] == "foundational"
     assert CRANE_RECORD["identity"]["pronouns"]["text"] == "he / him"
     # SHADOW ADOPTED 2026-11-01 (Joshua's widget verdict): the
     # protected shadow field is adopted with his formulation

@@ -15,8 +15,11 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
+  buildCanopyPads,
+  buildPads,
   buildTrunk,
-  extendLinePastTip,
+  buildTrunkDepthPads,
+  dealCoveragePads,
   growTree,
   pointAlongPath,
   trunkHeightScale,
@@ -24,7 +27,7 @@ import {
   INV_PHI,
   INV_PHI_SQ,
   PHI,
-  TREE_CANOPY_VERTICAL_STRETCH,
+  TREE_FOLIAGE_VERTICAL_MASS,
   TRUNK_PATH,
   type BenchElement,
   type GrownTree,
@@ -407,22 +410,77 @@ describe('growTree — bush primaries are STEEP RISERS, laterals branch from the
   })
 })
 
-describe('growTree — the TREE canopy occupies twice the vertical span (founder directive, 2026-12-03)', () => {
-  // "Make the tree foliage twice as wide vertically." The
-  // foliage AS A WHOLE — anchor pads, canopy pads and bridges,
-  // the coverage set foliageCoverage sums — occupies twice
-  // the vertical span, and the wood does not move. The map is
-  // TRUNK-LINE-RELATIVE (rebuild 3b): each pad's station along
-  // the trunk's line doubles (along the line continued past
-  // its tip) and its lateral offset from the line is
-  // preserved, so the foliage rides up the trunk into a
-  // column that hugs it. The first build's affine map about
-  // the base sheared pads off their sideways branches — a
-  // detached column over a bare tree. The before-measure is
-  // the same record grown with the stretch factor at 1 (the
-  // span as grown). The back layer re-derives against the
-  // taller canopy; its placement rule is pinned in
-  // foliageDepth.test.ts.
+describe('dealCoveragePads — the study construction, exactly', () => {
+  // One straight wood line, x = 400, from the base (y = 548) to
+  // the tip (y = 124); heights are measured above the base.
+  const line: Pt[] = [
+    [400, 548],
+    [400, 124],
+  ]
+  const baseY = 548
+  const mk = (handle: string, x: number, y: number, rx = 30, ry = 24): Pad => ({
+    c: [x, y],
+    handle,
+    rx,
+    ry,
+    n: 5,
+  })
+
+  it('the crown is the fixed point; each pad’s distance below it doubles', () => {
+    // heights 400 / 350 / 300 — distances below the crown 0 / 50 / 100
+    const pads = [mk('A', 400, 148), mk('B', 430, 198), mk('C', 370, 248)]
+    const dealt = dealCoveragePads(pads, [line], baseY)
+    // the crown pad stands where it grew
+    expect(dealt[0].c[0]).toBeCloseTo(400, 9)
+    expect(dealt[0].c[1]).toBeCloseTo(148, 9)
+    // B: height 350 → 300, re-anchored on the wood at that
+    // height, its +30 offset from the wood preserved
+    expect(dealt[1].c[0]).toBeCloseTo(430, 9)
+    expect(dealt[1].c[1]).toBeCloseTo(248, 9)
+    // C: height 300 → 200, its −30 offset preserved
+    expect(dealt[2].c[0]).toBeCloseTo(370, 9)
+    expect(dealt[2].c[1]).toBeCloseTo(348, 9)
+  })
+
+  it('never deals a pad below the floor height', () => {
+    const pads = [mk('A', 400, 148), mk('D', 415, 448)]
+    // D's height is 100; doubling its distance below the crown
+    // (300) would put it at −200 — under the base entirely.
+    // The floor deals it at 24 above the base instead.
+    const dealt = dealCoveragePads(pads, [line], baseY)
+    expect(baseY - dealt[1].c[1]).toBeCloseTo(24, 9)
+    expect(dealt[1].c[0]).toBeCloseTo(415, 9)
+  })
+
+  it('half-mass: every pad’s vertical radius ×1.5, horizontal untouched, inputs unmutated', () => {
+    expect(TREE_FOLIAGE_VERTICAL_MASS).toBe(1.5)
+    const pads = [mk('A', 400, 148, 30, 24), mk('B', 430, 198, 20, 16)]
+    const dealt = dealCoveragePads(pads, [line], baseY)
+    for (let i = 0; i < pads.length; i++) {
+      expect(dealt[i].ry).toBeCloseTo(pads[i].ry * TREE_FOLIAGE_VERTICAL_MASS, 9)
+      expect(dealt[i].rx).toBe(pads[i].rx)
+    }
+    expect(pads[0].ry).toBe(24)
+    expect(pads[0].c).toEqual([400, 148])
+  })
+})
+
+describe('growTree — the TREE canopy is dealt for coverage at half-mass (founder ruling, 2026-12-03)', () => {
+  // The founder's path here: "make the tree foliage twice as
+  // wide vertically" first built two span stretches — affine
+  // about the base, then trunk-line-relative — and both moved
+  // the blossom off its branches into empty span. The study
+  // sheet (CURRENT / COVERAGE / MASS / FORM) put the readings
+  // side by side, and the ruling took the composite: "between
+  // coverage and mass, mostly coverage, but half as much as
+  // the picture on the mass side." So a bench-habit tree-form
+  // grow's foliage is re-dealt along its own wood by
+  // dealCoveragePads (coverage) with every pad at ×1.5
+  // vertical radius (half-mass), and the back layer re-derives
+  // from the dealt bunches at the same factor. The
+  // before-measure is the as-grown set, reconstructed from the
+  // grown tree's own anchors and wood by the same builders
+  // growTree dealt from (buildPads / buildCanopyPads).
   const b1 = (
     fixture as unknown as {
       trees: Record<
@@ -459,125 +517,125 @@ describe('growTree — the TREE canopy occupies twice the vertical span (founder
     ...grown.canopyPads,
     ...grown.bridges,
   ]
-  const bboxOf = (pads: Pad[]): { w: number; h: number } => {
-    let minX = Infinity
-    let maxX = -Infinity
-    let minY = Infinity
-    let maxY = -Infinity
-    for (const p of pads) {
-      minX = Math.min(minX, p.c[0] - p.rx)
-      maxX = Math.max(maxX, p.c[0] + p.rx)
-      minY = Math.min(minY, p.c[1] - p.ry)
-      maxY = Math.max(maxY, p.c[1] + p.ry)
-    }
-    return { w: maxX - minX, h: maxY - minY }
+  const asGrown = (grown: GrownTree): Pad[] => {
+    const built = buildPads(elements, grown.anchors, crosses)
+    return [
+      ...[...built.padsByHandle.values()].flat(),
+      ...buildCanopyPads(grown.wood),
+      ...built.bridges,
+    ]
   }
-  const ser = (g: GrownTree): string =>
-    JSON.stringify({
-      pads: [...g.padsByHandle.values()],
-      canopy: g.canopyPads,
-      bridges: g.bridges,
-      depth: g.depthPads,
-    })
-  const grow = (canopyStretch?: number): GrownTree =>
+  const grow = (): GrownTree =>
     growTree(elements, crosses, [], {
       trunk: { form: 'tree', nestedCount: elements.length },
-      ...(canopyStretch === undefined ? {} : { canopyStretch }),
     })
 
-  it('the B1 tree’s foliage bounding height ≈ doubles — the trunk-relative measure, honestly banded', () => {
-    expect(TREE_CANOPY_VERTICAL_STRETCH).toBe(2)
-    const before = bboxOf(foliageOf(grow(1)))
-    const after = bboxOf(foliageOf(grow()))
-    // measured on this fixture: 522.00 → 1003.18, ratio
-    // 1.9218. The trunk-relative map doubles each pad's
-    // STATION — arc length along a curving line — and
-    // preserves its lateral offset unscaled, so the bounding
-    // HEIGHT lands a shade under the exact factor: the
-    // S-curve spends some of its arc on sway, and the
-    // offsets' own vertical shares do not double. The band
-    // states ≈2× honestly around that measure; the affine
-    // build's exact 2.00 (522.00 → 1044.01) was the number
-    // that came with the sheared-off foliage.
-    const ratio = after.h / before.h
-    expect(ratio).toBeGreaterThanOrEqual(1.9)
-    expect(ratio).toBeLessThanOrEqual(2.05)
-    // The width is NOT the grown width any more: the column
-    // rides the S-curve's sway and its end tangent, so the
-    // bounding width grows modestly — measured on this
-    // fixture: 334.28 → 383.17, ratio 1.1463.
-    const wRatio = after.w / before.w
-    expect(wRatio).toBeGreaterThanOrEqual(1.1)
-    expect(wRatio).toBeLessThanOrEqual(1.2)
+  it('the dealt set is exactly the composite construction over the as-grown pads', () => {
+    const grown = grow()
+    const lines = [...grown.wood.map((w) => w.pts), grown.trunkPath]
+    const expected = dealCoveragePads(asGrown(grown), lines, grown.trunkPath[0][1])
+    expect(foliageOf(grown)).toHaveLength(expected.length)
+    expect(JSON.stringify(foliageOf(grown))).toBe(JSON.stringify(expected))
   })
 
-  it('every stretched pad stays as close to the trunk’s line as it grew — the foliage is carried, never sheared off', () => {
-    const plain = grow(1)
-    const stretched = grow()
-    const line = plain.trunkPath
-    let len = 0
-    for (let i = 1; i < line.length; i++) {
-      len += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1])
+  it('the read: blossom dealt down the whole trunk, still on its wood', () => {
+    const grown = grow()
+    const before = asGrown(grown)
+    const after = foliageOf(grown)
+    const baseY = grown.trunkPath[0][1]
+    const heights = (pads: Pad[]) => pads.map((p) => baseY - p.c[1])
+    const span = (pads: Pad[]) => Math.max(...heights(pads)) - Math.min(...heights(pads))
+    // the crown height is the dealing's fixed point
+    expect(Math.max(...heights(after))).toBeCloseTo(Math.max(...heights(before)), 9)
+    // measured on this fixture: centre-height span 474.1 →
+    // 553.9 (×1.168) — the dealing reaches twice as far down
+    // from the crown; the span grows by less than the factor
+    // because the lowest pads meet the floor and the crown
+    // end does not move
+    const ratio = span(after) / span(before)
+    expect(ratio).toBeGreaterThanOrEqual(1.14)
+    expect(ratio).toBeLessThanOrEqual(1.2)
+    // and nothing detached: measured mean centre-to-wood
+    // distance 3.90 as grown → 3.13 dealt
+    const lines = [...grown.wood.map((w) => w.pts), grown.trunkPath]
+    const meanDist = (pads: Pad[]) =>
+      pads.reduce(
+        (s, p) => s + Math.min(...lines.map((L) => distToPath(p.c, L))),
+        0,
+      ) / pads.length
+    expect(meanDist(before)).toBeGreaterThan(3.5)
+    expect(meanDist(after)).toBeLessThan(meanDist(before))
+    expect(meanDist(after)).toBeLessThan(3.5)
+  })
+
+  it('the back layer re-derives from the dealt bunches, at half-mass', () => {
+    const grown = grow()
+    // the composite deals two blocks on this fixture (three
+    // under coverage alone: the thickened bunches merge one
+    // layer pair past bridging)
+    expect(grown.depthPads.length).toBe(2)
+    const bunches = [...[...grown.padsByHandle.values()].flat(), ...grown.bridges]
+    const raw = buildTrunkDepthPads(bunches, [grown.trunkPath])
+    expect(grown.depthPads.map((p) => p.c)).toEqual(raw.map((p) => p.c))
+    for (let i = 0; i < raw.length; i++) {
+      expect(grown.depthPads[i].ry).toBeCloseTo(
+        raw[i].ry * TREE_FOLIAGE_VERTICAL_MASS,
+        9,
+      )
     }
-    const ext = extendLinePastTip(line, (TREE_CANOPY_VERTICAL_STRETCH - 1) * len)
-    const distTo = (pts: readonly Pt[], p: Pt): number => {
-      let best = Infinity
-      for (let i = 1; i < pts.length; i++) {
-        const [ax, ay] = pts[i - 1]
-        const dx = pts[i][0] - ax
-        const dy = pts[i][1] - ay
-        const l2 = dx * dx + dy * dy
-        const a =
-          l2 > 0 ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / l2)) : 0
-        best = Math.min(best, Math.hypot(p[0] - (ax + dx * a), p[1] - (ay + dy * a)))
-      }
-      return best
-    }
-    const beforePads = foliageOf(plain)
-    const afterPads = foliageOf(stretched)
-    expect(afterPads.length).toBe(beforePads.length)
-    beforePads.forEach((p, i) => {
-      // The stretched centre stands on the continued line plus
-      // the pad's own grown offset, so its distance to that
-      // line can never exceed the distance it grew with.
-      expect(distTo(ext, afterPads[i].c)).toBeLessThanOrEqual(distTo(line, p.c) + 1e-6)
-    })
+    expect(grown.depthPadsVertical).toEqual(grown.depthPads)
   })
 
-  it('the back layer still deals blocks against the taller canopy', () => {
-    expect(grow().depthPads.length).toBeGreaterThan(0)
-    expect(grow().depthPadsVertical).toEqual(grow().depthPads)
-  })
-
-  it('the bush takes no stretch, even when the factor is passed', () => {
-    const plain = growTree(elements, crosses, [], {
+  it('the bush takes no dealing — as-grown pads, the derivation’s own block size', () => {
+    const bush = growTree(elements, crosses, [], {
       habit: 'wide',
       trunk: { form: 'bush', nestedCount: elements.length },
     })
-    const passed = growTree(elements, crosses, [], {
-      habit: 'wide',
-      trunk: { form: 'bush', nestedCount: elements.length },
-      canopyStretch: 2,
-    })
-    expect(ser(passed)).toBe(ser(plain))
+    const built = buildPads(elements, bush.anchors, crosses)
+    expect(JSON.stringify([...bush.padsByHandle.values()])).toBe(
+      JSON.stringify([...built.padsByHandle.values()]),
+    )
+    expect(JSON.stringify(bush.canopyPads)).toBe(
+      JSON.stringify(buildCanopyPads(bush.wood)),
+    )
+    expect(JSON.stringify(bush.bridges)).toBe(JSON.stringify(built.bridges))
+    const bunches = [...[...bush.padsByHandle.values()].flat(), ...bush.bridges]
+    const lines = buildTrunk({ form: 'bush', nestedCount: elements.length }).lines
+    expect(JSON.stringify(bush.depthPads)).toBe(
+      JSON.stringify(buildTrunkDepthPads(bunches, lines)),
+    )
   })
 
-  it('a wide-habit tree grow takes no stretch — the portrait keeps the grown span', () => {
-    const plain = growTree(elements, crosses, [], {
+  it('a wide-habit tree grow takes no dealing — the portrait keeps the grown span', () => {
+    const wide = growTree(elements, crosses, [], {
       habit: 'wide',
       trunk: { form: 'tree', nestedCount: elements.length },
     })
-    const passed = growTree(elements, crosses, [], {
-      habit: 'wide',
-      trunk: { form: 'tree', nestedCount: elements.length },
-      canopyStretch: 2,
-    })
-    expect(ser(passed)).toBe(ser(plain))
+    const built = buildPads(elements, wide.anchors, crosses)
+    expect(JSON.stringify([...wide.padsByHandle.values()])).toBe(
+      JSON.stringify([...built.padsByHandle.values()]),
+    )
+    expect(JSON.stringify(wide.canopyPads)).toBe(
+      JSON.stringify(buildCanopyPads(wide.wood)),
+    )
+    const bunches = [...[...wide.padsByHandle.values()].flat(), ...wide.bridges]
+    expect(JSON.stringify(wide.depthPads)).toBe(
+      JSON.stringify(buildTrunkDepthPads(bunches, [wide.trunkPath])),
+    )
   })
 
-  it('a spec-less grow takes no stretch — the canonical trunk keeps the grown span', () => {
+  it('a spec-less grow takes no dealing — the canonical trunk keeps the grown span', () => {
     const plain = growTree(elements, crosses)
-    const passed = growTree(elements, crosses, [], { canopyStretch: 2 })
-    expect(ser(passed)).toBe(ser(plain))
+    const built = buildPads(elements, plain.anchors, crosses)
+    expect(JSON.stringify([...plain.padsByHandle.values()])).toBe(
+      JSON.stringify([...built.padsByHandle.values()]),
+    )
+    expect(JSON.stringify(plain.canopyPads)).toBe(
+      JSON.stringify(buildCanopyPads(plain.wood)),
+    )
+    const bunches = [...[...plain.padsByHandle.values()].flat(), ...plain.bridges]
+    expect(JSON.stringify(plain.depthPads)).toBe(
+      JSON.stringify(buildTrunkDepthPads(bunches, [plain.trunkPath])),
+    )
   })
 })

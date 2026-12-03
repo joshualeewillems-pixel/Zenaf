@@ -11,9 +11,9 @@
  */
 import { describe, it, expect } from 'vitest'
 import type { Initiative, Project, Task } from '../vision-execution/types'
-import { seatTint, TINTS } from './growth'
+import { seatTint, TINTS, type BenchElement, type GrownTree, type Pad } from './growth'
 import { SEAT_COLORS, hexToRgbTuple } from '../council/colors'
-import { paintScene, type SceneModel } from './paint'
+import { BENCH_FRONT_FOLIAGE_OPACITY, paintScene, type SceneModel } from './paint'
 import {
   buildInitiativeTree,
   buildLooseTaskTree,
@@ -25,6 +25,7 @@ import {
 
 class RecordingContext {
   fills: string[] = []
+  fillAlphas: number[] = []
   strokes: string[] = []
   rects: string[] = []
   clears = 0
@@ -45,10 +46,12 @@ class RecordingContext {
   }
   fillRect() {
     this.fills.push(String(this.fillStyle))
+    this.fillAlphas.push(this.globalAlpha)
     this.rects.push(String(this.fillStyle))
   }
   fill() {
     this.fills.push(String(this.fillStyle))
+    this.fillAlphas.push(this.globalAlpha)
   }
   stroke() {
     this.strokes.push(String(this.strokeStyle))
@@ -265,5 +268,115 @@ describe('paintScene — bare composition (the Shelf)', () => {
     expect(ctx.clears).toBe(0)
     expect(ctx.rects).not.toContain('rgba(247,241,222,1)')
     expect(ctx.fills).toContain('rgba(26,24,22,0.95)')
+  })
+})
+
+describe('paintScene — Bench scene front foliage at 25% (founder ruling, 2026-12-03)', () => {
+  // "On this shot (on the bench) we want any foliage in front
+  // of the branches to be at 25% opacity, so we can see the
+  // branches behind it." The back layer — the depth pads behind
+  // the wood — stays at full opacity, and bare compositions
+  // (the whole-form sheet, the Shelf) are not the Bench scene:
+  // their front foliage keeps full opacity too. The branch
+  // portrait's exemption is pinned in foliageDepth.test.ts.
+  const element: BenchElement = {
+    handle: 'A',
+    register: 'ink',
+    side: 1,
+    tGrow: 0.5,
+    elev: 24,
+    lenOld: 90,
+    sprite: 1,
+  }
+  const padAt = (x: number, y: number): Pad => ({
+    c: [x, y],
+    handle: 'A',
+    rx: 34,
+    ry: 27,
+    n: 5,
+  })
+  // one branch, one front bunch on it, one depth block behind
+  const grown: GrownTree = {
+    primaries: new Map(),
+    wood: [
+      {
+        pts: [
+          [320, 420],
+          [330, 320],
+          [310, 220],
+        ],
+        wRoot: 3,
+        wTip: 0.7,
+        gen: 0,
+        handle: 'A',
+        register: 'ink',
+      },
+    ],
+    twigs: [],
+    recordTwigs: [],
+    anchors: new Map(),
+    padsByHandle: new Map([['A', [padAt(300, 200)]]]),
+    canopyPads: [],
+    bridges: [],
+    depthPads: [padAt(320, 330)],
+    depthPadsVertical: [padAt(320, 330)],
+    trunkPath: [
+      [400, 600],
+      [400, 300],
+    ],
+  }
+  const model = (extra: Partial<SceneModel>): SceneModel => ({
+    grown,
+    register: 'wood',
+    elementsByHandle: new Map([['A', element]]),
+    discussion: new Map(),
+    branches: [{ id: 'A', jin: false, widthScale: 1, wireSeatColour: null }],
+    twigs: [],
+    footing: { kind: 'assumed', proseChars: 0, proseScale: 0, rule: '' },
+    showExploratory: false,
+    selectedId: null,
+    pencil: null,
+    ...extra,
+  })
+  // a blossom petal fill, in the pad's first neutral tint family
+  const PETAL = `rgba(${TINTS[1][0][0]},${TINTS[1][0][1]},${TINTS[1][0][2]},0.92)`
+  const BARK_BASE_FILL = 'rgba(115,94,76,1)'
+  /** Blossom-petal fills split by the wood: the depth layer
+   *  paints before the first bark fill, the front layer after
+   *  all of it — with the globalAlpha each was issued under. */
+  const blossomAlphas = (ctx: RecordingContext) => {
+    const firstBark = ctx.fills.findIndex((f) => f === BARK_BASE_FILL)
+    const before: number[] = []
+    const after: number[] = []
+    ctx.fills.forEach((f, i) => {
+      if (f !== PETAL) return
+      ;(i < firstBark ? before : after).push(ctx.fillAlphas[i])
+    })
+    return { before, after }
+  }
+
+  it('the constant is the founder’s 25%', () => {
+    expect(BENCH_FRONT_FOLIAGE_OPACITY).toBe(0.25)
+  })
+
+  it('front pads emit 0.25 alpha; the back layer stays at full opacity', () => {
+    const ctx = new RecordingContext()
+    paintScene(ctx as unknown as CanvasRenderingContext2D, model({}))
+    const { before, after } = blossomAlphas(ctx)
+    // the depth block's blossom: full opacity, behind the wood
+    expect(before.length).toBeGreaterThan(0)
+    expect(before.every((a) => a === 1)).toBe(true)
+    // the front bunch's blossom: 25%, the branches read through
+    expect(after.length).toBeGreaterThan(0)
+    expect(after.every((a) => a === BENCH_FRONT_FOLIAGE_OPACITY)).toBe(true)
+  })
+
+  it('a bare composition (the sheet / the Shelf) keeps full-opacity front foliage', () => {
+    const ctx = new RecordingContext()
+    paintScene(ctx as unknown as CanvasRenderingContext2D, model({ bare: true }))
+    const { before, after } = blossomAlphas(ctx)
+    expect(before.length).toBeGreaterThan(0)
+    expect(after.length).toBeGreaterThan(0)
+    expect([...before, ...after].every((a) => a === 1)).toBe(true)
   })
 })

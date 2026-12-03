@@ -49,6 +49,20 @@ import type { BenchRegister, Footing } from './benchLogic'
 export const SCENE_W = 800
 export const SCENE_H = 676
 
+/**
+ * The Bench scene's front-foliage opacity (founder ruling,
+ * 2026-12-03): on the Bench — the tree standing in its room —
+ * any foliage painted IN FRONT OF the branches renders at this
+ * opacity, so the wood reads through the blossom it carries.
+ * The back layer (the depth pads, painted behind the wood)
+ * stays at full opacity: it stands behind the branches, not in
+ * front of them, and its mass is what gives the canopy depth.
+ * Bare compositions — the whole-form sheet, the Shelf — are
+ * not the Bench scene and keep full-opacity foliage, as does
+ * the branch portrait (paintBranchPortrait, its own painter).
+ */
+export const BENCH_FRONT_FOLIAGE_OPACITY = 0.25
+
 type RGB = [number, number, number]
 const PAPER: RGB = [243, 236, 220]
 const SUMI_GROUND: RGB = [247, 241, 222]
@@ -846,12 +860,22 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
 
   // One foliage pad, in the scene's register. Shared by the depth
   // layer below and the canopy layer after the wood: same style,
-  // same seeds — only the layer differs.
-  const paintPad = (pad: Pad) => {
+  // same seeds — only the layer differs, and with it the opacity:
+  // the Bench scene's FRONT foliage paints at
+  // BENCH_FRONT_FOLIAGE_OPACITY (founder ruling, 2026-12-03) so
+  // the branches read through it, while the back layer behind
+  // the wood keeps full opacity. Bare compositions (the sheet,
+  // the Shelf) are not the Bench scene: their front foliage
+  // keeps full opacity too. The selection dim compounds with
+  // either.
+  const paintPad = (pad: Pad, front: boolean) => {
     const style = padStyleFor(pad, model.elementsByHandle, model.discussion)
     if (!style) return
     ctx.save()
-    if (dimmed(pad.handle)) ctx.globalAlpha = 0.38
+    let alpha = 1
+    if (front && !model.bare) alpha *= BENCH_FRONT_FOLIAGE_OPACITY
+    if (dimmed(pad.handle)) alpha *= 0.38
+    if (alpha !== 1) ctx.globalAlpha = alpha
     if (register === 'wood') {
       drawPadWood(ctx, pad, style, seedRng('grammar5', pad.handle, 'pad', pyRound(pad.c[0]), pyRound(pad.c[1])))
     } else {
@@ -870,7 +894,7 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
   // vertical gap between the most immediate layers along the
   // trunk — never at a free midpoint between bunches, where
   // blocks walled up beside the trunk or floated off it.
-  for (const pad of grown.depthPadsVertical) paintPad(pad)
+  for (const pad of grown.depthPadsVertical) paintPad(pad, false)
 
   // branches, finest generation first (the machinery's draw order)
   for (const gen of [2, 1, 0] as const) {
@@ -976,7 +1000,7 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
   for (const pads of grown.padsByHandle.values()) allPads.push(...pads)
   allPads.push(...grown.canopyPads)
   allPads.push(...grown.bridges)
-  for (const pad of allPads) paintPad(pad)
+  for (const pad of allPads) paintPad(pad, true)
   // and the same line paints as wood by the ordinary flow — no
   // stroke is left behind, because the stroke was never furniture)
   if (model.showExploratory && model.pencil) {

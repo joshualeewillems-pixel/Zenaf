@@ -19,26 +19,26 @@
  * or vertical pairing) survives as the BRANCH PORTRAIT's own: a
  * single branch has no trunk to anchor to.
  *
- * THE STRETCHED CANOPY (founder directive, 2026-12-03): a
- * bench-habit tree-form grow's foliage occupies twice the
- * vertical span it grew with (TREE_CANOPY_VERTICAL_STRETCH in
- * growth.ts), and its depth pads are derived from the stretched
- * bunches against the trunk's line CONTINUED past its tip — the
- * layers the stretch carried above the tip still order along
- * it. The B1 assertions below therefore take the tree's
- * reference line from treeDepthLines, not the bare trunkPath.
+ * THE DEALT CANOPY (founder ruling, 2026-12-03): a bench-habit
+ * tree-form grow's foliage is re-dealt for coverage at half-mass
+ * (dealCoveragePads in growth.ts), and its depth pads are derived
+ * from the dealt bunches against the trunk's own line — no
+ * continued line anywhere: the dealing moves pads along the wood
+ * that exists, so the layers order along the trunk itself. The
+ * B1 assertions below therefore take the tree's reference line
+ * from treeDepthLines — its trunkPath, nothing more. (The retired
+ * span stretch derived against the line continued past the tip;
+ * the ruling superseded it the same day.)
  */
 import { describe, it, expect } from 'vitest'
 import {
   buildDepthPads,
   buildTrunk,
   buildTrunkDepthPads,
-  extendLinePastTip,
   foliageCoverage,
   foliageGroups,
   growTree,
   pointAlongPath,
-  TREE_CANOPY_VERTICAL_STRETCH,
   type BenchElement,
   type FoliageGroup,
   type GrownTree,
@@ -604,12 +604,11 @@ describe('buildTrunkDepthPads — the block OCCUPIES the gap (founder annotation
         }
       }
     }
-    // the check is not vacuous: the stretched tree deals four
-    // blocks (five before the canopy stretch — the taller
-    // canopy orders its upper layers along the continued line
-    // and two of the old adjacencies close up), the bush at
-    // least one, and every dealt block is checked above
-    expect(checked).toBeGreaterThanOrEqual(5)
+    // the check is not vacuous: the dealt tree deals two
+    // blocks and the bush one, and the matches found above
+    // number four (the bush's block is found from both of its
+    // lines' layer orders) — every dealt block is checked
+    expect(checked).toBeGreaterThanOrEqual(4)
   })
 })
 
@@ -689,19 +688,13 @@ const b1Elements: BenchElement[] = b1.elements.map((e) => ({
 const b1Crosses: Array<readonly [string, string]> = b1.crosses.map(
   (c) => [c[0], c[1]] as const,
 )
-/** The reference line the stretched B1 tree's depth pads were
- *  derived against: the trunk's line continued past its tip by
- *  the canopy stretch's excess of the line's own length —
- *  growTree's deal for a bench-habit tree-form grow, recomputed
- *  here from the path itself. */
-const treeDepthLines = (grown: GrownTree): Pt[][] => {
-  const line = grown.trunkPath
-  let len = 0
-  for (let i = 1; i < line.length; i++) {
-    len += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1])
-  }
-  return [extendLinePastTip(line, (TREE_CANOPY_VERTICAL_STRETCH - 1) * len)]
-}
+/** The reference line the B1 tree's depth pads were derived
+ *  against: the trunk's own line — buildTrunk's lines for a
+ *  tree form are the one path. (Under the retired span stretch
+ *  this helper recomputed the line continued past its tip; the
+ *  coverage dealing keeps every pad on the wood that exists,
+ *  so the derivation's reference is the trunk itself again.) */
+const treeDepthLines = (grown: GrownTree): Pt[][] => [grown.trunkPath]
 
 /** A grown bush's two trunk lines: stem+left arm (its trunkPath)
  *  and stem+right arm (the stem shared, the arm its own stroke). */
@@ -748,6 +741,7 @@ describe('B1 fixture — the trunk rule on the real forms', () => {
 
 function recordingCtx() {
   const fills: string[] = []
+  const alphas: number[] = []
   const state: Record<string, unknown> = {}
   const ctx = new Proxy(
     {},
@@ -755,7 +749,10 @@ function recordingCtx() {
       get(_t, prop) {
         if (prop in state) return state[prop as string]
         return (..._args: unknown[]) => {
-          if (prop === 'fill' || prop === 'fillRect') fills.push(String(state.fillStyle))
+          if (prop === 'fill' || prop === 'fillRect') {
+            fills.push(String(state.fillStyle))
+            alphas.push(typeof state.globalAlpha === 'number' ? state.globalAlpha : 1)
+          }
           if (prop === 'createLinearGradient' || prop === 'createRadialGradient') {
             return { addColorStop() {} }
           }
@@ -768,7 +765,7 @@ function recordingCtx() {
       },
     },
   )
-  return { ctx: ctx as unknown as CanvasRenderingContext2D, fills }
+  return { ctx: ctx as unknown as CanvasRenderingContext2D, fills, alphas }
 }
 
 const BARK = 'rgba(115,94,76'
@@ -900,6 +897,18 @@ describe('paintBranchPortrait — depth pads behind the wood (table-side form)',
     expect(front.fills.length).toBe(behind.fills.length)
     expect(firstBark(front.fills)).toBe(0)
     expect(firstBark(behind.fills)).toBeGreaterThan(0)
+  })
+
+  it('paints at full opacity — the Bench scene’s 25% front-foliage rule is not the portrait’s', () => {
+    // BENCH_FRONT_FOLIAGE_OPACITY belongs to paintScene's Bench
+    // composition alone (founder ruling, 2026-12-03); the
+    // portrait is a table-side form with its own painter, and
+    // no fill it issues is ever alpha-dimmed by that rule
+    const rec = recordingCtx()
+    paintBranchPortrait(rec.ctx, grownWith(bridged), 'A', elementsByHandle, frame)
+    expect(rec.fills.length).toBeGreaterThan(0)
+    expect(rec.alphas).toHaveLength(rec.fills.length)
+    expect(rec.alphas.every((a) => a === 1)).toBe(true)
   })
 
   it('never paints a block the whole tree derived for a neighbouring branch', () => {

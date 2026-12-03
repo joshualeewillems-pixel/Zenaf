@@ -869,75 +869,119 @@ export function buildPads(
 /* ------------------------------------------------------------------ */
 
 /**
- * The tree canopy's vertical stretch (founder directive,
- * 2026-12-03): the TREE's foliage — all of it, anchor pads,
- * canopy pads and bridge pads alike, not only the back layer —
- * occupies TWICE the vertical span it grew with, along and
- * above the trunk. The stretch is TRUNK-LINE-RELATIVE, applied
- * in growTree to the dealt pads of a tree-form grow (a grow
- * dealt a 'tree' TrunkSpec): every pad keeps its relationship
- * to the trunk. Its position decomposes into (a) its station
- * along the trunk's line — the arc length of the line's
- * nearest point, by the depth derivation's own station
- * machinery (stationOnPath) — and (b) its lateral offset
- * vector from that point. The stretched centre is the point
- * at TWICE the station along the trunk's line CONTINUED past
- * its tip (extendLinePastTip), plus the SAME offset; the
- * pad's vertical radius scales by the factor and its
- * horizontal radius is untouched. The foliage therefore rides
- * UP the trunk's own line into a column that hugs it, instead
- * of swinging away from the wood: the first build scaled pad
- * centres' absolute heights about the base, and pads anchored
- * to sideways branches sheared off their branches — a
- * detached serpentine column above a mostly bare tree. The
- * WOOD does not move — trunk height stays the record's own
- * (trunkHeightScale) and branch geometry is the grammar's —
- * and the depth pads are derived AFTER the stretch, from the
- * stretched bunches, so the back layer still fills the gaps
- * between the layers as they now stand: a taller canopy deals
- * larger gaps along the trunk and the blocks grow to fill
- * them. The derivation's reference line is that same
- * continued line: the layers the stretch carried above the
- * tip still order along it, instead of every one of them
- * clamping to the tip's single station. Bush grows take no
- * stretch, and neither do spec-less grows (the frozen harness
- * fixture; idea/task roots, which keep the canonical trunk).
- * Neither do WIDE-habit grows: the branch portrait is its own
- * composition of the same record, with its own ruled
- * calibration (its pads already rescale ×1/φ at paint time);
- * the stretch belongs to the Bench tree and the whole forms
- * grown in its habit, the surfaces the directive was given
- * on.
+ * The tree canopy's COVERAGE DEALING, at half-mass (founder
+ * ruling, 2026-12-03, chosen from the four-panel study sheet of
+ * the same day): the TREE's foliage — all of it, anchor pads,
+ * canopy pads and bridge pads alike — is RE-DEALT over twice
+ * the vertical range along the wood it grew on, and every pad
+ * stands at ×1.5 vertical radius (HALF-MASS: halfway between
+ * the grown ×1 and the study's MASS panel at ×2). The founder
+ * first asked for the foliage "twice as wide vertically"; the
+ * span-stretch builds that reading produced (affine about the
+ * base, then trunk-line-relative — both retired by this ruling)
+ * moved pads into twice the span and off their branches: a
+ * detached column above a mostly bare tree, twice over. The
+ * study sheet put the readings side by side — CURRENT /
+ * COVERAGE / MASS / FORM — and the ruling took "between
+ * coverage and mass, mostly coverage, but half as much as the
+ * picture on the mass side": the COVERAGE dealing below, plus
+ * half the MASS thickening.
+ *
+ * THE DEALING (the study's COVERAGE construction, exactly):
+ * heights are measured above the trunk's base over the whole
+ * coverage set at once. Each pad's height is remapped to
+ * DOUBLE ITS DISTANCE BELOW THE CROWN — the crown pad's height
+ * is the fixed point, a pad halfway down goes to the base —
+ * so the set reaches twice as far down the trunk as it grew.
+ * The pad is then RE-ANCHORED to the wood: it keeps its offset
+ * from its nearest wood point (any branch polyline, or the
+ * trunk path), and its new anchor is the wood point nearest
+ * the pad's OWN VERTICAL LINE at the target height — a pad
+ * slides along its own branch, or to the wood crossing its
+ * line at that height, instead of migrating to the trunk.
+ * Nothing detaches: on the B1 fixture the dealt set's mean
+ * centre-to-wood distance is 3.1 units, against 3.9 as grown.
+ * A pad whose remapped height falls below the floor
+ * (COVERAGE_FLOOR_HEIGHT) is dealt at the floor — the dealing
+ * never puts foliage under the trunk's base.
+ *
+ * The WOOD does not move — trunk height stays the record's
+ * own (trunkHeightScale) and branch geometry is the grammar's
+ * — and the depth pads are derived AFTER the dealing, from
+ * the dealt bunches, so the back layer fills the gaps between
+ * the layers as they now stand; the derived blocks take the
+ * half-mass factor too (the ruling's own enumeration: anchor,
+ * canopy and bridge pads, "and the depth pads derived from
+ * them" — the study's MASS panel thickened its depth pads
+ * likewise, at ×2). Applied in growTree to a bench-habit
+ * TREE-form grow only: bush grows take no dealing, and neither
+ * do spec-less grows (the frozen harness fixture; idea/task
+ * roots, which keep the canonical trunk). Neither do
+ * WIDE-habit grows: the branch portrait is its own composition
+ * of the same record, with its own ruled calibration (its
+ * pads already rescale ×1/φ at paint time); the dealing
+ * belongs to the Bench tree and the whole forms grown in its
+ * habit, the surfaces the ruling was given on.
  */
-export const TREE_CANOPY_VERTICAL_STRETCH = 2
+export const TREE_FOLIAGE_VERTICAL_MASS = 1.5
 
-/** A polyline continued past its tip: the same line, run on in
- *  a straight reach along its end tangent for `extra` more
- *  units of arc, at the trunk paths' own 2-unit grain. The
- *  depth derivation's reference for a stretched canopy: the
- *  layers the stretch carried above the tip still order along
- *  the trunk's line — continued, not replaced — so their gaps
- *  are bridged on it, behind where the trunk points. */
-export function extendLinePastTip(line: readonly Pt[], extra: number): Pt[] {
-  if (extra <= 0 || line.length < 2) return [...line]
-  const tip = line[line.length - 1]
-  const prev = line[line.length - 2]
-  const d = Math.hypot(tip[0] - prev[0], tip[1] - prev[1]) || 1
-  const ux = (tip[0] - prev[0]) / d
-  const uy = (tip[1] - prev[1]) / d
-  const out: Pt[] = [...line]
-  for (let s = 2; s < extra; s += 2) out.push([tip[0] + ux * s, tip[1] + uy * s])
-  out.push([tip[0] + ux * extra, tip[1] + uy * extra])
-  return out
+/** The coverage dealing's floor: no pad is dealt lower than
+ *  this height above the trunk's base — below it lies the
+ *  pot's rim zone, where no branch carries foliage. */
+const COVERAGE_FLOOR_HEIGHT = 24
+
+/** The nearest point on any of the given lines to p, with its
+ *  distance — by the depth derivation's own station machinery
+ *  (stationOnPath). */
+function nearestPointOnLines(
+  lines: readonly (readonly Pt[])[],
+  p: Pt,
+): { point: Pt; dist: number } {
+  let best: { point: Pt; dist: number } = { point: lines[0][0], dist: Infinity }
+  for (const line of lines) {
+    const s = stationOnPath(line, p)
+    if (s.dist < best.dist) best = { point: s.point, dist: s.dist }
+  }
+  return best
 }
 
-/** Total arc length of a polyline. */
-function pathLengthOf(pts: readonly Pt[]): number {
-  let total = 0
-  for (let i = 1; i < pts.length; i++) {
-    total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
-  }
-  return total
+/**
+ * Re-deal a coverage set of pads over twice the vertical range
+ * along the wood, at half-mass — the composite construction in
+ * the ruling above. `lines` is the wood the pads grew on (every
+ * wood polyline, the trunk path last); `baseY` is the trunk
+ * base's y, the heights' origin. Pure: the input pads are not
+ * mutated, and the dealt pads come back in the input's order.
+ */
+export function dealCoveragePads(
+  pads: readonly Pad[],
+  lines: readonly (readonly Pt[])[],
+  baseY: number,
+): Pad[] {
+  if (!pads.length || !lines.length) return pads.map((p) => ({ ...p }))
+  const hMax = Math.max(...pads.map((p) => baseY - p.c[1]))
+  return pads.map((p) => {
+    // anchor: the nearest wood point over the whole network;
+    // the pad keeps its offset from that point throughout
+    const anchor = nearestPointOnLines(lines, p.c).point
+    const off: Pt = [p.c[0] - anchor[0], p.c[1] - anchor[1]]
+    const hPad = baseY - p.c[1]
+    // the remapped height: double the distance below the crown,
+    // never below the floor
+    let hT = hMax - (hMax - hPad) * 2
+    if (hT < COVERAGE_FLOOR_HEIGHT) hT = COVERAGE_FLOOR_HEIGHT
+    // the target anchor height keeps the pad's height above
+    // its anchor; the new anchor is the wood point nearest the
+    // pad's own vertical line at that height
+    const hAnchorT = hT - (hPad - (baseY - anchor[1]))
+    const target: Pt = [anchor[0], baseY - hAnchorT]
+    const np = nearestPointOnLines(lines, target).point
+    return {
+      ...p,
+      c: [np[0] + off[0], np[1] + off[1]] as Pt,
+      ry: p.ry * TREE_FOLIAGE_VERTICAL_MASS,
+    }
+  })
 }
 
 export function growTree(
@@ -947,12 +991,6 @@ export function growTree(
   opts: {
     habit?: 'bench' | 'wide'
     trunk?: TrunkSpec
-    /** The tree canopy's vertical stretch factor for a
-     *  bench-habit tree-form grow (TREE_CANOPY_VERTICAL_STRETCH
-     *  by default; 1 = the span as grown — the before-measure
-     *  the stretch pins are taken against). Ignored by bush,
-     *  spec-less and wide-habit grows, which never stretch. */
-    canopyStretch?: number
   } = {},
 ): GrownTree {
   const trunk = buildTrunk(opts.trunk)
@@ -1082,60 +1120,43 @@ export function growTree(
     })
   }
   const built = buildPads([...elements, ...twigElements], out.anchors, crosses)
-  const padsByHandle = built.padsByHandle
+  let padsByHandle = built.padsByHandle
   let bridges = built.bridges
   let canopyPads = buildCanopyPads(out.wood)
-  // The tree canopy's vertical stretch (founder directive,
-  // 2026-12-03; TREE_CANOPY_VERTICAL_STRETCH above): applied
-  // to every foliage pad of a tree-form grow — anchor, canopy
-  // and bridge pads — relative to the trunk's line, BEFORE
-  // the depth derivation below reads the bunches, so the
-  // back layer is dealt against the canopy as it will stand.
-  let depthLines: readonly (readonly Pt[])[] = trunk.lines
-  if (opts.trunk?.form === 'tree' && (opts.habit ?? 'bench') === 'bench') {
-    const k = opts.canopyStretch ?? TREE_CANOPY_VERTICAL_STRETCH
-    if (k !== 1) {
-      // Each trunk line continued past its tip by the
-      // stretch's excess of the line's own length: the
-      // continued line is k× the line, so the point at a
-      // pad's station FRACTION along it stands at k× the
-      // pad's station in arc length — the pad rides up the
-      // trunk's own line, past the tip where its station
-      // carries it there. The depth reference below is this
-      // same continued line: the layers now standing above
-      // the tip keep distinct stations along it and their
-      // gaps are bridged there — uncontinued, every upper
-      // layer clamped to the tip's one station and the
-      // derivation dealt almost no blocks at all.
-      const extendedLines = trunk.lines.map((line) =>
-        extendLinePastTip(line, (k - 1) * pathLengthOf(line)),
-      )
-      const stretch = (p: Pad): Pad => {
-        // The pad's station on its nearest trunk line and
-        // its lateral offset from that line point — the
-        // relationship to the trunk the stretch preserves.
-        let anchor: { t: number; point: Pt; dist: number } | null = null
-        let anchorLine = 0
-        trunk.lines.forEach((line, li) => {
-          const s = stationOnPath(line, p.c)
-          if (anchor === null || s.dist < anchor.dist) {
-            anchor = s
-            anchorLine = li
-          }
-        })
-        const a = anchor as unknown as { t: number; point: Pt }
-        const rode = pointAlongPath(extendedLines[anchorLine], a.t).point
-        return {
-          ...p,
-          c: [rode[0] + (p.c[0] - a.point[0]), rode[1] + (p.c[1] - a.point[1])] as Pt,
-          ry: p.ry * k,
-        }
-      }
-      for (const [h, pads] of padsByHandle) padsByHandle.set(h, pads.map(stretch))
-      bridges = bridges.map(stretch)
-      canopyPads = canopyPads.map(stretch)
-      depthLines = extendedLines
+  // The coverage dealing at half-mass (founder ruling,
+  // 2026-12-03; dealCoveragePads above): a bench-habit
+  // TREE-form grow's foliage is re-dealt over twice the
+  // vertical range along the wood it grew on, BEFORE the
+  // depth derivation below reads the bunches, so the back
+  // layer is dealt against the canopy as it will stand. The
+  // dealing reads the coverage set as ONE set — its crown is
+  // the set's own — so the pads are dealt flat, in the
+  // coverage order (anchor pads, canopy pads, bridges), and
+  // split back in that order. Bush, spec-less and wide-habit
+  // grows are never dealt (the ruling's gate, above).
+  const coverageDealt =
+    opts.trunk?.form === 'tree' && (opts.habit ?? 'bench') === 'bench'
+  if (coverageDealt) {
+    const lines: readonly (readonly Pt[])[] = [
+      ...out.wood.map((w) => w.pts as readonly Pt[]),
+      trunk.path,
+    ]
+    const flat: Pad[] = [
+      ...[...padsByHandle.values()].flat(),
+      ...canopyPads,
+      ...bridges,
+    ]
+    const dealt = dealCoveragePads(flat, lines, trunk.path[0][1])
+    let idx = 0
+    const dealtByHandle = new Map<string, Pad[]>()
+    for (const [h, pads] of padsByHandle) {
+      dealtByHandle.set(h, dealt.slice(idx, idx + pads.length))
+      idx += pads.length
     }
+    padsByHandle = dealtByHandle
+    canopyPads = dealt.slice(idx, idx + canopyPads.length)
+    idx += canopyPads.length
+    bridges = dealt.slice(idx)
   }
   const bunches = [...[...padsByHandle.values()].flat(), ...bridges]
   // Depth pads anchor to the trunk the tree actually grew on
@@ -1143,7 +1164,15 @@ export function growTree(
   // gaps between its layers. Both painter-facing sets carry the
   // one derivation — the placement rule no longer splits by
   // pairing.
-  const depthPads = buildTrunkDepthPads(bunches, depthLines)
+  const derivedDepth = buildTrunkDepthPads(bunches, trunk.lines)
+  // Half-mass reaches the back layer too (the ruling's own
+  // enumeration): under the coverage gate the derived blocks
+  // stand at ×1.5 vertical radius — the study's MASS treatment
+  // of its depth pads, at half strength. Every other grow
+  // keeps the derivation's own size.
+  const depthPads = coverageDealt
+    ? derivedDepth.map((p) => ({ ...p, ry: p.ry * TREE_FOLIAGE_VERTICAL_MASS }))
+    : derivedDepth
   return {
     primaries,
     wood: out.wood,

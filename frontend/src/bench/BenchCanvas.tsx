@@ -23,7 +23,7 @@
  * background at parallax.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { footingTriangle, paintScene, SCENE_H, SCENE_W, type SceneModel } from './paint'
+import { footingTriangle, paintScene, pencilStrokeLine, SCENE_H, SCENE_W, type SceneModel } from './paint'
 import {
   clampPan,
   drawScenery,
@@ -87,10 +87,7 @@ export function buildTapTargets(
     twigs,
     footing: ft?.box ?? null,
     pencilMid: model.pencil
-      ? [
-          model.pencil.start[0] + model.pencil.u[0] * model.pencil.length * 0.5,
-          model.pencil.start[1] + model.pencil.u[1] * model.pencil.length * 0.5,
-        ]
+      ? pencilStrokeLine(model.pencil.pts)[Math.floor(pencilStrokeLine(model.pencil.pts).length / 2)] ?? null
       : null,
   }
 }

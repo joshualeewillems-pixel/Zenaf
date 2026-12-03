@@ -712,6 +712,49 @@ function branchNotebookEntries(branch: {
 /* Tree builders per root kind                                         */
 /* ------------------------------------------------------------------ */
 
+/**
+ * A branch-portrait tree (ruled forms §10.7/§10.8): ONE project
+ * grown as a standalone form with the WIDE habit — the shared
+ * botanical form a garden snapshot would carry (bushes are
+ * branch-portraits, wide instead of tall). This builds the FORM
+ * only: it wires no garden consumption pipeline (none exists), and
+ * the Bench tree itself keeps the bench habit. The portrait's
+ * grown tree carries no Bench-local interaction state — wire,
+ * pencil and verdicts stay in the Bench environment; the paint
+ * layer's paintBranchPortrait renders wood + neutral foliage only.
+ */
+export function buildBranchPortrait(
+  initiative: Initiative,
+  project: Project,
+  entities: BenchEntities,
+): { grown: GrownTree; handle: string; elementsByHandle: Map<string, BenchElement> } {
+  const model = buildInitiativeTree(initiative, entities, new Map())
+  const grown = growTree(
+    model.branches.map((b) => b.element),
+    model.crosses,
+    model.twigs.map((t) => t.spec),
+    { habit: 'wide' },
+  )
+  return { grown, handle: project.id, elementsByHandle: model.elementsByHandle }
+}
+
+/** A loose project's own portrait: the project stands as its own
+ *  tree, so its portrait is that whole small form re-grown wide
+ *  (handle null = every grown handle paints). */
+export function buildProjectPortrait(
+  project: Project,
+  entities: BenchEntities,
+): { grown: GrownTree; handle: null; elementsByHandle: Map<string, BenchElement> } {
+  const model = buildProjectTree(project, entities, new Map())
+  const grown = growTree(
+    model.branches.map((b) => b.element),
+    model.crosses,
+    model.twigs.map((t) => t.spec),
+    { habit: 'wide' },
+  )
+  return { grown, handle: null, elementsByHandle: model.elementsByHandle }
+}
+
 export function buildProjectTree(
   project: Project,
   entities: BenchEntities,

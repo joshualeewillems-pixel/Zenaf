@@ -42,7 +42,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import CouncilChat from '../chat/CouncilChat'
 import { stagedSubjectContext, type CarriedSubject } from '../chat/stagedSubject'
 import SplitShell from '../components/SplitShell'
-import { trunkPoint, PARAMS, type Pt } from './growth'
+import { PARAMS, type Pt } from './growth'
 import { hexToRgb, type SceneModel } from './paint'
 import BenchCanvas, { ShelfScene } from './BenchCanvas'
 import { approveProposal, declineProposal, fetchBenchEntities, fetchBenchFoliage, fetchPendingProposals } from './benchApi'
@@ -141,15 +141,12 @@ function sceneModelFor(
       records.find((b) => b.state === 'Todo' || b.state === 'Open') ??
       records[0]
     if (considered) {
-      const start = trunkPoint(0.9).point
+      // Ruled form §10.1: the pencil is JUST a sumi stroke along the
+      // proposed branch's own dealt line — the branch's grown path
+      // itself, not a glyph floating near it. On acceptance the
+      // record's state changes and this same line paints as wood.
       const path = pathFor(tree, considered.id)
-      const tip = path ? path[path.length - 1] : undefined
-      if (tip) {
-        const dx = tip[0] - start[0]
-        const dy = tip[1] - start[1]
-        const L = Math.hypot(dx, dy) || 1
-        pencil = { start, u: [dx / L, dy / L] as Pt, length: 96 }
-      }
+      if (path && path.length >= 2) pencil = { pts: path.map((p) => [...p] as Pt) }
     }
   }
   return {
@@ -704,12 +701,12 @@ function BranchDetail({
       for (const seat of branch.foliageSeats) {
         lines.push(
           seat.source === 'provenance'
-            ? `It carries foliage in ${seat.seatName}’s colour, because it was discussed with ${seat.seatName} — the task came out of that recorded conversation.`
-            : `It carries foliage in ${seat.seatName}’s colour — a steward reading in ${seat.seatName}’s voice names this task in its evidence.`,
+            ? `It was discussed with ${seat.seatName} — the task came out of that recorded conversation. (Foliage itself is neutral pink now; the discussion is provenance, kept here in the inspection.)`
+            : `A steward reading in ${seat.seatName}’s voice names this task in its evidence. (Foliage itself is neutral pink now; the reading is provenance, kept here in the inspection.)`,
         )
       }
     } else if (!branch.jin) {
-      lines.push('It is bare — so far it has only been examined here, with Severine.')
+      lines.push('It carries no discussion yet — so far it has only been examined here, with Severine.')
     }
   }
   if (onBringToBench) {
@@ -768,12 +765,12 @@ function TwigDetail({
     for (const seat of twig.foliageSeats) {
       lines.push(
         seat.source === 'provenance'
-          ? `It carries foliage in ${seat.seatName}’s colour, because it was discussed with ${seat.seatName} — the task came out of that recorded conversation.`
-          : `It carries foliage in ${seat.seatName}’s colour — a steward reading in ${seat.seatName}’s voice names this task in its evidence.`,
+          ? `It was discussed with ${seat.seatName} — the task came out of that recorded conversation. (Foliage itself is neutral pink now; the discussion is provenance, kept here in the inspection.)`
+          : `A steward reading in ${seat.seatName}’s voice names this task in its evidence. (Foliage itself is neutral pink now; the reading is provenance, kept here in the inspection.)`,
       )
     }
   } else if (!twig.jin) {
-    lines.push('It is bare — so far it has only been examined here, with Severine.')
+    lines.push('It carries no discussion yet — so far it has only been examined here, with Severine.')
   }
   return (
     <div className="px-1.5 py-2 text-sm text-stone-700 space-y-1.5" data-twig-detail={twig.id}>

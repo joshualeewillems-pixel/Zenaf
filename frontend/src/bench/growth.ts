@@ -106,13 +106,42 @@ export interface GrownTree {
   recordTwigs: RecordTwig[]
   anchors: Map<string, Pt[]>
   padsByHandle: Map<string, Pad[]>
+  /** Canopy pads (Ruling 3, 2026-12-02): foliage coverage derived
+   *  from the developed WOOD itself — sampled along generation-1/2
+   *  polylines — so canopy extent is a function of structural
+   *  development. A pure, deterministic function of the grown wood;
+   *  no record, score or discussion input. */
+  canopyPads: Pad[]
   bridges: Pad[]
   trunkPath: Pt[]
 }
 
+/**
+ * Golden-ratio geometry (Consolidation Ruling 3, 2026-12-02: "Integrate
+ * the existing Living Tree golden-ratio mathematics rather than inventing
+ * new geometry").
+ *
+ * The mathematics source is the Living Tree line: the generators in
+ * `~/workspace/rendering-test-assets/gen-*.js` / `derived/model-*.json`
+ * and their in-repo descendant `living-tree/LivingTree.tsx`, whose
+ * recursive `place()` divides length AND width by PHI at every level
+ * (`len / PHI`, `w / PHI`, PHI = 1.618). The Bench grammar's
+ * generation step spans the equivalent of two of those recursion
+ * levels (a secondary plus the fan it carries), so the dealt
+ * child/parent length ratio is 1/PHI² = 0.381966… — replacing the
+ * previous ad-hoc 0.38 / 0.40 pair with the exact φ-derived value.
+ * The Python harness (growthHarness.py) applies the same PARAMS
+ * override to the canonical machinery, so TS↔Python parity is proven
+ * against THIS dealing; the upstream demo's own default ratio
+ * (0.38, 0.40) is the one named divergence, documented in the harness.
+ */
+export const PHI = 1.618033988749895
+export const INV_PHI = 1 / PHI
+export const INV_PHI_SQ = INV_PHI * INV_PHI
+
 export const PARAMS = {
   generations: 3,
-  ratio: [0.38, 0.4] as const,
+  ratio: [INV_PHI_SQ, INV_PHI_SQ] as const,
   spread: [20.0, 21.0] as const,
   lift: [0.03, 0.028, 0.045] as const,
   jitter: [1.3, 1.7, 2.2] as const,
@@ -354,6 +383,27 @@ interface GrowCollector {
   anchors: Map<string, Pt[]>
 }
 
+type GrowParams = Omit<typeof PARAMS, 'spread' | 'lift' | 'ratio'> & {
+  ratio: readonly [number, number]
+  spread: readonly [number, number]
+  lift: readonly [number, number, number]
+}
+
+/** The wide habit (ruled form §10.8: bushes grow WIDE instead of
+ *  tall): the same grammar with a wider fork spread (×φ) and a
+ *  weakened pull to vertical (×1/φ²), so a branch grown for a
+ *  portrait spreads sideways. Used ONLY by the branch-portrait
+ *  composition — the Bench tree itself always grows with PARAMS. */
+export const WIDE_PARAMS: GrowParams = {
+  ...PARAMS,
+  spread: [PARAMS.spread[0] * PHI, PARAMS.spread[1] * PHI] as const,
+  lift: [
+    PARAMS.lift[0] * INV_PHI_SQ,
+    PARAMS.lift[1] * INV_PHI_SQ,
+    PARAMS.lift[2] * INV_PHI_SQ,
+  ] as const,
+}
+
 function grow(
   start: Pt,
   phi: number,
@@ -363,6 +413,7 @@ function grow(
   rng: PythonRandom,
   out: GrowCollector,
   record = true,
+  P: GrowParams = PARAMS,
 ): Pt[] {
   const handle = el.handle
   const n = [8, 6, 5][gen]
@@ -375,15 +426,15 @@ function grow(
   const bendHi = 0.64
   for (let i = 0; i < n; i++) {
     const f = (i + 0.5) / n
-    phi += (90.0 - phi) * PARAMS.lift[gen] * (0.35 + 0.65 * f)
+    phi += (90.0 - phi) * P.lift[gen] * (0.35 + 0.65 * f)
     if (wired && bendLo <= f && f <= bendHi) {
       const nwin = Math.max(1, Math.trunc(n * (bendHi - bendLo)))
       phi +=
         phi !== 90.0
-          ? -Math.sign(90.0 - phi) * (PARAMS.wireBend / nwin)
-          : -PARAMS.wireBend / nwin
+          ? -Math.sign(90.0 - phi) * (P.wireBend / nwin)
+          : -P.wireBend / nwin
     }
-    phi += rng.uniform(-PARAMS.jitter[gen], PARAMS.jitter[gen])
+    phi += rng.uniform(-P.jitter[gen], P.jitter[gen])
     const d = dir(phi)
     pos = [pos[0] + d[0] * step, pos[1] + d[1] * step]
     pts.push(pos)
@@ -449,9 +500,9 @@ function grow(
   for (const f of fracs) {
     const idx = Math.min(Math.trunc(f * n), n)
     const cstart = pts[idx]
-    let cphi = phis[idx] + sign * rng.uniform(PARAMS.spread[gen] * 0.82, PARAMS.spread[gen] * 1.3)
+    let cphi = phis[idx] + sign * rng.uniform(P.spread[gen] * 0.82, P.spread[gen] * 1.3)
     cphi += (90.0 - cphi) * 0.07
-    const clen = length * PARAMS.ratio[gen] * (1.04 - 0.48 * f) * rng.uniform(0.85, 1.12)
+    const clen = length * P.ratio[gen] * (1.04 - 0.48 * f) * rng.uniform(0.85, 1.12)
     const cd = dir(cphi)
     const mid: Pt = [cstart[0] + cd[0] * clen * 0.55, cstart[1] + cd[1] * clen * 0.55]
     const v = inVoid(mid[0], mid[1], 1.12)
@@ -470,7 +521,7 @@ function grow(
       cphi = best
     }
     cphi = Math.max(-18.0, Math.min(198.0, cphi))
-    grow(cstart, cphi, clen, (gen + 1) as 1 | 2, el, rng, out)
+    grow(cstart, cphi, clen, (gen + 1) as 1 | 2, el, rng, out, true, P)
     sign = -sign
   }
   return pts
@@ -592,7 +643,9 @@ export function growTree(
   elements: readonly BenchElement[],
   crosses: ReadonlyArray<readonly [string, string]> = [],
   twigSpecs: readonly BenchTwigSpec[] = [],
+  opts: { habit?: 'bench' | 'wide' } = {},
 ): GrownTree {
+  const P: GrowParams = opts.habit === 'wide' ? WIDE_PARAMS : PARAMS
   const out: GrowCollector = { wood: [], twigs: [], anchors: new Map() }
   const crossPartner = new Map<string, string>()
   for (const [a, b] of crosses) {
@@ -608,7 +661,7 @@ export function growTree(
     let phi = el.side > 0 ? elev : 180.0 - elev
     if (crossPartner.has(el.handle)) phi += 5.0 * (phi < 90 ? 1 : -1)
     const length = el.lenOld * PARAMS.lenScale[el.register] * PARAMS.globalLen
-    const pts = grow(start, phi, length, 0, el, rng, out)
+    const pts = grow(start, phi, length, 0, el, rng, out, true, P)
     primaries.set(el.handle, pts)
     out.wood.push({
       pts,
@@ -625,7 +678,7 @@ export function growTree(
   const elApex = { handle: 'apex', register: 'pencil' as GeometryRegister }
   const rngApex = seedRng('grammar5', 'apex')
   const phiApex = (Math.atan2(-tan[1], tan[0]) * 180) / Math.PI
-  const apexPts = grow(tip, phiApex, 34.0, 1, elApex, rngApex, out, false)
+  const apexPts = grow(tip, phiApex, 34.0, 1, elApex, rngApex, out, false, P)
   out.wood.push({ pts: apexPts, wRoot: 1.6, wTip: 0.4, gen: 1, handle: 'apex', register: 'pencil' })
   // Record twigs (the grammar's third level): each grows from its
   // parent's primary — or the trunk, for a project standing as its
@@ -655,7 +708,7 @@ export function growTree(
     phi = Math.max(-18.0, Math.min(198.0, phi))
     const length = spec.lenOld * PARAMS.lenScale[spec.register] * PARAMS.globalLen
     const el = { handle: spec.handle, register: spec.register }
-    const pts = grow(start, phi, length, 2, el, rng, out)
+    const pts = grow(start, phi, length, 2, el, rng, out, true, P)
     recordTwigs.push({
       pts,
       handle: spec.handle,
@@ -684,9 +737,81 @@ export function growTree(
     recordTwigs,
     anchors: out.anchors,
     padsByHandle,
+    canopyPads: buildCanopyPads(out.wood),
     bridges,
     trunkPath: TRUNK_PATH,
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Canopy — foliage coverage from the developed structure itself     */
+/* ------------------------------------------------------------------ */
+
+/** Arc-length samples along a polyline, `spacing` apart. */
+function sampleAlong(pts: readonly Pt[], spacing: number): Pt[] {
+  const out: Pt[] = []
+  let acc = 0
+  let next = spacing * INV_PHI // first sample lands φ-in from the root
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1]
+    const [x1, y1] = pts[i]
+    const seg = Math.hypot(x1 - x0, y1 - y0)
+    while (acc + seg >= next && seg > 0) {
+      const a = (next - acc) / seg
+      out.push([x0 + (x1 - x0) * a, y0 + (y1 - y0) * a])
+      next += spacing
+    }
+    acc += seg
+  }
+  return out
+}
+
+/**
+ * The canopy path (Ruling 3): foliage pads distributed ALONG the
+ * developed branch structure, not only at twig tips. Every
+ * generation-1/2 wood polyline contributes samples at a fixed
+ * arc spacing; the samples cluster into pads under the wood's own
+ * handle (the machinery's own clusterPads). More developed
+ * structure — more branches, longer wood — therefore yields more
+ * canopy, monotonically; a bare sapling yields almost none. This
+ * layer is a product-side derivation over the canonical geometry
+ * (like the §9 paint-time widths): it is NOT part of the Python
+ * harness's grammar dump, and the parity suite pins the grammar
+ * geometry it derives from.
+ */
+export function buildCanopyPads(wood: readonly WoodEntry[]): Pad[] {
+  const samples = new Map<string, Pt[]>()
+  for (const w of wood) {
+    if (w.gen === 0) continue
+    const pts = sampleAlong(w.pts, 26)
+    if (!pts.length) continue
+    const arr = samples.get(w.handle) ?? []
+    arr.push(...pts)
+    samples.set(w.handle, arr)
+  }
+  const pads: Pad[] = []
+  for (const [handle, pts] of samples) {
+    for (const pad of clusterPads(handle, pts)) {
+      // Canopy pads hug the wood: cap their spread so coverage reads
+      // as a canopy ON the structure, not a cloud around it.
+      pads.push({ ...pad, rx: Math.min(pad.rx, 30), ry: Math.min(pad.ry, 24) })
+    }
+  }
+  return pads
+}
+
+/** Total foliage coverage of a grown tree (pad ellipse areas,
+ *  anchor pads + canopy pads + bridges) — the monotonicity metric:
+ *  more developed structure never yields less coverage. */
+export function foliageCoverage(grown: GrownTree): number {
+  let area = 0
+  const add = (p: Pad) => {
+    area += Math.PI * p.rx * p.ry
+  }
+  for (const pads of grown.padsByHandle.values()) pads.forEach(add)
+  grown.canopyPads.forEach(add)
+  grown.bridges.forEach(add)
+  return area
 }
 
 /* ------------------------------------------------------------------ */
@@ -775,45 +900,53 @@ export interface PadStyle {
 }
 
 /**
- * The foliage rule (growth_demo3.pad_tints): a pad style exists ONLY
- * for a branch whose record carries discussion with another seat.
- * `discussion` maps branch handle -> discussing seat names (Severine
- * is absent by construction: she is the examiner and her colour is
- * deliberately not in SEAT_COLOURS). Bridge pads foliate only where
- * BOTH cross partners were discussed.
+ * The foliage rule (Consolidation Rulings 3 + 6, 2026-12-02, with the
+ * founder's pink clarification of the same evening): foliage is
+ * NEUTRAL — the pink family throughout (pink is neutral because no
+ * seat uses pink; "neutral" never means grey/cream) — dense and
+ * naturalistic. Density and colour encode NO score: there is no
+ * seat-colour tinting and no 1.0/0.65 density step. A style therefore
+ * exists for EVERY pad the structure grows (anchor pads, canopy
+ * pads, bridge pads alike); coverage — how much foliage there is —
+ * is carried by the structure itself (buildCanopyPads), never by a
+ * per-pad density. The `discussion` map (attention: which seats'
+ * readings touch a task) is still computed by benchLogic and still
+ * shown in inspection, but it no longer moves the foliage at all.
+ * `seatTint`/`SEAT_COLOURS` remain exported for the wire/inspection
+ * derivations that legitimately use seat colours — foliage is not
+ * one of them any more.
  */
 export function padStyleFor(
   pad: Pad,
   elementsByHandle: ReadonlyMap<string, BenchElement>,
-  discussion: ReadonlyMap<string, readonly string[]>,
+  _discussion?: ReadonlyMap<string, readonly string[]>,
 ): PadStyle | null {
+  void _discussion
   if (pad.pair) {
     const [a, b] = pad.pair
-    const da = discussion.get(a)
-    const db = discussion.get(b)
-    if (!da || !db) return null
-    const seats = [...da]
-    for (const s of db) if (!seats.includes(s)) seats.push(s)
     const ea = elementsByHandle.get(a)
     const eb = elementsByHandle.get(b)
     if (!ea || !eb) return null
-    const base = TINTS[ea.sprite]
     const sp = (PARAMS.padSpacing[ea.register] + PARAMS.padSpacing[eb.register]) / 2
-    return {
-      spacing: sp,
-      tints: seats.map((s) => seatTint(base[0], base[1], s)),
-      density: seats.length >= 2 ? 1.0 : 0.65,
-    }
+    return { spacing: sp, tints: neutralTints(ea.sprite), density: 1.0 }
   }
-  if (pad.handle === 'apex') return null
-  const seats = discussion.get(pad.handle)
-  if (!seats || seats.length === 0) return null
+  if (pad.handle === 'apex') {
+    return { spacing: PARAMS.padSpacing.pencil, tints: neutralTints(1), density: 1.0 }
+  }
   const el = elementsByHandle.get(pad.handle)
   if (!el) return null
-  const base = TINTS[el.sprite]
   return {
     spacing: PARAMS.padSpacing[el.register],
-    tints: seats.map((s) => seatTint(base[0], base[1], s)),
-    density: seats.length >= 2 ? 1.0 : 0.65,
+    tints: neutralTints(el.sprite),
+    density: 1.0,
   }
+}
+
+/** The neutral pink family for one pad: its own cherry family plus
+ *  the family two steps round the TINTS wheel — both pink, for
+ *  natural variation within the family. Never a seat colour. */
+export function neutralTints(sprite: number): Array<[RGB, RGB]> {
+  const a = TINTS[sprite] ?? TINTS[1]
+  const b = TINTS[(sprite + 2) % 5] ?? TINTS[1]
+  return [a, b]
 }

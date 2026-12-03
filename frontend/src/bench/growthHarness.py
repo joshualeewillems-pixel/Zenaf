@@ -55,6 +55,18 @@ from stills_v2 import seed_rng  # noqa: E402
 # The fixture deals no held voids (see module docstring).
 gd.VOIDS = []
 
+# Golden-ratio dealing (Consolidation Ruling 3, 2026-12-02): the
+# Bench product grammar deals the Living Tree's PHI mathematics —
+# child/parent length ratio 1/PHI**2 (LivingTree.tsx's recursive
+# len/PHI applied across the two sub-levels a Bench generation
+# spans) — in place of the demo's own default ratio (0.38, 0.40).
+# This override is the ONE named divergence from the canonical
+# demo's defaults: the harness grows with the PRODUCT dealing, and
+# growth.ts deals identically, so TS<->Python parity is proven
+# against the geometry the product actually renders.
+_PHI = (1.0 + 5.0**0.5) / 2.0
+gd.PARAMS["ratio"] = (1.0 / _PHI**2, 1.0 / _PHI**2)
+
 WIRED = {"B1-T2", "B2-T2"}  # branches carrying a recorded proposal
 WEIGHT_BY_STATE = {"Done": 8, "In Progress": 6, "Todo": 4, "Parked": 3}
 

@@ -12,6 +12,7 @@
 import { describe, it, expect } from 'vitest'
 import type { Initiative, Project, Task } from '../vision-execution/types'
 import { seatTint, TINTS } from './growth'
+import { SEAT_COLORS, hexToRgbTuple } from '../council/colors'
 import { paintScene, type SceneModel } from './paint'
 import {
   buildInitiativeTree,
@@ -97,16 +98,7 @@ function sceneFor(tasks: Task[]): SceneModel {
   return sceneForTree(tree)
 }
 
-function tintFills(ctx: RecordingContext): string[] {
-  // every seat's blossom petal tint over the cherry family (sprite 1)
-  const petals = ['Rumi', 'Valen', 'Maeve', 'Jynx', 'Lucian', 'Aria'].map((seat) => {
-    const [petal] = seatTint(TINTS[1][0], TINTS[1][1], seat)
-    return `rgba(${petal[0]},${petal[1]},${petal[2]},`
-  })
-  return ctx.fills.filter((f) => petals.some((p) => f.startsWith(p)))
-}
-
-describe('paintScene — foliage is painted only where evidenced', () => {
+describe('paintScene — foliage is neutral pink, from the structure (Rulings 3+6)', () => {
   const discussed = task({
     id: 't-discussed', title: 'Order timber',
     origin_seat: 'guardian', origin_conversation_id: 'talk-123', origin_message_id: 'm-9',
@@ -114,27 +106,41 @@ describe('paintScene — foliage is painted only where evidenced', () => {
   const plain = task({ id: 't-plain', title: 'Confirm bookings' })
   const other = task({ id: 't-other', title: 'Invoice the job', status: 'In Progress' })
 
-  it("paints Maeve-tinted blossom fills for the discussed twig's tree", () => {
+  const neutralPrefixes = Object.values(TINTS).flatMap(([petal, centre]) => [
+    `rgba(${petal[0]},${petal[1]},${petal[2]},`,
+    `rgba(${centre[0]},${centre[1]},${centre[2]},`,
+  ])
+  const seatPrefixes = [
+    ...['Rumi', 'Valen', 'Maeve', 'Jynx', 'Lucian', 'Aria'].map((seat) => {
+      const [petal, centre] = seatTint(TINTS[1][0], TINTS[1][1], seat)
+      return [`rgba(${petal[0]},${petal[1]},${petal[2]},`, `rgba(${centre[0]},${centre[1]},${centre[2]},`]
+    }).flat(),
+    ...Object.values(SEAT_COLORS).map((hex) => {
+      const [r, g, b] = hexToRgbTuple(hex)
+      return `rgba(${r},${g},${b},`
+    }),
+  ]
+  const neutralFills = (ctx: RecordingContext) =>
+    ctx.fills.filter((f) => neutralPrefixes.some((p) => f.startsWith(p)))
+  const seatFills = (ctx: RecordingContext) =>
+    ctx.fills.filter((f) => seatPrefixes.some((p) => f.startsWith(p)))
+
+  it('paints neutral pink blossom fills on a discussed tree — and no seat-tinted fill anywhere', () => {
     const ctx = new RecordingContext()
     paintScene(ctx as unknown as CanvasRenderingContext2D, sceneFor([discussed, plain, other]))
-    const [maevelPetal] = seatTint(TINTS[1][0], TINTS[1][1], 'Maeve')
-    const maeve = `rgba(${maevelPetal[0]},${maevelPetal[1]},${maevelPetal[2]},`
-    expect(ctx.fills.some((f) => f.startsWith(maeve))).toBe(true)
+    expect(neutralFills(ctx).length).toBeGreaterThan(0)
+    expect(seatFills(ctx)).toEqual([])
   })
 
-  it('paints NO foliage fills at all when no twig carries discussion evidence', () => {
+  it('paints foliage from the structure alone when NO twig carries discussion evidence (canopy path)', () => {
     const ctx = new RecordingContext()
     paintScene(ctx as unknown as CanvasRenderingContext2D, sceneFor([plain, other]))
-    expect(tintFills(ctx)).toEqual([])
-    // the tree itself still paints (wood, trunk, environment)
+    expect(neutralFills(ctx).length).toBeGreaterThan(0)
+    expect(seatFills(ctx)).toEqual([])
     expect(ctx.fills.length).toBeGreaterThan(10)
   })
 
-  it('Gate 0: on an initiative tree, the prototype’s two records paint Maeve foliage as twigs', () => {
-    // B1-T2 "Order timber" and B2-T2 "Rewire the bench sockets" —
-    // tasks discussed with Maeve in the accepted prototype. As
-    // twigs on their projects' branches, Maeve-tinted blossom fills
-    // must still appear; and no OTHER seat's tint may appear.
+  it('Gate 0: on an initiative tree, foliage paints neutral — attention changes nothing about it', () => {
     const ini: Initiative = {
       id: 'ini-b', source_idea_id: null, title: 'Workshop season', brief: '',
       status: 'Active', owner_id: null, evaluation_priority: null, estimated_cost_ai: '',
@@ -164,11 +170,8 @@ describe('paintScene — foliage is painted only where evidenced', () => {
     const tree = buildInitiativeTree(ini, entities, new Map<string, BenchProposal[]>())
     const ctx = new RecordingContext()
     paintScene(ctx as unknown as CanvasRenderingContext2D, sceneForTree(tree))
-    const fills = tintFills(ctx)
-    const [maevelPetal] = seatTint(TINTS[1][0], TINTS[1][1], 'Maeve')
-    const maeve = `rgba(${maevelPetal[0]},${maevelPetal[1]},${maevelPetal[2]},`
-    expect(fills.length).toBeGreaterThan(0)
-    expect(fills.every((f) => f.startsWith(maeve))).toBe(true)
+    expect(neutralFills(ctx).length).toBeGreaterThan(0)
+    expect(seatFills(ctx)).toEqual([])
   })
 })
 

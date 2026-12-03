@@ -7,7 +7,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import type { Idea, Initiative, Project, Task } from '../vision-execution/types'
-import { padStyleFor, seatTint, TINTS } from './growth'
+import { neutralTints, padStyleFor } from './growth'
 import {
   buildInitiativeTree,
   buildProjectTree,
@@ -125,18 +125,19 @@ describe('foliage evidence (§7)', () => {
       discussionForTask(task({ id: 'x', origin_seat: 'skeptic', origin_conversation_id: 'talk-1' })),
     ).toBeNull()
   })
-  it('in the built tree, foliage hangs ONLY on the evidenced twig', () => {
+  it('attention provenance hangs ONLY on the evidenced twig; foliage style is neutral for every pad (Rulings 3+6)', () => {
     const tree = buildProjectTree(ENTITIES.projects[0], ENTITIES, new Map())
     expect([...tree.discussion.keys()]).toEqual(['t-discussed'])
     expect(tree.discussion.get('t-discussed')).toEqual(['Maeve'])
-    // and the pad style gate agrees: style for the discussed twig,
-    // none for any other
+    // Foliage no longer gates or tints on attention: every pad the
+    // structure grows takes the neutral pink style at full density.
     for (const twig of tree.twigs) {
       const pads = tree.grown.padsByHandle.get(twig.id) ?? []
       for (const pad of pads) {
         const style = padStyleFor(pad, tree.elementsByHandle, tree.discussion)
-        if (twig.id === 't-discussed') expect(style).not.toBeNull()
-        else expect(style).toBeNull()
+        expect(style).not.toBeNull()
+        expect(style!.density).toBe(1.0)
+        expect(style!.tints).toEqual(neutralTints(1))
       }
     }
   })
@@ -459,27 +460,19 @@ describe('Gate 0 — the accepted prototype’s foliage records, as twigs', () =
     )
   })
 
-  it('their foliage renders in Maeve’s colour — on the twigs, nowhere else', () => {
+  it('their attention provenance stands on the twigs; their foliage is neutral pink like every pad (Rulings 3+6)', () => {
     const tree = buildInitiativeTree(ini, entities, new Map())
     expect([...tree.discussion.entries()].sort()).toEqual([
       ['B1-T2', ['Maeve']],
       ['B2-T2', ['Maeve']],
     ])
-    const [maevelPetal, maeveCentre] = seatTint(TINTS[1][0], TINTS[1][1], 'Maeve')
-    for (const id of ['B1-T2', 'B2-T2']) {
+    for (const id of ['B1-T2', 'B2-T2', 'B1-T1', 'B2-T1', 'B1', 'B2']) {
       const pads = tree.grown.padsByHandle.get(id) ?? []
-      expect(pads.length).toBeGreaterThan(0)
       for (const pad of pads) {
         const style = padStyleFor(pad, tree.elementsByHandle, tree.discussion)
         expect(style).not.toBeNull()
-        expect(style!.tints).toEqual([[maevelPetal, maeveCentre]])
-      }
-    }
-    // siblings and branches carry no foliage style at all
-    for (const id of ['B1-T1', 'B2-T1', 'B1', 'B2']) {
-      const pads = tree.grown.padsByHandle.get(id) ?? []
-      for (const pad of pads) {
-        expect(padStyleFor(pad, tree.elementsByHandle, tree.discussion)).toBeNull()
+        expect(style!.density).toBe(1.0)
+        expect(style!.tints).toEqual(neutralTints(1))
       }
     }
   })

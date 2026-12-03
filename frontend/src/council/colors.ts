@@ -52,6 +52,22 @@ export function voiceColor(id: string): string {
   return SEAT_COLORS[(id || '').trim().toLowerCase() as SeatId] ?? DEFAULT_SEAT_COLOR
 }
 
+/**
+ * Parse a canonical `#rrggbb` hex into its RGB triple. This is the
+ * single derivation surfaces that need numeric channels (e.g. the
+ * Bench's foliage tinting) must use — never a private RGB table
+ * duplicating a seat hex.
+ */
+export function hexToRgbTuple(hex: string): [number, number, number] {
+  const v = parseInt(hex.trim().replace(/^#/, ''), 16)
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
+}
+
+/** RGB triple derived from the canonical seat hex for `id`. */
+export function seatRgb(id: SeatId): [number, number, number] {
+  return hexToRgbTuple(SEAT_COLORS[id])
+}
+
 export type StrandKey = 'word' | 'number' | 'image' | 'sound' | 'body' | 'people' | 'self'
 
 /** Canonical strand colors by taxonomy key (agent names in parentheses). */

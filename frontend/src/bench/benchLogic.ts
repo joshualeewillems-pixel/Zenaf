@@ -12,6 +12,7 @@
  * weight.
  */
 import type { Idea, Initiative, Project, Task } from '../vision-execution/types'
+import { SEAT_COLORS } from '../council/colors'
 import {
   growTree,
   type BenchElement,
@@ -38,13 +39,23 @@ export const SEAT_NAME_BY_ARCHETYPE: Record<string, string> = {
   maverick: 'Jynx',
 }
 
+/**
+ * Derived from the canonical palette (`council/colors.ts:
+ * SEAT_COLORS`) — the Bench holds no private hex table.
+ *
+ * DELIBERATE SEMANTIC EXCLUSION: Severine (`skeptic`) is absent
+ * from this map on purpose, not by omission. She is the examiner;
+ * her colour never foliates her own Bench (see §7 and
+ * `growth.SEAT_COLOURS`). Do not "complete" this map with her row.
+ */
 export const SEAT_COLOUR_BY_ARCHETYPE: Record<string, string> = {
-  mentor: '#92b692',
-  champion: '#e24e4e',
-  guardian: '#ac7c5b',
-  ambassador: '#5c9cea',
-  conductor: '#8892c3',
-  maverick: '#a55cce',
+  mentor: SEAT_COLORS.mentor,
+  champion: SEAT_COLORS.champion,
+  guardian: SEAT_COLORS.guardian,
+  ambassador: SEAT_COLORS.ambassador,
+  conductor: SEAT_COLORS.conductor,
+  maverick: SEAT_COLORS.maverick,
+  // skeptic (Severine) deliberately excluded — see note above.
 }
 
 /* ------------------------------------------------------------------ */

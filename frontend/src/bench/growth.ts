@@ -424,7 +424,8 @@ const TRUNK_EXTENT_PX = TRUNK_BASE[1] - TRUNK_CTRL[TRUNK_CTRL.length - 1][1]
  *  obtuse angle between an arm and the DOWNWARD stem is
  *  180° − 9.3° ≈ 170.7°, at least 165°. The fork is NARROW: the
  *  bush's width comes from arm length and from the branches
- *  growing up along the arms, never from splayed arms. */
+ *  fanning diagonally off the arms (founder correction,
+ *  2026-12-03 15:19), never from splayed arms. */
 export const FORK_HALF_ANGLE_DEG = 15 * INV_PHI
 const FORK_HALF_ANGLE_RAD = (FORK_HALF_ANGLE_DEG * Math.PI) / 180
 /** The fork sits at 1/φ³ ≈ 0.236 of the bush's trunk extent —
@@ -592,46 +593,50 @@ export const WIDE_PARAMS: GrowParams = {
   ] as const,
 }
 
-/** The bush's branch lift (founder addition, 2026-12-03): on a
- *  bush the BRANCHES grow predominantly UPWARDS from the fork
- *  arms and branch off from there — secondary branching happens
- *  up the arms — rather than splaying outward low. growTree
- *  substitutes this lift whenever the trunk form is 'bush',
- *  over whichever habit's parameters the grow otherwise takes.
- *  The bush's width comes from its two arms and from the
- *  laterals branching off the risen primaries at height —
- *  never from the primaries themselves splaying outward low.
- *  A tree's growth never takes
- *  this lift — its branch behaviour is unchanged. (Measured on
- *  the B1 fixture, branch chord angles from vertical: the tree
- *  averages ≈60° at generation 0 and ≈50° at generation 1;
- *  the bush — with this lift, the riser remap at growTree's
- *  dealing and the wire bend below — ≈8° at generation 0 and
- *  ≈22° at generation 1: the primaries are the steepest wood
- *  on the form, and the spread the founder asked for lives
- *  in the branching from them.) The generation-0 step of the
- *  lift (0.5) is the second-round calibration (founder,
- *  2026-12-03, repeating the directive: the INITIAL branches
- *  should be ALMOST VERTICAL): with the remap at 1/φ² and
- *  this lift, every B1 primary chords within ≈9° of true
- *  vertical — comparable to the fork arms themselves (15/φ
- *  ≈ 9.3°) — where the first riser build still leaned
- *  ≈18° on average and read as splay in the render. */
-export const BUSH_LIFT: readonly [number, number, number] = [0.5, 0.19, 0.26]
+/** The bush's branch lift (founder correction, 2026-12-03
+ *  15:19–15:21 — the riser construction REFUTED): the bush's
+ *  branches do NOT climb near-vertical from the fork arms.
+ *  The founder annotated the column the riser build produced
+ *  with the branch structure itself: from the low fork the
+ *  branches angle OUTWARD AND UP diagonally — roughly
+ *  40–50° from true vertical — as straight lines reaching
+ *  well beyond the old column, forking again toward their
+ *  ends, the end forks turning UPWARD. "This should be
+ *  instead of the vertical, not alongside it": the riser
+ *  apparatus (the ×1/φ² deviation remap at dealing, the 0.5
+ *  generation-0 lift step, the ×1/φ⁴ wire bend) is OUT, and
+ *  this lift deals the fan in its place. growTree substitutes
+ *  it whenever the trunk form is 'bush', over whichever
+ *  habit's parameters the grow otherwise takes; a tree's
+ *  growth never takes it — its branch behaviour is unchanged.
+ *
+ *  The dealing: primaries keep the record's own elevations
+ *  (on B1, deviations of 56–65° from vertical as dealt) and
+ *  the gentle generation-0 step (0.1) draws each run in as
+ *  it grows, so the B1 primaries chord 43–59° from vertical
+ *  — mean ≈48°, the drawing's diagonal — each also turning
+ *  upward along its own run (B1 step directions ease from
+ *  ≈53–63° at the root to ≈32–42° at the tip). The
+ *  generation-1 step (0.19, against the grammar's 0.028)
+ *  turns the END FORKS upward: every B1 generation-1
+ *  branch's tip direction is more vertical than the chord
+ *  of the primary carrying it. The bush's width comes from
+ *  this fan and from the arms' length — the fork itself
+ *  stays narrow (FORK_HALF_ANGLE_DEG). */
+export const BUSH_LIFT: readonly [number, number, number] = [0.1, 0.19, 0.26]
 
-/** The bush's wire bend, at two golden steps (founder
- *  correction, 2026-12-03): a wire-register primary on a bush
- *  still bends — the wire is its character — but at ×1/φ⁴ of
- *  the canonical bend. At full strength the bend (which pushes
- *  AWAY from vertical through the branch's middle run) undid
- *  the riser entirely: B1-T2, the record's one wire primary,
- *  chorded ≈63° from vertical on the bush, the low splayed
- *  branch the founder crossed out on his annotation. At one
- *  golden step (×1/φ²) it still chorded ≈24° — the widest
- *  lean on the form — and at ×1/φ³ ≈10.5°, just past the
- *  almost-vertical bound; at ×1/φ⁴ it chords ≈8.9°, in line
- *  with the rest of the primaries. */
-export const BUSH_WIRE_BEND = PARAMS.wireBend * INV_PHI_SQ * INV_PHI_SQ
+/** The bush's wire bend, at one golden step (×1/φ²): a
+ *  wire-register primary on a bush still bends — the wire is
+ *  its character — but gently, so the branch bows inside the
+ *  fan instead of drooping out of it. At full strength the
+ *  bend (which pushes AWAY from vertical through the branch's
+ *  middle run) took B1-T2's middle steps past horizontal
+ *  (peak ≈103° from vertical) and its chord to ≈77° — a
+ *  drooping bow, not the drawing's straight diagonal. At
+ *  ×1/φ² the same branch peaks at ≈68° mid-run and chords
+ *  ≈59°: the widest primary on the form, the wire's bow
+ *  visible, its tip turned back up to ≈53°. */
+export const BUSH_WIRE_BEND = PARAMS.wireBend * INV_PHI_SQ
 
 function grow(
   start: Pt,
@@ -995,17 +1000,15 @@ export function growTree(
 ): GrownTree {
   const trunk = buildTrunk(opts.trunk)
   const habitP: GrowParams = opts.habit === 'wide' ? WIDE_PARAMS : PARAMS
-  // A bush's branches climb its arms (BUSH_LIFT and
-  // BUSH_WIRE_BEND, above): the substitution keys on the trunk
-  // FORM, not the habit, so the Bench's project tree, the
-  // sheet's whole bush and a project's portrait all grow their
-  // branches the bush's way, while every tree-form and
-  // spec-less grow keeps its parameters untouched. The fork
-  // spread is NOT substituted: the lateral branching the
-  // founder asked for — left and right FROM the risen
-  // primaries — is the habit's own spread, dealt to the
-  // children up the risers; narrowing it (a first rebuild-2
-  // attempt) stacked the whole canopy into a poplar column.
+  // A bush's branches fan diagonally off its fork arms
+  // (BUSH_LIFT and BUSH_WIRE_BEND, above): the substitution
+  // keys on the trunk FORM, not the habit, so the Bench's
+  // project tree, the sheet's whole bush and a project's
+  // portrait all grow their branches the bush's way, while
+  // every tree-form and spec-less grow keeps its parameters
+  // untouched. The fork spread is NOT substituted: the end
+  // forks turn upward under the bush's own generation-1
+  // lift, dealt at the habit's full spread.
   const P: GrowParams =
     trunk.form === 'bush'
       ? { ...habitP, lift: BUSH_LIFT, wireBend: BUSH_WIRE_BEND }
@@ -1024,29 +1027,6 @@ export function growTree(
     const elev = Math.max(12.0, Math.min(44.0, el.elev))
     let phi = el.side > 0 ? elev : 180.0 - elev
     if (crossPartner.has(el.handle)) phi += 5.0 * (phi < 90 ? 1 : -1)
-    if (trunk.form === 'bush') {
-      // A bush's primaries are STEEP RISERS (founder correction,
-      // 2026-12-03): the dealt elevation's deviation from
-      // vertical is taken at the golden step (×1/φ²) before
-      // the branch is grown, so the primary leaves its arm
-      // already climbing — almost vertical, clear of the arm —
-      // and the lateral branching the founder asked for,
-      // "branching from there left and right", is left to its
-      // children up the riser, which fork at the habit's full
-      // spread and build the bush's breadth at height. The
-      // first riser build took the deviation at ×1/φ only:
-      // the primaries still chorded ≈18° on average and the
-      // founder repeated the directive — ALMOST VERTICAL,
-      // comparable to the arms themselves (15/φ ≈ 9.3°). At
-      // ×1/φ², with BUSH_LIFT's stronger generation-0 step
-      // holding the climb through the run, every B1 primary
-      // chords within ≈9° of vertical (mean ≈7.6°) and the
-      // breadth still arrives at generation 1 (mean ≈22°) —
-      // no column. The record's side and the primaries'
-      // relative ordering are untouched; only the low outward
-      // splay is refused.
-      phi = 90 + (phi - 90) * INV_PHI_SQ
-    }
     const length = el.lenOld * PARAMS.lenScale[el.register] * PARAMS.globalLen
     const pts = grow(start, phi, length, 0, el, rng, out, true, P)
     primaries.set(el.handle, pts)

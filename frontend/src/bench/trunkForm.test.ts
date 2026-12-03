@@ -8,10 +8,12 @@
  * VERTICAL — founder refinement, 2026-12-03, its reference
  * corrected the same day: the split is measured against the
  * perpendicular to the ground, never the trunk's local
- * direction), and branches growing UP from the fork arms; the
- * bush's width comes from arm length and those branches, not
- * from splayed arms. The count → height calibration is
- * golden-ratio, monotonic and bounded.
+ * direction), and branches fanning DIAGONALLY off the fork
+ * arms (founder correction, 2026-12-03 15:19 — the diagonal
+ * replaces the near-vertical riser construction of the same
+ * day's earlier rounds); the bush's width comes from arm
+ * length and that fan, not from splayed arms. The count →
+ * height calibration is golden-ratio, monotonic and bounded.
  */
 import { describe, it, expect } from 'vitest'
 import {
@@ -228,10 +230,25 @@ describe('growTree — bush branches grow up from the fork arms', () => {
   })
 })
 
-describe('growTree — the bush’s branches grow predominantly UPWARDS (founder addition, 2026-12-03)', () => {
-  // The frozen B1 record, grown as the whole forms grow it: the
-  // same six elements, the same count — tree on its S-trunk,
-  // bush on its Y with the wide habit.
+describe('growTree — the bush’s branches FAN DIAGONALLY off the fork (founder correction, 2026-12-03)', () => {
+  // The founder's path here, in full: the 10:11 addition first
+  // asked for branches growing predominantly upwards off the
+  // arms; two riser rounds then forced the primaries to ≈10°
+  // and finally ≈8° of vertical — a narrow column — and the
+  // founder rejected it on his own annotation of that render
+  // (15:19): red branch lines drawn over the column, angling
+  // OUTWARD AND UP from the low fork at roughly 40–50° from
+  // vertical, reaching well past the column on both sides,
+  // forking again toward their ends with the end forks turning
+  // upward. Confirmed 15:21: the diagonal REPLACES the
+  // vertical — "instead of the vertical, not alongside it."
+  // The pins below hold the fan: primaries in the diagonal
+  // band, the wire primary bowing inside it without drooping,
+  // every end fork's tip more vertical than the branch
+  // carrying it, and a foliage mass wide rather than
+  // columnar. The frozen B1 record, grown as the whole forms
+  // grow it: the same six elements, the same count — tree on
+  // its S-trunk, bush on its Y with the wide habit.
   const b1 = (
     fixture as unknown as {
       trees: Record<
@@ -270,143 +287,109 @@ describe('growTree — the bush’s branches grow predominantly UPWARDS (founder
     const dy = pts[pts.length - 1][1] - pts[0][1]
     return (Math.atan2(Math.abs(dx), -dy) * 180) / Math.PI
   }
-  const meanAngle = (
-    grown: ReturnType<typeof growTree>,
-    gen: 0 | 1,
-  ): number => {
-    const angs = grown.wood.filter((w) => w.gen === gen).map((w) => angleFromVertical(w.pts))
-    return angs.reduce((s, a) => s + a, 0) / angs.length
+  /** A branch's TIP direction: the angle from vertical over
+   *  its last two segments — where the branch is heading as
+   *  it ends, as against its whole-run chord. */
+  const tipAngleFromVertical = (pts: readonly Pt[]): number => {
+    const a = pts[Math.max(0, pts.length - 3)]
+    const b = pts[pts.length - 1]
+    return (Math.atan2(Math.abs(b[0] - a[0]), -(b[1] - a[1])) * 180) / Math.PI
   }
-
-  it('bush branch directions are predominantly upward — far tighter to vertical than the tree’s at the same record', () => {
-    const tree = growTree(elements, crosses, [], {
-      trunk: { form: 'tree', nestedCount: elements.length },
-    })
-    const bush = growTree(elements, crosses, [], {
-      habit: 'wide',
-      trunk: { form: 'bush', nestedCount: elements.length },
-    })
-    // generation 0 — the branches off the arms themselves
-    expect(meanAngle(bush, 0)).toBeLessThan(45)
-    expect(meanAngle(bush, 0)).toBeLessThan(meanAngle(tree, 0) - 15)
-    // generation 1 — the secondary branching up the arms
-    expect(meanAngle(bush, 1)).toBeLessThan(45)
-    expect(meanAngle(bush, 1)).toBeLessThan(meanAngle(tree, 1) - 15)
-  })
-
-  it('the bias keys on the bush FORM, not the habit — and never touches a tree grow', () => {
-    // the Bench's own project tree grows with the bench habit;
-    // its branches climb the same way
-    const bushBench = growTree(elements, crosses, [], {
-      trunk: { form: 'bush', nestedCount: elements.length },
-    })
-    expect(meanAngle(bushBench, 0)).toBeLessThan(45)
-    // a tree grown with the wide habit keeps the tree's own
-    // branch behaviour — the wide spread and weak lift of the
-    // portrait grammar, no bush bias
-    const treeWide = growTree(elements, crosses, [], {
-      habit: 'wide',
-      trunk: { form: 'tree', nestedCount: elements.length },
-    })
-    const treeBench = growTree(elements, crosses, [], {
-      trunk: { form: 'tree', nestedCount: elements.length },
-    })
-    expect(meanAngle(treeWide, 0)).toBeGreaterThan(meanAngle(treeBench, 0))
-  })
-})
-
-describe('growTree — bush primaries are STEEP RISERS, laterals branch from them (founder correction, 2026-12-03)', () => {
-  // The founder's annotation of the same-data sheet: vertical
-  // strokes rising from the bush's fork through its foliage,
-  // and an X over the low splayed primary on its right. Under
-  // the lift-only build (the describe above) the primaries
-  // still chorded ≈40° on average and the wire primary B1-T2
-  // ≈63° — branches lying out sideways from the arms, with the
-  // spread arriving at generation 0 instead of from the risen
-  // branches. The riser build: a primary's dealt deviation from
-  // vertical is taken at the golden ratio and the wire bend at
-  // the golden step, so generation 0 climbs; the fork spread
-  // stays the habit's own, dealt to the children up the risers.
-  // SECOND ROUND (founder, 2026-12-03 14:20, repeating the
-  // directive): the initial branches should be ALMOST VERTICAL
-  // — the first riser build's ≈18° mean still read as lean in
-  // the render. The deviation is now taken at ×1/φ², the
-  // generation-0 lift strengthened to 0.5 and the wire bend
-  // taken at ×1/φ⁴: every B1 primary chords within ≈9° of
-  // TRUE VERTICAL (mean ≈7.6°) — comparable to the fork arms
-  // themselves (15/φ ≈ 9.3°) — and the pins below hold the
-  // whole generation to ≈10°, mean AND max.
-  const b1 = (
-    fixture as unknown as {
-      trees: Record<
-        string,
-        {
-          elements: Array<{
-            handle: string
-            register: BenchElement['register']
-            side: 1 | -1
-            t_grow: number
-            elev: number
-            len_old: number
-            sprite: number
-          }>
-          crosses: Array<[string, string]>
-        }
-      >
-    }
-  ).trees.B1
-  const elements: BenchElement[] = b1.elements.map((e) => ({
-    handle: e.handle,
-    register: e.register,
-    side: e.side,
-    tGrow: e.t_grow,
-    elev: e.elev,
-    lenOld: e.len_old,
-    sprite: e.sprite,
-  }))
-  const crosses: Array<readonly [string, string]> = b1.crosses.map(
-    (c) => [c[0], c[1]] as const,
-  )
-  const angleFromVertical = (pts: readonly Pt[]): number => {
-    const dx = pts[pts.length - 1][0] - pts[0][0]
-    const dy = pts[pts.length - 1][1] - pts[0][1]
-    return (Math.atan2(Math.abs(dx), -dy) * 180) / Math.PI
-  }
-  const angles = (grown: ReturnType<typeof growTree>, gen: 0 | 1): number[] =>
-    grown.wood.filter((w) => w.gen === gen).map((w) => angleFromVertical(w.pts))
   const mean = (xs: number[]): number => xs.reduce((s, a) => s + a, 0) / xs.length
   const bush = growTree(elements, crosses, [], {
     habit: 'wide',
     trunk: { form: 'bush', nestedCount: elements.length },
   })
 
-  it('every primary chords ALMOST VERTICAL — within ≈10° of true vertical, mean and max', () => {
-    const g0 = angles(bush, 0)
+  it('every primary chords in the DIAGONAL band — mean at the drawing’s ≈40–50°', () => {
+    const g0 = bush.wood
+      .filter((w) => w.gen === 0)
+      .map((w) => angleFromVertical(w.pts))
     expect(g0.length).toBe(elements.length)
-    // measured on this fixture: mean ≈7.6°, max ≈8.9° — the
-    // pins hold the founder's ≈10° bound, not the measurements
-    expect(mean(g0)).toBeLessThanOrEqual(10)
-    for (const a of g0) expect(a).toBeLessThanOrEqual(10)
+    // measured on this fixture: 43.0 / 59.0 / 46.2 / 44.6 /
+    // 43.0 / 51.9 — mean ≈48.0°, against the riser build's
+    // ≈7.6° and the tree's ≈60.5° at the same record
+    expect(mean(g0)).toBeGreaterThanOrEqual(40)
+    expect(mean(g0)).toBeLessThanOrEqual(50)
+    for (const a of g0) {
+      expect(a).toBeGreaterThanOrEqual(35)
+      expect(a).toBeLessThanOrEqual(65)
+    }
   })
 
-  it('the wire primary B1-T2 — the branch the founder crossed out — climbs with the rest', () => {
+  it('the wire primary B1-T2 bows inside the fan — it never droops past horizontal', () => {
     const t2 = bush.wood.find((w) => w.gen === 0 && w.handle === 'B1-T2')!
-    // ≈63° under the lift-only build, ≈24° at the first riser
-    // build; the bend at two golden steps (×1/φ⁴) keeps the
-    // wire's character without undoing the riser — it now
-    // chords ≈8.9°, in line with the other primaries
-    expect(angleFromVertical(t2.pts)).toBeLessThanOrEqual(10)
+    // at the full canonical bend its middle steps ran to
+    // ≈103° — past horizontal, a droop — and its chord to
+    // ≈77°; at the bush's ×1/φ² bend it chords ≈59°, the
+    // widest primary on the form, its bow peaking at ≈68°
+    expect(angleFromVertical(t2.pts)).toBeLessThanOrEqual(65)
+    for (let i = 1; i < t2.pts.length; i++) {
+      expect(angleFromVertical([t2.pts[i - 1], t2.pts[i]])).toBeLessThan(90)
+    }
   })
 
-  it('lateral spread appears in generation 1 and beyond, not in generation 0', () => {
-    const g0 = angles(bush, 0)
-    const g1 = angles(bush, 1)
-    // the children fork wider than the primaries climb: the
-    // left-and-right branching lives up the risers
-    expect(mean(g1)).toBeGreaterThan(mean(g0))
-    // but the laterals still belong to a bush — they branch
-    // from risen wood, they do not lie out horizontally
-    expect(mean(g1)).toBeLessThanOrEqual(35)
+  it('the end forks turn UPWARD — every generation-1 tip is more vertical than its carrying primary’s chord', () => {
+    const carrier = new Map(
+      bush.wood
+        .filter((w) => w.gen === 0)
+        .map((w) => [w.handle, angleFromVertical(w.pts)]),
+    )
+    const g1 = bush.wood.filter((w) => w.gen === 1)
+    expect(g1.length).toBeGreaterThan(0)
+    // measured on this fixture: 28 of 28, the tightest margin
+    // ≈3.5° — the turn is the bush lift's generation-1 step
+    // (0.19 against the grammar's 0.028) bending each fork up
+    // through its run
+    for (const w of g1) {
+      expect(tipAngleFromVertical(w.pts)).toBeLessThan(carrier.get(w.handle)!)
+    }
+    expect(mean(g1.map((w) => tipAngleFromVertical(w.pts)))).toBeLessThan(
+      mean([...carrier.values()]),
+    )
+  })
+
+  it('the foliage follows the fan OUT — wide, not the outgoing column', () => {
+    const pads = [
+      ...[...bush.padsByHandle.values()].flat(),
+      ...bush.canopyPads,
+      ...bush.bridges,
+      ...bush.depthPads,
+    ]
+    let minX = Infinity
+    let maxX = -Infinity
+    for (const p of pads) {
+      minX = Math.min(minX, p.c[0] - p.rx)
+      maxX = Math.max(maxX, p.c[0] + p.rx)
+    }
+    // measured on this fixture: ≈358.7 wide, against the
+    // riser column's ≈193.4 at the same record
+    expect(maxX - minX).toBeGreaterThan(300)
+  })
+
+  it('the fan keys on the bush FORM, not the habit — and never touches a tree grow', () => {
+    // the Bench's own project tree grows with the bench habit;
+    // its primaries fan the same way — the dealing is identical
+    // (the habit's spread differs; the generation-0 chords
+    // measure the same ≈48.0° mean here)
+    const bushBench = growTree(elements, crosses, [], {
+      trunk: { form: 'bush', nestedCount: elements.length },
+    })
+    const g0Bench = bushBench.wood
+      .filter((w) => w.gen === 0)
+      .map((w) => angleFromVertical(w.pts))
+    expect(mean(g0Bench)).toBeGreaterThanOrEqual(40)
+    expect(mean(g0Bench)).toBeLessThanOrEqual(50)
+    // a tree at the same record keeps the tree's own branch
+    // behaviour — wider and unlifted, no fan dealing
+    const tree = growTree(elements, crosses, [], {
+      trunk: { form: 'tree', nestedCount: elements.length },
+    })
+    const g0Tree = tree.wood
+      .filter((w) => w.gen === 0)
+      .map((w) => angleFromVertical(w.pts))
+    expect(mean(g0Tree)).toBeGreaterThan(55)
+    expect(mean(g0Tree)).toBeGreaterThan(mean(g0Bench) + 5)
   })
 })
 

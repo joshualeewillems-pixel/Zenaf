@@ -54,6 +54,7 @@
 import * as React from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import CouncilChat from '../chat/CouncilChat'
+import { stagedSubjectContext } from '../chat/stagedSubject'
 import SplitShell from '../components/SplitShell'
 import { SEAT_COLORS, type SeatId } from '../council/colors'
 import type { Idea } from '../vision-execution/types'
@@ -501,40 +502,50 @@ export default function LivingPalaceView({
   /* ---------------- chat subject ---------------- */
 
   const chatSubject = useMemo(() => {
-    const base = { sheet_type: 'living_palace' } as Record<string, string>
+    // Built by the shared staged-subject construction
+    // (chat/stagedSubject). Note the staged focus rides only in
+    // the room and tasks layers — the building and idea layers
+    // carry their entity alone, exactly as before.
+    const base = stagedSubjectContext('living_palace')
     if (!data) return { conversationId: 'living-palace:compound', context: base }
     if (current.layer === 'room') {
       return {
         conversationId: `living-palace:task:${current.taskId}`,
-        context: {
-          ...base,
-          entity_type: 'task',
-          entity_id: current.taskId,
-          ...(stagedFocus ? { palace_focus: stagedFocus } : {}),
-        },
+        context: stagedSubjectContext('living_palace', {
+          entityType: 'task',
+          entityId: current.taskId,
+          focusKey: 'palace_focus',
+          focusValue: stagedFocus,
+        }),
       }
     }
     if (current.layer === 'tasks') {
       return {
         conversationId: `living-palace:project:${current.projectId}`,
-        context: {
-          ...base,
-          entity_type: 'project',
-          entity_id: current.projectId,
-          ...(stagedFocus ? { palace_focus: stagedFocus } : {}),
-        },
+        context: stagedSubjectContext('living_palace', {
+          entityType: 'project',
+          entityId: current.projectId,
+          focusKey: 'palace_focus',
+          focusValue: stagedFocus,
+        }),
       }
     }
     if (current.layer === 'building') {
       return {
         conversationId: `living-palace:initiative:${current.initiativeId}`,
-        context: { ...base, entity_type: 'initiative', entity_id: current.initiativeId },
+        context: stagedSubjectContext('living_palace', {
+          entityType: 'initiative',
+          entityId: current.initiativeId,
+        }),
       }
     }
     if (selectedIdea) {
       return {
         conversationId: `living-palace:idea:${selectedIdea.id}`,
-        context: { ...base, entity_type: 'idea', entity_id: selectedIdea.id },
+        context: stagedSubjectContext('living_palace', {
+          entityType: 'idea',
+          entityId: selectedIdea.id,
+        }),
       }
     }
     return { conversationId: 'living-palace:compound', context: base }

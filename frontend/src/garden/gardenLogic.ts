@@ -68,6 +68,7 @@
  * uniformly only if a record too large for the ground demands
  * it (auto-fit), so everything always stands.
  */
+import { stagedSubjectContext } from '../chat/stagedSubject'
 import type { CairnModeResult } from '../vision-map/cairn'
 import { PROJECTION_UNSCOPED_INITIATIVE_ID } from '../vision-map/mapCouncilActions'
 import type { VisionMapEntityBundle } from '../vision-map/blockersFromVe'
@@ -801,12 +802,17 @@ export function sameFocus(a: GardenFocus | null, b: GardenFocus | null): boolean
  * does.
  */
 export function gardenChatContext(focus: GardenFocus | null): Record<string, unknown> {
-  const base: Record<string, unknown> = { sheet_type: 'rumi_garden' }
-  if (!focus) return base
+  if (!focus) return stagedSubjectContext('rumi_garden')
   if (focus.kind === 'stream') {
-    return { ...base, entity_type: 'garden_feature', entity_id: 'stream' }
+    return stagedSubjectContext('rumi_garden', {
+      entityType: 'garden_feature',
+      entityId: 'stream',
+    })
   }
-  return { ...base, entity_type: focus.veType, entity_id: focus.id }
+  return stagedSubjectContext('rumi_garden', {
+    entityType: focus.veType,
+    entityId: focus.id,
+  })
 }
 
 export const GARDEN_CONVERSATION_ID = 'rumi-garden:garden'

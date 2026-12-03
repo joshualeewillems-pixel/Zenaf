@@ -40,6 +40,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import CouncilChat from '../chat/CouncilChat'
+import { stagedSubjectContext } from '../chat/stagedSubject'
 import SplitShell from '../components/SplitShell'
 import { trunkPoint, PARAMS, type Pt } from './growth'
 import { hexToRgb, type SceneModel } from './paint'
@@ -319,16 +320,15 @@ export default function BenchView() {
     ? `bench:${openRoot.kind}:${openRoot.id}`
     : 'bench:shelf'
   const chatContext: Record<string, unknown> = openRoot
-    ? {
-        sheet_type: 'bench',
-        entity_type: selectedTwig
+    ? stagedSubjectContext('bench', {
+        entityType: selectedTwig
           ? 'task'
           : selectedBranch?.task
             ? 'task'
             : openRoot.kind,
-        entity_id: selectedTwig?.id ?? selectedBranch?.id ?? openRoot.id,
-      }
-    : { sheet_type: 'bench' }
+        entityId: selectedTwig?.id ?? selectedBranch?.id ?? openRoot.id,
+      })
+    : stagedSubjectContext('bench')
 
   /* ------------------------------ render ---------------------------- */
 

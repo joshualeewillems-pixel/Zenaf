@@ -31,6 +31,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import CouncilChat from '../chat/CouncilChat'
+import { stagedSubjectContext } from '../chat/stagedSubject'
 import SplitShell from '../components/SplitShell'
 import SeatGate from '../components/SeatGate'
 import { useImagePreloadGate } from '../imagePreload'
@@ -517,31 +518,27 @@ export default function CampaignBoardView() {
       ? `campaign-board:initiative:${initiativeMapGroup.initiative!.id}`
       : 'campaign-board:overview'
   const chatContext: Record<string, unknown> = focus
-    ? {
-        sheet_type: 'campaign_board',
-        entity_type: selectedTaskId ? 'task' : 'project',
-        entity_id: selectedTaskId ?? focus.project.id,
-      }
+    ? stagedSubjectContext('campaign_board', {
+        entityType: selectedTaskId ? 'task' : 'project',
+        entityId: selectedTaskId ?? focus.project.id,
+      })
     : initiativeMapGroup
       ? mapStagedProjectId
-        ? {
-            sheet_type: 'campaign_board',
-            entity_type: 'project',
-            entity_id: mapStagedProjectId,
-          }
-        : {
-            sheet_type: 'campaign_board',
-            entity_type: 'initiative',
-            entity_id: initiativeMapGroup.initiative!.id,
-          }
+        ? stagedSubjectContext('campaign_board', {
+            entityType: 'project',
+            entityId: mapStagedProjectId,
+          })
+        : stagedSubjectContext('campaign_board', {
+            entityType: 'initiative',
+            entityId: initiativeMapGroup.initiative!.id,
+          })
       : provisionalAskId
-      ? {
-          sheet_type: 'campaign_board',
-          entity_type: 'project',
-          entity_id: provisionalAskId,
-          intent: 'provisional_timeframe',
-        }
-      : { sheet_type: 'campaign_board' }
+      ? stagedSubjectContext('campaign_board', {
+          entityType: 'project',
+          entityId: provisionalAskId,
+          extra: { intent: 'provisional_timeframe' },
+        })
+      : stagedSubjectContext('campaign_board')
 
   /* The staged selection's plain name, carried by the chat's
    * staging chip while the selection stands: the record's own

@@ -23,6 +23,8 @@
  * down (the chip's dismissal) discards it silently.
  */
 
+import { stagedSubjectContext } from '../chat/stagedSubject'
+
 export type WorkshopFocus = 'broken_bowl' | 'seamed_vessel' | 'whole_vessel'
 
 export interface WorkshopPiece {
@@ -82,7 +84,8 @@ export function pieceForFocus(focus: WorkshopFocus): WorkshopPiece {
 export function workshopChatContext(
   staged: WorkshopFocus | null,
 ): Record<string, unknown> {
-  const context: Record<string, unknown> = { sheet_type: 'lucian_workshop' }
-  if (staged) context.workshop_focus = staged
-  return context
+  return stagedSubjectContext('lucian_workshop', {
+    focusKey: 'workshop_focus',
+    focusValue: staged,
+  })
 }

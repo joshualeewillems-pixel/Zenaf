@@ -864,8 +864,13 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
   // between bunches sit halfway BEHIND the tree on the Bench —
   // painted before the wood, so the trunk, branches and bunches in
   // front cover roughly half of each block and the canopy reads
-  // with depth instead of flat.
-  for (const pad of grown.depthPads) paintPad(pad)
+  // with depth instead of flat. The Bench paints the VERTICAL
+  // pairing (founder correction, 2026-12-03): blocks go between
+  // the most immediate vertical layers, behind the trunk — never
+  // sideways bridges, which merged the canopy into one mass. The
+  // portrait's nearest pairing (grown.depthPads) is not painted
+  // here.
+  for (const pad of grown.depthPadsVertical) paintPad(pad)
 
   // branches, finest generation first (the machinery's draw order)
   for (const gen of [2, 1, 0] as const) {
@@ -907,6 +912,17 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
     drawWoodBranch(ctx, grown.trunkPath, 12.5, 1.6, seedRng('grammar5', 'trunk', 'wood'), 0.55)
   } else {
     paintSumiBranch(ctx, grown.trunkPath, 12.5, 1.6, A_TRUNK, seedRng('grammar5', 'trunk', 'wood'), 0.55)
+  }
+  // The bush trunk's second arm (trunk determination, 2026-12-03):
+  // the Y's right arm rises from the fork as its own stroke, a
+  // golden step slimmer than the stem it forks from. Tree trunks
+  // carry no arm.
+  if (grown.trunkArm) {
+    if (register === 'wood') {
+      drawWoodBranch(ctx, grown.trunkArm, 12.5 * INV_PHI, 1.6, seedRng('grammar5', 'trunk', 'arm'), 0.55)
+    } else {
+      paintSumiBranch(ctx, grown.trunkArm, 12.5 * INV_PHI, 1.6, A_TRUNK, seedRng('grammar5', 'trunk', 'arm'), 0.55)
+    }
   }
   ctx.restore()
   // twigs

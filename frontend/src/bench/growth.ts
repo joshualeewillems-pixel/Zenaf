@@ -121,9 +121,23 @@ export interface GrownTree {
    *  derived ONLY from the bunch geometry above (buildDepthPads) —
    *  pure rendering depth between existing bunches. They carry no
    *  record, encode no dimension, and are excluded from
-   *  foliageCoverage: coverage stays a function of the structure. */
+   *  foliageCoverage: coverage stays a function of the structure.
+   *  This set pairs each group with its NEAREST neighbour in any
+   *  direction — the pairing the front/portrait instances paint. */
   depthPads: Pad[]
+  /** The Bench/table pairing of the same derivation (founder
+   *  correction, 2026-12-03): on the table the blocks go between
+   *  the most immediate VERTICAL layers — each group pairs only
+   *  with a group predominantly above or below it — so the canopy
+   *  reads as stacked layers with depth between them instead of
+   *  one sideways-bridged mass. paintScene paints this set behind
+   *  the trunk and wood. */
+  depthPadsVertical: Pad[]
   trunkPath: Pt[]
+  /** The bush trunk's right arm (TrunkSpec form 'bush'): painted
+   *  as a second trunk stroke from the fork. The main trunkPath
+   *  carries stem + left arm. Absent for tree trunks. */
+  trunkArm?: Pt[]
 }
 
 /**
@@ -340,6 +354,144 @@ export function pointAlongPath(
   const dy = pts[i][1] - pts[i - 1][1]
   const L = Math.hypot(dx, dy) || 1.0
   return { point: [x, y], tangent: [dx / L, dy / L] }
+}
+
+/* ------------------------------------------------------------------ */
+/* Trunk determination (founder ruling, 2026-12-03)                    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The trunk is DATA-DRIVEN (founder ruling, 2026-12-03): its form
+ * and height come from the record the growth consumes — never from
+ * an invented number. The caller (benchLogic's tree builders, the
+ * one place the hierarchy is on the record) deals the spec:
+ *
+ * - form 'tree' — an initiative-level form. nestedCount = how many
+ *   PROJECTS nest under the initiative. The trunk keeps its
+ *   S-curve character; only its height scales with the count.
+ * - form 'bush' — a project-level form. nestedCount = how many
+ *   TASKS nest under the project (the top-level tasks the growth
+ *   deals). The S-curve becomes a Y almost immediately: a short
+ *   stem forks into two arms, and the branches grow UP from the
+ *   arms.
+ *
+ * No spec → the canonical trunk (TRUNK_PATH) exactly: the frozen
+ * harness fixture grows spec-less, and idea/task roots — neither
+ * level the ruling names — keep the canonical trunk as well.
+ */
+export interface TrunkSpec {
+  form: 'tree' | 'bush'
+  nestedCount: number
+}
+
+/**
+ * The count → height calibration, in the engine's golden-ratio
+ * language. The trunk's vertical extent (base to tip, canonical
+ * 424 units) scales by
+ *
+ *   s(n) = 1/φ² + (φ − 2/φ²) · (1 − φ^(−n))
+ *
+ * - n = 0 → s = 1/φ² ≈ 0.382: a viable YOUNG form, never nothing.
+ * - Each further nested record adds a φ-diminishing share of the
+ *   remaining growth: s(1) ≈ 0.708, s(2) ≈ 0.910, s(3) ≈ 1.036,
+ *   s(6) ≈ 1.193.
+ * - Bounded: s → φ − 1/φ² ≈ 1.236 as n → ∞, an extent of ≈524 —
+ *   the tip stays inside the 676-tall composition (base 548, tip
+ *   ≈24) no matter how large the count grows. Monotonic in n.
+ */
+export function trunkHeightScale(nestedCount: number): number {
+  const n = Math.max(0, Math.floor(nestedCount))
+  const sMin = INV_PHI_SQ
+  const sMax = PHI - INV_PHI_SQ
+  return sMin + (sMax - sMin) * (1 - Math.pow(INV_PHI, n))
+}
+
+const TRUNK_BASE: Pt = TRUNK_CTRL[0]
+/** The canonical trunk's vertical extent, base to tip. */
+const TRUNK_EXTENT_PX = TRUNK_BASE[1] - TRUNK_CTRL[TRUNK_CTRL.length - 1][1]
+
+/** The bush's fork split (founder refinement, 2026-12-03): each
+ *  arm diverges from the trunk axis by 15°/φ ≈ 9.3° — inside the
+ *  ruled ≤15° bound with the golden fraction to spare. The fork
+ *  is NARROW: the bush's width comes from arm length and from the
+ *  branches growing up along the arms, never from splayed arms. */
+export const FORK_HALF_ANGLE_DEG = 15 * INV_PHI
+const FORK_HALF_ANGLE_RAD = (FORK_HALF_ANGLE_DEG * Math.PI) / 180
+/** The fork sits at 1/φ³ ≈ 0.236 of the bush's trunk extent —
+ *  the S becomes a Y almost immediately. */
+const BUSH_STEM_FRACTION = INV_PHI * INV_PHI * INV_PHI
+/** The bush spends a golden step of stature on its fork: its
+ *  trunk extent is the tree's extent at the same count × 1/φ, so
+ *  at equal data the bush stands lower and spreads. */
+const BUSH_EXTENT_FRACTION = INV_PHI
+
+/** A built trunk: the painted paths plus the station lookup the
+ *  growth deals branch and twig starts from. */
+export interface TrunkForm {
+  form: 'tree' | 'bush'
+  /** The painted trunk path (tree: the S-curve; bush: stem + left
+   *  arm as one continuous stroke). */
+  path: Pt[]
+  /** The bush's right arm, painted as a second trunk stroke from
+   *  the fork. Absent for trees. */
+  arm?: Pt[]
+  /** The bush's fork point. Absent for trees. */
+  fork?: Pt
+  /** Point + tangent at station t for the given side. Tree: the
+   *  one trunk (side ignored). Bush: that side's ARM — branches
+   *  and trunk twigs grow up from the fork arms, never the stem. */
+  pointAt(t: number, side: number): { point: Pt; tangent: Pt }
+}
+
+export function buildTrunk(spec?: TrunkSpec): TrunkForm {
+  if (!spec) {
+    return { form: 'tree', path: TRUNK_PATH, pointAt: (t) => trunkPoint(t) }
+  }
+  const s = trunkHeightScale(spec.nestedCount)
+  if (spec.form === 'tree') {
+    // The S-curve, its height scaled about the base: the control
+    // points' heights scale, their sway does not — same character,
+    // data-driven stature. (Catmull-Rom is linear in the control
+    // points, so at s = 1 this is the canonical path exactly.)
+    const ctrl = TRUNK_CTRL.map(
+      ([x, y]) => [x, TRUNK_BASE[1] - (TRUNK_BASE[1] - y) * s] as Pt,
+    )
+    const path = resample(catmullRom(ctrl), 2.0)
+    return { form: 'tree', path, pointAt: (t) => pointAlongPath(path, t) }
+  }
+  // Bush: the Y. A short straight stem from the base to the fork,
+  // then two arms rising at the narrow fork angle, each gently
+  // bowed outward (a whisper of the S in each arm).
+  const extent = TRUNK_EXTENT_PX * s * BUSH_EXTENT_FRACTION
+  const stemLen = extent * BUSH_STEM_FRACTION
+  const fork: Pt = [TRUNK_BASE[0], TRUNK_BASE[1] - stemLen]
+  const armLen = extent - stemLen
+  const sin = Math.sin(FORK_HALF_ANGLE_RAD)
+  const cos = Math.cos(FORK_HALF_ANGLE_RAD)
+  const armPath = (side: 1 | -1): Pt[] => {
+    const dir: Pt = [side * sin, -cos]
+    const bow = armLen * 0.02
+    const mid: Pt = [
+      fork[0] + dir[0] * armLen * 0.5 + side * bow,
+      fork[1] + dir[1] * armLen * 0.5,
+    ]
+    const tip: Pt = [fork[0] + dir[0] * armLen, fork[1] + dir[1] * armLen]
+    return resample(catmullRom([fork, mid, tip]), 2.0)
+  }
+  const leftArm = armPath(-1)
+  const rightArm = armPath(1)
+  const stem: Pt[] = []
+  const steps = Math.max(2, Math.ceil(stemLen / 2))
+  for (let i = 0; i <= steps; i++) {
+    stem.push([TRUNK_BASE[0], TRUNK_BASE[1] - (stemLen * i) / steps])
+  }
+  return {
+    form: 'bush',
+    path: [...stem, ...leftArm.slice(1)],
+    arm: rightArm,
+    fork,
+    pointAt: (t, side) => pointAlongPath(side > 0 ? rightArm : leftArm, t),
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -653,9 +805,10 @@ export function growTree(
   elements: readonly BenchElement[],
   crosses: ReadonlyArray<readonly [string, string]> = [],
   twigSpecs: readonly BenchTwigSpec[] = [],
-  opts: { habit?: 'bench' | 'wide' } = {},
+  opts: { habit?: 'bench' | 'wide'; trunk?: TrunkSpec } = {},
 ): GrownTree {
   const P: GrowParams = opts.habit === 'wide' ? WIDE_PARAMS : PARAMS
+  const trunk = buildTrunk(opts.trunk)
   const out: GrowCollector = { wood: [], twigs: [], anchors: new Map() }
   const crossPartner = new Map<string, string>()
   for (const [a, b] of crosses) {
@@ -666,7 +819,7 @@ export function growTree(
   for (const el of elements) {
     out.anchors.set(el.handle, [])
     const rng = seedRng('grammar5', el.handle)
-    const { point: start } = trunkPoint(el.tGrow)
+    const { point: start } = trunk.pointAt(el.tGrow, el.side)
     const elev = Math.max(12.0, Math.min(44.0, el.elev))
     let phi = el.side > 0 ? elev : 180.0 - elev
     if (crossPartner.has(el.handle)) phi += 5.0 * (phi < 90 ? 1 : -1)
@@ -682,14 +835,19 @@ export function growTree(
       register: el.register,
     })
   }
-  // apex shoot: the trunk's own continuation, no element owns it
+  // apex shoot: the trunk's own continuation, no element owns it.
+  // A tree trunk has one tip to continue; a bush's Y has two arm
+  // tips and no single apex — the arms are its leaders, so the
+  // bush grows no apex shoot.
   out.anchors.set('apex', [])
-  const { point: tip, tangent: tan } = trunkPoint(1.0)
-  const elApex = { handle: 'apex', register: 'pencil' as GeometryRegister }
-  const rngApex = seedRng('grammar5', 'apex')
-  const phiApex = (Math.atan2(-tan[1], tan[0]) * 180) / Math.PI
-  const apexPts = grow(tip, phiApex, 34.0, 1, elApex, rngApex, out, false, P)
-  out.wood.push({ pts: apexPts, wRoot: 1.6, wTip: 0.4, gen: 1, handle: 'apex', register: 'pencil' })
+  if (trunk.form !== 'bush') {
+    const { point: tip, tangent: tan } = trunk.pointAt(1.0, 1)
+    const elApex = { handle: 'apex', register: 'pencil' as GeometryRegister }
+    const rngApex = seedRng('grammar5', 'apex')
+    const phiApex = (Math.atan2(-tan[1], tan[0]) * 180) / Math.PI
+    const apexPts = grow(tip, phiApex, 34.0, 1, elApex, rngApex, out, false, P)
+    out.wood.push({ pts: apexPts, wRoot: 1.6, wTip: 0.4, gen: 1, handle: 'apex', register: 'pencil' })
+  }
   // Record twigs (the grammar's third level): each grows from its
   // parent's primary — or the trunk, for a project standing as its
   // own tree — with grow() at generation 2, the machinery's finest
@@ -704,11 +862,13 @@ export function growTree(
   const twigElements: BenchElement[] = []
   for (const spec of twigSpecs) {
     const parentPts =
-      spec.parentHandle === null ? TRUNK_PATH : primaries.get(spec.parentHandle)
+      spec.parentHandle === null ? trunk.path : primaries.get(spec.parentHandle)
     if (!parentPts || parentPts.length < 2) continue
+    // A trunk twig's station runs along the trunk form: the tree's
+    // S, or — for a bush — the fork arm on the twig's own side.
     const { point: start, tangent: tan } =
       spec.parentHandle === null
-        ? trunkPoint(spec.station)
+        ? trunk.pointAt(spec.station, spec.fork)
         : pointAlongPath(parentPts, spec.station)
     out.anchors.set(spec.handle, [])
     const rng = seedRng('grammar5', spec.handle)
@@ -740,6 +900,7 @@ export function growTree(
     out.anchors,
     crosses,
   )
+  const bunches = [...[...padsByHandle.values()].flat(), ...bridges]
   return {
     primaries,
     wood: out.wood,
@@ -749,11 +910,10 @@ export function growTree(
     padsByHandle,
     canopyPads: buildCanopyPads(out.wood),
     bridges,
-    depthPads: buildDepthPads([
-      ...[...padsByHandle.values()].flat(),
-      ...bridges,
-    ]),
-    trunkPath: TRUNK_PATH,
+    depthPads: buildDepthPads(bunches),
+    depthPadsVertical: buildDepthPads(bunches, 'vertical'),
+    trunkPath: trunk.path,
+    trunkArm: trunk.arm,
   }
 }
 
@@ -917,18 +1077,47 @@ export function foliageGroups(bunches: readonly Pad[]): FoliageGroup[] {
  * layer a depth pad paints on is the painter's choice (the Bench
  * paints them behind the tree; the branch portrait in front of
  * everything) — the positions are computed once, here.
+ *
+ * PAIRING (founder correction, 2026-12-03): one derivation, two
+ * pairings. 'nearest' (the default) pairs each group with its
+ * nearest neighbour in any direction — the front/portrait
+ * instances. 'vertical' is the Bench/table pairing: a candidate
+ * partner must sit predominantly ABOVE or BELOW the group (its
+ * vertical separation strictly exceeds its horizontal), and the
+ * group pairs with the nearest such candidate — the layer
+ * immediately above or below it in the vertical stack. A group
+ * with no vertically-adjacent partner gains no Bench block, and
+ * sideways neighbours never bridge on the table, so the canopy
+ * keeps distinct layers instead of merging into one mass. The
+ * block itself is unchanged: midpoint between the pair, reaching
+ * halfway into each group along the pair's axis.
  */
-export function buildDepthPads(bunches: readonly Pad[]): Pad[] {
+export type DepthPairing = 'nearest' | 'vertical'
+
+export function buildDepthPads(
+  bunches: readonly Pad[],
+  pairing: DepthPairing = 'nearest',
+): Pad[] {
   const bunchesG = foliageGroups(bunches)
   if (bunchesG.length < 2) return []
-  // Neighbouring = nearest by centre distance; unordered pairs,
-  // each dealt once, in group order (deterministic).
+  // Neighbouring = nearest ELIGIBLE by centre distance; unordered
+  // pairs, each dealt once, in group order (deterministic).
+  // Eligibility is the pairing's: 'nearest' admits every other
+  // group; 'vertical' admits only groups predominantly above or
+  // below (|dy| > |dx| between centres).
+  const eligible = (a: FoliageGroup, b: FoliageGroup): boolean => {
+    if (pairing === 'nearest') return true
+    const dx = Math.abs(b.c[0] - a.c[0])
+    const dy = Math.abs(b.c[1] - a.c[1])
+    return dy > dx
+  }
   const pairs = new Map<string, readonly [FoliageGroup, FoliageGroup]>()
   for (let i = 0; i < bunchesG.length; i++) {
     let best = -1
     let bestd = Infinity
     for (let j = 0; j < bunchesG.length; j++) {
       if (j === i) continue
+      if (!eligible(bunchesG[i], bunchesG[j])) continue
       const dd = Math.hypot(
         bunchesG[j].c[0] - bunchesG[i].c[0],
         bunchesG[j].c[1] - bunchesG[i].c[1],

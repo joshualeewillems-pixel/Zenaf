@@ -19,6 +19,7 @@ import {
   type BenchTwigSpec,
   type GeometryRegister,
   type GrownTree,
+  type TrunkSpec,
 } from './growth'
 
 /* ------------------------------------------------------------------ */
@@ -487,6 +488,14 @@ export interface BenchTreeModel {
   state: string
   register: BenchRegister
   registerRule: string
+  /** Trunk determination (founder ruling, 2026-12-03): the trunk
+   *  spec this tree was grown with, derived from the record's own
+   *  nesting — an initiative's nested projects (tree form) or a
+   *  project's nested tasks (bush form). Null for idea/task roots,
+   *  which keep the canonical trunk. Portrait builders re-grow
+   *  with the model's own spec so a form's stations never drift
+   *  from its Bench growth. */
+  trunk: TrunkSpec | null
   branches: BenchBranch[]
   /** The tree's twigs — its tasks (corrected grammar, 2026-11-24). */
   twigs: BenchTwig[]
@@ -610,10 +619,24 @@ function buildTree(args: {
     if (t.foliageSeats.length)
       discussion.set(t.id, t.foliageSeats.map((s) => s.seatName))
   }
+  // Trunk determination (founder ruling, 2026-12-03): the count is
+  // the record's own nesting, counted here where the hierarchy is
+  // on the record — an initiative's trunk height follows how many
+  // projects nest under it; a project's bush trunk follows how
+  // many tasks nest under it (the top-level tasks dealt as its
+  // growth). Idea and task roots are neither level: no spec, the
+  // canonical trunk. No count is ever invented.
+  const trunk: TrunkSpec | null =
+    args.rootKind === 'initiative'
+      ? { form: 'tree', nestedCount: args.branchDrafts.length }
+      : args.rootKind === 'project'
+        ? { form: 'bush', nestedCount: (args.twigDrafts ?? []).length }
+        : null
   const grown = growTree(
     branches.map((b) => b.element),
     args.crosses,
     twigs.map((t) => t.spec),
+    trunk ? { trunk } : {},
   )
   // padStyleFor looks every pad's handle up here: branches AND
   // twigs, the twig element in the same shape growth.ts deals it.
@@ -638,6 +661,7 @@ function buildTree(args: {
     state: args.state,
     register,
     registerRule,
+    trunk,
     branches,
     twigs,
     crosses: args.crosses,
@@ -733,7 +757,7 @@ export function buildBranchPortrait(
     model.branches.map((b) => b.element),
     model.crosses,
     model.twigs.map((t) => t.spec),
-    { habit: 'wide' },
+    { habit: 'wide', trunk: model.trunk ?? undefined },
   )
   return { grown, handle: project.id, elementsByHandle: model.elementsByHandle }
 }
@@ -750,7 +774,7 @@ export function buildProjectPortrait(
     model.branches.map((b) => b.element),
     model.crosses,
     model.twigs.map((t) => t.spec),
-    { habit: 'wide' },
+    { habit: 'wide', trunk: model.trunk ?? undefined },
   )
   return { grown, handle: null, elementsByHandle: model.elementsByHandle }
 }

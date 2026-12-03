@@ -7,6 +7,13 @@
  * data and encoding no dimension. Layering is the painter's: the
  * Bench (table) paints them behind the tree; the branch portrait
  * paints them in front of everything.
+ *
+ * Pairing (founder correction, 2026-12-03): the Bench pairs
+ * VERTICALLY — each group with the layer immediately above or
+ * below it — because sideways nearest-neighbour bridges merged
+ * the canopy into one mass. The portrait keeps the nearest
+ * pairing. One derivation (buildDepthPads), parameterized by
+ * pairing mode; grown trees carry both sets.
  */
 import { describe, it, expect } from 'vitest'
 import {
@@ -112,6 +119,72 @@ describe('buildDepthPads — halfway reach, not half size', () => {
   })
 })
 
+describe('buildDepthPads — vertical pairing (the Bench/table)', () => {
+  it('a purely horizontal neighbour pair produces NO Bench block but does produce a portrait block', () => {
+    const bunches = [pad('A', 300, 200, 34, 27), pad('B', 500, 200, 34, 27)]
+    expect(buildDepthPads(bunches, 'vertical')).toEqual([])
+    expect(buildDepthPads(bunches, 'nearest')).toHaveLength(1)
+    // and the default pairing is the portrait's
+    expect(buildDepthPads(bunches)).toHaveLength(1)
+  })
+
+  it('bridges only vertically-adjacent layers in a mixed canopy', () => {
+    // A over B (a vertical stack); C purely sideways of B, nearer
+    // to B than A is not — C is B's horizontal neighbour.
+    const bunches = [
+      pad('A', 300, 100, 34, 27),
+      pad('B', 310, 280, 34, 27),
+      pad('C', 540, 280, 34, 27),
+    ]
+    const vertical = buildDepthPads(bunches, 'vertical')
+    // exactly one Bench block: between the stacked layers A and B
+    expect(vertical).toHaveLength(1)
+    expect(vertical[0].c[0]).toBeCloseTo(305, 9)
+    expect(vertical[0].c[1]).toBeCloseTo(190, 9)
+    expect(vertical[0].depthFrom).toEqual(['A', 'B'])
+    // the portrait pairing also bridges B–C sideways
+    const nearest = buildDepthPads(bunches, 'nearest')
+    expect(nearest).toHaveLength(2)
+    expect(nearest.map((p) => p.depthFrom).sort()).toEqual([
+      ['A', 'B'],
+      ['B', 'C'],
+    ])
+  })
+
+  it('pairs each layer with the immediately adjacent one, never across a layer', () => {
+    const bunches = [
+      pad('A', 300, 100, 34, 27),
+      pad('B', 300, 260, 34, 27),
+      pad('C', 300, 420, 34, 27),
+    ]
+    const vertical = buildDepthPads(bunches, 'vertical')
+    expect(vertical).toHaveLength(2)
+    const ys = vertical.map((p) => p.c[1]).sort((x, y) => x - y)
+    // A–B and B–C midpoints; never the A–C midpoint (260)
+    expect(ys).toEqual([180, 340])
+    for (const p of vertical) expect(p.c[0]).toBeCloseTo(300, 9)
+  })
+
+  it('still reaches halfway into each group along the vertical axis', () => {
+    const a = pad('A', 0, 0, 30, 24)
+    const b = pad('B', 0, 200, 30, 24)
+    const [block] = buildDepthPads([a, b], 'vertical')
+    expect(block.c[0]).toBeCloseTo(0, 9)
+    expect(block.c[1]).toBeCloseTo(100, 9)
+    const blockExtent = extentAlong(block, 0, 1)
+    const penetration = blockExtent - (100 - extentAlong(a, 0, 1))
+    expect(penetration).toBeCloseTo(extentAlong(a, 0, 1) / 2, 6)
+  })
+
+  it('a diagonal-dominant neighbour is not a vertical layer', () => {
+    // B sits down-right of A, further sideways than down: not the
+    // layer above/below, so no Bench block (the portrait bridges)
+    const bunches = [pad('A', 100, 100, 30, 24), pad('B', 320, 210, 30, 24)]
+    expect(buildDepthPads(bunches, 'vertical')).toEqual([])
+    expect(buildDepthPads(bunches, 'nearest')).toHaveLength(1)
+  })
+})
+
 /* ---------------------------------------------------------------- */
 /* growTree integration                                              */
 /* ---------------------------------------------------------------- */
@@ -164,6 +237,33 @@ describe('growTree — depth pads derive only from grown bunches', () => {
     a.bridges.forEach(add)
     expect(foliageCoverage(a)).toBeCloseTo(area, 9)
   })
+
+  it('the Bench set bridges only vertically-adjacent grown groups', () => {
+    const grown = growTree(elements, [])
+    const groups = foliageGroups([
+      ...[...grown.padsByHandle.values()].flat(),
+      ...grown.bridges,
+    ])
+    for (const dp of grown.depthPadsVertical) {
+      // every Bench block is the midpoint of two groups whose
+      // vertical separation exceeds their horizontal separation
+      const ok = groups.some((a) =>
+        groups.some(
+          (b) =>
+            a !== b &&
+            Math.abs(dp.c[0] - (a.c[0] + b.c[0]) / 2) < 1e-9 &&
+            Math.abs(dp.c[1] - (a.c[1] + b.c[1]) / 2) < 1e-9 &&
+            Math.abs(b.c[1] - a.c[1]) > Math.abs(b.c[0] - a.c[0]),
+        ),
+      )
+      expect(ok).toBe(true)
+    }
+    // deterministic, like the nearest set
+    const again = growTree(elements, [])
+    expect(JSON.stringify(again.depthPadsVertical)).toBe(
+      JSON.stringify(grown.depthPadsVertical),
+    )
+  })
 })
 
 /* ---------------------------------------------------------------- */
@@ -207,7 +307,7 @@ const elementFor = (handle: string): BenchElement => ({
   sprite: 1,
 })
 
-function handGrown(depthPads: Pad[]): GrownTree {
+function handGrown(depthPadsVertical: Pad[]): GrownTree {
   const bunchA = pad('A', 300, 200, 34, 27)
   const bunchB = pad('B', 500, 200, 34, 27)
   return {
@@ -225,7 +325,8 @@ function handGrown(depthPads: Pad[]): GrownTree {
     ]),
     canopyPads: [],
     bridges: [],
-    depthPads,
+    depthPads: [],
+    depthPadsVertical,
     trunkPath: [
       [400, 600],
       [400, 300],
@@ -240,7 +341,11 @@ const elementsByHandle = new Map([
 
 describe('paintScene — depth pads behind the tree (the table)', () => {
   it('paints the interpolated blocks before the first wood fill', () => {
-    const depth = buildDepthPads([pad('A', 300, 200, 34, 27), pad('B', 500, 200, 34, 27)])
+    // the Bench paints the VERTICAL pairing: two stacked groups
+    const depth = buildDepthPads(
+      [pad('A', 300, 140, 34, 27), pad('B', 340, 320, 34, 27)],
+      'vertical',
+    )
     expect(depth).toHaveLength(1)
     const model = (grown: GrownTree): SceneModel => ({
       grown,
@@ -285,6 +390,7 @@ describe('paintBranchPortrait — depth pads in front of everything', () => {
       canopyPads: [],
       bridges: [],
       depthPads,
+      depthPadsVertical: [],
       trunkPath: [],
     })
     const frame = { x: 0, y: 0, w: 380, h: 300 }
@@ -314,6 +420,7 @@ describe('paintBranchPortrait — depth pads in front of everything', () => {
       canopyPads: [],
       bridges: [],
       depthPads: depth,
+      depthPadsVertical: [],
       trunkPath: [],
     }
     const rec = recordingCtx()

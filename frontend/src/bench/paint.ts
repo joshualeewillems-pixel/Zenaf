@@ -31,6 +31,7 @@
  */
 import { seedRng, type PythonRandom } from './rng'
 import {
+  buildDepthPads,
   chaikin,
   INV_PHI,
   padStyleFor,
@@ -1004,6 +1005,21 @@ export function portraitHandles(grown: GrownTree, handle: string | null): string
 }
 
 /**
+ * Depth layering law (founder, 2026-12-03): interpolated depth
+ * foliage paints BEHIND the wood in every table-side instance —
+ * the Bench scene, whole forms, and the branch portrait alike.
+ * Putting foliage behind the existing trunk is the feature's
+ * whole point: the back layer is what makes the tree read
+ * three-dimensional. The ONE front instance is the GARDEN
+ * SNAPSHOT — the frame captured from the table and placed in the
+ * Garden — where the same blocks paint in front of everything.
+ * No snapshot painter exists yet (the pipeline is unwired); when
+ * it is built, it passes 'front'. Every current caller takes the
+ * default, 'behind'.
+ */
+export type DepthLayer = 'behind' | 'front'
+
+/**
  * Paint ONE branch as a standalone form (ruled forms §10.7/§10.8:
  * bushes are branch-portraits, not the whole tree scaled down;
  * bushes grow WIDE — the caller grows the portrait tree with
@@ -1021,6 +1037,7 @@ export function paintBranchPortrait(
   handle: string | null,
   elementsByHandle: ReadonlyMap<string, BenchElement>,
   frame: { x: number; y: number; w: number; h: number },
+  depthLayer: DepthLayer = 'behind',
 ): { width: number; height: number } | null {
   const handles = new Set(portraitHandles(grown, handle))
   const wood = grown.wood.filter((w) => handles.has(w.handle))
@@ -1030,27 +1047,26 @@ export function paintBranchPortrait(
   // dresses it — at Bench scale the same pads read as canopy, but
   // a standalone branch fitted to a frame would otherwise be all
   // blossom and no branch.
-  const pads: Pad[] = []
-  for (const h of handles) pads.push(...(grown.padsByHandle.get(h) ?? []))
+  const bunches: Pad[] = []
+  for (const h of handles) bunches.push(...(grown.padsByHandle.get(h) ?? []))
+  const pads: Pad[] = [...bunches]
   pads.push(...grown.canopyPads.filter((p) => handles.has(p.handle)))
   for (let i = 0; i < pads.length; i++) {
     pads[i] = { ...pads[i], rx: pads[i].rx * INV_PHI, ry: pads[i].ry * INV_PHI }
   }
   // Depth pads (founder, 2026-12-03): the interpolated blocks
-  // between this branch's own bunches travel with the portrait and
-  // paint IN FRONT of everything — the reach into each bunch is
-  // an overlap here, not the Bench's behind. Only blocks between
-  // two of the portrait's own bunches belong to the standalone
-  // form; a block reaching in from a neighbouring branch stays
-  // with the whole tree. Same ×1/φ pad treatment, so the halfway
-  // reach survives the composition's scaling.
-  const depthPads: Pad[] = []
-  for (const p of grown.depthPads) {
-    if (!p.depthFrom) continue
-    if (handles.has(p.depthFrom[0]) && handles.has(p.depthFrom[1])) {
-      depthPads.push({ ...p, rx: p.rx * INV_PHI, ry: p.ry * INV_PHI })
-    }
-  }
+  // between this branch's own bunches travel with the portrait.
+  // They are derived HERE, from the portrait's own scaled bunches,
+  // by the shared derivation — the whole tree's blocks cannot be
+  // rescaled into the composition: the portrait shrinks every pad
+  // about its own centre, which moves the groups and their
+  // halfway points, so a rescaled block falls short of both
+  // bunches and floats between them. Derived from the scaled
+  // bunches, the midpoint and the halfway reach hold exactly in
+  // the geometry actually painted. Only the portrait's own
+  // bunches take part (the portrait paints no bridge pads), so
+  // every block stands between two of the form's own masses.
+  const depthPads: Pad[] = buildDepthPads(pads.slice(0, bunches.length))
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
@@ -1079,6 +1095,18 @@ export function paintBranchPortrait(
     frame.y + (frame.h - bh * scale) / 2 - minY * scale,
   )
   ctx.scale(scale, scale)
+  const paintDepthPad = (pad: Pad) => {
+    const style = padStyleFor(pad, elementsByHandle)
+    if (!style) return
+    drawPadWood(ctx, pad, style, seedRng('grammar5', pad.handle, 'pad', pyRound(pad.c[0]), pyRound(pad.c[1])))
+  }
+  // Depth layering (DepthLayer, above): behind the wood by
+  // default — the portrait is a table-side form, and the back
+  // layer is the feature's purpose. 'front' is the garden
+  // snapshot's seam, taken by no current caller.
+  if (depthLayer === 'behind') {
+    for (const pad of depthPads) paintDepthPad(pad)
+  }
   for (const gen of [2, 1, 0] as const) {
     for (const w of wood) {
       if (w.gen !== gen) continue
@@ -1096,11 +1124,8 @@ export function paintBranchPortrait(
     if (!style) continue
     drawPadWood(ctx, pad, style, seedRng('grammar5', pad.handle, 'pad', pyRound(pad.c[0]), pyRound(pad.c[1])))
   }
-  // depth pads last — in front of the wood and the bunches alike
-  for (const pad of depthPads) {
-    const style = padStyleFor(pad, elementsByHandle)
-    if (!style) continue
-    drawPadWood(ctx, pad, style, seedRng('grammar5', pad.handle, 'pad', pyRound(pad.c[0]), pyRound(pad.c[1])))
+  if (depthLayer === 'front') {
+    for (const pad of depthPads) paintDepthPad(pad)
   }
   ctx.restore()
   return { width: bw * scale, height: bh * scale }

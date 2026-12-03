@@ -123,7 +123,9 @@ export interface GrownTree {
    *  record, encode no dimension, and are excluded from
    *  foliageCoverage: coverage stays a function of the structure.
    *  This set pairs each group with its NEAREST neighbour in any
-   *  direction — the pairing the front/portrait instances paint. */
+   *  direction — the pairing the standalone forms (the same-data
+   *  sheet, the branch portrait) paint, behind the wood like
+   *  every table-side instance. */
   depthPads: Pad[]
   /** The Bench/table pairing of the same derivation (founder
    *  correction, 2026-12-03): on the table the blocks go between
@@ -986,6 +988,21 @@ function padExtentAlong(p: { rx: number; ry: number }, ux: number, uy: number): 
   return 1 / Math.sqrt(a * a + b * b)
 }
 
+/** How far a group's visible mass reaches from its centre along
+ *  the unit direction (ux, uy): the furthest member pad's edge
+ *  that way. Measured on the member pads themselves, not the
+ *  group's bounding ellipse — the ellipse bulges past the mass
+ *  toward its corners, and a reach solved against it stops short
+ *  of the foliage the eye actually sees. */
+function groupExtentToward(g: FoliageGroup, ux: number, uy: number): number {
+  let e = 0
+  for (const m of g.members) {
+    const proj = (m.c[0] - g.c[0]) * ux + (m.c[1] - g.c[1]) * uy
+    e = Math.max(e, proj + padExtentAlong(m, ux, uy))
+  }
+  return e
+}
+
 /** One foliage GROUP: a visible blossom mass. clusterPads deals
  *  several overlapping pads per mass, so the group is the union of
  *  pads that touch or overlap along their centre axis, taken as
@@ -995,6 +1012,10 @@ export interface FoliageGroup {
   rx: number
   ry: number
   handle: string
+  /** The pads whose union this group is — the visible mass the
+   *  halfway reach is measured into. The bounding ellipse above
+   *  overstates the mass toward its corners, where no pad sits. */
+  members: readonly Pad[]
 }
 
 export function foliageGroups(bunches: readonly Pad[]): FoliageGroup[] {
@@ -1050,6 +1071,7 @@ export function foliageGroups(bunches: readonly Pad[]): FoliageGroup[] {
       rx: (maxX - minX) / 2,
       ry: (maxY - minY) / 2,
       handle: dominant.handle,
+      members,
     })
   }
   return groups
@@ -1060,12 +1082,23 @@ export function foliageGroups(bunches: readonly Pad[]): FoliageGroup[] {
  * and two-dimensional, so arbitrary blocks of foliage now stand
  * BETWEEN the existing foliage groups — at the geometric midpoint
  * of each group and its nearest neighbouring group, sized to REACH
- * INTO each of those groups halfway: along the pair's axis the
- * block extends from the midpoint to the point halfway into each
- * group (its centre minus half its extent along the axis),
- * bridging them. It is NOT half a group's size — between distant
- * groups the block is large; between groups that already meet past
- * their halfway depth no block is dealt at all.
+ * INTO each of those groups halfway, bridging them. It is NOT
+ * half a group's size — between distant groups the block is large;
+ * between groups that already meet past their halfway depth no
+ * block is dealt at all.
+ *
+ * The rule is IN-PLANE (founder clarification, 2026-12-03): the
+ * block's centre is the exact 2D midpoint of the two group
+ * centres — halfway horizontally AND halfway vertically, each
+ * axis separately — and its in-plane extent reaches halfway into
+ * EACH group, the groups' depths measured on their member pads
+ * (groupExtentToward), not their bounding ellipses. One ellipse
+ * centred on the midpoint extends equally toward both groups, so
+ * its extent is the FARTHER of the two halfway distances: sizing
+ * to the average (the first build) reached halfway into one group
+ * and floated short of the other on every asymmetric pair. The
+ * only out-of-plane element is the painters' layer: behind the
+ * wood in every table-side instance (see DepthLayer in paint.ts).
  *
  * Pure rendering depth: the derivation reads ONLY bunch geometry
  * (the anchor pads and bridge pads, grouped into the masses they
@@ -1073,10 +1106,9 @@ export function foliageGroups(bunches: readonly Pad[]): FoliageGroup[] {
  * groups). No record, no dimension, no new foliage where no group
  * stands: a tree with fewer than two groups gains none. Like the
  * canopy, this is a product-side derivation over the canonical
- * geometry, not part of the Python harness's grammar dump. WHICH
- * layer a depth pad paints on is the painter's choice (the Bench
- * paints them behind the tree; the branch portrait in front of
- * everything) — the positions are computed once, here.
+ * geometry, not part of the Python harness's grammar dump. The
+ * positions are computed once, here; which layer they paint on is
+ * the painters' law, stated at DepthLayer in paint.ts.
  *
  * PAIRING (founder correction, 2026-12-03): one derivation, two
  * pairings. 'nearest' (the default) pairs each group with its
@@ -1141,17 +1173,24 @@ export function buildDepthPads(
     const ux = dx / d
     const uy = dy / d
     // Distance from the midpoint to the point halfway INTO each
-    // group along the axis. Non-positive means the midpoint already
-    // sits past that group's halfway depth — the groups meet on
-    // their own and no bridge is dealt.
-    const reachA = d / 2 - padExtentAlong(a, ux, uy) / 2
-    const reachB = d / 2 - padExtentAlong(b, ux, uy) / 2
+    // group along the axis, the group's depth measured on its
+    // member pads (groupExtentToward). Non-positive means the
+    // midpoint already sits past that group's halfway depth —
+    // the groups meet on their own and no bridge is dealt.
+    const reachA = d / 2 - groupExtentToward(a, ux, uy) / 2
+    const reachB = d / 2 - groupExtentToward(b, -ux, -uy) / 2
     if (reachA <= 0 || reachB <= 0) continue
-    const r = (reachA + reachB) / 2
+    // One ellipse centred on the midpoint extends equally toward
+    // both groups, so its extent along the axis is the FARTHER
+    // halfway distance — the nearer group is sunk into past its
+    // halfway point by exactly the difference, inside foliage
+    // that covers it. (Averaging the reaches, as the first build
+    // did, fell short of one side of every asymmetric pair.)
+    const r = Math.max(reachA, reachB)
     // The block is an ellipse whose radial extent along the pair
     // axis is r and along the perpendicular is r·k, k the pair's
-    // mean bunch aspect — solved for (rx, ry) exactly, falling back
-    // to (r, r·k) on the diagonal where the solve degenerates.
+    // mean bunch aspect — solved for (rx, ry) exactly where the
+    // solve is sound.
     const k = (a.ry / a.rx + b.ry / b.rx) / 2
     const alpha = ux * ux
     const beta = uy * uy
@@ -1165,6 +1204,21 @@ export function buildDepthPads(
         rx = 1 / Math.sqrt(X)
         ry = 1 / Math.sqrt(Y)
       }
+    }
+    // The solve must actually deliver extent r along the pair
+    // axis: near the diagonal it degenerates, and the unsolved
+    // (r, r·k) ellipse falls short along the axis. A circle of
+    // radius r delivers r in every direction — take it whenever
+    // the solved ellipse misses, runs away, or is not finite.
+    if (
+      !Number.isFinite(rx) ||
+      !Number.isFinite(ry) ||
+      rx > 4 * r ||
+      ry > 4 * r ||
+      Math.abs(padExtentAlong({ rx, ry }, ux, uy) - r) > 1e-6 * Math.max(1, r)
+    ) {
+      rx = r
+      ry = r
     }
     // Style attribution follows the bridge idiom: a pair pad over
     // the two bunches' handles, unless a bunch is the apex (which

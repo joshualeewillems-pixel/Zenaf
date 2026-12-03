@@ -4,9 +4,14 @@
  * blocks of foliage now stand between the existing bunches — at
  * the geometric midpoint of neighbouring bunches, sized to reach
  * INTO each bunch halfway (never half a bunch's size), carrying no
- * data and encoding no dimension. Layering is the painter's: the
- * Bench (table) paints them behind the tree; the branch portrait
- * paints them in front of everything.
+ * data and encoding no dimension. The halfway rule is in-plane:
+ * the centre is the exact 2D midpoint (halfway horizontally and
+ * vertically, each axis separately) and the extent reaches
+ * halfway into EACH bunch, measured on the bunches' own pads.
+ * Layering is the painters' law (DepthLayer in paint.ts): behind
+ * the wood in every table-side instance — Bench scene, whole
+ * forms, branch portrait; in front only in the garden snapshot,
+ * whose painter is not built yet.
  *
  * Pairing (founder correction, 2026-12-03): the Bench pairs
  * VERTICALLY — each group with the layer immediately above or
@@ -22,10 +27,12 @@ import {
   foliageGroups,
   growTree,
   type BenchElement,
+  type FoliageGroup,
   type GrownTree,
   type Pad,
 } from './growth'
 import { paintBranchPortrait, paintScene, type SceneModel } from './paint'
+import fixture from './__fixtures__/growth-fixture.json'
 
 const pad = (handle: string, x: number, y: number, rx = 30, ry = 24): Pad => ({
   c: [x, y],
@@ -46,6 +53,17 @@ describe('buildDepthPads — midpoint position', () => {
     expect(blocks[0].c[0]).toBeCloseTo(100, 9)
     expect(blocks[0].c[1]).toBeCloseTo(40, 9)
     expect(blocks[0].depthFrom).toEqual(['A', 'B'])
+  })
+
+  it('sits halfway horizontally AND halfway vertically — each axis separately', () => {
+    // unequal bunches on a diagonal: the centre is the midpoint
+    // of the centres on the x axis and on the y axis independently
+    // (the rule is in-plane; nothing about the pair axis or a
+    // depth axis enters the placement)
+    const blocks = buildDepthPads([pad('A', 10, 300, 44, 20), pad('B', 250, 60, 24, 40)])
+    expect(blocks).toHaveLength(1)
+    expect(blocks[0].c[0]).toBeCloseTo((10 + 250) / 2, 9)
+    expect(blocks[0].c[1]).toBeCloseTo((300 + 60) / 2, 9)
   })
 
   it('pairs each bunch with its NEAREST neighbour only', () => {
@@ -99,7 +117,7 @@ describe('buildDepthPads — halfway reach, not half size', () => {
     expect(block.rx).toBeCloseTo(90, 6) // 100 (half the gap) − 10 (half of A's extent)
   })
 
-  it('reaches halfway into asymmetric bunches within the pair’s extent difference', () => {
+  it('reaches halfway into BOTH bunches of an asymmetric pair — no floating side', () => {
     const a = pad('A', 0, 0, 40, 32)
     const b = pad('B', 240, 0, 20, 16)
     const [block] = buildDepthPads([a, b])
@@ -108,14 +126,99 @@ describe('buildDepthPads — halfway reach, not half size', () => {
     const blockExtent = extentAlong(block, 1, 0)
     const penA = blockExtent - (120 - ea)
     const penB = blockExtent - (120 - eb)
-    expect(Math.abs(penA - ea / 2)).toBeLessThanOrEqual(Math.abs(ea - eb) / 4 + 1e-9)
-    expect(Math.abs(penB - eb / 2)).toBeLessThanOrEqual(Math.abs(ea - eb) / 4 + 1e-9)
+    // the smaller bunch is reached exactly halfway…
+    expect(penB).toBeCloseTo(eb / 2, 6)
+    // …and the larger is reached AT LEAST halfway — sunk past
+    // halfway by half the pair's extent difference, never short
+    // of it. (The first build averaged the two reaches and fell
+    // short of one side of every asymmetric pair: floating.)
+    expect(penA).toBeGreaterThanOrEqual(ea / 2 - 1e-9)
+    expect(penA - ea / 2).toBeCloseTo(Math.abs(ea - eb) / 2, 6)
   })
 
   it('deals no block where the bunches already meet past halfway', () => {
     // centres 30 apart, extents 40: the midpoint already sits
     // deeper than halfway into both — nothing to bridge
     expect(buildDepthPads([pad('A', 0, 0, 40, 32), pad('B', 30, 0, 40, 32)])).toEqual([])
+  })
+})
+
+/* ---------------------------------------------------------------- */
+/* The halfway rule as an invariant, on every dealt block            */
+/* ---------------------------------------------------------------- */
+
+/** A group's extent toward (ux, uy), measured on its member pads
+ *  — the visible mass, not the bounding ellipse. */
+const groupExtentToward = (g: FoliageGroup, ux: number, uy: number): number => {
+  let e = 0
+  for (const m of g.members) {
+    const proj = (m.c[0] - g.c[0]) * ux + (m.c[1] - g.c[1]) * uy
+    e = Math.max(e, proj + extentAlong(m, ux, uy))
+  }
+  return e
+}
+
+/** Assert the founder's rule for one dealt block: centre at the
+ *  exact per-axis midpoint of the two groups it bridges, and
+ *  in-plane extent reaching halfway into EACH of them. */
+const expectBlockBridges = (block: Pad, groups: FoliageGroup[]) => {
+  let found = false
+  for (const a of groups) {
+    for (const b of groups) {
+      if (a === b) continue
+      if (Math.abs(block.c[0] - (a.c[0] + b.c[0]) / 2) > 1e-9) continue
+      if (Math.abs(block.c[1] - (a.c[1] + b.c[1]) / 2) > 1e-9) continue
+      found = true
+      const dx = b.c[0] - a.c[0]
+      const dy = b.c[1] - a.c[1]
+      const d = Math.hypot(dx, dy)
+      const ux = dx / d
+      const uy = dy / d
+      const extent = extentAlong(block, ux, uy)
+      const needA = d / 2 - groupExtentToward(a, ux, uy) / 2
+      const needB = d / 2 - groupExtentToward(b, -ux, -uy) / 2
+      expect(extent).toBeGreaterThanOrEqual(needA - 1e-6)
+      expect(extent).toBeGreaterThanOrEqual(needB - 1e-6)
+    }
+  }
+  expect(found).toBe(true)
+}
+
+const expectRuleHolds = (bunches: Pad[], pairing?: 'nearest' | 'vertical') => {
+  const groups = foliageGroups(bunches)
+  const blocks = buildDepthPads(bunches, pairing)
+  for (const block of blocks) expectBlockBridges(block, groups)
+  return blocks
+}
+
+describe('buildDepthPads — the halfway rule holds on every block', () => {
+  it('equal, asymmetric, and diagonal pairs', () => {
+    expectRuleHolds([pad('A', 0, 0, 30, 24), pad('B', 200, 0, 30, 24)])
+    expectRuleHolds([pad('A', 0, 0, 40, 32), pad('B', 240, 0, 20, 16)])
+    // a 45° pair — the case where the ellipse solve degenerates
+    const diagonal = expectRuleHolds([pad('A', 0, 0, 30, 24), pad('B', 150, 150, 30, 24)])
+    expect(diagonal).toHaveLength(1)
+    // a diagonal asymmetric pair, off-axis
+    expectRuleHolds([pad('A', 0, 0, 44, 20), pad('B', 210, 130, 22, 38)])
+  })
+
+  it('a multi-pad group is measured on its pads, not its bounding ellipse', () => {
+    const blocks = expectRuleHolds([
+      pad('A', 0, 0, 30, 24),
+      pad('A', 40, 10, 30, 24),
+      pad('B', 260, -30, 26, 20),
+    ])
+    expect(blocks).toHaveLength(1)
+  })
+
+  it('a three-layer stack, under both pairings', () => {
+    const stack = [
+      pad('A', 300, 100, 34, 27),
+      pad('B', 310, 280, 34, 27),
+      pad('C', 295, 460, 34, 27),
+    ]
+    expectRuleHolds(stack)
+    expectRuleHolds(stack, 'vertical')
   })
 })
 
@@ -264,6 +367,81 @@ describe('growTree — depth pads derive only from grown bunches', () => {
       JSON.stringify(grown.depthPadsVertical),
     )
   })
+
+  it('every grown depth pad reaches halfway into both its groups — both pairings', () => {
+    const grown = growTree(elements, [])
+    const bunches = [...[...grown.padsByHandle.values()].flat(), ...grown.bridges]
+    const groups = foliageGroups(bunches)
+    expect(grown.depthPads.length).toBeGreaterThan(0)
+    for (const dp of grown.depthPads) expectBlockBridges(dp, groups)
+    for (const dp of grown.depthPadsVertical) expectBlockBridges(dp, groups)
+  })
+})
+
+/* ---------------------------------------------------------------- */
+/* The frozen B1 fixture — the rule on the real grown forms          */
+/* ---------------------------------------------------------------- */
+
+const b1Dump = fixture as unknown as {
+  trees: Record<
+    string,
+    {
+      elements: Array<{
+        handle: string
+        register: BenchElement['register']
+        side: 1 | -1
+        t_grow: number
+        elev: number
+        len_old: number
+        sprite: number
+      }>
+      crosses: Array<[string, string]>
+    }
+  >
+}
+const b1 = b1Dump.trees.B1
+const b1Elements: BenchElement[] = b1.elements.map((e) => ({
+  handle: e.handle,
+  register: e.register,
+  side: e.side,
+  tGrow: e.t_grow,
+  elev: e.elev,
+  lenOld: e.len_old,
+  sprite: e.sprite,
+}))
+const b1Crosses: Array<readonly [string, string]> = b1.crosses.map(
+  (c) => [c[0], c[1]] as const,
+)
+const bunchesOf = (grown: GrownTree): Pad[] => [
+  ...[...grown.padsByHandle.values()].flat(),
+  ...grown.bridges,
+]
+
+describe('B1 fixture — the halfway rule on the real forms', () => {
+  it('the Bench/table set (vertical pairing): every block reaches both its layers', () => {
+    const grown = growTree(b1Elements, b1Crosses, [], {
+      trunk: { form: 'tree', nestedCount: b1Elements.length },
+    })
+    const groups = foliageGroups(bunchesOf(grown))
+    expect(grown.depthPadsVertical.length).toBeGreaterThan(0)
+    for (const dp of grown.depthPadsVertical) expectBlockBridges(dp, groups)
+  })
+
+  it('the whole forms — tree and bush: every block reaches both its groups', () => {
+    const tree = growTree(b1Elements, b1Crosses, [], {
+      habit: 'bench',
+      trunk: { form: 'tree', nestedCount: b1Elements.length },
+    })
+    const bush = growTree(b1Elements, b1Crosses, [], {
+      habit: 'wide',
+      trunk: { form: 'bush', nestedCount: b1Elements.length },
+    })
+    for (const grown of [tree, bush]) {
+      const groups = foliageGroups(bunchesOf(grown))
+      expect(grown.depthPads.length).toBeGreaterThan(0)
+      for (const dp of grown.depthPads) expectBlockBridges(dp, groups)
+    }
+  })
 })
 
 /* ---------------------------------------------------------------- */
@@ -373,61 +551,75 @@ describe('paintScene — depth pads behind the tree (the table)', () => {
   })
 })
 
-describe('paintBranchPortrait — depth pads in front of everything', () => {
-  it('paints the branch’s own interpolated blocks after the wood and bunches', () => {
-    const bunches = [pad('A', 20, 60, 30, 24), pad('A', 110, 20, 30, 24)]
-    const depth = buildDepthPads(bunches)
-    expect(depth).toHaveLength(1)
-    const grown = (depthPads: Pad[]): GrownTree => ({
-      primaries: new Map(),
-      wood: [
-        { pts: [[0, 110], [45, 60], [100, 10]], wRoot: 3, wTip: 0.7, gen: 0, handle: 'A', register: 'ink' },
-      ],
-      twigs: [],
-      recordTwigs: [],
-      anchors: new Map(),
-      padsByHandle: new Map([['A', bunches]]),
-      canopyPads: [],
-      bridges: [],
-      depthPads,
-      depthPadsVertical: [],
-      trunkPath: [],
-    })
-    const frame = { x: 0, y: 0, w: 380, h: 300 }
-    const withDepth = recordingCtx()
-    paintBranchPortrait(withDepth.ctx, grown(depth), 'A', elementsByHandle, frame)
-    const without = recordingCtx()
-    paintBranchPortrait(without.ctx, grown([]), 'A', elementsByHandle, frame)
-    // the no-depth fill sequence is a strict prefix: the depth
-    // block's fills are appended in front, after everything else
-    expect(withDepth.fills.length).toBeGreaterThan(without.fills.length)
-    expect(withDepth.fills.slice(0, without.fills.length)).toEqual(without.fills)
+describe('paintBranchPortrait — depth pads behind the wood (table-side form)', () => {
+  const grownWith = (bunches: Pad[], depthPads: Pad[] = []): GrownTree => ({
+    primaries: new Map(),
+    wood: [
+      { pts: [[0, 110], [45, 60], [100, 10]], wRoot: 3, wTip: 0.7, gen: 0, handle: 'A', register: 'ink' },
+    ],
+    twigs: [],
+    recordTwigs: [],
+    anchors: new Map(),
+    padsByHandle: new Map([['A', bunches]]),
+    canopyPads: [],
+    bridges: [],
+    depthPads,
+    depthPadsVertical: [],
+    trunkPath: [],
+  })
+  const frame = { x: 0, y: 0, w: 380, h: 300 }
+  const firstBark = (fills: string[]) => fills.findIndex((f) => f.startsWith(BARK))
+  // two bunches of the branch's own, far enough apart to bridge
+  const bridged = [pad('A', 20, 60, 30, 24), pad('A', 110, 20, 30, 24)]
+  // the same two bunches overlapping into ONE mass — nothing to bridge
+  const merged = [pad('A', 20, 60, 30, 24), pad('A', 45, 50, 30, 24)]
+
+  it('derives the block from the portrait’s own bunches and paints it before the wood', () => {
+    // grown.depthPads is empty: the block exists only because the
+    // portrait derives it from its own (scaled) bunches
+    const withBlock = recordingCtx()
+    paintBranchPortrait(withBlock.ctx, grownWith(bridged), 'A', elementsByHandle, frame)
+    const noBlock = recordingCtx()
+    paintBranchPortrait(noBlock.ctx, grownWith(merged), 'A', elementsByHandle, frame)
+    expect(withBlock.fills.length).toBeGreaterThan(noBlock.fills.length)
+    // behind: the block's fills precede the first wood (bark) fill,
+    // where the unbridged portrait starts painting wood at once
+    expect(firstBark(withBlock.fills)).toBeGreaterThan(0)
+    expect(firstBark(noBlock.fills)).toBe(0)
   })
 
-  it('leaves out blocks reaching in from a neighbouring branch', () => {
-    const bunches = [pad('A', 20, 60, 30, 24), pad('B', 110, 20, 30, 24)]
-    const depth = buildDepthPads(bunches)
-    expect(depth).toHaveLength(1)
-    const grown: GrownTree = {
-      primaries: new Map(),
-      wood: [
-        { pts: [[0, 110], [45, 60], [100, 10]], wRoot: 3, wTip: 0.7, gen: 0, handle: 'A', register: 'ink' },
-      ],
-      twigs: [],
-      recordTwigs: [],
-      anchors: new Map(),
-      padsByHandle: new Map([['A', [bunches[0]]]]),
-      canopyPads: [],
-      bridges: [],
-      depthPads: depth,
-      depthPadsVertical: [],
-      trunkPath: [],
-    }
+  it('the garden-snapshot seam: ’front’ paints the same block after everything', () => {
+    // 'front' is reserved for the garden snapshot painter (not yet
+    // built — DepthLayer in paint.ts); this pins that the seam
+    // exists and means what it documents, nothing more.
+    const behind = recordingCtx()
+    paintBranchPortrait(behind.ctx, grownWith(bridged), 'A', elementsByHandle, frame)
+    const front = recordingCtx()
+    paintBranchPortrait(front.ctx, grownWith(bridged), 'A', elementsByHandle, frame, 'front')
+    // same paint, two orders: in front, the wood paints first and
+    // the block's fills all land after it
+    expect(front.fills.length).toBe(behind.fills.length)
+    expect(firstBark(front.fills)).toBe(0)
+    expect(firstBark(behind.fills)).toBeGreaterThan(0)
+  })
+
+  it('never paints a block the whole tree derived for a neighbouring branch', () => {
+    // grown.depthPads carries an A–B block, but the portrait of A
+    // holds only A's own bunch — it derives its blocks from its
+    // own bunches, so the foreign block never appears
+    const foreign = buildDepthPads([pad('A', 20, 60, 30, 24), pad('B', 110, 20, 30, 24)])
+    expect(foreign).toHaveLength(1)
     const rec = recordingCtx()
-    const out = paintBranchPortrait(rec.ctx, grown, 'A', elementsByHandle, { x: 0, y: 0, w: 380, h: 300 })
+    const out = paintBranchPortrait(
+      rec.ctx,
+      grownWith([pad('A', 20, 60, 30, 24)], foreign),
+      'A',
+      elementsByHandle,
+      frame,
+    )
     expect(out).not.toBeNull()
     const bare = recordingCtx()
-    paintBranchPortrait(bare.ctx, { ...grown, depthPads: [] }, 'A', elementsByHandle, { x: 0, y: 0, w: 380, h: 300 })
+    paintBranchPortrait(bare.ctx, grownWith([pad('A', 20, 60, 30, 24)]), 'A', elementsByHandle, frame)
     expect(rec.fills).toEqual(bare.fills)
   })
 })

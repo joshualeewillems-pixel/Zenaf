@@ -984,9 +984,13 @@ class ConversationService:
 
         # The workshop Lucian keeps (Kintsugi pass, 2026-11-30):
         # the room block's sibling at the same seam, ambassador +
-        # workshop sheet only. The pieces are pure metaphor — no
-        # subject resolves and no record is read — so the block is
-        # the amendment's framing plus any staged piece. It rides
+        # workshop sheet only. The pieces are pure metaphor and the
+        # workshop holds no record of its own — so the block is
+        # the amendment's framing plus any staged piece; a subject
+        # the visitor carried in resolves through the subject call
+        # above (which admits this sheet since the 2026-12-02
+        # carriage ruling) and the block only names its arrival.
+        # It rides
         # the reply builder's room_context slot (below): the two
         # blocks are mutually exclusive per turn (a turn has one
         # seat), the guardian's local stays guardian-only so her

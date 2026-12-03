@@ -23,7 +23,10 @@
  * down (the chip's dismissal) discards it silently.
  */
 
-import { stagedSubjectContext } from '../chat/stagedSubject'
+import {
+  stagedSubjectContext,
+  type CarriedSubject,
+} from '../chat/stagedSubject'
 
 export type WorkshopFocus = 'broken_bowl' | 'seamed_vessel' | 'whole_vessel'
 
@@ -79,13 +82,32 @@ export function pieceForFocus(focus: WorkshopFocus): WorkshopPiece {
 
 /** The turn context the workshop chat carries: the sheet names
  *  the surface; the staged piece rides only while it stands
- *  staged. Mirrors the other worlds' carriage (sheet_type +
- *  surface focus), at metaphor scale — no entity, no subject. */
+ *  staged. A subject the visitor carried in through the door
+ *  (subject carriage, founder ruling 2026-12-02) rides the same
+ *  construction as an entity — the shared seam every other seat
+ *  world stages through — alongside or instead of a piece: the
+ *  view keeps the two stagings exclusive (the last thing placed
+ *  on the bench is the thing that stands), so a sent turn never
+ *  names both. The server resolves the entity owner-scoped
+ *  through subject_context.py, which admits this sheet. */
 export function workshopChatContext(
   staged: WorkshopFocus | null,
+  arrived?: CarriedSubject | null,
 ): Record<string, unknown> {
   return stagedSubjectContext('lucian_workshop', {
+    entityType: arrived?.entityType ?? null,
+    entityId: arrived?.entityId ?? null,
     focusKey: 'workshop_focus',
     focusValue: staged,
   })
+}
+
+/** The carried subject's chip name. The workshop holds no record
+ *  of its own and reads no store, so it cannot name the subject's
+ *  title the way the record-holding worlds do — the chip names
+ *  what the visitor did, in plain words: the kind of thing they
+ *  brought with them to the bench. The record's own name reaches
+ *  Lucian server-side, through the subject block. */
+export function arrivedSubjectLabel(arrived: CarriedSubject): string {
+  return `the ${arrived.entityType} you brought with you`
 }

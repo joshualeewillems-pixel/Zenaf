@@ -17,9 +17,12 @@ Pins:
   suites), an invalid value is scrubbed before the message
   snapshot, a valid one rides the snapshot and the block's
   staged line.
-* No record is read and nothing is advertised: the block asserts
-  no facts about the visitor and names only conversational
-  capability.
+* No record of the workshop's own is read and nothing is
+  advertised: the block asserts no facts about the visitor and
+  names only conversational capability. A subject the visitor
+  carries in (2026-12-02 ruling) is named as an arrival here; its
+  record itself rides the shared subject block, pinned in
+  tests/test_subject_context_carriage.py.
 
 Conventions mirror tests/test_palace_pass.py: ALICE = "u1". No
 real model generation: service turns use a capturing fake
@@ -105,6 +108,28 @@ def test_block_carries_the_amendment_framing():
     # Capability honesty: only conversation is advertised.
     assert "What you can do here is converse" in block
     assert "no mending is performed or kept" in block
+
+
+def test_block_names_a_carried_subjects_arrival():
+    # Subject carriage (founder ruling 2026-12-02): a subject the
+    # visitor brought in is named as an arrival — placed in
+    # Lucian's attention, settling nothing, not consent to mend.
+    block = WR.build_workshop_state_context(
+        ALICE, {**WORKSHOP_CONTEXT, "entity_type": "task", "entity_id": "t-1"}
+    )
+    assert block is not None
+    assert "brought a task with them to the bench" in block
+    assert "not consent to mend" in block
+    # An entity type outside the shared subject set names nothing,
+    # and a type with no id names nothing.
+    for extra in (
+        {"entity_type": "garden_feature", "entity_id": "x"},
+        {"entity_type": "task"},
+        {"entity_id": "t-1"},
+    ):
+        plain = WR.build_workshop_state_context(ALICE, {**WORKSHOP_CONTEXT, **extra})
+        assert plain is not None
+        assert "brought a" not in plain
 
 
 def test_block_cap_and_fences():

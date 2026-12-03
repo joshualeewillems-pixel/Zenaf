@@ -107,6 +107,22 @@ _INTERFACE_SHEET_TYPES = frozenset(
     {"campaign_board", "aria_atelier", "bench", "jynx_scroll", "living_palace"}
 )
 
+#: Lucian's Workshop sheet, admitted to THIS block only (founder
+#: ruling 2026-12-02, calling the question PR #563 flagged): a
+#: subject carried into the Workshop rides the same owner-scoped
+#: resolution as every other seat world, so the record itself
+#: stands in Lucian's attention. The Workshop is deliberately NOT
+#: added to _INTERFACE_SHEET_TYPES: that set also gates context
+#: preparation, whose subjectless form carries a capability
+#: advertisement — and the Workshop advertises nothing beyond
+#: conversation (its governing amendment). A subjectless Workshop
+#: turn therefore still gains no block of either kind.
+_WORKSHOP_SHEET = "lucian_workshop"
+
+#: The sheets build_subject_context itself admits: the interface
+#: surfaces, plus the Workshop for a carried subject.
+_SUBJECT_SHEET_TYPES = _INTERFACE_SHEET_TYPES | {_WORKSHOP_SHEET}
+
 #: Entity types that resolve against the vision_execution store.
 #: Anything else the seam can carry (a person, an asset) is not a
 #: VE record and yields no block.
@@ -705,8 +721,10 @@ def build_subject_context(
     """The single turn-facing entry point for selected-subject carriage.
 
     Returns the fenced subject block when this turn's LiveContext
-    names a selected subject on one of the four interface surfaces
-    AND the record resolves as the caller's own; None otherwise
+    names a selected subject on one of the interface surfaces (or,
+    for a carried subject, on Lucian's Workshop sheet — see
+    _WORKSHOP_SHEET) AND the record resolves as the caller's own;
+    None otherwise
     (section absent — the conversation assembles exactly as before).
 
     Never raises: any failure — including an empty or missing owner
@@ -719,7 +737,7 @@ def build_subject_context(
         sheet_type = str(context.get("sheet_type") or "").strip()
         entity_type = str(context.get("entity_type") or "").strip().lower()
         entity_id = str(context.get("entity_id") or "").strip()
-        if sheet_type not in _INTERFACE_SHEET_TYPES:
+        if sheet_type not in _SUBJECT_SHEET_TYPES:
             return None
         if not entity_id:
             return None

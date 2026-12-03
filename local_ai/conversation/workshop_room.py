@@ -8,9 +8,15 @@ be our kintsugi maker rather than using the metaphor of a tea
 ceremony") governs what this module carries into his turns.
 
 Unlike Maeve's room (palace_room.py), the workshop stands over NO
-record: the pieces are pure metaphor, so the block below asserts
-nothing about the visitor, reads no store, and resolves no
-subject. Its whole job is the amendment's framing, carried at the
+record of its own: the pieces are pure metaphor, so the block
+below asserts nothing about the visitor and reads no store. A
+subject the visitor CARRIES in with them (subject carriage,
+founder ruling 2026-12-02) is another matter: it resolves through
+the shared subject seam (subject_context.py, which admits this
+sheet for that block) and its record rides as that block, exactly
+as in the other seat worlds — this block only names the arrival,
+in the amendment's discipline (placed tentatively, not consent to
+mend). Its whole job is the amendment's framing, carried at the
 same seam the Palace uses:
 
 * Tentative population (founder ruling 2026-11-25 13:56 PT,
@@ -103,10 +109,14 @@ def build_workshop_state_context(
     """The workshop block for one of Lucian's turns, or None.
 
     Returns the fenced block only when this turn is on the
-    workshop sheet. There is no subject to resolve and no record
-    to read — the pieces are a metaphor — so the block is the
-    amendment's framing plus, when a piece is staged, the one
-    line that places it on the bench between them. Never raises.
+    workshop sheet. The workshop itself holds no record — the
+    pieces are a metaphor — so the block is the amendment's
+    framing plus, when a piece is staged, the one line that
+    places it on the bench between them, and, when the visitor
+    has carried a subject in with them, the line that names its
+    arrival (its record itself rides the shared subject block,
+    resolved owner-scoped there — an entity type outside the
+    shared subject set names nothing here either). Never raises.
     """
     try:
         if not user_id or not context:
@@ -146,6 +156,16 @@ def build_workshop_state_context(
             "mend at all — a conversation that ends without a "
             "mending is complete.",
         ]
+        carried_type = str(context.get("entity_type") or "").strip().lower()
+        carried_id = str(context.get("entity_id") or "").strip()
+        if carried_id and carried_type in _sc._SUBJECT_TYPES:
+            lines.append(
+                f"The visitor has brought a {carried_type} with "
+                "them to the bench — placed in your attention, "
+                "settling nothing, not consent to mend (its "
+                "record rides the selected-subject section, when "
+                "it resolved as theirs)."
+            )
         focus = validated_workshop_focus(context.get("workshop_focus"))
         if focus:
             lines.append(

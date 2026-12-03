@@ -16,6 +16,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   WORKSHOP_PIECES,
+  arrivedSubjectLabel,
   isWorkshopFocus,
   pieceForFocus,
   workshopChatContext,
@@ -95,5 +96,24 @@ describe('the chat context', () => {
       sheet_type: 'lucian_workshop',
       workshop_focus: 'broken_bowl',
     })
+  })
+
+  it('carries a subject the visitor brought in, through the same construction', () => {
+    expect(
+      workshopChatContext(null, { entityType: 'task', entityId: 't-9' }),
+    ).toEqual({
+      sheet_type: 'lucian_workshop',
+      entity_type: 'task',
+      entity_id: 't-9',
+    })
+  })
+
+  it('names the carried subject by what the visitor did, never an invented title', () => {
+    expect(arrivedSubjectLabel({ entityType: 'task', entityId: 't-9' })).toBe(
+      'the task you brought with you',
+    )
+    expect(arrivedSubjectLabel({ entityType: 'project', entityId: 'p-2' })).toBe(
+      'the project you brought with you',
+    )
   })
 })

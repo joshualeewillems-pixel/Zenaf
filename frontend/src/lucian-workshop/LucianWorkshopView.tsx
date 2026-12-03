@@ -41,15 +41,29 @@
  * rule rides in his turn context, server-side: the gold is the
  * visitor's own words and choices, and he mends with them, never
  * for them).
+ *
+ * Subject carriage (founder ruling, 2026-12-02, calling the
+ * question PR #563 flagged): the workshop CAN receive what the
+ * visitor brings. A subject carried through the door is staged in
+ * Lucian's conversation through the same shared seam the other
+ * seat worlds use — the existing chip above the composer and
+ * entity_type/entity_id on the next turn's context, which the
+ * server resolves owner-scoped into his attention. The pieces
+ * remain pure metaphor and the plate holds no record; what
+ * arrives is the visitor's own subject, placed on the bench
+ * between them exactly as a tapped piece is — tentatively, and
+ * setting it down (or tapping a piece) discards it silently.
  */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import CouncilChat from '../chat/CouncilChat'
+import type { CarriedSubject } from '../chat/stagedSubject'
 import SeatGate from '../components/SeatGate'
 import SplitShell from '../components/SplitShell'
 import { useImagePreloadGate } from '../imagePreload'
 import { SEAT_COLORS } from '../council/colors'
 import {
   WORKSHOP_PIECES,
+  arrivedSubjectLabel,
   pieceForFocus,
   workshopChatContext,
   type WorkshopFocus,
@@ -61,8 +75,40 @@ import workshopPlate from './assets/workshop-plate.webp'
 const LUCIAN = SEAT_COLORS.ambassador
 const CONVERSATION_ID = 'lucian:workshop'
 
-export default function LucianWorkshopView() {
+export default function LucianWorkshopView({
+  arriveSubject,
+  onArriveSubjectConsumed,
+}: {
+  /** Subject carriage (Consolidation Rulings 2026-12-02, ruling
+   *  9; Workshop reception ruled 2026-12-02): a guest followed out
+   *  of the Palace hands its subject through the door; the
+   *  Workshop stages that same entity in Lucian's conversation on
+   *  arrival, exactly as the other seat worlds stage theirs.
+   *  Consumed once. */
+  arriveSubject?: CarriedSubject | null
+  onArriveSubjectConsumed?: () => void
+} = {}) {
   const [staged, setStaged] = useState<WorkshopFocus | null>(null)
+  /** The carried subject standing staged, once it has arrived.
+   *  The bench holds one staged thing at a time: tapping a piece
+   *  replaces the arrival, and the arrival replaces any piece. */
+  const [arrived, setArrived] = useState<CarriedSubject | null>(null)
+
+  /* Arrival: the workshop stands over no local record to check
+   * the subject against, so it stages on arrival itself — the
+   * server is the resolving authority (owner-scoped, exactly as
+   * elsewhere; an unresolved subject simply yields no subject
+   * block in Lucian's turn, never a wrong one). Hand the carriage
+   * back either way, exactly once. */
+  const arrivalHandledRef = useRef<CarriedSubject | null>(null)
+  useEffect(() => {
+    if (!arriveSubject) return
+    if (arrivalHandledRef.current === arriveSubject) return
+    arrivalHandledRef.current = arriveSubject
+    setArrived(arriveSubject)
+    setStaged(null)
+    onArriveSubjectConsumed?.()
+  }, [arriveSubject, onArriveSubjectConsumed])
   /** The door (founder, 2026-11-28): the world's imagery warms
    *  behind Lucian's pulsing logo before the bench paints, so the
    *  scene never arrives piece by piece. The ceiling is a mercy —
@@ -102,7 +148,10 @@ export default function LucianWorkshopView() {
               aria-label={piece.label}
               aria-pressed={isStaged}
               data-focus={piece.focus}
-              onClick={() => setStaged(isStaged ? null : piece.focus)}
+              onClick={() => {
+                setArrived(null)
+                setStaged(isStaged ? null : piece.focus)
+              }}
               className="absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-[50%] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-offset-0"
               style={{
                 left: `${piece.cx * 100}%`,
@@ -129,9 +178,18 @@ export default function LucianWorkshopView() {
           environment="workspace"
           initialArchetypeId="ambassador"
           conversationId={CONVERSATION_ID}
-          context={workshopChatContext(staged)}
-          stagedLabel={staged ? pieceForFocus(staged).label : null}
-          onStagedClear={() => setStaged(null)}
+          context={workshopChatContext(staged, arrived)}
+          stagedLabel={
+            arrived
+              ? arrivedSubjectLabel(arrived)
+              : staged
+                ? pieceForFocus(staged).label
+                : null
+          }
+          onStagedClear={() => {
+            setStaged(null)
+            setArrived(null)
+          }}
         />
       </div>
     </div>

@@ -107,6 +107,28 @@ function render() {
   })
 }
 
+function renderArrival(subject: { entityType: string; entityId: string }) {
+  let consumed = 0
+  // Cast through ComponentType: the plain createElement call hits
+  // the same TS2769 overload artifact the other arrival suites
+  // carry in the tsc baseline; this suite adds no new error line.
+  const View = LucianWorkshopView as React.ComponentType<{
+    arriveSubject: { entityType: string; entityId: string }
+    onArriveSubjectConsumed: () => void
+  }>
+  act(() => {
+    root.render(
+      React.createElement(View, {
+        arriveSubject: subject,
+        onArriveSubjectConsumed: () => {
+          consumed += 1
+        },
+      }),
+    )
+  })
+  return () => consumed
+}
+
 function pieceButton(focus: string): HTMLButtonElement {
   const el = container.querySelector<HTMLButtonElement>(`button[data-focus="${focus}"]`)
   if (!el) throw new Error(`no hotspot for ${focus}`)
@@ -178,6 +200,42 @@ describe("Lucian's Workshop", () => {
       workshop_focus: 'whole_vessel',
     })
     expect(pieceButton('broken_bowl').getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('subject carriage: a followed subject arrives staged in Lucian’s conversation', () => {
+    const consumed = renderArrival({ entityType: 'task', entityId: 't-9' })
+    expect(chatStub.latest?.context).toEqual({
+      sheet_type: 'lucian_workshop',
+      entity_type: 'task',
+      entity_id: 't-9',
+    })
+    expect(chatStub.latest?.stagedLabel).toBe('the task you brought with you')
+    expect(container.querySelector('[data-testid="staged-chip"]')?.textContent).toContain(
+      'the task you brought with you',
+    )
+    expect(consumed()).toBe(1)
+  })
+
+  it('subject carriage: tapping a piece replaces the arrived subject on the bench', () => {
+    renderArrival({ entityType: 'task', entityId: 't-9' })
+    click(pieceButton('broken_bowl'))
+    expect(chatStub.latest?.stagedLabel).toBe('the broken bowl')
+    expect(chatStub.latest?.context).toEqual({
+      sheet_type: 'lucian_workshop',
+      workshop_focus: 'broken_bowl',
+    })
+  })
+
+  it('subject carriage: the chip’s dismissal sets the arrived subject down', () => {
+    renderArrival({ entityType: 'project', entityId: 'p-2' })
+    expect(chatStub.latest?.stagedLabel).toBe('the project you brought with you')
+    const clear = container.querySelector<HTMLButtonElement>(
+      '[data-testid="staged-chip-clear"]',
+    )
+    expect(clear).not.toBeNull()
+    click(clear as HTMLButtonElement)
+    expect(chatStub.latest?.stagedLabel).toBeNull()
+    expect(chatStub.latest?.context).toEqual({ sheet_type: 'lucian_workshop' })
   })
 
   it('the chip’s dismissal clears the staging', () => {

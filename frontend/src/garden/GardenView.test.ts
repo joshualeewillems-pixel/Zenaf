@@ -373,4 +373,46 @@ describe("Rumi's Garden", () => {
     expect(scene.querySelectorAll('[data-testid^="garden-court-"]').length).toBe(0)
     expect(scene.querySelector('[data-testid="garden-water"]')).not.toBeNull()
   })
+
+  it('subject carriage: a followed subject arrives staged on the ground', async () => {
+    let consumed = 0
+    await act(async () => {
+      root.render(
+        React.createElement(GardenView, {
+          arriveSubject: { entityType: 'task', entityId: 't-2' },
+          onArriveSubjectConsumed: () => {
+            consumed += 1
+          },
+        }),
+      )
+    })
+    await flush()
+    const last = chatProps[chatProps.length - 1]
+    expect(last.context).toEqual({
+      sheet_type: 'rumi_garden',
+      entity_type: 'task',
+      entity_id: 't-2',
+    })
+    expect(last.stagedLabel).toBeTruthy()
+    expect(consumed).toBe(1)
+  })
+
+  it('subject carriage: a subject this ground does not hold stages nothing, and is still handed back', async () => {
+    let consumed = 0
+    await act(async () => {
+      root.render(
+        React.createElement(GardenView, {
+          arriveSubject: { entityType: 'task', entityId: 't-absent' },
+          onArriveSubjectConsumed: () => {
+            consumed += 1
+          },
+        }),
+      )
+    })
+    await flush()
+    const last = chatProps[chatProps.length - 1]
+    expect(last.context).toEqual({ sheet_type: 'rumi_garden' })
+    expect(last.stagedLabel).toBeNull()
+    expect(consumed).toBe(1)
+  })
 })

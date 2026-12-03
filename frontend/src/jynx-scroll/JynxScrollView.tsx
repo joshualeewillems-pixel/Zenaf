@@ -122,7 +122,7 @@ import {
   type CSSProperties,
 } from 'react'
 import CouncilChat from '../chat/CouncilChat'
-import { stagedSubjectContext } from '../chat/stagedSubject'
+import { stagedSubjectContext, type CarriedSubject } from '../chat/stagedSubject'
 import SplitShell from '../components/SplitShell'
 import './scrollScene.css'
 import { fetchScrollDrawings, fetchScrollEntities, type ScrollEntities } from './scrollApi'
@@ -252,7 +252,18 @@ function prefersReducedMotion(): boolean {
   }
 }
 
-export default function JynxScrollView() {
+export default function JynxScrollView({
+  arriveSubject,
+  onArriveSubjectConsumed,
+}: {
+  /** Subject carriage (Consolidation Rulings 2026-12-02, ruling
+   *  9): a guest followed out of the Palace hands its subject
+   *  through the door; the Scroll loads that same subject's
+   *  scroll on the centre sheet and stages it, exactly as tapping
+   *  it on the shelf would. Consumed once. */
+  arriveSubject?: CarriedSubject | null
+  onArriveSubjectConsumed?: () => void
+} = {}) {
   /* The door (founder, 2026-11-28): the scroll's room and
    * fabric imagery warms behind the Fox's pulsing logo
    * before the first scene paints. */
@@ -603,6 +614,26 @@ export default function JynxScrollView() {
     },
     [tableKey, openKey, openOnSheet],
   )
+
+  /* Arrival (subject carriage, ruling 9): once the shelf is
+   * loaded, tap the carried subject's scroll — the surface's own
+   * tap, which loads it on the centre sheet and stages it — and
+   * hand the carriage back either way. A subject with no scroll
+   * here, or a failed load, leaves the plain shelf standing. */
+  const arrivalHandledRef = useRef<CarriedSubject | null>(null)
+  useEffect(() => {
+    if (!arriveSubject) return
+    if (arrivalHandledRef.current === arriveSubject) return
+    if (!entities && !loadError) return
+    arrivalHandledRef.current = arriveSubject
+    if (entities) {
+      const scroll = allScrolls.find(
+        (s) => s.kind === arriveSubject.entityType && s.id === arriveSubject.entityId,
+      )
+      if (scroll) tapScroll(scroll)
+    }
+    onArriveSubjectConsumed?.()
+  }, [arriveSubject, entities, loadError, allScrolls, tapScroll, onArriveSubjectConsumed])
 
   /** A long-press: a scroll with children opens the worktable
    *  standing them as piles; a leaf's long-press is its tap — it

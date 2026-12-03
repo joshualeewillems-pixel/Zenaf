@@ -34,6 +34,21 @@
  * replaced produced.
  */
 
+/**
+ * A subject carried across a world boundary — the entity a
+ * cross-environment follow hands through the door (Visual Program
+ * Consolidation Rulings, 2026-12-02, ruling 9: subject carriage is
+ * repaired first). The source world names the entity it was
+ * showing; the destination stages/selects that same entity in its
+ * own idiom on arrival, through this module's construction. No
+ * store, no new navigation: the carriage is a prop handed down at
+ * mount and consumed once by the destination.
+ */
+export interface CarriedSubject {
+  entityType: string
+  entityId: string
+}
+
 export interface StagedSubject {
   /** The staged record's type, carried as `entity_type`. */
   entityType?: string | null

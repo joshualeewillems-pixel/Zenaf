@@ -54,7 +54,7 @@
 import * as React from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import CouncilChat from '../chat/CouncilChat'
-import { stagedSubjectContext } from '../chat/stagedSubject'
+import { stagedSubjectContext, type CarriedSubject } from '../chat/stagedSubject'
 import SplitShell from '../components/SplitShell'
 import { SEAT_COLORS, type SeatId } from '../council/colors'
 import type { Idea } from '../vision-execution/types'
@@ -143,9 +143,13 @@ export default function LivingPalaceView({
   onFollowGuest,
 }: {
   /** Guests-1's second door: follow a guest object into its seat's
-   *  own world (the App routes it through SEAT_HOME_NAV). Absent in
+   *  own world (the App routes it through SEAT_HOME_NAV). The
+   *  subject the guest is attending — the room's task — rides
+   *  through the door with the seat, so the destination world
+   *  mounts with the same entity staged (subject carriage,
+   *  Consolidation Rulings 2026-12-02, ruling 9). Absent in
    *  surfaces that mount the Palace without navigation. */
-  onFollowGuest?: (seat: SeatId) => void
+  onFollowGuest?: (seat: SeatId, subject: CarriedSubject | null) => void
 } = {}) {
   const [data, setData] = useState<PalaceData | null>(null)
   /** The door (founder, 2026-11-28): the palace's whole
@@ -719,16 +723,19 @@ export default function LivingPalaceView({
             >
               Explore it here with Maeve
             </button>
-            {guestDoor.seat === 'ambassador' ? (
-              <span className="text-xs text-[#6b5b45]">
-                Lucian has no world of his own yet — his cup is explored here, with Maeve.
-              </span>
-            ) : onFollowGuest ? (
+            {onFollowGuest ? (
               <button
                 type="button"
                 data-testid="palace-guest-follow"
                 className={DOOR_BUTTON}
-                onClick={() => onFollowGuest(guestDoor.seat)}
+                onClick={() =>
+                  onFollowGuest(
+                    guestDoor.seat,
+                    current.layer === 'room'
+                      ? { entityType: 'task', entityId: current.taskId }
+                      : null,
+                  )
+                }
               >
                 Follow it into {guestDoor.seat_name}'s world
               </button>

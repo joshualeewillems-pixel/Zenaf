@@ -1034,4 +1034,26 @@ describe('JynxScrollView', () => {
       vi.useRealTimers()
     }
   })
+
+  it('subject carriage: a followed subject loads its scroll on the sheet, staged', async () => {
+    let consumed = 0
+    await act(async () => {
+      root.render(
+        React.createElement(JynxScrollView, {
+          arriveSubject: { entityType: 'task', entityId: 't1' },
+          onArriveSubjectConsumed: () => {
+            consumed += 1
+          },
+        }),
+      )
+    })
+    await flush()
+    await flush()
+    // The subject's scroll stands open on the centre sheet and is
+    // the conversation's staged subject — the arrival did what
+    // tapping the scroll on the shelf does.
+    expect(sheetEl()).not.toBeNull()
+    expect(chatContext()).toMatchObject({ entity_type: 'task', entity_id: 't1' })
+    expect(consumed).toBe(1)
+  })
 })

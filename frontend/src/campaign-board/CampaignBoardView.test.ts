@@ -1011,6 +1011,29 @@ describe('CampaignBoardView', () => {
     expect(stripLabel?.textContent).toBe('evidence-recovered envelope')
     expect(container.querySelector('[data-testid="span-bracket"]')).toBeTruthy()
   })
+
+  it('subject carriage: a followed subject opens its ground with the task staged', async () => {
+    let consumed = 0
+    await act(async () => {
+      root.render(
+        React.createElement(CampaignBoardView, {
+          arriveSubject: { entityType: 'task', entityId: 't1' },
+          onArriveSubjectConsumed: () => {
+            consumed += 1
+          },
+        }),
+      )
+    })
+    await flush()
+    await flush()
+    // The ground (t1's project) stands open and the task itself is
+    // staged in Valen's conversation — the arrival did what opening
+    // the ground and tapping the waypoint does.
+    expect(container.textContent).toContain('← All projects')
+    expect(chatProps.current?.context).toMatchObject({ entity_type: 'task', entity_id: 't1' })
+    expect(chatProps.current?.stagedLabel).toBe('Confirm the print run')
+    expect(consumed).toBe(1)
+  })
 })
 
 describe('CampaignBoardView — the door', () => {

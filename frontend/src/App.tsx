@@ -5574,12 +5574,15 @@ function App() {
             onArriveSubjectConsumed={consumeGuestArrival}
           />
         ) : mainView === 'lucian_workshop' ? (
-          /* The Workshop takes no arrival: it stands over no
-             record by design (the kintsugi amendment, 2026-11-29 —
-             its pieces are pure metaphor and resolve no subject),
-             so the carriage terminates at its door. Flagged in the
-             carriage repair's PR, not silently dropped. */
-          <LucianWorkshopView />
+          /* The Workshop receives the carriage like every other
+             world (founder ruling 2026-12-02, calling the question
+             PR #563 flagged): its pieces remain pure metaphor, but
+             the carried subject stages into Lucian's conversation
+             through the shared seam and resolves server-side. */
+          <LucianWorkshopView
+            arriveSubject={guestArrival?.view === 'lucian_workshop' ? guestArrival.subject : null}
+            onArriveSubjectConsumed={consumeGuestArrival}
+          />
         ) : mainView === 'living_palace' ? (
           <LivingPalaceView
             onFollowGuest={(seat, subject) => {

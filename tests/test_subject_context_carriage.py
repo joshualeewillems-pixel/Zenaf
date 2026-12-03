@@ -337,6 +337,34 @@ def test_assembler_gates(ve_conn):
     assert SC.build_subject_context(ALICE, None) is None
 
 
+def test_workshop_sheet_carries_a_subject_into_lucians_attention(ve_conn, conv_store):
+    """Subject carriage into the Workshop (founder ruling 2026-12-02,
+    calling the question PR #563 flagged): the lucian_workshop sheet
+    is admitted to the subject block, so a subject carried through
+    the door resolves owner-scoped for Lucian exactly as for the
+    other seats — and a foreign id yields nothing, never a leak."""
+    from local_ai.conversation import context_preparation as CP
+
+    task = _make_task(ALICE, "Carried to the bench", status="Todo", description="Body.")
+    ctx = {"sheet_type": "lucian_workshop", "entity_type": "task", "entity_id": task["id"]}
+    block = SC.build_subject_context(ALICE, ctx)
+    assert block is not None
+    assert "Title: Carried to the bench" in block
+    assert SC.build_subject_context(BOB, ctx) is None
+
+    # End to end: an ambassador turn on the workshop sheet carries
+    # the record in its prompt.
+    prompt = _turn_prompt(conv_store, ALICE, "ambassador", ctx)
+    assert SC.BEGIN_FENCE in prompt
+    assert "Title: Carried to the bench" in prompt
+
+    # The Workshop is NOT an interface sheet for context
+    # preparation: a subjectless workshop turn gains no preparation
+    # block (and no capability advertisement — the workshop
+    # advertises nothing beyond conversation).
+    assert CP.build_context_preparation(ALICE, {"sheet_type": "lucian_workshop"}) is None
+
+
 # ---------------------------------------------------------------------------
 # (d) owner isolation
 # ---------------------------------------------------------------------------

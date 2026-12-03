@@ -11,9 +11,18 @@
  */
 import { describe, it, expect } from 'vitest'
 import type { Initiative, Project, Task } from '../vision-execution/types'
-import { seatTint, TINTS, type BenchElement, type GrownTree, type Pad } from './growth'
+import { growTree, seatTint, TINTS, type BenchElement, type GrownTree, type Pad } from './growth'
 import { SEAT_COLORS, hexToRgbTuple } from '../council/colors'
-import { BENCH_FRONT_FOLIAGE_OPACITY, paintScene, type SceneModel } from './paint'
+import {
+  BENCH_FRONT_FOLIAGE_OPACITY,
+  benchSceneFit,
+  paintScene,
+  SCENE_FIT_MARGIN,
+  SCENE_H,
+  SCENE_W,
+  type SceneModel,
+} from './paint'
+import fixture from './__fixtures__/growth-fixture.json'
 import {
   buildInitiativeTree,
   buildLooseTaskTree,
@@ -28,6 +37,7 @@ class RecordingContext {
   fillAlphas: number[] = []
   strokes: string[] = []
   rects: string[] = []
+  scales: number[] = []
   clears = 0
   fillStyle: string | CanvasGradient | CanvasPattern = ''
   strokeStyle: string | CanvasGradient | CanvasPattern = ''
@@ -36,6 +46,10 @@ class RecordingContext {
   globalAlpha = 1
   save() {}
   restore() {}
+  translate() {}
+  scale(x: number) {
+    this.scales.push(x)
+  }
   beginPath() {}
   moveTo() {}
   lineTo() {}
@@ -378,5 +392,183 @@ describe('paintScene — Bench scene front foliage at 25% (founder ruling, 2026-
     expect(before.length).toBeGreaterThan(0)
     expect(after.length).toBeGreaterThan(0)
     expect([...before, ...after].every((a) => a === 1)).toBe(true)
+  })
+})
+
+describe('paintScene — the whole form fits the Bench frame (founder, 2026-12-03)', () => {
+  // "Keep it contained in the frame whatever that takes —
+  // shrink a curve a little or limit the top foliage." The
+  // Bench scene takes the shrink: one uniform scale about the
+  // trunk's base, computed from the form's full bounding box
+  // (wood + foliage) against the frame at SCENE_FIT_MARGIN.
+  // The pins below hold the painted result: for the B1 record
+  // and a tall record, every painted point of the form —
+  // foliage included — lands inside the frame bounds.
+  const b1 = (
+    fixture as unknown as {
+      trees: Record<
+        string,
+        {
+          elements: Array<{
+            handle: string
+            register: BenchElement['register']
+            side: 1 | -1
+            t_grow: number
+            elev: number
+            len_old: number
+            sprite: number
+          }>
+          crosses: Array<[string, string]>
+        }
+      >
+    }
+  ).trees.B1
+  const elements: BenchElement[] = b1.elements.map((e) => ({
+    handle: e.handle,
+    register: e.register,
+    side: e.side,
+    tGrow: e.t_grow,
+    elev: e.elev,
+    lenOld: e.len_old,
+    sprite: e.sprite,
+  }))
+  const crosses: Array<readonly [string, string]> = b1.crosses.map(
+    (c) => [c[0], c[1]] as const,
+  )
+  const growB1Tree = (nestedCount: number): GrownTree =>
+    growTree(elements, crosses, [], {
+      trunk: { form: 'tree', nestedCount },
+    })
+  /** The form's painted bounding box under a fit: every wood
+   *  point and every foliage pad's extremes, mapped through
+   *  base + (p − base) × scale. */
+  const paintedBox = (grown: GrownTree) => {
+    const { scale, base } = benchSceneFit(grown)
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    const eat = (x: number, y: number) => {
+      const mx = base[0] + (x - base[0]) * scale
+      const my = base[1] + (y - base[1]) * scale
+      minX = Math.min(minX, mx)
+      minY = Math.min(minY, my)
+      maxX = Math.max(maxX, mx)
+      maxY = Math.max(maxY, my)
+    }
+    for (const w of grown.wood) for (const p of w.pts) eat(p[0], p[1])
+    for (const p of grown.trunkPath) eat(p[0], p[1])
+    if (grown.trunkArm) for (const p of grown.trunkArm) eat(p[0], p[1])
+    for (const t of grown.twigs) {
+      eat(t.p0[0], t.p0[1])
+      eat(t.p1[0], t.p1[1])
+    }
+    const pads: Pad[] = [
+      ...[...grown.padsByHandle.values()].flat(),
+      ...grown.canopyPads,
+      ...grown.bridges,
+      ...grown.depthPadsVertical,
+    ]
+    for (const p of pads) {
+      eat(p.c[0] - p.rx, p.c[1] - p.ry)
+      eat(p.c[0] + p.rx, p.c[1] + p.ry)
+    }
+    return { scale, base, minX, minY, maxX, maxY }
+  }
+  const expectContained = (grown: GrownTree) => {
+    const box = paintedBox(grown)
+    expect(box.minX).toBeGreaterThanOrEqual(SCENE_FIT_MARGIN - 1e-9)
+    expect(box.minY).toBeGreaterThanOrEqual(SCENE_FIT_MARGIN - 1e-9)
+    expect(box.maxX).toBeLessThanOrEqual(SCENE_W - SCENE_FIT_MARGIN + 1e-9)
+    expect(box.maxY).toBeLessThanOrEqual(SCENE_H - SCENE_FIT_MARGIN + 1e-9)
+    return box
+  }
+
+  it('the B1 tree — whose dealt crown stands above the frame as grown — fits with a slight shrink', () => {
+    const grown = growB1Tree(elements.length)
+    // as grown, the crown's top is off the frame entirely
+    const rawTop = Math.min(
+      ...[...grown.padsByHandle.values()].flat().map((p) => p.c[1] - p.ry),
+      ...grown.canopyPads.map((p) => p.c[1] - p.ry),
+    )
+    expect(rawTop).toBeLessThan(0)
+    const box = expectContained(grown)
+    // "shrink a curve a little": a slight shrink, never a
+    // collapse — and never an enlargement
+    expect(box.scale).toBeLessThan(1)
+    expect(box.scale).toBeGreaterThan(0.8)
+    // the scale is about the trunk's base, the point the pot
+    // and footing share
+    expect(box.base).toEqual(grown.trunkPath[0])
+  })
+
+  it('a tall record fits too — the shrink deepens, the frame still holds', () => {
+    const tall = growB1Tree(12)
+    const box = expectContained(tall)
+    expect(box.scale).toBeLessThan(benchSceneFit(growB1Tree(elements.length)).scale)
+  })
+
+  it('the B1 bush already fits — it is not enlarged', () => {
+    const bush = growTree(elements, crosses, [], {
+      habit: 'wide',
+      trunk: { form: 'bush', nestedCount: elements.length },
+    })
+    const box = expectContained(bush)
+    expect(box.scale).toBe(1)
+  })
+
+  it('paintScene applies the fit: the B1 tree paints under its fit scale, the bush under none', () => {
+    const modelFor = (grown: GrownTree): SceneModel => ({
+      grown,
+      register: 'wood',
+      elementsByHandle: new Map(elements.map((e) => [e.handle, e])),
+      discussion: new Map(),
+      branches: elements.map((e) => ({
+        id: e.handle,
+        jin: false,
+        widthScale: 1,
+        wireSeatColour: null,
+      })),
+      twigs: [],
+      footing: { kind: 'assumed', proseChars: 0, proseScale: 0, rule: '' },
+      showExploratory: false,
+      selectedId: null,
+      pencil: null,
+    })
+    const tree = growB1Tree(elements.length)
+    const ctxTree = new RecordingContext()
+    paintScene(ctxTree as unknown as CanvasRenderingContext2D, modelFor(tree))
+    expect(ctxTree.scales).toEqual([benchSceneFit(tree).scale])
+    const bush = growTree(elements, crosses, [], {
+      habit: 'wide',
+      trunk: { form: 'bush', nestedCount: elements.length },
+    })
+    const ctxBush = new RecordingContext()
+    paintScene(ctxBush as unknown as CanvasRenderingContext2D, modelFor(bush))
+    expect(ctxBush.scales).toEqual([])
+  })
+
+  it('a bare composition takes no fit transform — its caller fits its own frame', () => {
+    const tree = growB1Tree(elements.length)
+    const ctx = new RecordingContext()
+    paintScene(ctx as unknown as CanvasRenderingContext2D, {
+      grown: tree,
+      register: 'wood',
+      elementsByHandle: new Map(elements.map((e) => [e.handle, e])),
+      discussion: new Map(),
+      branches: elements.map((e) => ({
+        id: e.handle,
+        jin: false,
+        widthScale: 1,
+        wireSeatColour: null,
+      })),
+      twigs: [],
+      footing: { kind: 'assumed', proseChars: 0, proseScale: 0, rule: '' },
+      showExploratory: false,
+      selectedId: null,
+      pencil: null,
+      bare: true,
+    })
+    expect(ctx.scales).toEqual([])
   })
 })

@@ -63,6 +63,74 @@ export const SCENE_H = 676
  */
 export const BENCH_FRONT_FOLIAGE_OPACITY = 0.25
 
+/**
+ * The Bench scene's fit margin: the grown form — wood and
+ * foliage together — is contained inside the scene frame with
+ * this much air around it (founder, 2026-12-03: "keep it
+ * contained in the frame whatever that takes").
+ */
+export const SCENE_FIT_MARGIN = 12
+
+/**
+ * The Bench scene's fit-to-frame (founder, 2026-12-03): the
+ * whole grown form — every wood polyline, the trunk and its
+ * arm, the twigs, and every foliage pad including the back
+ * layer — must sit INSIDE the 800×676 scene frame. The
+ * coverage-dealt tree outgrew it: its dealt crown stands
+ * above y=0 and paints off the top of the room. The fit is a
+ * single uniform scale about the trunk's BASE — the one point
+ * the trunk, the footing and the pot all share, so the tree
+ * still stands in its pot on the table — shrunk just enough
+ * that the form's full bounding box (foliage included) sits
+ * within the frame at SCENE_FIT_MARGIN. "Shrink a curve a
+ * little": the B1 tree fits at ≈0.89. A form that already
+ * fits is not enlarged (the scale never exceeds 1), and
+ * because a uniform scale can always contain a finite form,
+ * the founder's fallback — limiting the top foliage — is
+ * never needed: no foliage is clipped, dropped or re-dealt.
+ * Bare compositions take no fit: their callers compose (and
+ * fit) their own frames, as the sheet harness does.
+ */
+export function benchSceneFit(grown: GrownTree): { scale: number; base: Pt } {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  const eat = (x: number, y: number) => {
+    minX = Math.min(minX, x)
+    minY = Math.min(minY, y)
+    maxX = Math.max(maxX, x)
+    maxY = Math.max(maxY, y)
+  }
+  for (const w of grown.wood) for (const [x, y] of w.pts) eat(x, y)
+  for (const [x, y] of grown.trunkPath) eat(x, y)
+  if (grown.trunkArm) for (const [x, y] of grown.trunkArm) eat(x, y)
+  for (const t of grown.twigs) {
+    eat(t.p0[0], t.p0[1])
+    eat(t.p1[0], t.p1[1])
+  }
+  const pads: Pad[] = [
+    ...[...grown.padsByHandle.values()].flat(),
+    ...grown.canopyPads,
+    ...grown.bridges,
+    ...grown.depthPadsVertical,
+  ]
+  for (const p of pads) {
+    eat(p.c[0] - p.rx, p.c[1] - p.ry)
+    eat(p.c[0] + p.rx, p.c[1] + p.ry)
+  }
+  const base: Pt = grown.trunkPath[0]
+  let scale = 1
+  const limit = (room: number, reach: number) => {
+    if (reach > room) scale = Math.min(scale, room / reach)
+  }
+  limit(base[1] - SCENE_FIT_MARGIN, base[1] - minY)
+  limit(SCENE_H - SCENE_FIT_MARGIN - base[1], maxY - base[1])
+  limit(base[0] - SCENE_FIT_MARGIN, base[0] - minX)
+  limit(SCENE_W - SCENE_FIT_MARGIN - base[0], maxX - base[0])
+  return { scale, base }
+}
+
 type RGB = [number, number, number]
 const PAPER: RGB = [243, 236, 220]
 const SUMI_GROUND: RGB = [247, 241, 222]
@@ -852,6 +920,19 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
     drawEnvironment(ctx, register)
   }
 
+  // Fit-to-frame (benchSceneFit, above): the Bench scene
+  // shrinks the whole form about its trunk base until wood
+  // and foliage sit inside the frame — the room (underlay,
+  // pot, surface) is already painted and never scales. Bare
+  // compositions are the caller's to fit and take none.
+  const fit = model.bare ? null : benchSceneFit(grown)
+  ctx.save()
+  if (fit && fit.scale < 1) {
+    ctx.translate(fit.base[0], fit.base[1])
+    ctx.scale(fit.scale, fit.scale)
+    ctx.translate(-fit.base[0], -fit.base[1])
+  }
+
   const infoByHandle = new Map(
     [...model.branches, ...model.twigs].map((b) => [b.id, b]),
   )
@@ -1006,6 +1087,7 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
   if (model.showExploratory && model.pencil) {
     drawSumiStroke(ctx, model.pencil.pts)
   }
+  ctx.restore()
   ctx.restore()
 }
 

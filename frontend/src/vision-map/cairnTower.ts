@@ -57,7 +57,7 @@ export type CairnMemberInput = {
   id: string
   /** Map entity kind — April's structural kinds get base preference. */
   kind: string
-  /** April activity score (nesting.ts activityScore), current value. */
+  /** April activity score (cairn.ts activityScore), current value. */
   activity: number
   /** Entity creation time (ISO) — the member's arrival. Null = unknown. */
   createdAt: string | null
@@ -1696,8 +1696,8 @@ function buildOrderOf(members: CairnMemberInput[]): CairnMemberInput[] {
   return decorated.map((d) => d.m)
 }
 
-/** April's semantic order over the same members (nesting.ts
-    computeStoneKinds): base = highest-activity structural member, the
+/** April's semantic order over the same members (the retired
+    nesting.ts computeStoneKinds): base = highest-activity structural member, the
     rest ascending by activity. Used for the order-debt diagnostic and
     nothing else — placement itself is historical. */
 function aprilOrderOf(members: CairnMemberInput[]): CairnMemberInput[] {

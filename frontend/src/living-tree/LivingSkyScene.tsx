@@ -38,7 +38,9 @@ import {
   APTOS_LON,
   bodyTimes,
   ensoAngleDeg,
-  moonLitPoints,
+  moonDarkOpacity,
+  moonLitKey,
+  moonPathD,
   moonRingAngleDeg,
   stateAt,
   starFill,
@@ -90,15 +92,8 @@ export interface LivingSkySceneProps {
 
 const YOU_NODE = HIT_NODES.find((n) => n.id === 'you')!
 
-/* The moon's lit-boundary path in local coords (r = 20, pre-×1.5). */
-function moonPathD(k: number, r: number): string {
-  const pts = moonLitPoints(k)
-  let d = ''
-  pts.forEach((p, i) => {
-    d += (i ? 'L' : 'M') + (p[0] * r).toFixed(2) + ' ' + (p[1] * r).toFixed(2)
-  })
-  return pts.length ? d + 'Z' : ''
-}
+/* The moon's full dark disc (r = 20, pre-×1.5), drawn through the
+ * shared serializer in astro (moonPathD). */
 const MOON_DARK_D = moonPathD(1, 20)
 
 /* CSS ease-in-out = cubic-bezier(0.42, 0, 0.58, 1), solved for the
@@ -304,14 +299,14 @@ export function LivingSkyScene({
             'transform',
             `rotate(${st.moon.angDeg.toFixed(1)})`,
           )
-          const litKey = Math.round(st.moon.illum * 40)
+          const litKey = moonLitKey(st.moon.illum)
           if (litKey !== lastLitKey) {
             lastLitKey = litKey
             moonLitRef.current?.setAttribute('d', moonPathD(st.moon.illum, 20))
           }
           moonDarkRef.current?.setAttribute(
             'opacity',
-            (0.16 * (1 - st.moon.illum * 0.5)).toFixed(3),
+            moonDarkOpacity(st.moon.illum).toFixed(3),
           )
         } else {
           mg.setAttribute('opacity', '0')

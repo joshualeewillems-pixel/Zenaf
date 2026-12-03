@@ -424,6 +424,39 @@ export function moonLitPoints(k: number): Array<[number, number]> {
   return pts
 }
 
+/* The moon's lit-boundary path, serialized: the sampled points of
+ * moonLitPoints scaled to radius r and joined as an SVG path in
+ * local coords (the moon's centre at the origin). THE serializer
+ * for every sky renderer — the Living Sky scene, the Garden sky
+ * and the Campaign Board all draw their terminators through this
+ * one function (Visual Convergence S2, 2026-12-02: sharing at the
+ * level of calculation + serialization; each painting keeps its
+ * own projection frame, clipping and appearance). */
+export function moonPathD(k: number, r: number): string {
+  const pts = moonLitPoints(k)
+  let d = ''
+  pts.forEach((p, i) => {
+    d += (i ? 'L' : 'M') + (p[0] * r).toFixed(2) + ' ' + (p[1] * r).toFixed(2)
+  })
+  return pts.length ? d + 'Z' : ''
+}
+
+/* The moon's dark-disc opacity: the unlit face stays faintly
+ * present under the terminator, weakening as the lit fraction
+ * grows. One law, shared by all three sky renderers (each applies
+ * its own formatting at the paint site). */
+export function moonDarkOpacity(illum: number): number {
+  return 0.16 * (1 - illum * 0.5)
+}
+
+/* The redraw key for the lit-boundary path: the illumination
+ * quantized to 1/40 steps, so the live scenes re-serialize the
+ * terminator only when the phase has visibly moved. Shared by the
+ * renderers that mutate the path from a 1 Hz loop. */
+export function moonLitKey(illum: number): number {
+  return Math.round(illum * 40)
+}
+
 export interface SkyStar {
   i: number
   x: number

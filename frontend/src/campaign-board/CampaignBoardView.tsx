@@ -41,7 +41,7 @@ import championMedallion from './assets/champion-logo-medallion.png'
 import ensoSunUrl from '../assets/living-sky/enso-sun.webp'
 import ensoMoonUrl from '../assets/living-sky/enso-moon.webp'
 import moonFaceUrl from '../assets/living-sky/moon-face.webp'
-import { ensoAngleDeg, moonLitPoints, moonRingAngleDeg } from '../living-tree/astro'
+import { ensoAngleDeg, moonDarkOpacity, moonPathD, moonRingAngleDeg } from '../living-tree/astro'
 import { boardPreloader } from './boardPreload'
 import { boardSkyAt, type BoardSkyState } from './boardSky'
 import type { Project, Task } from '../vision-execution/types'
@@ -1137,18 +1137,10 @@ const BOARD_SKY_CLIP_D = 'M0 0 H480 V132 C430 138 372 118 300 108 C220 98 120 88
 const BOARD_SUN_R = 24
 const BOARD_MOON_R = 17
 
-/* The moon's lit-boundary path in local coords — the same
- * construction the Living Sky scene draws (sampled points
- * from astro's moonLitPoints, so the terminator here is the
- * terminator there). */
-function boardMoonPathD(k: number, r: number): string {
-  const pts = moonLitPoints(k)
-  let d = ''
-  pts.forEach((p, i) => {
-    d += (i ? 'L' : 'M') + (p[0] * r).toFixed(2) + ' ' + (p[1] * r).toFixed(2)
-  })
-  return pts.length ? d + 'Z' : ''
-}
+/* The moon's lit-boundary path is drawn through the shared
+ * serializer in astro (moonPathD — sampled points from astro's
+ * moonLitPoints), so the terminator here is the terminator the
+ * Living Sky scene and the Garden draw. */
 
 /** The board's sky (founder, 2026-11-30): the Living Sky's
  *  sun, moon and stars standing in the painting's sky band.
@@ -1182,7 +1174,7 @@ function BoardSky({ sky }: { sky: BoardSkyState }) {
             crops the face itself. Vector path only — no
             image inside this clip. */}
         <clipPath id="board-sky-moon-clip">
-          <path d={moon ? boardMoonPathD(moon.illum ?? 0, BOARD_MOON_R) : ''} />
+          <path d={moon ? moonPathD(moon.illum ?? 0, BOARD_MOON_R) : ''} />
         </clipPath>
       </defs>
       {sky.stars.map((s, i) => (
@@ -1213,9 +1205,9 @@ function BoardSky({ sky }: { sky: BoardSkyState }) {
             <circle r={BOARD_MOON_R * 2.1} fill="url(#board-sky-moon-glow)" />
             <g transform={`rotate(${((b.angDeg ?? 0)).toFixed(1)})`}>
               <path
-                d={boardMoonPathD(1, BOARD_MOON_R)}
+                d={moonPathD(1, BOARD_MOON_R)}
                 fill="#2e1b47"
-                opacity={(0.16 * (1 - (b.illum ?? 0) * 0.5)).toFixed(3)}
+                opacity={moonDarkOpacity(b.illum ?? 0).toFixed(3)}
               />
               <image
                 href={moonFaceUrl}

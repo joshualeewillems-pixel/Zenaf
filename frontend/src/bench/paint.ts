@@ -843,6 +843,30 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
   const dimmed = (handle: string) =>
     model.selectedId !== null && handle !== model.selectedId && handle !== 'apex'
 
+  // One foliage pad, in the scene's register. Shared by the depth
+  // layer below and the canopy layer after the wood: same style,
+  // same seeds — only the layer differs.
+  const paintPad = (pad: Pad) => {
+    const style = padStyleFor(pad, model.elementsByHandle, model.discussion)
+    if (!style) return
+    ctx.save()
+    if (dimmed(pad.handle)) ctx.globalAlpha = 0.38
+    if (register === 'wood') {
+      drawPadWood(ctx, pad, style, seedRng('grammar5', pad.handle, 'pad', pyRound(pad.c[0]), pyRound(pad.c[1])))
+    } else {
+      const colours = style.tints.map(([petal]) => petal)
+      paintPadSumi(ctx, pad, colours, style.density, seedRng('sumi2', 'pad', pad.handle, pyRound(pad.c[0]), pyRound(pad.c[1])))
+    }
+    ctx.restore()
+  }
+
+  // Depth pads (founder, 2026-12-03): the interpolated blocks
+  // between bunches sit halfway BEHIND the tree on the Bench —
+  // painted before the wood, so the trunk, branches and bunches in
+  // front cover roughly half of each block and the canopy reads
+  // with depth instead of flat.
+  for (const pad of grown.depthPads) paintPad(pad)
+
   // branches, finest generation first (the machinery's draw order)
   for (const gen of [2, 1, 0] as const) {
     for (const w of grown.wood) {
@@ -936,19 +960,7 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
   for (const pads of grown.padsByHandle.values()) allPads.push(...pads)
   allPads.push(...grown.canopyPads)
   allPads.push(...grown.bridges)
-  for (const pad of allPads) {
-    const style = padStyleFor(pad, model.elementsByHandle, model.discussion)
-    if (!style) continue
-    ctx.save()
-    if (dimmed(pad.handle)) ctx.globalAlpha = 0.38
-    if (register === 'wood') {
-      drawPadWood(ctx, pad, style, seedRng('grammar5', pad.handle, 'pad', pyRound(pad.c[0]), pyRound(pad.c[1])))
-    } else {
-      const colours = style.tints.map(([petal]) => petal)
-      paintPadSumi(ctx, pad, colours, style.density, seedRng('sumi2', 'pad', pad.handle, pyRound(pad.c[0]), pyRound(pad.c[1])))
-    }
-    ctx.restore()
-  }
+  for (const pad of allPads) paintPad(pad)
   // and the same line paints as wood by the ordinary flow — no
   // stroke is left behind, because the stroke was never furniture)
   if (model.showExploratory && model.pencil) {
@@ -1008,6 +1020,21 @@ export function paintBranchPortrait(
   for (let i = 0; i < pads.length; i++) {
     pads[i] = { ...pads[i], rx: pads[i].rx * INV_PHI, ry: pads[i].ry * INV_PHI }
   }
+  // Depth pads (founder, 2026-12-03): the interpolated blocks
+  // between this branch's own bunches travel with the portrait and
+  // paint IN FRONT of everything — the reach into each bunch is
+  // an overlap here, not the Bench's behind. Only blocks between
+  // two of the portrait's own bunches belong to the standalone
+  // form; a block reaching in from a neighbouring branch stays
+  // with the whole tree. Same ×1/φ pad treatment, so the halfway
+  // reach survives the composition's scaling.
+  const depthPads: Pad[] = []
+  for (const p of grown.depthPads) {
+    if (!p.depthFrom) continue
+    if (handles.has(p.depthFrom[0]) && handles.has(p.depthFrom[1])) {
+      depthPads.push({ ...p, rx: p.rx * INV_PHI, ry: p.ry * INV_PHI })
+    }
+  }
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
@@ -1020,6 +1047,10 @@ export function paintBranchPortrait(
   }
   for (const w of wood) for (const [x, y] of w.pts) eat(x, y)
   for (const p of pads) {
+    eat(p.c[0] - p.rx, p.c[1] - p.ry)
+    eat(p.c[0] + p.rx, p.c[1] + p.ry)
+  }
+  for (const p of depthPads) {
     eat(p.c[0] - p.rx, p.c[1] - p.ry)
     eat(p.c[0] + p.rx, p.c[1] + p.ry)
   }
@@ -1045,6 +1076,12 @@ export function paintBranchPortrait(
     }
   }
   for (const pad of pads) {
+    const style = padStyleFor(pad, elementsByHandle)
+    if (!style) continue
+    drawPadWood(ctx, pad, style, seedRng('grammar5', pad.handle, 'pad', pyRound(pad.c[0]), pyRound(pad.c[1])))
+  }
+  // depth pads last — in front of the wood and the bunches alike
+  for (const pad of depthPads) {
     const style = padStyleFor(pad, elementsByHandle)
     if (!style) continue
     drawPadWood(ctx, pad, style, seedRng('grammar5', pad.handle, 'pad', pyRound(pad.c[0]), pyRound(pad.c[1])))

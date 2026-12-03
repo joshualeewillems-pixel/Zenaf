@@ -56,6 +56,10 @@ export interface Pad {
   n: number
   reach?: boolean
   pair?: [string, string]
+  /** Depth pads only (buildDepthPads): the handles of the two
+   *  bunches this block interpolates between — provenance for the
+   *  painters' composition filters, never a style input. */
+  depthFrom?: [string, string]
 }
 
 export interface Twig {
@@ -113,6 +117,12 @@ export interface GrownTree {
    *  no record, score or discussion input. */
   canopyPads: Pad[]
   bridges: Pad[]
+  /** Depth pads (founder, 2026-12-03): interpolated foliage blocks
+   *  derived ONLY from the bunch geometry above (buildDepthPads) —
+   *  pure rendering depth between existing bunches. They carry no
+   *  record, encode no dimension, and are excluded from
+   *  foliageCoverage: coverage stays a function of the structure. */
+  depthPads: Pad[]
   trunkPath: Pt[]
 }
 
@@ -739,6 +749,10 @@ export function growTree(
     padsByHandle,
     canopyPads: buildCanopyPads(out.wood),
     bridges,
+    depthPads: buildDepthPads([
+      ...[...padsByHandle.values()].flat(),
+      ...bridges,
+    ]),
     trunkPath: TRUNK_PATH,
   }
 }
@@ -798,6 +812,198 @@ export function buildCanopyPads(wood: readonly WoodEntry[]): Pad[] {
     }
   }
   return pads
+}
+
+/* ------------------------------------------------------------------ */
+/* Depth pads — interpolated foliage between bunches                 */
+/* ------------------------------------------------------------------ */
+
+/** Radial distance from an ellipse pad's centre to its edge along
+ *  the unit direction (ux, uy) — the pad's extent that way. */
+function padExtentAlong(p: { rx: number; ry: number }, ux: number, uy: number): number {
+  const a = ux / p.rx
+  const b = uy / p.ry
+  return 1 / Math.sqrt(a * a + b * b)
+}
+
+/** One foliage GROUP: a visible blossom mass. clusterPads deals
+ *  several overlapping pads per mass, so the group is the union of
+ *  pads that touch or overlap along their centre axis, taken as
+ *  its bounding ellipse; its handle is its largest member's. */
+export interface FoliageGroup {
+  c: Pt
+  rx: number
+  ry: number
+  handle: string
+}
+
+export function foliageGroups(bunches: readonly Pad[]): FoliageGroup[] {
+  const parent = bunches.map((_, i) => i)
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]]
+      i = parent[i]
+    }
+    return i
+  }
+  for (let i = 0; i < bunches.length; i++) {
+    for (let j = i + 1; j < bunches.length; j++) {
+      const a = bunches[i]
+      const b = bunches[j]
+      const dx = b.c[0] - a.c[0]
+      const dy = b.c[1] - a.c[1]
+      const d = Math.hypot(dx, dy)
+      if (d <= 0) {
+        parent[find(j)] = find(i)
+        continue
+      }
+      const ux = dx / d
+      const uy = dy / d
+      if (d < padExtentAlong(a, ux, uy) + padExtentAlong(b, ux, uy)) {
+        parent[find(j)] = find(i)
+      }
+    }
+  }
+  const byRoot = new Map<number, Pad[]>()
+  bunches.forEach((p, i) => {
+    const root = find(i)
+    const arr = byRoot.get(root) ?? []
+    arr.push(p)
+    byRoot.set(root, arr)
+  })
+  const groups: FoliageGroup[] = []
+  for (const members of byRoot.values()) {
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    let dominant = members[0]
+    for (const m of members) {
+      minX = Math.min(minX, m.c[0] - m.rx)
+      maxX = Math.max(maxX, m.c[0] + m.rx)
+      minY = Math.min(minY, m.c[1] - m.ry)
+      maxY = Math.max(maxY, m.c[1] + m.ry)
+      if (m.n > dominant.n) dominant = m
+    }
+    groups.push({
+      c: [(minX + maxX) / 2, (minY + maxY) / 2],
+      rx: (maxX - minX) / 2,
+      ry: (maxY - minY) / 2,
+      handle: dominant.handle,
+    })
+  }
+  return groups
+}
+
+/**
+ * Depth pads (founder, 2026-12-03): the grown canopy read as sparse
+ * and two-dimensional, so arbitrary blocks of foliage now stand
+ * BETWEEN the existing foliage groups — at the geometric midpoint
+ * of each group and its nearest neighbouring group, sized to REACH
+ * INTO each of those groups halfway: along the pair's axis the
+ * block extends from the midpoint to the point halfway into each
+ * group (its centre minus half its extent along the axis),
+ * bridging them. It is NOT half a group's size — between distant
+ * groups the block is large; between groups that already meet past
+ * their halfway depth no block is dealt at all.
+ *
+ * Pure rendering depth: the derivation reads ONLY bunch geometry
+ * (the anchor pads and bridge pads, grouped into the masses they
+ * form; canopy pads are coverage dressing along the wood, not
+ * groups). No record, no dimension, no new foliage where no group
+ * stands: a tree with fewer than two groups gains none. Like the
+ * canopy, this is a product-side derivation over the canonical
+ * geometry, not part of the Python harness's grammar dump. WHICH
+ * layer a depth pad paints on is the painter's choice (the Bench
+ * paints them behind the tree; the branch portrait in front of
+ * everything) — the positions are computed once, here.
+ */
+export function buildDepthPads(bunches: readonly Pad[]): Pad[] {
+  const bunchesG = foliageGroups(bunches)
+  if (bunchesG.length < 2) return []
+  // Neighbouring = nearest by centre distance; unordered pairs,
+  // each dealt once, in group order (deterministic).
+  const pairs = new Map<string, readonly [FoliageGroup, FoliageGroup]>()
+  for (let i = 0; i < bunchesG.length; i++) {
+    let best = -1
+    let bestd = Infinity
+    for (let j = 0; j < bunchesG.length; j++) {
+      if (j === i) continue
+      const dd = Math.hypot(
+        bunchesG[j].c[0] - bunchesG[i].c[0],
+        bunchesG[j].c[1] - bunchesG[i].c[1],
+      )
+      if (dd < bestd) {
+        bestd = dd
+        best = j
+      }
+    }
+    if (best < 0) continue
+    const lo = Math.min(i, best)
+    const hi = Math.max(i, best)
+    pairs.set(`${lo}:${hi}`, [bunchesG[lo], bunchesG[hi]])
+  }
+  const out: Pad[] = []
+  for (const [a, b] of pairs.values()) {
+    const dx = b.c[0] - a.c[0]
+    const dy = b.c[1] - a.c[1]
+    const d = Math.hypot(dx, dy)
+    if (d <= 0) continue
+    const ux = dx / d
+    const uy = dy / d
+    // Distance from the midpoint to the point halfway INTO each
+    // group along the axis. Non-positive means the midpoint already
+    // sits past that group's halfway depth — the groups meet on
+    // their own and no bridge is dealt.
+    const reachA = d / 2 - padExtentAlong(a, ux, uy) / 2
+    const reachB = d / 2 - padExtentAlong(b, ux, uy) / 2
+    if (reachA <= 0 || reachB <= 0) continue
+    const r = (reachA + reachB) / 2
+    // The block is an ellipse whose radial extent along the pair
+    // axis is r and along the perpendicular is r·k, k the pair's
+    // mean bunch aspect — solved for (rx, ry) exactly, falling back
+    // to (r, r·k) on the diagonal where the solve degenerates.
+    const k = (a.ry / a.rx + b.ry / b.rx) / 2
+    const alpha = ux * ux
+    const beta = uy * uy
+    let rx = r
+    let ry = r * k
+    const det = alpha * alpha - beta * beta
+    if (Math.abs(det) > 1e-9) {
+      const X = (alpha / (r * r) - beta / (r * r * k * k)) / det
+      const Y = (alpha / (r * r * k * k) - beta / (r * r)) / det
+      if (X > 0 && Y > 0) {
+        rx = 1 / Math.sqrt(X)
+        ry = 1 / Math.sqrt(Y)
+      }
+    }
+    // Style attribution follows the bridge idiom: a pair pad over
+    // the two bunches' handles, unless a bunch is the apex (which
+    // padStyleFor resolves by its own rule, never as a pair half) —
+    // then the block takes the other bunch's handle, or the apex's.
+    const ha = a.handle
+    const hb = b.handle
+    let handle: string
+    let pair: [string, string] | undefined
+    if (ha !== 'apex' && hb !== 'apex' && ha !== hb) {
+      handle = `${ha}+${hb}`
+      pair = [ha, hb]
+    } else if (ha === 'apex' && hb !== 'apex') {
+      handle = hb
+    } else {
+      handle = ha
+    }
+    out.push({
+      c: [(a.c[0] + b.c[0]) / 2, (a.c[1] + b.c[1]) / 2],
+      handle,
+      pair,
+      rx,
+      ry,
+      n: 0,
+      depthFrom: [ha, hb],
+    })
+  }
+  return out
 }
 
 /** Total foliage coverage of a grown tree (pad ellipse areas,

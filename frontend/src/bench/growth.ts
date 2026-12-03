@@ -117,23 +117,23 @@ export interface GrownTree {
    *  no record, score or discussion input. */
   canopyPads: Pad[]
   bridges: Pad[]
-  /** Depth pads (founder, 2026-12-03): interpolated foliage blocks
-   *  derived ONLY from the bunch geometry above (buildDepthPads) —
-   *  pure rendering depth between existing bunches. They carry no
+  /** Depth pads (founder, 2026-12-03; placement corrected
+   *  2026-12-03): interpolated foliage blocks derived ONLY from
+   *  the bunch geometry above and the trunk's own lines
+   *  (buildTrunkDepthPads) — pure rendering depth. They carry no
    *  record, encode no dimension, and are excluded from
    *  foliageCoverage: coverage stays a function of the structure.
-   *  This set pairs each group with its NEAREST neighbour in any
-   *  direction — the pairing the standalone forms (the same-data
-   *  sheet, the branch portrait) paint, behind the wood like
-   *  every table-side instance. */
+   *  Each block stands ON the trunk's line, in the vertical gap
+   *  between the most immediate layers along the trunk, reaching
+   *  halfway into the layers above and below it — never at a
+   *  free midpoint between group centres, where blocks walled
+   *  up beside the trunk or floated off it. */
   depthPads: Pad[]
-  /** The Bench/table pairing of the same derivation (founder
-   *  correction, 2026-12-03): on the table the blocks go between
-   *  the most immediate VERTICAL layers — each group pairs only
-   *  with a group predominantly above or below it — so the canopy
-   *  reads as stacked layers with depth between them instead of
-   *  one sideways-bridged mass. paintScene paints this set behind
-   *  the trunk and wood. */
+  /** The Bench/table set: the same trunk-anchored derivation
+   *  as depthPads (one placement rule for the whole form, read
+   *  by paintScene under this name since the pairing era). The
+   *  Bench paints it behind the trunk and wood, so the layers
+   *  read stacked with depth between them. */
   depthPadsVertical: Pad[]
   trunkPath: Pt[]
   /** The bush trunk's right arm (TrunkSpec form 'bush'): painted
@@ -412,11 +412,17 @@ const TRUNK_BASE: Pt = TRUNK_CTRL[0]
 /** The canonical trunk's vertical extent, base to tip. */
 const TRUNK_EXTENT_PX = TRUNK_BASE[1] - TRUNK_CTRL[TRUNK_CTRL.length - 1][1]
 
-/** The bush's fork split (founder refinement, 2026-12-03): each
- *  arm diverges from the trunk axis by 15°/φ ≈ 9.3° — inside the
- *  ruled ≤15° bound with the golden fraction to spare. The fork
- *  is NARROW: the bush's width comes from arm length and from the
- *  branches growing up along the arms, never from splayed arms. */
+/** The bush's fork split (founder refinement, 2026-12-03;
+ *  reference corrected 2026-12-03): each arm diverges from TRUE
+ *  VERTICAL — the perpendicular to the ground — by 15°/φ ≈ 9.3°,
+ *  inside the ruled ≤15° bound with the golden fraction to
+ *  spare. The angle is measured absolutely, against the vertical
+ *  axis, never against the trunk's local direction: in the
+ *  founder's terms the split is 15° off the ground, i.e. the
+ *  obtuse angle between an arm and the DOWNWARD stem is
+ *  180° − 9.3° ≈ 170.7°, at least 165°. The fork is NARROW: the
+ *  bush's width comes from arm length and from the branches
+ *  growing up along the arms, never from splayed arms. */
 export const FORK_HALF_ANGLE_DEG = 15 * INV_PHI
 const FORK_HALF_ANGLE_RAD = (FORK_HALF_ANGLE_DEG * Math.PI) / 180
 /** The fork sits at 1/φ³ ≈ 0.236 of the bush's trunk extent —
@@ -443,11 +449,22 @@ export interface TrunkForm {
    *  one trunk (side ignored). Bush: that side's ARM — branches
    *  and trunk twigs grow up from the fork arms, never the stem. */
   pointAt(t: number, side: number): { point: Pt; tangent: Pt }
+  /** The trunk's full base-to-tip lines, one per leader: the
+   *  tree's single S-curve; the bush's stem+left-arm and
+   *  stem+right-arm. The depth-pad derivation anchors its blocks
+   *  to these lines (buildTrunkDepthPads): a block stands ON its
+   *  line, in the vertical gap between the layers along it. */
+  lines: Pt[][]
 }
 
 export function buildTrunk(spec?: TrunkSpec): TrunkForm {
   if (!spec) {
-    return { form: 'tree', path: TRUNK_PATH, pointAt: (t) => trunkPoint(t) }
+    return {
+      form: 'tree',
+      path: TRUNK_PATH,
+      pointAt: (t) => trunkPoint(t),
+      lines: [TRUNK_PATH],
+    }
   }
   const s = trunkHeightScale(spec.nestedCount)
   if (spec.form === 'tree') {
@@ -459,11 +476,16 @@ export function buildTrunk(spec?: TrunkSpec): TrunkForm {
       ([x, y]) => [x, TRUNK_BASE[1] - (TRUNK_BASE[1] - y) * s] as Pt,
     )
     const path = resample(catmullRom(ctrl), 2.0)
-    return { form: 'tree', path, pointAt: (t) => pointAlongPath(path, t) }
+    return { form: 'tree', path, pointAt: (t) => pointAlongPath(path, t), lines: [path] }
   }
   // Bush: the Y. A short straight stem from the base to the fork,
-  // then two arms rising at the narrow fork angle, each gently
-  // bowed outward (a whisper of the S in each arm).
+  // then two arms rising as straight lines at the fork angle from
+  // TRUE VERTICAL (see FORK_HALF_ANGLE_DEG). The arms are not
+  // bowed: a bow spends the narrow split's budget on curve the
+  // founder never asked for — the measured local angle reached
+  // 12.3° against the 9.3° nominal — and the Y should read as two
+  // upright leaders, considerably more vertical than the canopy
+  // they carry.
   const extent = TRUNK_EXTENT_PX * s * BUSH_EXTENT_FRACTION
   const stemLen = extent * BUSH_STEM_FRACTION
   const fork: Pt = [TRUNK_BASE[0], TRUNK_BASE[1] - stemLen]
@@ -472,11 +494,7 @@ export function buildTrunk(spec?: TrunkSpec): TrunkForm {
   const cos = Math.cos(FORK_HALF_ANGLE_RAD)
   const armPath = (side: 1 | -1): Pt[] => {
     const dir: Pt = [side * sin, -cos]
-    const bow = armLen * 0.02
-    const mid: Pt = [
-      fork[0] + dir[0] * armLen * 0.5 + side * bow,
-      fork[1] + dir[1] * armLen * 0.5,
-    ]
+    const mid: Pt = [fork[0] + dir[0] * armLen * 0.5, fork[1] + dir[1] * armLen * 0.5]
     const tip: Pt = [fork[0] + dir[0] * armLen, fork[1] + dir[1] * armLen]
     return resample(catmullRom([fork, mid, tip]), 2.0)
   }
@@ -493,6 +511,10 @@ export function buildTrunk(spec?: TrunkSpec): TrunkForm {
     arm: rightArm,
     fork,
     pointAt: (t, side) => pointAlongPath(side > 0 ? rightArm : leftArm, t),
+    lines: [
+      [...stem, ...leftArm.slice(1)],
+      [...stem, ...rightArm.slice(1)],
+    ],
   }
 }
 
@@ -567,6 +589,23 @@ export const WIDE_PARAMS: GrowParams = {
     PARAMS.lift[2] * INV_PHI_SQ,
   ] as const,
 }
+
+/** The bush's branch lift (founder addition, 2026-12-03): on a
+ *  bush the BRANCHES grow predominantly UPWARDS from the fork
+ *  arms and branch off from there — secondary branching happens
+ *  up the arms — rather than splaying outward low. growTree
+ *  substitutes this lift whenever the trunk form is 'bush',
+ *  over whichever habit's parameters the grow otherwise takes:
+ *  the dealt start elevations stay the record's, but the upward
+ *  pull through each branch's run is strong enough that the
+ *  branch climbs along its arm instead of lying out sideways.
+ *  The bush's width comes from its two arms and their foliage,
+ *  not from outward branch spread. A tree's growth never takes
+ *  this lift — its branch behaviour is unchanged. (Measured on
+ *  the B1 fixture, branch chord angles from vertical: the tree
+ *  averages ≈60° at generation 0 and ≈50° at generation 1; the
+ *  bush with this lift, ≈40° and ≈26°.) */
+export const BUSH_LIFT: readonly [number, number, number] = [0.2, 0.19, 0.26]
 
 function grow(
   start: Pt,
@@ -809,8 +848,15 @@ export function growTree(
   twigSpecs: readonly BenchTwigSpec[] = [],
   opts: { habit?: 'bench' | 'wide'; trunk?: TrunkSpec } = {},
 ): GrownTree {
-  const P: GrowParams = opts.habit === 'wide' ? WIDE_PARAMS : PARAMS
   const trunk = buildTrunk(opts.trunk)
+  const habitP: GrowParams = opts.habit === 'wide' ? WIDE_PARAMS : PARAMS
+  // A bush's branches climb its arms (BUSH_LIFT, above): the
+  // substitution keys on the trunk FORM, not the habit, so the
+  // Bench's project tree, the sheet's whole bush and a project's
+  // portrait all grow their branches the bush's way, while every
+  // tree-form and spec-less grow keeps its parameters untouched.
+  const P: GrowParams =
+    trunk.form === 'bush' ? { ...habitP, lift: BUSH_LIFT } : habitP
   const out: GrowCollector = { wood: [], twigs: [], anchors: new Map() }
   const crossPartner = new Map<string, string>()
   for (const [a, b] of crosses) {
@@ -903,6 +949,12 @@ export function growTree(
     crosses,
   )
   const bunches = [...[...padsByHandle.values()].flat(), ...bridges]
+  // Depth pads anchor to the trunk the tree actually grew on
+  // (buildTrunkDepthPads): behind that trunk, in the vertical
+  // gaps between its layers. Both painter-facing sets carry the
+  // one derivation — the placement rule no longer splits by
+  // pairing.
+  const depthPads = buildTrunkDepthPads(bunches, trunk.lines)
   return {
     primaries,
     wood: out.wood,
@@ -912,8 +964,8 @@ export function growTree(
     padsByHandle,
     canopyPads: buildCanopyPads(out.wood),
     bridges,
-    depthPads: buildDepthPads(bunches),
-    depthPadsVertical: buildDepthPads(bunches, 'vertical'),
+    depthPads,
+    depthPadsVertical: depthPads,
     trunkPath: trunk.path,
     trunkArm: trunk.arm,
   }
@@ -1112,17 +1164,18 @@ export function foliageGroups(bunches: readonly Pad[]): FoliageGroup[] {
  *
  * PAIRING (founder correction, 2026-12-03): one derivation, two
  * pairings. 'nearest' (the default) pairs each group with its
- * nearest neighbour in any direction — the front/portrait
- * instances. 'vertical' is the Bench/table pairing: a candidate
- * partner must sit predominantly ABOVE or BELOW the group (its
- * vertical separation strictly exceeds its horizontal), and the
- * group pairs with the nearest such candidate — the layer
- * immediately above or below it in the vertical stack. A group
- * with no vertically-adjacent partner gains no Bench block, and
- * sideways neighbours never bridge on the table, so the canopy
- * keeps distinct layers instead of merging into one mass. The
- * block itself is unchanged: midpoint between the pair, reaching
- * halfway into each group along the pair's axis.
+ * nearest neighbour in any direction. 'vertical' admits only a
+ * partner predominantly ABOVE or BELOW the group (its vertical
+ * separation strictly exceeds its horizontal) — the layer
+ * immediately above or below it in the vertical stack.
+ *
+ * This free-standing derivation is now the BRANCH PORTRAIT's
+ * own: a single branch has no trunk to anchor to, so its blocks
+ * stand between its own bunches at their midpoints. A whole
+ * grown tree's depth pads come from buildTrunkDepthPads
+ * instead (founder correction, 2026-12-03): on a tree the free
+ * midpoint is the wrong reference — the blocks belong behind
+ * the trunk itself, in the vertical gaps along it.
  */
 export type DepthPairing = 'nearest' | 'vertical'
 
@@ -1187,64 +1240,189 @@ export function buildDepthPads(
     // that covers it. (Averaging the reaches, as the first build
     // did, fell short of one side of every asymmetric pair.)
     const r = Math.max(reachA, reachB)
-    // The block is an ellipse whose radial extent along the pair
-    // axis is r and along the perpendicular is r·k, k the pair's
-    // mean bunch aspect — solved for (rx, ry) exactly where the
-    // solve is sound.
-    const k = (a.ry / a.rx + b.ry / b.rx) / 2
-    const alpha = ux * ux
-    const beta = uy * uy
-    let rx = r
-    let ry = r * k
-    const det = alpha * alpha - beta * beta
-    if (Math.abs(det) > 1e-9) {
-      const X = (alpha / (r * r) - beta / (r * r * k * k)) / det
-      const Y = (alpha / (r * r * k * k) - beta / (r * r)) / det
-      if (X > 0 && Y > 0) {
-        rx = 1 / Math.sqrt(X)
-        ry = 1 / Math.sqrt(Y)
-      }
+    out.push(
+      depthBlockPad([(a.c[0] + b.c[0]) / 2, (a.c[1] + b.c[1]) / 2], ux, uy, r, a, b),
+    )
+  }
+  return out
+}
+
+/**
+ * One depth block: an ellipse centred at `centre` whose radial
+ * extent along the unit axis (ux, uy) is exactly r and along the
+ * perpendicular is r·k, k the pair's mean bunch aspect — solved
+ * for (rx, ry) exactly where the solve is sound. Shared by the
+ * free-standing derivation above and the trunk-anchored one
+ * below: a block's SHAPE never depends on which derivation
+ * placed it.
+ */
+function depthBlockPad(
+  centre: Pt,
+  ux: number,
+  uy: number,
+  r: number,
+  a: FoliageGroup,
+  b: FoliageGroup,
+): Pad {
+  const k = (a.ry / a.rx + b.ry / b.rx) / 2
+  const alpha = ux * ux
+  const beta = uy * uy
+  let rx = r
+  let ry = r * k
+  const det = alpha * alpha - beta * beta
+  if (Math.abs(det) > 1e-9) {
+    const X = (alpha / (r * r) - beta / (r * r * k * k)) / det
+    const Y = (alpha / (r * r * k * k) - beta / (r * r)) / det
+    if (X > 0 && Y > 0) {
+      rx = 1 / Math.sqrt(X)
+      ry = 1 / Math.sqrt(Y)
     }
-    // The solve must actually deliver extent r along the pair
-    // axis: near the diagonal it degenerates, and the unsolved
-    // (r, r·k) ellipse falls short along the axis. A circle of
-    // radius r delivers r in every direction — take it whenever
-    // the solved ellipse misses, runs away, or is not finite.
-    if (
-      !Number.isFinite(rx) ||
-      !Number.isFinite(ry) ||
-      rx > 4 * r ||
-      ry > 4 * r ||
-      Math.abs(padExtentAlong({ rx, ry }, ux, uy) - r) > 1e-6 * Math.max(1, r)
-    ) {
-      rx = r
-      ry = r
+  }
+  // The solve must actually deliver extent r along the axis:
+  // near the diagonal it degenerates, and the unsolved (r, r·k)
+  // ellipse falls short along the axis. A circle of radius r
+  // delivers r in every direction — take it whenever the solved
+  // ellipse misses, runs away, or is not finite.
+  if (
+    !Number.isFinite(rx) ||
+    !Number.isFinite(ry) ||
+    rx > 4 * r ||
+    ry > 4 * r ||
+    Math.abs(padExtentAlong({ rx, ry }, ux, uy) - r) > 1e-6 * Math.max(1, r)
+  ) {
+    rx = r
+    ry = r
+  }
+  // Style attribution follows the bridge idiom: a pair pad over
+  // the two bunches' handles, unless a bunch is the apex (which
+  // padStyleFor resolves by its own rule, never as a pair half) —
+  // then the block takes the other bunch's handle, or the apex's.
+  const ha = a.handle
+  const hb = b.handle
+  let handle: string
+  let pair: [string, string] | undefined
+  if (ha !== 'apex' && hb !== 'apex' && ha !== hb) {
+    handle = `${ha}+${hb}`
+    pair = [ha, hb]
+  } else if (ha === 'apex' && hb !== 'apex') {
+    handle = hb
+  } else {
+    handle = ha
+  }
+  return { c: centre, handle, pair, rx, ry, n: 0, depthFrom: [ha, hb] }
+}
+
+/** The arc fraction of the point on a polyline nearest to p,
+ *  with that point and its distance — a group's station along
+ *  its trunk line. */
+function stationOnPath(
+  pts: readonly Pt[],
+  p: Pt,
+): { t: number; point: Pt; dist: number } {
+  const cum: number[] = [0.0]
+  for (let i = 1; i < pts.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
+  }
+  const total = cum[cum.length - 1] || 1.0
+  let best = { t: 0, point: pts[0], dist: Infinity }
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1]
+    const dx = pts[i][0] - ax
+    const dy = pts[i][1] - ay
+    const segLen2 = dx * dx + dy * dy
+    const a = segLen2 > 0 ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / segLen2)) : 0
+    const q: Pt = [ax + dx * a, ay + dy * a]
+    const dist = Math.hypot(p[0] - q[0], p[1] - q[1])
+    if (dist < best.dist) {
+      best = { t: (cum[i - 1] + Math.sqrt(segLen2) * a) / total, point: q, dist }
     }
-    // Style attribution follows the bridge idiom: a pair pad over
-    // the two bunches' handles, unless a bunch is the apex (which
-    // padStyleFor resolves by its own rule, never as a pair half) —
-    // then the block takes the other bunch's handle, or the apex's.
-    const ha = a.handle
-    const hb = b.handle
-    let handle: string
-    let pair: [string, string] | undefined
-    if (ha !== 'apex' && hb !== 'apex' && ha !== hb) {
-      handle = `${ha}+${hb}`
-      pair = [ha, hb]
-    } else if (ha === 'apex' && hb !== 'apex') {
-      handle = hb
-    } else {
-      handle = ha
-    }
-    out.push({
-      c: [(a.c[0] + b.c[0]) / 2, (a.c[1] + b.c[1]) / 2],
-      handle,
-      pair,
-      rx,
-      ry,
-      n: 0,
-      depthFrom: [ha, hb],
+  }
+  return best
+}
+
+/**
+ * Depth pads ANCHORED TO THE TRUNK (founder correction,
+ * 2026-12-03, confirmed verbatim after two misses): the blocks
+ * do NOT belong at free 2D midpoints between foliage-group
+ * centres — placed there they wall up beside the trunk or float
+ * off it in the sky. Each block belongs BEHIND THE TRUNK ITSELF,
+ * in the vertical gap between the most immediate vertical
+ * layers ALONG THE TRUNK:
+ *
+ * - the layers are the foliage groups ordered by their station
+ *   along a trunk line (TrunkForm.lines — the tree's one curve;
+ *   the bush's two stem+arm lines, each group riding the line
+ *   that passes nearest it); "most immediate" = adjacent in
+ *   that order, never a pair that skips a layer;
+ * - the block's centre is the trunk point at the station halfway
+ *   between the two layers' stations — ON the trunk's line, its
+ *   horizontal position the trunk path's own at that height;
+ * - its extent along the trunk chord between the layers reaches
+ *   halfway into EACH layer, the layers' depths measured on
+ *   their member pads toward the block, exactly as the
+ *   free-standing derivation measures reach. A gap the layers
+ *   already close past halfway around the trunk point deals no
+ *   block.
+ *
+ * A pair of groups whose free midpoint would fall far from the
+ * trunk — two sideways bunches at one height, say — produces no
+ * floating block here: their stations coincide, the chord
+ * degenerates, and nothing is dealt. The trunk is the reference
+ * for every placement; the group centres only set the layers'
+ * order and depths. Pure rendering depth, like the derivation
+ * above: no record, no dimension, excluded from foliageCoverage.
+ */
+export function buildTrunkDepthPads(
+  bunches: readonly Pad[],
+  lines: readonly (readonly Pt[])[],
+): Pad[] {
+  const groups = foliageGroups(bunches)
+  if (groups.length < 2 || lines.length === 0) return []
+  interface Placed {
+    g: FoliageGroup
+    line: number
+    t: number
+  }
+  const placed: Placed[] = groups.map((g) => {
+    let best = { line: 0, t: 0, dist: Infinity }
+    lines.forEach((line, li) => {
+      const s = stationOnPath(line, g.c)
+      if (s.dist < best.dist) best = { line: li, t: s.t, dist: s.dist }
     })
+    return { g, line: best.line, t: best.t }
+  })
+  const out: Pad[] = []
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li]
+    const layers = placed
+      .filter((p) => p.line === li)
+      .sort((a, b) => a.t - b.t)
+    for (let i = 0; i + 1 < layers.length; i++) {
+      const L = layers[i]
+      const U = layers[i + 1]
+      const PL = pointAlongPath(line, L.t).point
+      const PU = pointAlongPath(line, U.t).point
+      const dx = PU[0] - PL[0]
+      const dy = PU[1] - PL[1]
+      const dAxis = Math.hypot(dx, dy)
+      if (dAxis < 1e-6) continue
+      const ux = dx / dAxis
+      const uy = dy / dAxis
+      // The block's centre: the trunk point halfway between the
+      // layers' stations — on the line by construction.
+      const C = pointAlongPath(line, (L.t + U.t) / 2).point
+      // Reach along the trunk chord: from the centre to each
+      // layer's centre projected on the chord, less half the
+      // layer's depth toward the block (its member pads'
+      // extent that way). Non-positive: the layers already meet
+      // past halfway around the trunk point — no block.
+      const projU = (U.g.c[0] - C[0]) * ux + (U.g.c[1] - C[1]) * uy
+      const projL = (C[0] - L.g.c[0]) * ux + (C[1] - L.g.c[1]) * uy
+      const rU = projU - groupExtentToward(U.g, -ux, -uy) / 2
+      const rL = projL - groupExtentToward(L.g, ux, uy) / 2
+      if (rU <= 0 || rL <= 0) continue
+      out.push(depthBlockPad(C, ux, uy, Math.max(rU, rL), L.g, U.g))
+    }
   }
   return out
 }

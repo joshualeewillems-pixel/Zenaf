@@ -862,15 +862,14 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
   }
 
   // Depth pads (founder, 2026-12-03): the interpolated blocks
-  // between bunches sit halfway BEHIND the tree on the Bench —
-  // painted before the wood, so the trunk, branches and bunches in
-  // front cover roughly half of each block and the canopy reads
-  // with depth instead of flat. The Bench paints the VERTICAL
-  // pairing (founder correction, 2026-12-03): blocks go between
-  // the most immediate vertical layers, behind the trunk — never
-  // sideways bridges, which merged the canopy into one mass. The
-  // portrait's nearest pairing (grown.depthPads) is not painted
-  // here.
+  // sit BEHIND the tree on the Bench — painted before the wood,
+  // so the trunk, branches and bunches in front cover roughly
+  // half of each block and the canopy reads with depth instead
+  // of flat. Their placement is the trunk's (founder correction,
+  // 2026-12-03): each block stands on the trunk's line, in the
+  // vertical gap between the most immediate layers along the
+  // trunk — never at a free midpoint between bunches, where
+  // blocks walled up beside the trunk or floated off it.
   for (const pad of grown.depthPadsVertical) paintPad(pad)
 
   // branches, finest generation first (the machinery's draw order)

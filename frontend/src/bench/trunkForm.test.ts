@@ -4,11 +4,14 @@
  * many projects nest under it; a BUSH's (project-level) follows
  * how many tasks nest under it. The tree keeps its S-curve, only
  * its height scales. The bush's S becomes a Y almost immediately:
- * a short stem, a NARROW fork (arms diverging ≤15° from the trunk
- * axis — founder refinement, 2026-12-03), and branches growing UP
- * from the fork arms; the bush's width comes from arm length and
- * those branches, not from splayed arms. The count → height
- * calibration is golden-ratio, monotonic and bounded.
+ * a short stem, a NARROW fork (arms diverging ≤15° from TRUE
+ * VERTICAL — founder refinement, 2026-12-03, its reference
+ * corrected the same day: the split is measured against the
+ * perpendicular to the ground, never the trunk's local
+ * direction), and branches growing UP from the fork arms; the
+ * bush's width comes from arm length and those branches, not
+ * from splayed arms. The count → height calibration is
+ * golden-ratio, monotonic and bounded.
  */
 import { describe, it, expect } from 'vitest'
 import {
@@ -24,6 +27,7 @@ import {
   type BenchElement,
   type Pt,
 } from './growth'
+import fixture from './__fixtures__/growth-fixture.json'
 
 const BASE_Y = 548
 const CANONICAL_EXTENT = 424 // TRUNK_CTRL base (548) to tip (124)
@@ -118,7 +122,7 @@ describe('buildTrunk — bush form (the Y)', () => {
     expect(stem / total).toBeGreaterThan(0.1)
   })
 
-  it('the fork split is narrow — arms diverge at most 15° from the trunk axis', () => {
+  it('the fork split is narrow — arms within 15° of TRUE VERTICAL, measured absolutely', () => {
     expect(FORK_HALF_ANGLE_DEG).toBeLessThanOrEqual(15)
     const trunk = bush(4)
     const fork = trunk.fork!
@@ -127,14 +131,31 @@ describe('buildTrunk — bush form (the Y)', () => {
       trunk.arm!,
     ]
     for (const arm of arms) {
-      // direction from the fork toward the arm's mid-reach and tip
-      for (const frac of [0.25, 0.6, 1]) {
+      // Chords from the fork at several reaches, each measured
+      // against the VERTICAL AXIS (atan2 of horizontal over
+      // vertical displacement) — never against the trunk's local
+      // direction or tangent: the reference is the perpendicular
+      // to the ground, so a leaning stem could not compound the
+      // split. In the founder's terms the split is 15° off the
+      // ground: the obtuse angle between the arm and the
+      // DOWNWARD stem is at least 165°.
+      for (const frac of [0.25, 0.5, 0.75, 1]) {
         const { point } = pointAlongPath(arm, frac)
         const dx = Math.abs(point[0] - fork[0])
         const dy = Math.abs(point[1] - fork[1])
         const deg = (Math.atan2(dx, dy) * 180) / Math.PI
         expect(deg).toBeLessThanOrEqual(15)
         expect(deg).toBeGreaterThan(0)
+        expect(180 - deg).toBeGreaterThanOrEqual(165)
+      }
+      // Local tangents along the arm stay within the bound too:
+      // a bowed arm could pass every chord test while leaning
+      // out mid-reach. The arms are straight, so none does.
+      for (let i = 1; i < arm.length; i++) {
+        const dx = Math.abs(arm[i][0] - arm[i - 1][0])
+        const dy = Math.abs(arm[i][1] - arm[i - 1][1])
+        if (dy < 1e-9) continue
+        expect((Math.atan2(dx, dy) * 180) / Math.PI).toBeLessThanOrEqual(15)
       }
     }
   })
@@ -197,5 +218,92 @@ describe('growTree — bush branches grow up from the fork arms', () => {
     expect(JSON.stringify(a.trunkPath)).toBe(JSON.stringify(b.trunkPath))
     expect(JSON.stringify(a.trunkArm)).toBe(JSON.stringify(b.trunkArm))
     expect(JSON.stringify(a.wood)).toBe(JSON.stringify(b.wood))
+  })
+})
+
+describe('growTree — the bush’s branches grow predominantly UPWARDS (founder addition, 2026-12-03)', () => {
+  // The frozen B1 record, grown as the whole forms grow it: the
+  // same six elements, the same count — tree on its S-trunk,
+  // bush on its Y with the wide habit.
+  const b1 = (
+    fixture as unknown as {
+      trees: Record<
+        string,
+        {
+          elements: Array<{
+            handle: string
+            register: BenchElement['register']
+            side: 1 | -1
+            t_grow: number
+            elev: number
+            len_old: number
+            sprite: number
+          }>
+          crosses: Array<[string, string]>
+        }
+      >
+    }
+  ).trees.B1
+  const elements: BenchElement[] = b1.elements.map((e) => ({
+    handle: e.handle,
+    register: e.register,
+    side: e.side,
+    tGrow: e.t_grow,
+    elev: e.elev,
+    lenOld: e.len_old,
+    sprite: e.sprite,
+  }))
+  const crosses: Array<readonly [string, string]> = b1.crosses.map(
+    (c) => [c[0], c[1]] as const,
+  )
+  /** A branch's chord angle from TRUE VERTICAL: 0° is straight
+   *  up, 90° is horizontal, beyond 90° it droops. */
+  const angleFromVertical = (pts: readonly Pt[]): number => {
+    const dx = pts[pts.length - 1][0] - pts[0][0]
+    const dy = pts[pts.length - 1][1] - pts[0][1]
+    return (Math.atan2(Math.abs(dx), -dy) * 180) / Math.PI
+  }
+  const meanAngle = (
+    grown: ReturnType<typeof growTree>,
+    gen: 0 | 1,
+  ): number => {
+    const angs = grown.wood.filter((w) => w.gen === gen).map((w) => angleFromVertical(w.pts))
+    return angs.reduce((s, a) => s + a, 0) / angs.length
+  }
+
+  it('bush branch directions are predominantly upward — far tighter to vertical than the tree’s at the same record', () => {
+    const tree = growTree(elements, crosses, [], {
+      trunk: { form: 'tree', nestedCount: elements.length },
+    })
+    const bush = growTree(elements, crosses, [], {
+      habit: 'wide',
+      trunk: { form: 'bush', nestedCount: elements.length },
+    })
+    // generation 0 — the branches off the arms themselves
+    expect(meanAngle(bush, 0)).toBeLessThan(45)
+    expect(meanAngle(bush, 0)).toBeLessThan(meanAngle(tree, 0) - 15)
+    // generation 1 — the secondary branching up the arms
+    expect(meanAngle(bush, 1)).toBeLessThan(45)
+    expect(meanAngle(bush, 1)).toBeLessThan(meanAngle(tree, 1) - 15)
+  })
+
+  it('the bias keys on the bush FORM, not the habit — and never touches a tree grow', () => {
+    // the Bench's own project tree grows with the bench habit;
+    // its branches climb the same way
+    const bushBench = growTree(elements, crosses, [], {
+      trunk: { form: 'bush', nestedCount: elements.length },
+    })
+    expect(meanAngle(bushBench, 0)).toBeLessThan(45)
+    // a tree grown with the wide habit keeps the tree's own
+    // branch behaviour — the wide spread and weak lift of the
+    // portrait grammar, no bush bias
+    const treeWide = growTree(elements, crosses, [], {
+      habit: 'wide',
+      trunk: { form: 'tree', nestedCount: elements.length },
+    })
+    const treeBench = growTree(elements, crosses, [], {
+      trunk: { form: 'tree', nestedCount: elements.length },
+    })
+    expect(meanAngle(treeWide, 0)).toBeGreaterThan(meanAngle(treeBench, 0))
   })
 })

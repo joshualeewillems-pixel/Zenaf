@@ -1,35 +1,38 @@
 /**
  * Foliage depth interpolation (founder, 2026-12-03): the refined
  * Bench canopy read as sparse and two-dimensional, so interpolated
- * blocks of foliage now stand between the existing bunches — at
- * the geometric midpoint of neighbouring bunches, sized to reach
- * INTO each bunch halfway (never half a bunch's size), carrying no
- * data and encoding no dimension. The halfway rule is in-plane:
- * the centre is the exact 2D midpoint (halfway horizontally and
- * vertically, each axis separately) and the extent reaches
- * halfway into EACH bunch, measured on the bunches' own pads.
- * Layering is the painters' law (DepthLayer in paint.ts): behind
- * the wood in every table-side instance — Bench scene, whole
- * forms, branch portrait; in front only in the garden snapshot,
- * whose painter is not built yet.
+ * blocks of foliage add a back layer, carrying no data and
+ * encoding no dimension. Layering is the painters' law
+ * (DepthLayer in paint.ts): behind the wood in every table-side
+ * instance — Bench scene, whole forms, branch portrait; in front
+ * only in the garden snapshot, whose painter is not built yet.
  *
- * Pairing (founder correction, 2026-12-03): the Bench pairs
- * VERTICALLY — each group with the layer immediately above or
- * below it — because sideways nearest-neighbour bridges merged
- * the canopy into one mass. The portrait keeps the nearest
- * pairing. One derivation (buildDepthPads), parameterized by
- * pairing mode; grown trees carry both sets.
+ * PLACEMENT (founder correction, 2026-12-03, confirmed after two
+ * misses): on a grown tree the blocks belong BEHIND THE TRUNK
+ * ITSELF, in the vertical gap between the most immediate layers
+ * ALONG THE TRUNK — centred on the trunk's line, halfway between
+ * the layer above and the layer below along it, sized to reach
+ * halfway into each (buildTrunkDepthPads). Free 2D midpoints
+ * between group centres — the first build's rule — walled up
+ * beside the trunk or floated off it. That free-standing
+ * derivation (buildDepthPads, midpoint + halfway reach, nearest
+ * or vertical pairing) survives as the BRANCH PORTRAIT's own: a
+ * single branch has no trunk to anchor to.
  */
 import { describe, it, expect } from 'vitest'
 import {
   buildDepthPads,
+  buildTrunk,
+  buildTrunkDepthPads,
   foliageCoverage,
   foliageGroups,
   growTree,
+  pointAlongPath,
   type BenchElement,
   type FoliageGroup,
   type GrownTree,
   type Pad,
+  type Pt,
 } from './growth'
 import { paintBranchPortrait, paintScene, type SceneModel } from './paint'
 import fixture from './__fixtures__/growth-fixture.json'
@@ -222,12 +225,12 @@ describe('buildDepthPads — the halfway rule holds on every block', () => {
   })
 })
 
-describe('buildDepthPads — vertical pairing (the Bench/table)', () => {
-  it('a purely horizontal neighbour pair produces NO Bench block but does produce a portrait block', () => {
+describe('buildDepthPads — vertical pairing (the free-standing derivation’s other mode)', () => {
+  it('a purely horizontal neighbour pair produces no vertical-mode block but does produce a nearest-mode block', () => {
     const bunches = [pad('A', 300, 200, 34, 27), pad('B', 500, 200, 34, 27)]
     expect(buildDepthPads(bunches, 'vertical')).toEqual([])
     expect(buildDepthPads(bunches, 'nearest')).toHaveLength(1)
-    // and the default pairing is the portrait's
+    // and the default pairing is 'nearest'
     expect(buildDepthPads(bunches)).toHaveLength(1)
   })
 
@@ -240,7 +243,7 @@ describe('buildDepthPads — vertical pairing (the Bench/table)', () => {
       pad('C', 540, 280, 34, 27),
     ]
     const vertical = buildDepthPads(bunches, 'vertical')
-    // exactly one Bench block: between the stacked layers A and B
+    // exactly one vertical-mode block: between the stacked layers A and B
     expect(vertical).toHaveLength(1)
     expect(vertical[0].c[0]).toBeCloseTo(305, 9)
     expect(vertical[0].c[1]).toBeCloseTo(190, 9)
@@ -302,27 +305,180 @@ const el = (handle: string, weight: number, side: 1 | -1, tGrow: number): BenchE
   sprite: 1,
 })
 
+/* ---------------------------------------------------------------- */
+/* The trunk-anchored derivation (buildTrunkDepthPads)               */
+/* ---------------------------------------------------------------- */
+
+const bunchesOf = (grown: GrownTree): Pad[] => [
+  ...[...grown.padsByHandle.values()].flat(),
+  ...grown.bridges,
+]
+
+/** Distance from a point to a polyline (segment-wise). */
+const distToPath = (p: Pt, path: readonly Pt[]): number => {
+  let best = Infinity
+  for (let i = 1; i < path.length; i++) {
+    const [ax, ay] = path[i - 1]
+    const dx = path[i][0] - ax
+    const dy = path[i][1] - ay
+    const L2 = dx * dx + dy * dy
+    const a = L2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L2))
+    best = Math.min(best, Math.hypot(p[0] - (ax + dx * a), p[1] - (ay + dy * a)))
+  }
+  return best
+}
+
+/** A point's arc fraction along a polyline — its station. */
+const stationOf = (line: readonly Pt[], p: Pt): number => {
+  const cum: number[] = [0]
+  for (let i = 1; i < line.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]))
+  }
+  const total = cum[cum.length - 1] || 1
+  let best = Infinity
+  let bestArc = 0
+  for (let i = 1; i < line.length; i++) {
+    const [ax, ay] = line[i - 1]
+    const dx = line[i][0] - ax
+    const dy = line[i][1] - ay
+    const L2 = dx * dx + dy * dy
+    const a = L2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L2))
+    const d = Math.hypot(p[0] - (ax + dx * a), p[1] - (ay + dy * a))
+    if (d < best) {
+      best = d
+      bestArc = cum[i - 1] + Math.sqrt(L2) * a
+    }
+  }
+  return bestArc / total
+}
+
+/**
+ * Assert the founder's trunk rule for every block a grown tree
+ * dealt: the centre lies ON a trunk line (within float tolerance
+ * of the path it was taken from); the block stands between two
+ * layers ADJACENT along that line — no third layer's station
+ * between theirs, which is what "most immediate" means; and its
+ * extent along the layers' chord penetrates EACH layer at least
+ * halfway (the layers' depths measured on their member pads).
+ */
+const expectTrunkRule = (grown: GrownTree, lines: readonly (readonly Pt[])[]) => {
+  const groups = foliageGroups(bunchesOf(grown))
+  const blocks = grown.depthPads
+  for (const block of blocks) {
+    expect(Math.min(...lines.map((l) => distToPath(block.c, l)))).toBeLessThanOrEqual(0.6)
+    let found = false
+    for (const line of lines) {
+      const layers = groups
+        .filter(
+          (g) => Math.min(...lines.map((l) => distToPath(g.c, l))) === distToPath(g.c, line),
+        )
+        .map((g) => ({ g, t: stationOf(line, g.c) }))
+        .sort((a, b) => a.t - b.t)
+      for (let i = 0; i + 1 < layers.length; i++) {
+        const L = layers[i]
+        const U = layers[i + 1]
+        const C = pointAlongPath(line, (L.t + U.t) / 2).point
+        if (Math.hypot(block.c[0] - C[0], block.c[1] - C[1]) > 0.6) continue
+        found = true
+        const PL = pointAlongPath(line, L.t).point
+        const PU = pointAlongPath(line, U.t).point
+        const dx = PU[0] - PL[0]
+        const dy = PU[1] - PL[1]
+        const d = Math.hypot(dx, dy)
+        const ux = dx / d
+        const uy = dy / d
+        const extent = extentAlong(block, ux, uy)
+        const extU = groupExtentToward(U.g, -ux, -uy)
+        const extL = groupExtentToward(L.g, ux, uy)
+        const penU =
+          extent - ((U.g.c[0] - C[0]) * ux + (U.g.c[1] - C[1]) * uy - extU)
+        const penL =
+          extent - ((C[0] - L.g.c[0]) * ux + (C[1] - L.g.c[1]) * uy - extL)
+        expect(penU).toBeGreaterThanOrEqual(extU / 2 - 1e-6)
+        expect(penL).toBeGreaterThanOrEqual(extL / 2 - 1e-6)
+      }
+    }
+    expect(found).toBe(true)
+  }
+  return blocks
+}
+
+describe('buildTrunkDepthPads — anchored to the trunk itself', () => {
+  const line: Pt[] = [
+    [400, 548],
+    [400, 124],
+  ]
+
+  it('centres the block ON the trunk, halfway between the layers along it', () => {
+    const a = pad('A', 400, 460, 30, 24)
+    const b = pad('B', 400, 200, 30, 24)
+    const blocks = buildTrunkDepthPads([a, b], [line])
+    expect(blocks).toHaveLength(1)
+    // the trunk point at the station halfway between the layers:
+    // on this straight line, (400, 330) — the trunk's own x, the
+    // layers' halfway height
+    expect(blocks[0].c[0]).toBeCloseTo(400, 9)
+    expect(blocks[0].c[1]).toBeCloseTo(330, 9)
+    expect(blocks[0].depthFrom).toEqual(['A', 'B'])
+    // and it reaches halfway into each layer along the trunk
+    const extent = extentAlong(blocks[0], 0, 1)
+    const penetration = extent - (130 - extentAlong(a, 0, 1))
+    expect(penetration).toBeCloseTo(extentAlong(a, 0, 1) / 2, 6)
+  })
+
+  it('a sideways pair at one height deals NO block — their free midpoint is refused', () => {
+    const a = pad('A', 200, 300, 30, 24)
+    const b = pad('B', 600, 300, 30, 24)
+    // the free-standing derivation bridges them at (400, 300),
+    // which happens to sit on the trunk's line — but they are
+    // ONE layer, not two layers with a vertical gap between
+    // them along the trunk, so the trunk derivation deals none:
+    // no block floats at a midpoint the trunk never sanctioned
+    expect(buildDepthPads([a, b])).toHaveLength(1)
+    expect(buildTrunkDepthPads([a, b], [line])).toEqual([])
+  })
+
+  it('bridges only ADJACENT layers — never across a layer', () => {
+    const blocks = buildTrunkDepthPads(
+      [pad('A', 400, 470, 30, 24), pad('B', 400, 320, 30, 24), pad('C', 400, 170, 30, 24)],
+      [line],
+    )
+    expect(blocks).toHaveLength(2)
+    const ys = blocks.map((b) => b.c[1]).sort((x, y) => x - y)
+    expect(ys[0]).toBeCloseTo(245, 9)
+    expect(ys[1]).toBeCloseTo(395, 9)
+    for (const b of blocks) expect(b.c[0]).toBeCloseTo(400, 9)
+  })
+
+  it('on a curved trunk the centre stays on the path, at the halfway station', () => {
+    const trunk = buildTrunk({ form: 'tree', nestedCount: 2 })
+    const path = trunk.lines[0]
+    const at = (t: number): Pt => pointAlongPath(path, t).point
+    const pLo = at(0.3)
+    const pHi = at(0.7)
+    const blocks = buildTrunkDepthPads(
+      [
+        pad('A', pLo[0] + 30, pLo[1], 26, 20),
+        pad('B', pHi[0] + 30, pHi[1], 26, 20),
+      ],
+      trunk.lines,
+    )
+    expect(blocks).toHaveLength(1)
+    expect(distToPath(blocks[0].c, path)).toBeLessThanOrEqual(0.6)
+    expect(stationOf(path, blocks[0].c)).toBeCloseTo(0.5, 1)
+  })
+})
+
 describe('growTree — depth pads derive only from grown bunches', () => {
   const elements = [el('A', 8, -1, 0.3), el('B', 6, 1, 0.62), el('C', 5, -1, 0.78)]
 
-  it('every depth pad centre is the midpoint of two grown foliage groups', () => {
+  it('every depth pad centre lies ON the grown trunk — none at a free midpoint', () => {
     const grown = growTree(elements, [])
-    const groups = foliageGroups([
-      ...[...grown.padsByHandle.values()].flat(),
-      ...grown.bridges,
-    ])
+    const groups = foliageGroups(bunchesOf(grown))
     expect(groups.length).toBeGreaterThan(1)
     expect(grown.depthPads.length).toBeGreaterThan(0)
     for (const dp of grown.depthPads) {
-      const isMidpoint = groups.some((a) =>
-        groups.some(
-          (b) =>
-            a !== b &&
-            Math.abs(dp.c[0] - (a.c[0] + b.c[0]) / 2) < 1e-9 &&
-            Math.abs(dp.c[1] - (a.c[1] + b.c[1]) / 2) < 1e-9,
-        ),
-      )
-      expect(isMidpoint).toBe(true)
+      expect(distToPath(dp.c, grown.trunkPath)).toBeLessThanOrEqual(0.6)
     }
   })
 
@@ -341,40 +497,17 @@ describe('growTree — depth pads derive only from grown bunches', () => {
     expect(foliageCoverage(a)).toBeCloseTo(area, 9)
   })
 
-  it('the Bench set bridges only vertically-adjacent grown groups', () => {
+  it('blocks stand only between station-adjacent layers, reaching halfway into both', () => {
     const grown = growTree(elements, [])
-    const groups = foliageGroups([
-      ...[...grown.padsByHandle.values()].flat(),
-      ...grown.bridges,
-    ])
-    for (const dp of grown.depthPadsVertical) {
-      // every Bench block is the midpoint of two groups whose
-      // vertical separation exceeds their horizontal separation
-      const ok = groups.some((a) =>
-        groups.some(
-          (b) =>
-            a !== b &&
-            Math.abs(dp.c[0] - (a.c[0] + b.c[0]) / 2) < 1e-9 &&
-            Math.abs(dp.c[1] - (a.c[1] + b.c[1]) / 2) < 1e-9 &&
-            Math.abs(b.c[1] - a.c[1]) > Math.abs(b.c[0] - a.c[0]),
-        ),
-      )
-      expect(ok).toBe(true)
-    }
-    // deterministic, like the nearest set
+    expect(grown.depthPads.length).toBeGreaterThan(0)
+    expectTrunkRule(grown, [grown.trunkPath])
+    // the Bench set is the same derivation under its painter's
+    // name — one placement rule, deterministic across grows
+    expect(grown.depthPadsVertical).toEqual(grown.depthPads)
     const again = growTree(elements, [])
     expect(JSON.stringify(again.depthPadsVertical)).toBe(
       JSON.stringify(grown.depthPadsVertical),
     )
-  })
-
-  it('every grown depth pad reaches halfway into both its groups — both pairings', () => {
-    const grown = growTree(elements, [])
-    const bunches = [...[...grown.padsByHandle.values()].flat(), ...grown.bridges]
-    const groups = foliageGroups(bunches)
-    expect(grown.depthPads.length).toBeGreaterThan(0)
-    for (const dp of grown.depthPads) expectBlockBridges(dp, groups)
-    for (const dp of grown.depthPadsVertical) expectBlockBridges(dp, groups)
   })
 })
 
@@ -412,35 +545,42 @@ const b1Elements: BenchElement[] = b1.elements.map((e) => ({
 const b1Crosses: Array<readonly [string, string]> = b1.crosses.map(
   (c) => [c[0], c[1]] as const,
 )
-const bunchesOf = (grown: GrownTree): Pad[] => [
-  ...[...grown.padsByHandle.values()].flat(),
-  ...grown.bridges,
-]
+/** A grown bush's two trunk lines: stem+left arm (its trunkPath)
+ *  and stem+right arm (the stem shared, the arm its own stroke). */
+const bushLines = (grown: GrownTree): Pt[][] => {
+  const arm = grown.trunkArm!
+  const forkIdx = grown.trunkPath.findIndex(
+    (p) => p[0] === arm[0][0] && p[1] === arm[0][1],
+  )
+  return [
+    grown.trunkPath,
+    [...grown.trunkPath.slice(0, forkIdx + 1), ...arm.slice(1)],
+  ]
+}
 
-describe('B1 fixture — the halfway rule on the real forms', () => {
-  it('the Bench/table set (vertical pairing): every block reaches both its layers', () => {
+describe('B1 fixture — the trunk rule on the real forms', () => {
+  it('the Bench/table set: every block on the trunk, between adjacent layers', () => {
     const grown = growTree(b1Elements, b1Crosses, [], {
       trunk: { form: 'tree', nestedCount: b1Elements.length },
     })
-    const groups = foliageGroups(bunchesOf(grown))
     expect(grown.depthPadsVertical.length).toBeGreaterThan(0)
-    for (const dp of grown.depthPadsVertical) expectBlockBridges(dp, groups)
+    expect(grown.depthPadsVertical).toEqual(grown.depthPads)
+    expectTrunkRule(grown, [grown.trunkPath])
   })
 
-  it('the whole forms — tree and bush: every block reaches both its groups', () => {
+  it('the whole forms — tree and bush: every block on its trunk’s lines', () => {
     const tree = growTree(b1Elements, b1Crosses, [], {
       habit: 'bench',
       trunk: { form: 'tree', nestedCount: b1Elements.length },
     })
+    expect(tree.depthPads.length).toBeGreaterThan(0)
+    expectTrunkRule(tree, [tree.trunkPath])
     const bush = growTree(b1Elements, b1Crosses, [], {
       habit: 'wide',
       trunk: { form: 'bush', nestedCount: b1Elements.length },
     })
-    for (const grown of [tree, bush]) {
-      const groups = foliageGroups(bunchesOf(grown))
-      expect(grown.depthPads.length).toBeGreaterThan(0)
-      for (const dp of grown.depthPads) expectBlockBridges(dp, groups)
-    }
+    expect(bush.depthPads.length).toBeGreaterThan(0)
+    expectTrunkRule(bush, bushLines(bush))
   })
 })
 
@@ -519,7 +659,8 @@ const elementsByHandle = new Map([
 
 describe('paintScene — depth pads behind the tree (the table)', () => {
   it('paints the interpolated blocks before the first wood fill', () => {
-    // the Bench paints the VERTICAL pairing: two stacked groups
+    // a hand-dealt depth set (two stacked groups' block) stands
+    // in for the grown trunk-anchored set the Bench paints
     const depth = buildDepthPads(
       [pad('A', 300, 140, 34, 27), pad('B', 340, 320, 34, 27)],
       'vertical',

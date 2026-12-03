@@ -31,8 +31,9 @@
  * down (a second tap, or the chip's own discard) removes it
  * silently.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import CouncilChat from '../chat/CouncilChat'
+import type { CarriedSubject } from '../chat/stagedSubject'
 import SeatGate from '../components/SeatGate'
 import SplitShell from '../components/SplitShell'
 import { useImagePreloadGate } from '../imagePreload'
@@ -48,7 +49,17 @@ import {
   type GardenFocus,
 } from './gardenLogic'
 
-export default function GardenView() {
+export default function GardenView({
+  arriveSubject,
+  onArriveSubjectConsumed,
+}: {
+  /** Subject carriage (Consolidation Rulings 2026-12-02, ruling
+   *  9): a guest followed out of the Palace hands its subject
+   *  through the door; the Garden stages that same planting on
+   *  arrival, exactly as a tap on it would. Consumed once. */
+  arriveSubject?: CarriedSubject | null
+  onArriveSubjectConsumed?: () => void
+} = {}) {
   const assetsReady = useImagePreloadGate(gardenPreloader)
   const [staged, setStaged] = useState<GardenFocus | null>(null)
   const [data, setData] = useState<GardenData | null>(null)
@@ -66,6 +77,23 @@ export default function GardenView() {
   }, [])
 
   const layout = useMemo(() => data?.layout ?? null, [data])
+
+  /* Arrival: once the ground is laid out, stage the carried
+   * planting if it stands on this ground, and hand the carriage
+   * back either way — a subject this ground does not hold simply
+   * does not stage, and the landing is the plain garden. */
+  const arrivalHandledRef = useRef<CarriedSubject | null>(null)
+  useEffect(() => {
+    if (!arriveSubject || !layout) return
+    if (arrivalHandledRef.current === arriveSubject) return
+    arrivalHandledRef.current = arriveSubject
+    const veType = arriveSubject.entityType
+    if (veType === 'initiative' || veType === 'project' || veType === 'task') {
+      const stands = layout.plantings.some((p) => p.veType === veType && p.id === arriveSubject.entityId)
+      if (stands) setStaged({ kind: 'planting', veType, id: arriveSubject.entityId })
+    }
+    onArriveSubjectConsumed?.()
+  }, [arriveSubject, layout, onArriveSubjectConsumed])
 
   if (!assetsReady) {
     return (

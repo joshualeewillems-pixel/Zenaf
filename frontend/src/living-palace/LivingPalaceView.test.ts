@@ -733,7 +733,7 @@ describe('Living Palace — the attributed read', () => {
 
   it('Guests-1: attending seats stand as guest objects; the cup opens its slim doors', async () => {
     attributedPayload = READ_WITH_MATERIAL
-    await render()
+    await render({ onFollowGuest: () => {} })
     await descendToGamma()
     expect(container.querySelector('[data-testid="palace-room-guest-ambassador"]')).not.toBeNull()
     expect(container.querySelector('[data-testid="palace-room-guest-champion"]')).not.toBeNull()
@@ -743,22 +743,29 @@ describe('Living Palace — the attributed read', () => {
     const strip = container.querySelector('[data-testid="palace-guest-strip"]')
     expect(strip).not.toBeNull()
     expect(strip!.textContent).toContain("Lucian's cup")
-    // Slim: the two doors and the honest note — no prose panel.
+    // Slim: the two doors — no prose panel. Lucian's follow door
+    // stands like every other seat's (his Workshop shipped; the
+    // old "no world of his own yet" note was stale and is gone).
     expect(container.querySelector('[data-testid="palace-guest-panel"]')).toBeNull()
     expect(container.querySelector('[data-testid="palace-guest-explore"]')).not.toBeNull()
-    expect(container.querySelector('[data-testid="palace-guest-follow"]')).toBeNull()
-    expect(strip!.textContent).toContain('Lucian has no world of his own yet')
+    expect(container.querySelector('[data-testid="palace-guest-follow"]')).not.toBeNull()
+    expect(strip!.textContent).not.toContain('no world of his own yet')
     expect(strip!.textContent).not.toContain('none of it is copied')
   })
 
-  it('Guests-1: the follow door hands the seat to the seat-landing navigation', async () => {
+  it('Guests-1: the follow door hands the seat AND the room\'s subject to the seat-landing navigation', async () => {
     attributedPayload = READ_WITH_MATERIAL
-    const followed: string[] = []
-    await render({ onFollowGuest: (seat: string) => followed.push(seat) })
+    const followed: Array<[string, unknown]> = []
+    await render({
+      onFollowGuest: (seat: string, subject: unknown) => followed.push([seat, subject]),
+    })
     await descendToGamma()
     await click('palace-room-guest-champion')
     await click('palace-guest-follow')
-    expect(followed).toEqual(['champion'])
+    // Subject carriage (Consolidation Rulings 2026-12-02, ruling
+    // 9): the guest was attending the Gamma room's task, and that
+    // task rides through the door — it is no longer dropped.
+    expect(followed).toEqual([['champion', { entityType: 'task', entityId: 'tc' }]])
   })
 })
 

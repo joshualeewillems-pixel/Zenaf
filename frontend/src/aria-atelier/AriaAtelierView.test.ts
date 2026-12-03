@@ -508,4 +508,29 @@ describe('AriaAtelierView', () => {
       }
     })
   })
+
+  it('subject carriage: a followed subject is cast on arrival', async () => {
+    let consumed = 0
+    await act(async () => {
+      root.render(
+        React.createElement(AriaAtelierView, {
+          arriveSubject: { entityType: 'task', entityId: 't1' },
+          onArriveSubjectConsumed: () => {
+            consumed += 1
+          },
+        }),
+      )
+    })
+    await flush()
+    await flush()
+    await flush()
+    await settleCast()
+    expect(lastChat().conversationId).toBe('aria-atelier:task:t1')
+    expect(lastChat().context).toEqual({
+      sheet_type: 'aria_atelier',
+      entity_type: 'task',
+      entity_id: 't1',
+    })
+    expect(consumed).toBe(1)
+  })
 })

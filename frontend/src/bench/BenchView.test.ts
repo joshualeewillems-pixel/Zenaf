@@ -337,4 +337,30 @@ describe("Severine's Bench — render verification", () => {
     expect(container!.querySelector('[data-testid="split-divider"]')).not.toBeNull()
     expect(container!.querySelector('[data-testid="split-right"]')).not.toBeNull()
   })
+
+  it('subject carriage: a followed subject opens as the tree under examination', async () => {
+    let consumed = 0
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    await act(async () => {
+      root!.render(
+        React.createElement(BenchView, {
+          arriveSubject: { entityType: 'task', entityId: 't-timber' },
+          onArriveSubjectConsumed: () => {
+            consumed += 1
+          },
+        }),
+      )
+    })
+    // let the entity fetch and the opening's own reads settle
+    for (let i = 0; i < 8; i++) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20))
+      })
+    }
+    const chat = container!.querySelector('[data-testid="severine-chat"]')
+    expect(chat?.getAttribute('data-conversation-id')).toBe('bench:task:t-timber')
+    expect(consumed).toBe(1)
+  })
 })

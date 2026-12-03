@@ -33,6 +33,7 @@ import {
   OPEN_SEAT_REVIEW_EVENT,
   OPEN_YOU_SHEET_EVENT,
   SEAT_HOME_NAV,
+  type SheetNavView,
   type NodeMenuItemId,
   type NodeSheetContentProvider,
   type TreeNodeRef,
@@ -177,6 +178,7 @@ import AgentIntakeView from './agent-intake/AgentIntakeView'
 import ReviewView from './agent-intake/ReviewView'
 import TodayView from './today/TodayView'
 import TreeTalkSheet from './chat/TreeTalkSheet'
+import type { CarriedSubject } from './chat/stagedSubject'
 import SignalReviewView from './presence-review/SignalReviewView'
 import type { VeRadarBucketId } from './vision-execution/veRadarAwareness'
 import { DomainProvider } from './domain/DomainContext'
@@ -4564,6 +4566,18 @@ function App() {
     | 'settings'
     | 'build_council_submit'
   const [mainView, setMainView] = useState<MainView>('living_tree')
+  /** Subject carriage through a cross-environment follow (Visual
+      Program Consolidation Rulings, 2026-12-02, ruling 9): when a
+      guest is followed out of the Palace, the subject it was
+      attending rides through the door — the destination view
+      mounts with this entity staged in its own idiom and consumes
+      the arrival exactly once. No store: the carriage is this
+      state, handed down at mount and cleared on consumption. */
+  const [guestArrival, setGuestArrival] = useState<{
+    view: SheetNavView
+    subject: CarriedSubject
+  } | null>(null)
+  const consumeGuestArrival = useCallback(() => setGuestArrival(null), [])
   /** Header profile picture → the YOU sheet (founder, 2026-11-24:
       "I should be able to log out clicking on my picture also"). The
       picture lives in the header, the sheet inside LivingTreeView:
@@ -5535,27 +5549,54 @@ function App() {
             />
           </div>
         ) : mainView === 'campaign_board' ? (
-          <CampaignBoardView />
+          <CampaignBoardView
+            arriveSubject={guestArrival?.view === 'campaign_board' ? guestArrival.subject : null}
+            onArriveSubjectConsumed={consumeGuestArrival}
+          />
         ) : mainView === 'bench' ? (
-          <BenchView />
+          <BenchView
+            arriveSubject={guestArrival?.view === 'bench' ? guestArrival.subject : null}
+            onArriveSubjectConsumed={consumeGuestArrival}
+          />
         ) : mainView === 'jynx_scroll' ? (
-          <JynxScrollView />
+          <JynxScrollView
+            arriveSubject={guestArrival?.view === 'jynx_scroll' ? guestArrival.subject : null}
+            onArriveSubjectConsumed={consumeGuestArrival}
+          />
         ) : mainView === 'aria_atelier' ? (
-          <AriaAtelierView />
+          <AriaAtelierView
+            arriveSubject={guestArrival?.view === 'aria_atelier' ? guestArrival.subject : null}
+            onArriveSubjectConsumed={consumeGuestArrival}
+          />
         ) : mainView === 'rumi_garden' ? (
-          <GardenView />
+          <GardenView
+            arriveSubject={guestArrival?.view === 'rumi_garden' ? guestArrival.subject : null}
+            onArriveSubjectConsumed={consumeGuestArrival}
+          />
         ) : mainView === 'lucian_workshop' ? (
+          /* The Workshop takes no arrival: it stands over no
+             record by design (the kintsugi amendment, 2026-11-29 —
+             its pieces are pure metaphor and resolve no subject),
+             so the carriage terminates at its door. Flagged in the
+             carriage repair's PR, not silently dropped. */
           <LucianWorkshopView />
         ) : mainView === 'living_palace' ? (
           <LivingPalaceView
-            onFollowGuest={(seat) => {
+            onFollowGuest={(seat, subject) => {
               // Guests-1's second door, through the existing
               // seat-landing mechanism: follow the guest into its
               // seat's home surface (SEAT_HOME_NAV — Rumi's Garden
               // and Lucian's Workshop both resolve through it
-              // since 2026-11-30).
+              // since 2026-11-30). The subject the guest was
+              // attending rides through the door (subject
+              // carriage, Consolidation Rulings 2026-12-02): the
+              // destination mounts with it staged.
               const target = SEAT_HOME_NAV[seat]
-              if (target) setMainView(target)
+              if (!target) return
+              if (subject && target !== 'living_palace') {
+                setGuestArrival({ view: target, subject })
+              }
+              setMainView(target)
             }}
           />
         ) : mainView === 'vision_execution' ? (

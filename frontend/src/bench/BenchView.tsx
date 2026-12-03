@@ -40,7 +40,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import CouncilChat from '../chat/CouncilChat'
-import { stagedSubjectContext } from '../chat/stagedSubject'
+import { stagedSubjectContext, type CarriedSubject } from '../chat/stagedSubject'
 import SplitShell from '../components/SplitShell'
 import { trunkPoint, PARAMS, type Pt } from './growth'
 import { hexToRgb, type SceneModel } from './paint'
@@ -166,7 +166,18 @@ function sceneModelFor(
   }
 }
 
-export default function BenchView() {
+export default function BenchView({
+  arriveSubject,
+  onArriveSubjectConsumed,
+}: {
+  /** Subject carriage (Consolidation Rulings 2026-12-02, ruling
+   *  9): a guest followed out of the Palace hands its subject
+   *  through the door; the Bench opens that same entity as the
+   *  tree under examination, exactly as opening it from the
+   *  shelf would. Consumed once. */
+  arriveSubject?: CarriedSubject | null
+  onArriveSubjectConsumed?: () => void
+} = {}) {
   const [entities, setEntities] = useState<BenchEntities | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [openRoot, setOpenRoot] = useState<{ kind: RootKind; id: string } | null>(null)
@@ -273,6 +284,36 @@ export default function BenchView() {
     },
     [entities],
   )
+
+  /* Arrival (subject carriage, ruling 9): once the record is in,
+   * open the carried entity as the tree under examination — the
+   * Bench's own opening, with its foliage and wire reads — and
+   * hand the carriage back either way. A subject the record does
+   * not hold, or a failed load, leaves the plain shelf standing. */
+  const arrivalHandledRef = useRef<CarriedSubject | null>(null)
+  useEffect(() => {
+    if (!arriveSubject) return
+    if (arrivalHandledRef.current === arriveSubject) return
+    if (!entities && !loadError) return
+    arrivalHandledRef.current = arriveSubject
+    if (entities) {
+      const kind = arriveSubject.entityType
+      const pool =
+        kind === 'task'
+          ? entities.tasks
+          : kind === 'project'
+            ? entities.projects
+            : kind === 'initiative'
+              ? entities.initiatives
+              : kind === 'idea'
+                ? entities.ideas
+                : null
+      if (pool && pool.some((e) => e.id === arriveSubject.entityId)) {
+        void openTree(kind as RootKind, arriveSubject.entityId)
+      }
+    }
+    onArriveSubjectConsumed?.()
+  }, [arriveSubject, entities, loadError, openTree, onArriveSubjectConsumed])
 
   const selectedBranch = tree?.branches.find((b) => b.id === selectedBranchId) ?? null
   const selectedTwig = tree?.twigs.find((t) => t.id === selectedBranchId) ?? null

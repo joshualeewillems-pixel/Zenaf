@@ -146,6 +146,7 @@ import {
 import { STAGE_IMAGES } from './stageImages'
 import { twinForStage } from './stageTwins'
 import { ResonanceField } from './waterEngine'
+import type { CarriedSubject } from '../chat/stagedSubject'
 import SeatGate from '../components/SeatGate'
 import { useImagePreloadGate } from '../imagePreload'
 import { SEAT_COLORS } from '../council/colors'
@@ -296,7 +297,17 @@ function PileView({
 /* The view                                                            */
 /* ================================================================== */
 
-export default function AriaAtelierView() {
+export default function AriaAtelierView({
+  arriveSubject,
+  onArriveSubjectConsumed,
+}: {
+  /** Subject carriage (Consolidation Rulings 2026-12-02, ruling
+   *  9): a guest followed out of the Palace hands its subject
+   *  through the door; the Atelier casts that same stone, exactly
+   *  as tapping it in the garden here would. Consumed once. */
+  arriveSubject?: CarriedSubject | null
+  onArriveSubjectConsumed?: () => void
+} = {}) {
   /* The door (founder, 2026-11-28): the atelier's paintings
    * — every formation stage, fill layer and garden scene —
    * warm behind Aria's pulsing logo before the well paints. */
@@ -656,6 +667,35 @@ export default function AriaAtelierView() {
     },
     [],
   )
+
+  /* Arrival (subject carriage, ruling 9): once the garden is in,
+   * cast the carried task's stone — in its cairn, or loose — and
+   * hand the carriage back either way. A subject this garden does
+   * not hold, or a failed load, leaves the plain garden standing. */
+  const arrivalHandledRef = useRef<CarriedSubject | null>(null)
+  useEffect(() => {
+    if (!arriveSubject) return
+    if (arrivalHandledRef.current === arriveSubject) return
+    if (!data && !loadError) return
+    arrivalHandledRef.current = arriveSubject
+    if (data && arriveSubject.entityType === 'task') {
+      const gardenData = data.garden
+      let castTarget: CastTarget | null = null
+      for (const cairn of gardenData.cairns) {
+        const stone = cairn.stones.find((s) => s.taskId === arriveSubject.entityId)
+        if (stone) {
+          castTarget = castStone(cairn, stone)
+          break
+        }
+      }
+      if (!castTarget) {
+        const loose = gardenData.looseStones.find((s) => s.taskId === arriveSubject.entityId)
+        if (loose) castTarget = castLooseStone(loose)
+      }
+      if (castTarget) doCast(castTarget)
+    }
+    onArriveSubjectConsumed?.()
+  }, [arriveSubject, data, loadError, doCast, onArriveSubjectConsumed])
 
   const returnToGarden = useCallback(() => {
     setCast(null)

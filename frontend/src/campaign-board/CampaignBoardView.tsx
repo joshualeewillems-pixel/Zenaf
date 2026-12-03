@@ -31,7 +31,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import CouncilChat from '../chat/CouncilChat'
-import { stagedSubjectContext } from '../chat/stagedSubject'
+import { stagedSubjectContext, type CarriedSubject } from '../chat/stagedSubject'
 import SplitShell from '../components/SplitShell'
 import SeatGate from '../components/SeatGate'
 import { useImagePreloadGate } from '../imagePreload'
@@ -252,7 +252,19 @@ function useMapViewport() {
   return { viewport, viewportRef, setViewport, resetViewport }
 }
 
-export default function CampaignBoardView() {
+export default function CampaignBoardView({
+  arriveSubject,
+  onArriveSubjectConsumed,
+}: {
+  /** Subject carriage (Consolidation Rulings 2026-12-02, ruling
+   *  9): a guest followed out of the Palace hands its subject
+   *  through the door; the Board opens that task's project ground
+   *  with the task itself staged as its waypoint, exactly as
+   *  opening the ground and tapping the waypoint would.
+   *  Consumed once. */
+  arriveSubject?: CarriedSubject | null
+  onArriveSubjectConsumed?: () => void
+} = {}) {
   /* The door (founder, 2026-11-28): the board's map and
    * sprites warm behind Valen's pulsing logo before the
    * first lane paints. */
@@ -295,6 +307,27 @@ export default function CampaignBoardView() {
   useEffect(() => {
     void load()
   }, [load])
+
+  /* Arrival (subject carriage, ruling 9): once the record is in,
+   * open the carried task's ground and stage the task on it. A
+   * task whose project the board does not hold — or a failed
+   * load — leaves the plain overview standing; the carriage is
+   * handed back either way. */
+  const arrivalHandledRef = useRef<CarriedSubject | null>(null)
+  useEffect(() => {
+    if (!arriveSubject) return
+    if (arrivalHandledRef.current === arriveSubject) return
+    if (!entities && !loadError) return
+    arrivalHandledRef.current = arriveSubject
+    if (entities && arriveSubject.entityType === 'task') {
+      const task = entities.tasks.find((t) => t.id === arriveSubject.entityId)
+      if (task?.project_id && entities.projects.some((p) => p.id === task.project_id)) {
+        setFocusId(task.project_id)
+        setSelection({ kind: 'waypoint', taskId: task.id })
+      }
+    }
+    onArriveSubjectConsumed?.()
+  }, [arriveSubject, entities, loadError, onArriveSubjectConsumed])
 
   const nowMs = useMemo(() => Date.now(), [entities])
   // Temporal standing (S1 records; the fold is server-side since

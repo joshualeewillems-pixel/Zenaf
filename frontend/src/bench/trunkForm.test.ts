@@ -307,3 +307,85 @@ describe('growTree — the bush’s branches grow predominantly UPWARDS (founder
     expect(meanAngle(treeWide, 0)).toBeGreaterThan(meanAngle(treeBench, 0))
   })
 })
+
+describe('growTree — bush primaries are STEEP RISERS, laterals branch from them (founder correction, 2026-12-03)', () => {
+  // The founder's annotation of the same-data sheet: vertical
+  // strokes rising from the bush's fork through its foliage,
+  // and an X over the low splayed primary on its right. Under
+  // the lift-only build (the describe above) the primaries
+  // still chorded ≈40° on average and the wire primary B1-T2
+  // ≈63° — branches lying out sideways from the arms, with the
+  // spread arriving at generation 0 instead of from the risen
+  // branches. The riser build: a primary's dealt deviation from
+  // vertical is taken at the golden ratio and the wire bend at
+  // the golden step, so generation 0 climbs; the fork spread
+  // stays the habit's own, dealt to the children up the risers.
+  const b1 = (
+    fixture as unknown as {
+      trees: Record<
+        string,
+        {
+          elements: Array<{
+            handle: string
+            register: BenchElement['register']
+            side: 1 | -1
+            t_grow: number
+            elev: number
+            len_old: number
+            sprite: number
+          }>
+          crosses: Array<[string, string]>
+        }
+      >
+    }
+  ).trees.B1
+  const elements: BenchElement[] = b1.elements.map((e) => ({
+    handle: e.handle,
+    register: e.register,
+    side: e.side,
+    tGrow: e.t_grow,
+    elev: e.elev,
+    lenOld: e.len_old,
+    sprite: e.sprite,
+  }))
+  const crosses: Array<readonly [string, string]> = b1.crosses.map(
+    (c) => [c[0], c[1]] as const,
+  )
+  const angleFromVertical = (pts: readonly Pt[]): number => {
+    const dx = pts[pts.length - 1][0] - pts[0][0]
+    const dy = pts[pts.length - 1][1] - pts[0][1]
+    return (Math.atan2(Math.abs(dx), -dy) * 180) / Math.PI
+  }
+  const angles = (grown: ReturnType<typeof growTree>, gen: 0 | 1): number[] =>
+    grown.wood.filter((w) => w.gen === gen).map((w) => angleFromVertical(w.pts))
+  const mean = (xs: number[]): number => xs.reduce((s, a) => s + a, 0) / xs.length
+  const bush = growTree(elements, crosses, [], {
+    habit: 'wide',
+    trunk: { form: 'bush', nestedCount: elements.length },
+  })
+
+  it('every primary chords tight to vertical — a riser, not a splay', () => {
+    const g0 = angles(bush, 0)
+    expect(g0.length).toBe(elements.length)
+    expect(mean(g0)).toBeLessThanOrEqual(28)
+    for (const a of g0) expect(a).toBeLessThanOrEqual(35)
+  })
+
+  it('the wire primary B1-T2 — the branch the founder crossed out — climbs with the rest', () => {
+    const t2 = bush.wood.find((w) => w.gen === 0 && w.handle === 'B1-T2')!
+    // ≈63° under the lift-only build; the bend at the golden
+    // step keeps the wire's character without undoing the riser
+    expect(angleFromVertical(t2.pts)).toBeLessThanOrEqual(35)
+  })
+
+  it('lateral spread appears in generation 1 and beyond, not in generation 0', () => {
+    const g0 = angles(bush, 0)
+    const g1 = angles(bush, 1)
+    // the children fork wider than the primaries climb: the
+    // left-and-right branching lives up the risers
+    expect(mean(g1)).toBeGreaterThan(mean(g0))
+    // but the laterals still belong to a bush — they branch
+    // from risen wood, they do not lie out horizontally
+    expect(mean(g1)).toBeLessThanOrEqual(35)
+  })
+})

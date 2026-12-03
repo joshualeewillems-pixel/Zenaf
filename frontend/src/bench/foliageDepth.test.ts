@@ -469,6 +469,136 @@ describe('buildTrunkDepthPads — anchored to the trunk itself', () => {
   })
 })
 
+describe('buildTrunkDepthPads — the block OCCUPIES the gap (founder annotation, 2026-12-03)', () => {
+  // The blocks stood on the trunk but left the outlined gap
+  // regions showing sky: sized from the layers' centres along
+  // the trunk chord, they stopped short of the upper layer's
+  // halfway depth and were far too narrow to fill the gap
+  // sideways. The extent is now derived from the layers' FACING
+  // EDGES on each axis separately: span the full edge-to-edge
+  // distance, plus halfway into the foliage on either side.
+  const line: Pt[] = [
+    [400, 548],
+    [400, 124],
+  ]
+
+  it('a synthetic two-layer gap: the block’s vertical extent covers facing edge to facing edge, plus halfway into each layer', () => {
+    const lower = pad('A', 400, 460, 30, 24)
+    const upper = pad('B', 400, 200, 30, 24)
+    const blocks = buildTrunkDepthPads([lower, upper], [line])
+    expect(blocks).toHaveLength(1)
+    const b = blocks[0]
+    // the upper layer's facing (bottom) edge is y = 200 + 24;
+    // halfway INTO it from that edge is y = 200 + 24/2 = 212.
+    // The lower layer's facing (top) edge is y = 460 − 24;
+    // halfway into it is y = 460 − 24/2 = 448. No sky may
+    // remain between the block's edge and either halfway depth.
+    expect(b.c[1] - b.ry).toBeLessThanOrEqual(212 + 1e-9)
+    expect(b.c[1] + b.ry).toBeGreaterThanOrEqual(448 - 1e-9)
+  })
+
+  it('the same coverage holds HORIZONTALLY — the gap is filled sideways, not just along the trunk', () => {
+    const lower = pad('A', 330, 460, 30, 24)
+    const upper = pad('B', 470, 200, 30, 24)
+    const blocks = buildTrunkDepthPads([lower, upper], [line])
+    expect(blocks).toHaveLength(1)
+    const b = blocks[0]
+    // each layer's halfway-into point on the x axis, measured
+    // from its facing edge: the lower layer's centre sits 70
+    // left of the trunk point with depth 30 toward it, so its
+    // halfway point is 55 left of centre; the upper's, 55 right
+    expect(b.c[0] - b.rx).toBeLessThanOrEqual(400 - 55 + 1e-9)
+    expect(b.c[0] + b.rx).toBeGreaterThanOrEqual(400 + 55 - 1e-9)
+    // and vertically the pair is covered as well
+    expect(b.c[1] - b.ry).toBeLessThanOrEqual(212 + 1e-9)
+    expect(b.c[1] + b.ry).toBeGreaterThanOrEqual(448 - 1e-9)
+  })
+
+  it('on the real B1 forms, every dealt block covers its pair’s facing-edge interval — no short side remains', () => {
+    const b1 = (
+      fixture as unknown as {
+        trees: Record<
+          string,
+          {
+            elements: Array<{
+              handle: string
+              register: BenchElement['register']
+              side: 1 | -1
+              t_grow: number
+              elev: number
+              len_old: number
+              sprite: number
+            }>
+            crosses: Array<[string, string]>
+          }
+        >
+      }
+    ).trees.B1
+    const els: BenchElement[] = b1.elements.map((e) => ({
+      handle: e.handle,
+      register: e.register,
+      side: e.side,
+      tGrow: e.t_grow,
+      elev: e.elev,
+      lenOld: e.len_old,
+      sprite: e.sprite,
+    }))
+    const crosses: Array<readonly [string, string]> = b1.crosses.map(
+      (c) => [c[0], c[1]] as const,
+    )
+    const tree = growTree(els, crosses, [], {
+      trunk: { form: 'tree', nestedCount: els.length },
+    })
+    const bush = growTree(els, crosses, [], {
+      habit: 'wide',
+      trunk: { form: 'bush', nestedCount: els.length },
+    })
+    const forms: Array<[GrownTree, Pt[][]]> = [
+      [tree, [tree.trunkPath]],
+      [bush, bushLines(bush)],
+    ]
+    let checked = 0
+    for (const [grown, lines] of forms) {
+      const groups = foliageGroups(bunchesOf(grown))
+      for (const ln of lines) {
+        // the groups riding THIS line (nearest-line assignment,
+        // the same idiom expectTrunkRule uses), in station order
+        const layers = groups
+          .filter(
+            (g) => Math.min(...lines.map((l) => distToPath(g.c, l))) === distToPath(g.c, ln),
+          )
+          .map((g) => ({ g, t: stationOf(ln, g.c) }))
+          .sort((a, b) => a.t - b.t)
+        for (let i = 0; i + 1 < layers.length; i++) {
+          const L = layers[i].g
+          const U = layers[i + 1].g
+          const block = grown.depthPads.find(
+            (dp) =>
+              dp.depthFrom &&
+              ((dp.depthFrom[0] === L.handle && dp.depthFrom[1] === U.handle) ||
+                (dp.depthFrom[0] === U.handle && dp.depthFrom[1] === L.handle)),
+          )
+          if (!block) continue
+          checked++
+          // the visually upper layer is the one with the
+          // smaller centre height; its halfway depth from its
+          // facing (lower) edge, and the lower layer's from its
+          // facing (upper) edge — the block must cover both
+          const up = U.c[1] < L.c[1] ? U : L
+          const lo = up === U ? L : U
+          const reqTop = up.c[1] + groupExtentToward(up, 0, 1) / 2
+          const reqBot = lo.c[1] - groupExtentToward(lo, 0, -1) / 2
+          expect(block.c[1] - block.ry).toBeLessThanOrEqual(reqTop + 0.6)
+          expect(block.c[1] + block.ry).toBeGreaterThanOrEqual(reqBot - 0.6)
+        }
+      }
+    }
+    // the check is not vacuous: the tree deals five blocks, the
+    // bush at least one
+    expect(checked).toBeGreaterThanOrEqual(6)
+  })
+})
+
 describe('growTree — depth pads derive only from grown bunches', () => {
   const elements = [el('A', 8, -1, 0.3), el('B', 6, 1, 0.62), el('C', 5, -1, 0.78)]
 

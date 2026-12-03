@@ -124,10 +124,12 @@ export interface GrownTree {
    *  record, encode no dimension, and are excluded from
    *  foliageCoverage: coverage stays a function of the structure.
    *  Each block stands ON the trunk's line, in the vertical gap
-   *  between the most immediate layers along the trunk, reaching
-   *  halfway into the layers above and below it — never at a
-   *  free midpoint between group centres, where blocks walled
-   *  up beside the trunk or floated off it. */
+   *  between the most immediate layers along the trunk, and
+   *  OCCUPIES that gap: on each axis it spans the layers'
+   *  facing edges and reaches halfway into the foliage on
+   *  either side — never at a free midpoint between group
+   *  centres, where blocks walled up beside the trunk or
+   *  floated off it. */
   depthPads: Pad[]
   /** The Bench/table set: the same trunk-anchored derivation
    *  as depthPads (one placement rule for the whole form, read
@@ -595,17 +597,30 @@ export const WIDE_PARAMS: GrowParams = {
  *  arms and branch off from there — secondary branching happens
  *  up the arms — rather than splaying outward low. growTree
  *  substitutes this lift whenever the trunk form is 'bush',
- *  over whichever habit's parameters the grow otherwise takes:
- *  the dealt start elevations stay the record's, but the upward
- *  pull through each branch's run is strong enough that the
- *  branch climbs along its arm instead of lying out sideways.
- *  The bush's width comes from its two arms and their foliage,
- *  not from outward branch spread. A tree's growth never takes
+ *  over whichever habit's parameters the grow otherwise takes.
+ *  The bush's width comes from its two arms and from the
+ *  laterals branching off the risen primaries at height —
+ *  never from the primaries themselves splaying outward low.
+ *  A tree's growth never takes
  *  this lift — its branch behaviour is unchanged. (Measured on
  *  the B1 fixture, branch chord angles from vertical: the tree
- *  averages ≈60° at generation 0 and ≈50° at generation 1; the
- *  bush with this lift, ≈40° and ≈26°.) */
-export const BUSH_LIFT: readonly [number, number, number] = [0.2, 0.19, 0.26]
+ *  averages ≈60° at generation 0 and ≈50° at generation 1;
+ *  the bush — with this lift, the riser remap at growTree's
+ *  dealing and the wire bend at the golden step — ≈18° at
+ *  generation 0 and ≈22° at generation 1: the primaries are
+ *  the steepest wood on the form, and the spread the founder
+ *  asked for lives in the branching from them.) */
+export const BUSH_LIFT: readonly [number, number, number] = [0.34, 0.19, 0.26]
+
+/** The bush's wire bend, at the golden step (founder
+ *  correction, 2026-12-03): a wire-register primary on a bush
+ *  still bends — the wire is its character — but at ×1/φ² of
+ *  the canonical bend. At full strength the bend (which pushes
+ *  AWAY from vertical through the branch's middle run) undid
+ *  the riser entirely: B1-T2, the record's one wire primary,
+ *  chorded ≈63° from vertical on the bush, the low splayed
+ *  branch the founder crossed out on his annotation. */
+export const BUSH_WIRE_BEND = PARAMS.wireBend * INV_PHI_SQ
 
 function grow(
   start: Pt,
@@ -850,13 +865,21 @@ export function growTree(
 ): GrownTree {
   const trunk = buildTrunk(opts.trunk)
   const habitP: GrowParams = opts.habit === 'wide' ? WIDE_PARAMS : PARAMS
-  // A bush's branches climb its arms (BUSH_LIFT, above): the
-  // substitution keys on the trunk FORM, not the habit, so the
-  // Bench's project tree, the sheet's whole bush and a project's
-  // portrait all grow their branches the bush's way, while every
-  // tree-form and spec-less grow keeps its parameters untouched.
+  // A bush's branches climb its arms (BUSH_LIFT and
+  // BUSH_WIRE_BEND, above): the substitution keys on the trunk
+  // FORM, not the habit, so the Bench's project tree, the
+  // sheet's whole bush and a project's portrait all grow their
+  // branches the bush's way, while every tree-form and
+  // spec-less grow keeps its parameters untouched. The fork
+  // spread is NOT substituted: the lateral branching the
+  // founder asked for — left and right FROM the risen
+  // primaries — is the habit's own spread, dealt to the
+  // children up the risers; narrowing it (a first rebuild-2
+  // attempt) stacked the whole canopy into a poplar column.
   const P: GrowParams =
-    trunk.form === 'bush' ? { ...habitP, lift: BUSH_LIFT } : habitP
+    trunk.form === 'bush'
+      ? { ...habitP, lift: BUSH_LIFT, wireBend: BUSH_WIRE_BEND }
+      : habitP
   const out: GrowCollector = { wood: [], twigs: [], anchors: new Map() }
   const crossPartner = new Map<string, string>()
   for (const [a, b] of crosses) {
@@ -871,6 +894,24 @@ export function growTree(
     const elev = Math.max(12.0, Math.min(44.0, el.elev))
     let phi = el.side > 0 ? elev : 180.0 - elev
     if (crossPartner.has(el.handle)) phi += 5.0 * (phi < 90 ? 1 : -1)
+    if (trunk.form === 'bush') {
+      // A bush's primaries are STEEP RISERS (founder correction,
+      // 2026-12-03): the dealt elevation's deviation from
+      // vertical is taken at the golden ratio (×1/φ) before the
+      // branch is grown, so the primary leaves its arm already
+      // climbing — predominantly upwards, clear of the arm —
+      // and the lateral branching the founder asked for,
+      // "branching from there left and right", is left to its
+      // children up the riser, which fork at the habit's full
+      // spread and build the bush's breadth at height. (At
+      // ×1/φ² the risers hugged the arms so closely the canopy
+      // stacked into a column; the ratio step is the one that
+      // keeps a riser a branch, not a second arm.) The record's
+      // side and the primaries' relative ordering are untouched;
+      // only the low outward splay is refused. BUSH_LIFT then
+      // holds the climb through the run.
+      phi = 90 + (phi - 90) * INV_PHI
+    }
     const length = el.lenOld * PARAMS.lenScale[el.register] * PARAMS.globalLen
     const pts = grow(start, phi, length, 0, el, rng, out, true, P)
     primaries.set(el.handle, pts)
@@ -1293,24 +1334,60 @@ function depthBlockPad(
     rx = r
     ry = r
   }
-  // Style attribution follows the bridge idiom: a pair pad over
-  // the two bunches' handles, unless a bunch is the apex (which
-  // padStyleFor resolves by its own rule, never as a pair half) —
-  // then the block takes the other bunch's handle, or the apex's.
+  const { handle, pair } = depthBlockAttribution(a, b)
+  return { c: centre, handle, pair, rx, ry, n: 0, depthFrom: [a.handle, b.handle] }
+}
+
+/** Style attribution for a depth block, following the bridge
+ *  idiom: a pair pad over the two bunches' handles, unless a
+ *  bunch is the apex (which padStyleFor resolves by its own
+ *  rule, never as a pair half) — then the block takes the other
+ *  bunch's handle, or the apex's. Shared by every derivation
+ *  that deals a block: a block's STYLE never depends on which
+ *  derivation placed it. */
+function depthBlockAttribution(
+  a: FoliageGroup,
+  b: FoliageGroup,
+): { handle: string; pair?: [string, string] } {
   const ha = a.handle
   const hb = b.handle
-  let handle: string
-  let pair: [string, string] | undefined
   if (ha !== 'apex' && hb !== 'apex' && ha !== hb) {
-    handle = `${ha}+${hb}`
-    pair = [ha, hb]
-  } else if (ha === 'apex' && hb !== 'apex') {
-    handle = hb
-  } else {
-    handle = ha
+    return { handle: `${ha}+${hb}`, pair: [ha, hb] }
   }
-  return { c: centre, handle, pair, rx, ry, n: 0, depthFrom: [ha, hb] }
+  if (ha === 'apex' && hb !== 'apex') return { handle: hb }
+  return { handle: ha }
 }
+
+/**
+ * The points halfway INTO a foliage group on one axis, measured
+ * from its FACING EDGE on that axis — the edge toward C — to its
+ * centre, returned as C-relative signed positions along the axis
+ * unit e. One point normally; two when the group's centre sits
+ * exactly on C's coordinate for the axis (both edges face C
+ * then). Depths are measured on the group's member pads
+ * (groupExtentToward), never its bounding ellipse: the ellipse
+ * bulges past the mass toward its corners, where no foliage
+ * sits, and a reach solved against it stops short of the
+ * foliage the eye actually sees.
+ */
+function halfwayPointsOnAxis(g: FoliageGroup, C: Pt, e: Pt): number[] {
+  const p = (g.c[0] - C[0]) * e[0] + (g.c[1] - C[1]) * e[1]
+  if (p > 0) return [p - groupExtentToward(g, -e[0], -e[1]) / 2]
+  if (p < 0) return [p + groupExtentToward(g, e[0], e[1]) / 2]
+  return [
+    groupExtentToward(g, e[0], e[1]) / 2,
+    -groupExtentToward(g, -e[0], -e[1]) / 2,
+  ]
+}
+
+/** A depth block never reads as a ribbon: past this aspect
+ *  (long side : short side) the eye sees a smear laid across
+ *  the gap, not a foliage mass standing in it. When a pair's
+ *  facing-edge coverage comes out thinner than the cap, the
+ *  short side GROWS to it — coverage is a floor, never a
+ *  ceiling, so growing only ever tucks the block further into
+ *  the layers it bridges. */
+const DEPTH_BLOCK_MAX_ASPECT = 2.2
 
 /** The arc fraction of the point on a polyline nearest to p,
  *  with that point and its distance — a group's station along
@@ -1357,20 +1434,32 @@ function stationOnPath(
  * - the block's centre is the trunk point at the station halfway
  *   between the two layers' stations — ON the trunk's line, its
  *   horizontal position the trunk path's own at that height;
- * - its extent along the trunk chord between the layers reaches
- *   halfway into EACH layer, the layers' depths measured on
- *   their member pads toward the block, exactly as the
- *   free-standing derivation measures reach. A gap the layers
- *   already close past halfway around the trunk point deals no
- *   block.
+ * - the block OCCUPIES the gap (founder annotation, 2026-12-03:
+ *   the blocks stood on the trunk but left the outlined gap
+ *   regions showing sky). Its extent on EACH axis — halfway
+ *   horizontally AND halfway vertically, each axis separately —
+ *   spans the full edge-to-edge distance between the layers'
+ *   FACING edges on that axis and continues halfway into EACH
+ *   layer, the penetration measured into the layer's depth
+ *   from its facing edge, on its member pads
+ *   (halfwayPointsOnAxis). The first trunk build keyed the
+ *   extent to the layers' centres projected on the trunk
+ *   chord: on slanted reaches that left the block short of the
+ *   upper layer's halfway depth and far too narrow to fill
+ *   the gap sideways. A ribbon guard (DEPTH_BLOCK_MAX_ASPECT)
+ *   keeps the shape a mass, and a final uniform growth
+ *   guarantees the trunk chord's own halfway measure, so no
+ *   reading of the rule is left short.
  *
  * A pair of groups whose free midpoint would fall far from the
  * trunk — two sideways bunches at one height, say — produces no
  * floating block here: their stations coincide, the chord
- * degenerates, and nothing is dealt. The trunk is the reference
- * for every placement; the group centres only set the layers'
- * order and depths. Pure rendering depth, like the derivation
- * above: no record, no dimension, excluded from foliageCoverage.
+ * degenerates, and nothing is dealt. A gap the layers already
+ * close past halfway around the trunk point deals no block
+ * either. The trunk is the reference for every placement; the
+ * group centres only set the layers' order and depths. Pure
+ * rendering depth, like the derivation above: no record, no
+ * dimension, excluded from foliageCoverage.
  */
 export function buildTrunkDepthPads(
   bunches: readonly Pad[],
@@ -1411,17 +1500,88 @@ export function buildTrunkDepthPads(
       // The block's centre: the trunk point halfway between the
       // layers' stations — on the line by construction.
       const C = pointAlongPath(line, (L.t + U.t) / 2).point
-      // Reach along the trunk chord: from the centre to each
-      // layer's centre projected on the chord, less half the
-      // layer's depth toward the block (its member pads'
-      // extent that way). Non-positive: the layers already meet
-      // past halfway around the trunk point — no block.
+      // Layers at (nearly) ONE station are one layer: two
+      // crown masses at the trunk's tip, say, have no vertical
+      // gap between them ALONG THE TRUNK, however far apart
+      // they sit sideways — bridging them would float a block
+      // at a sideways midpoint the trunk never sanctioned.
+      // Stations are this derivation's own coordinate; within
+      // a sixty-fourth of the trunk's length the two layers
+      // stand at one height on it.
+      if (U.t - L.t <= 1 / 64) continue
+      // The reaches of each layer's halfway depth along the
+      // chord, from C: the block is dealt only when at least
+      // one side still has a gap along the trunk — when both
+      // reaches are spent, the layers already meet past
+      // halfway around the trunk point along the chord itself.
+      // (One spent reach is fine: a layer whose mass runs
+      // along the trunk past C still faces a real gap on the
+      // other side, and the per-axis extents below are what
+      // fill it.)
       const projU = (U.g.c[0] - C[0]) * ux + (U.g.c[1] - C[1]) * uy
       const projL = (C[0] - L.g.c[0]) * ux + (C[1] - L.g.c[1]) * uy
-      const rU = projU - groupExtentToward(U.g, -ux, -uy) / 2
-      const rL = projL - groupExtentToward(L.g, ux, uy) / 2
-      if (rU <= 0 || rL <= 0) continue
-      out.push(depthBlockPad(C, ux, uy, Math.max(rU, rL), L.g, U.g))
+      const reachU = projU - groupExtentToward(U.g, -ux, -uy) / 2
+      const reachL = projL - groupExtentToward(L.g, ux, uy) / 2
+      if (reachU <= 0 && reachL <= 0) continue
+      // Nor a block where the trunk point already sits past
+      // halfway into BOTH layers along their own directions —
+      // the masses close around the trunk there on their own,
+      // and no back foliage is missing.
+      const dirNeed = (g: FoliageGroup): number => {
+        const vx = g.c[0] - C[0]
+        const vy = g.c[1] - C[1]
+        const d = Math.hypot(vx, vy)
+        if (d <= 0) return 0
+        return d - groupExtentToward(g, -vx / d, -vy / d) / 2
+      }
+      if (dirNeed(L.g) <= 0 && dirNeed(U.g) <= 0) continue
+      // The block's half-extent on each axis: the farther of the
+      // two layers' halfway-into points on that axis, measured
+      // from their facing edges — so the block spans the whole
+      // edge-to-edge gap and sinks halfway into the foliage on
+      // either side of it, horizontally and vertically alike.
+      const needOn = (e: Pt): number => {
+        let need = 0
+        for (const g of [L.g, U.g]) {
+          for (const h of halfwayPointsOnAxis(g, C, e)) {
+            need = Math.max(need, Math.abs(h))
+          }
+        }
+        return need
+      }
+      let rx = needOn([1, 0])
+      let ry = needOn([0, 1])
+      // Ribbon guard: past the aspect cap the block reads as a
+      // smear across the gap, not a mass standing in it — grow
+      // the short side to the cap. Growth only: every coverage
+      // floor above still holds.
+      if (rx > DEPTH_BLOCK_MAX_ASPECT * ry) ry = rx / DEPTH_BLOCK_MAX_ASPECT
+      if (ry > DEPTH_BLOCK_MAX_ASPECT * rx) rx = ry / DEPTH_BLOCK_MAX_ASPECT
+      // The trunk chord's own halfway measure, guaranteed: the
+      // block's extent along the chord between the layers'
+      // line points reaches halfway into EACH layer along it
+      // (the reaches whose positivity the straddle check above
+      // required). If the per-axis ellipse falls short along
+      // the chord, grow it uniformly until it does not.
+      const reqChord = Math.max(reachU, reachL)
+      if (reqChord > 0) {
+        const ext = padExtentAlong({ rx, ry }, ux, uy)
+        if (ext < reqChord) {
+          const s = reqChord / ext
+          rx *= s
+          ry *= s
+        }
+      }
+      const { handle, pair } = depthBlockAttribution(L.g, U.g)
+      out.push({
+        c: C,
+        handle,
+        pair,
+        rx,
+        ry,
+        n: 0,
+        depthFrom: [L.g.handle, U.g.handle],
+      })
     }
   }
   return out

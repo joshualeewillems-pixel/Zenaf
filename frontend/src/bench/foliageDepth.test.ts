@@ -18,16 +18,27 @@
  * derivation (buildDepthPads, midpoint + halfway reach, nearest
  * or vertical pairing) survives as the BRANCH PORTRAIT's own: a
  * single branch has no trunk to anchor to.
+ *
+ * THE STRETCHED CANOPY (founder directive, 2026-12-03): a
+ * bench-habit tree-form grow's foliage occupies twice the
+ * vertical span it grew with (TREE_CANOPY_VERTICAL_STRETCH in
+ * growth.ts), and its depth pads are derived from the stretched
+ * bunches against the trunk's line CONTINUED past its tip — the
+ * layers the stretch carried above the tip still order along
+ * it. The B1 assertions below therefore take the tree's
+ * reference line from treeDepthLines, not the bare trunkPath.
  */
 import { describe, it, expect } from 'vitest'
 import {
   buildDepthPads,
   buildTrunk,
   buildTrunkDepthPads,
+  extendLinePastTip,
   foliageCoverage,
   foliageGroups,
   growTree,
   pointAlongPath,
+  TREE_CANOPY_VERTICAL_STRETCH,
   type BenchElement,
   type FoliageGroup,
   type GrownTree,
@@ -554,7 +565,7 @@ describe('buildTrunkDepthPads — the block OCCUPIES the gap (founder annotation
       trunk: { form: 'bush', nestedCount: els.length },
     })
     const forms: Array<[GrownTree, Pt[][]]> = [
-      [tree, [tree.trunkPath]],
+      [tree, treeDepthLines(tree)],
       [bush, bushLines(bush)],
     ]
     let checked = 0
@@ -593,9 +604,12 @@ describe('buildTrunkDepthPads — the block OCCUPIES the gap (founder annotation
         }
       }
     }
-    // the check is not vacuous: the tree deals five blocks, the
-    // bush at least one
-    expect(checked).toBeGreaterThanOrEqual(6)
+    // the check is not vacuous: the stretched tree deals four
+    // blocks (five before the canopy stretch — the taller
+    // canopy orders its upper layers along the continued line
+    // and two of the old adjacencies close up), the bush at
+    // least one, and every dealt block is checked above
+    expect(checked).toBeGreaterThanOrEqual(5)
   })
 })
 
@@ -675,6 +689,20 @@ const b1Elements: BenchElement[] = b1.elements.map((e) => ({
 const b1Crosses: Array<readonly [string, string]> = b1.crosses.map(
   (c) => [c[0], c[1]] as const,
 )
+/** The reference line the stretched B1 tree's depth pads were
+ *  derived against: the trunk's line continued past its tip by
+ *  the canopy stretch's excess of the line's own length —
+ *  growTree's deal for a bench-habit tree-form grow, recomputed
+ *  here from the path itself. */
+const treeDepthLines = (grown: GrownTree): Pt[][] => {
+  const line = grown.trunkPath
+  let len = 0
+  for (let i = 1; i < line.length; i++) {
+    len += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1])
+  }
+  return [extendLinePastTip(line, (TREE_CANOPY_VERTICAL_STRETCH - 1) * len)]
+}
+
 /** A grown bush's two trunk lines: stem+left arm (its trunkPath)
  *  and stem+right arm (the stem shared, the arm its own stroke). */
 const bushLines = (grown: GrownTree): Pt[][] => {
@@ -695,7 +723,7 @@ describe('B1 fixture — the trunk rule on the real forms', () => {
     })
     expect(grown.depthPadsVertical.length).toBeGreaterThan(0)
     expect(grown.depthPadsVertical).toEqual(grown.depthPads)
-    expectTrunkRule(grown, [grown.trunkPath])
+    expectTrunkRule(grown, treeDepthLines(grown))
   })
 
   it('the whole forms — tree and bush: every block on its trunk’s lines', () => {
@@ -704,7 +732,7 @@ describe('B1 fixture — the trunk rule on the real forms', () => {
       trunk: { form: 'tree', nestedCount: b1Elements.length },
     })
     expect(tree.depthPads.length).toBeGreaterThan(0)
-    expectTrunkRule(tree, [tree.trunkPath])
+    expectTrunkRule(tree, treeDepthLines(tree))
     const bush = growTree(b1Elements, b1Crosses, [], {
       habit: 'wide',
       trunk: { form: 'bush', nestedCount: b1Elements.length },

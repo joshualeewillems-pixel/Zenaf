@@ -606,21 +606,32 @@ export const WIDE_PARAMS: GrowParams = {
  *  the B1 fixture, branch chord angles from vertical: the tree
  *  averages ≈60° at generation 0 and ≈50° at generation 1;
  *  the bush — with this lift, the riser remap at growTree's
- *  dealing and the wire bend at the golden step — ≈18° at
- *  generation 0 and ≈22° at generation 1: the primaries are
- *  the steepest wood on the form, and the spread the founder
- *  asked for lives in the branching from them.) */
-export const BUSH_LIFT: readonly [number, number, number] = [0.34, 0.19, 0.26]
+ *  dealing and the wire bend below — ≈8° at generation 0 and
+ *  ≈22° at generation 1: the primaries are the steepest wood
+ *  on the form, and the spread the founder asked for lives
+ *  in the branching from them.) The generation-0 step of the
+ *  lift (0.5) is the second-round calibration (founder,
+ *  2026-12-03, repeating the directive: the INITIAL branches
+ *  should be ALMOST VERTICAL): with the remap at 1/φ² and
+ *  this lift, every B1 primary chords within ≈9° of true
+ *  vertical — comparable to the fork arms themselves (15/φ
+ *  ≈ 9.3°) — where the first riser build still leaned
+ *  ≈18° on average and read as splay in the render. */
+export const BUSH_LIFT: readonly [number, number, number] = [0.5, 0.19, 0.26]
 
-/** The bush's wire bend, at the golden step (founder
+/** The bush's wire bend, at two golden steps (founder
  *  correction, 2026-12-03): a wire-register primary on a bush
- *  still bends — the wire is its character — but at ×1/φ² of
+ *  still bends — the wire is its character — but at ×1/φ⁴ of
  *  the canonical bend. At full strength the bend (which pushes
  *  AWAY from vertical through the branch's middle run) undid
  *  the riser entirely: B1-T2, the record's one wire primary,
  *  chorded ≈63° from vertical on the bush, the low splayed
- *  branch the founder crossed out on his annotation. */
-export const BUSH_WIRE_BEND = PARAMS.wireBend * INV_PHI_SQ
+ *  branch the founder crossed out on his annotation. At one
+ *  golden step (×1/φ²) it still chorded ≈24° — the widest
+ *  lean on the form — and at ×1/φ³ ≈10.5°, just past the
+ *  almost-vertical bound; at ×1/φ⁴ it chords ≈8.9°, in line
+ *  with the rest of the primaries. */
+export const BUSH_WIRE_BEND = PARAMS.wireBend * INV_PHI_SQ * INV_PHI_SQ
 
 function grow(
   start: Pt,
@@ -857,11 +868,82 @@ export function buildPads(
 /* growTree — grow_forest over a dealt element table                   */
 /* ------------------------------------------------------------------ */
 
+/**
+ * The tree canopy's vertical stretch (founder directive,
+ * 2026-12-03): the TREE's foliage — all of it, anchor pads,
+ * canopy pads and bridge pads alike, not only the back layer —
+ * occupies TWICE the vertical span it grew with, along and
+ * above the trunk; its horizontal extent is untouched. The
+ * stretch is an affine map about the trunk's base, applied in
+ * growTree to the dealt pads of a tree-form grow (a grow dealt
+ * a 'tree' TrunkSpec): every pad centre's height above the
+ * base scales by the factor, and every pad's vertical radius
+ * scales with it, so the foliage's bounding height scales by
+ * exactly the factor. The WOOD does not move — trunk height
+ * stays the record's own (trunkHeightScale) and branch
+ * geometry is the grammar's — and the depth pads are derived
+ * AFTER the stretch, from the stretched bunches, so the back
+ * layer still fills the gaps between the layers as they now
+ * stand: a taller canopy deals larger gaps along the trunk
+ * and the blocks grow to fill them. The derivation's
+ * reference line is the trunk's line CONTINUED past its tip
+ * (extendLinePastTip): the layers the stretch carried above
+ * the tip still order along it, instead of every one of them
+ * clamping to the tip's single station. Bush grows take no
+ * stretch, and neither do spec-less grows (the frozen harness
+ * fixture; idea/task roots, which keep the canonical trunk).
+ * Neither do WIDE-habit grows: the branch portrait is its own
+ * composition of the same record, with its own ruled
+ * calibration (its pads already rescale ×1/φ at paint time);
+ * the stretch belongs to the Bench tree and the whole forms
+ * grown in its habit, the surfaces the directive was given
+ * on.
+ */
+export const TREE_CANOPY_VERTICAL_STRETCH = 2
+
+/** A polyline continued past its tip: the same line, run on in
+ *  a straight reach along its end tangent for `extra` more
+ *  units of arc, at the trunk paths' own 2-unit grain. The
+ *  depth derivation's reference for a stretched canopy: the
+ *  layers the stretch carried above the tip still order along
+ *  the trunk's line — continued, not replaced — so their gaps
+ *  are bridged on it, behind where the trunk points. */
+export function extendLinePastTip(line: readonly Pt[], extra: number): Pt[] {
+  if (extra <= 0 || line.length < 2) return [...line]
+  const tip = line[line.length - 1]
+  const prev = line[line.length - 2]
+  const d = Math.hypot(tip[0] - prev[0], tip[1] - prev[1]) || 1
+  const ux = (tip[0] - prev[0]) / d
+  const uy = (tip[1] - prev[1]) / d
+  const out: Pt[] = [...line]
+  for (let s = 2; s < extra; s += 2) out.push([tip[0] + ux * s, tip[1] + uy * s])
+  out.push([tip[0] + ux * extra, tip[1] + uy * extra])
+  return out
+}
+
+/** Total arc length of a polyline. */
+function pathLengthOf(pts: readonly Pt[]): number {
+  let total = 0
+  for (let i = 1; i < pts.length; i++) {
+    total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+  }
+  return total
+}
+
 export function growTree(
   elements: readonly BenchElement[],
   crosses: ReadonlyArray<readonly [string, string]> = [],
   twigSpecs: readonly BenchTwigSpec[] = [],
-  opts: { habit?: 'bench' | 'wide'; trunk?: TrunkSpec } = {},
+  opts: {
+    habit?: 'bench' | 'wide'
+    trunk?: TrunkSpec
+    /** The tree canopy's vertical stretch factor for a
+     *  bench-habit tree-form grow (TREE_CANOPY_VERTICAL_STRETCH
+     *  by default; 1 = the span as grown — the before-measure
+     *  the stretch pins are taken against). Ignored by bush,
+     *  spec-less and wide-habit grows, which never stretch. */
+    canopyStretch?: number
+  } = {},
 ): GrownTree {
   const trunk = buildTrunk(opts.trunk)
   const habitP: GrowParams = opts.habit === 'wide' ? WIDE_PARAMS : PARAMS
@@ -897,20 +979,25 @@ export function growTree(
     if (trunk.form === 'bush') {
       // A bush's primaries are STEEP RISERS (founder correction,
       // 2026-12-03): the dealt elevation's deviation from
-      // vertical is taken at the golden ratio (×1/φ) before the
-      // branch is grown, so the primary leaves its arm already
-      // climbing — predominantly upwards, clear of the arm —
+      // vertical is taken at the golden step (×1/φ²) before
+      // the branch is grown, so the primary leaves its arm
+      // already climbing — almost vertical, clear of the arm —
       // and the lateral branching the founder asked for,
       // "branching from there left and right", is left to its
       // children up the riser, which fork at the habit's full
-      // spread and build the bush's breadth at height. (At
-      // ×1/φ² the risers hugged the arms so closely the canopy
-      // stacked into a column; the ratio step is the one that
-      // keeps a riser a branch, not a second arm.) The record's
-      // side and the primaries' relative ordering are untouched;
-      // only the low outward splay is refused. BUSH_LIFT then
-      // holds the climb through the run.
-      phi = 90 + (phi - 90) * INV_PHI
+      // spread and build the bush's breadth at height. The
+      // first riser build took the deviation at ×1/φ only:
+      // the primaries still chorded ≈18° on average and the
+      // founder repeated the directive — ALMOST VERTICAL,
+      // comparable to the arms themselves (15/φ ≈ 9.3°). At
+      // ×1/φ², with BUSH_LIFT's stronger generation-0 step
+      // holding the climb through the run, every B1 primary
+      // chords within ≈9° of vertical (mean ≈7.6°) and the
+      // breadth still arrives at generation 1 (mean ≈22°) —
+      // no column. The record's side and the primaries'
+      // relative ordering are untouched; only the low outward
+      // splay is refused.
+      phi = 90 + (phi - 90) * INV_PHI_SQ
     }
     const length = el.lenOld * PARAMS.lenScale[el.register] * PARAMS.globalLen
     const pts = grow(start, phi, length, 0, el, rng, out, true, P)
@@ -984,18 +1071,48 @@ export function growTree(
       sprite: spec.sprite,
     })
   }
-  const { padsByHandle, bridges } = buildPads(
-    [...elements, ...twigElements],
-    out.anchors,
-    crosses,
-  )
+  const built = buildPads([...elements, ...twigElements], out.anchors, crosses)
+  const padsByHandle = built.padsByHandle
+  let bridges = built.bridges
+  let canopyPads = buildCanopyPads(out.wood)
+  // The tree canopy's vertical stretch (founder directive,
+  // 2026-12-03; TREE_CANOPY_VERTICAL_STRETCH above): applied
+  // to every foliage pad of a tree-form grow — anchor, canopy
+  // and bridge pads — about the trunk's base, BEFORE the
+  // depth derivation below reads the bunches, so the back
+  // layer is dealt against the canopy as it will stand.
+  let depthLines: readonly (readonly Pt[])[] = trunk.lines
+  if (opts.trunk?.form === 'tree' && (opts.habit ?? 'bench') === 'bench') {
+    const k = opts.canopyStretch ?? TREE_CANOPY_VERTICAL_STRETCH
+    if (k !== 1) {
+      const baseY = trunk.path[0][1]
+      const stretch = (p: Pad): Pad => ({
+        ...p,
+        c: [p.c[0], baseY + (p.c[1] - baseY) * k] as Pt,
+        ry: p.ry * k,
+      })
+      for (const [h, pads] of padsByHandle) padsByHandle.set(h, pads.map(stretch))
+      bridges = bridges.map(stretch)
+      canopyPads = canopyPads.map(stretch)
+      // The depth reference follows the canopy: each trunk
+      // line continued past its tip by the stretch's excess
+      // of the line's own length, so the layers now standing
+      // above the tip keep distinct stations along it and
+      // their gaps are bridged there — unstretched, every
+      // upper layer clamped to the tip's one station and the
+      // derivation dealt almost no blocks at all.
+      depthLines = trunk.lines.map((line) =>
+        extendLinePastTip(line, (k - 1) * pathLengthOf(line)),
+      )
+    }
+  }
   const bunches = [...[...padsByHandle.values()].flat(), ...bridges]
   // Depth pads anchor to the trunk the tree actually grew on
   // (buildTrunkDepthPads): behind that trunk, in the vertical
   // gaps between its layers. Both painter-facing sets carry the
   // one derivation — the placement rule no longer splits by
   // pairing.
-  const depthPads = buildTrunkDepthPads(bunches, trunk.lines)
+  const depthPads = buildTrunkDepthPads(bunches, depthLines)
   return {
     primaries,
     wood: out.wood,
@@ -1003,7 +1120,7 @@ export function growTree(
     recordTwigs,
     anchors: out.anchors,
     padsByHandle,
-    canopyPads: buildCanopyPads(out.wood),
+    canopyPads,
     bridges,
     depthPads,
     depthPadsVertical: depthPads,

@@ -23,8 +23,11 @@ import {
   INV_PHI,
   INV_PHI_SQ,
   PHI,
+  TREE_CANOPY_VERTICAL_STRETCH,
   TRUNK_PATH,
   type BenchElement,
+  type GrownTree,
+  type Pad,
   type Pt,
 } from './growth'
 import fixture from './__fixtures__/growth-fixture.json'
@@ -320,6 +323,15 @@ describe('growTree — bush primaries are STEEP RISERS, laterals branch from the
   // vertical is taken at the golden ratio and the wire bend at
   // the golden step, so generation 0 climbs; the fork spread
   // stays the habit's own, dealt to the children up the risers.
+  // SECOND ROUND (founder, 2026-12-03 14:20, repeating the
+  // directive): the initial branches should be ALMOST VERTICAL
+  // — the first riser build's ≈18° mean still read as lean in
+  // the render. The deviation is now taken at ×1/φ², the
+  // generation-0 lift strengthened to 0.5 and the wire bend
+  // taken at ×1/φ⁴: every B1 primary chords within ≈9° of
+  // TRUE VERTICAL (mean ≈7.6°) — comparable to the fork arms
+  // themselves (15/φ ≈ 9.3°) — and the pins below hold the
+  // whole generation to ≈10°, mean AND max.
   const b1 = (
     fixture as unknown as {
       trees: Record<
@@ -364,18 +376,22 @@ describe('growTree — bush primaries are STEEP RISERS, laterals branch from the
     trunk: { form: 'bush', nestedCount: elements.length },
   })
 
-  it('every primary chords tight to vertical — a riser, not a splay', () => {
+  it('every primary chords ALMOST VERTICAL — within ≈10° of true vertical, mean and max', () => {
     const g0 = angles(bush, 0)
     expect(g0.length).toBe(elements.length)
-    expect(mean(g0)).toBeLessThanOrEqual(28)
-    for (const a of g0) expect(a).toBeLessThanOrEqual(35)
+    // measured on this fixture: mean ≈7.6°, max ≈8.9° — the
+    // pins hold the founder's ≈10° bound, not the measurements
+    expect(mean(g0)).toBeLessThanOrEqual(10)
+    for (const a of g0) expect(a).toBeLessThanOrEqual(10)
   })
 
   it('the wire primary B1-T2 — the branch the founder crossed out — climbs with the rest', () => {
     const t2 = bush.wood.find((w) => w.gen === 0 && w.handle === 'B1-T2')!
-    // ≈63° under the lift-only build; the bend at the golden
-    // step keeps the wire's character without undoing the riser
-    expect(angleFromVertical(t2.pts)).toBeLessThanOrEqual(35)
+    // ≈63° under the lift-only build, ≈24° at the first riser
+    // build; the bend at two golden steps (×1/φ⁴) keeps the
+    // wire's character without undoing the riser — it now
+    // chords ≈8.9°, in line with the other primaries
+    expect(angleFromVertical(t2.pts)).toBeLessThanOrEqual(10)
   })
 
   it('lateral spread appears in generation 1 and beyond, not in generation 0', () => {
@@ -387,5 +403,127 @@ describe('growTree — bush primaries are STEEP RISERS, laterals branch from the
     // but the laterals still belong to a bush — they branch
     // from risen wood, they do not lie out horizontally
     expect(mean(g1)).toBeLessThanOrEqual(35)
+  })
+})
+
+describe('growTree — the TREE canopy occupies twice the vertical span (founder directive, 2026-12-03)', () => {
+  // "Make the tree foliage twice as wide vertically." The
+  // foliage AS A WHOLE — anchor pads, canopy pads and bridges,
+  // the coverage set foliageCoverage sums — doubles its
+  // bounding height about the trunk's base; the horizontal
+  // extent is unchanged and the wood does not move. The
+  // before-measure is the same record grown with the stretch
+  // factor at 1 (the span as grown). The back layer re-derives
+  // against the taller canopy; its placement rule is pinned in
+  // foliageDepth.test.ts.
+  const b1 = (
+    fixture as unknown as {
+      trees: Record<
+        string,
+        {
+          elements: Array<{
+            handle: string
+            register: BenchElement['register']
+            side: 1 | -1
+            t_grow: number
+            elev: number
+            len_old: number
+            sprite: number
+          }>
+          crosses: Array<[string, string]>
+        }
+      >
+    }
+  ).trees.B1
+  const elements: BenchElement[] = b1.elements.map((e) => ({
+    handle: e.handle,
+    register: e.register,
+    side: e.side,
+    tGrow: e.t_grow,
+    elev: e.elev,
+    lenOld: e.len_old,
+    sprite: e.sprite,
+  }))
+  const crosses: Array<readonly [string, string]> = b1.crosses.map(
+    (c) => [c[0], c[1]] as const,
+  )
+  const foliageOf = (grown: GrownTree): Pad[] => [
+    ...[...grown.padsByHandle.values()].flat(),
+    ...grown.canopyPads,
+    ...grown.bridges,
+  ]
+  const bboxOf = (pads: Pad[]): { w: number; h: number } => {
+    let minX = Infinity
+    let maxX = -Infinity
+    let minY = Infinity
+    let maxY = -Infinity
+    for (const p of pads) {
+      minX = Math.min(minX, p.c[0] - p.rx)
+      maxX = Math.max(maxX, p.c[0] + p.rx)
+      minY = Math.min(minY, p.c[1] - p.ry)
+      maxY = Math.max(maxY, p.c[1] + p.ry)
+    }
+    return { w: maxX - minX, h: maxY - minY }
+  }
+  const ser = (g: GrownTree): string =>
+    JSON.stringify({
+      pads: [...g.padsByHandle.values()],
+      canopy: g.canopyPads,
+      bridges: g.bridges,
+      depth: g.depthPads,
+    })
+  const grow = (canopyStretch?: number): GrownTree =>
+    growTree(elements, crosses, [], {
+      trunk: { form: 'tree', nestedCount: elements.length },
+      ...(canopyStretch === undefined ? {} : { canopyStretch }),
+    })
+
+  it('the B1 tree’s foliage bounding height doubles — ratio 2 within ±2.5% — and its width is unchanged', () => {
+    expect(TREE_CANOPY_VERTICAL_STRETCH).toBe(2)
+    const before = bboxOf(foliageOf(grow(1)))
+    const after = bboxOf(foliageOf(grow()))
+    // measured on this fixture: 522.00 → 1044.01 (the affine
+    // map is exact; the band is the stated tolerance)
+    const ratio = after.h / before.h
+    expect(ratio).toBeGreaterThanOrEqual(1.95)
+    expect(ratio).toBeLessThanOrEqual(2.05)
+    expect(after.w).toBeCloseTo(before.w, 6)
+  })
+
+  it('the back layer still deals blocks against the taller canopy', () => {
+    expect(grow().depthPads.length).toBeGreaterThan(0)
+    expect(grow().depthPadsVertical).toEqual(grow().depthPads)
+  })
+
+  it('the bush takes no stretch, even when the factor is passed', () => {
+    const plain = growTree(elements, crosses, [], {
+      habit: 'wide',
+      trunk: { form: 'bush', nestedCount: elements.length },
+    })
+    const passed = growTree(elements, crosses, [], {
+      habit: 'wide',
+      trunk: { form: 'bush', nestedCount: elements.length },
+      canopyStretch: 2,
+    })
+    expect(ser(passed)).toBe(ser(plain))
+  })
+
+  it('a wide-habit tree grow takes no stretch — the portrait keeps the grown span', () => {
+    const plain = growTree(elements, crosses, [], {
+      habit: 'wide',
+      trunk: { form: 'tree', nestedCount: elements.length },
+    })
+    const passed = growTree(elements, crosses, [], {
+      habit: 'wide',
+      trunk: { form: 'tree', nestedCount: elements.length },
+      canopyStretch: 2,
+    })
+    expect(ser(passed)).toBe(ser(plain))
+  })
+
+  it('a spec-less grow takes no stretch — the canonical trunk keeps the grown span', () => {
+    const plain = growTree(elements, crosses)
+    const passed = growTree(elements, crosses, [], { canopyStretch: 2 })
+    expect(ser(passed)).toBe(ser(plain))
   })
 })

@@ -154,15 +154,102 @@ def _project_list(user_id: str) -> list[dict[str, Any]]:
     return S.list_projects(user_id)
 
 
+def _decision_title(row: dict[str, Any]) -> str:
+    """A decision's searchable title: it has no title field, so
+    its addressing text is its type about its entity — the words
+    a query can match under the shared title/containment rules."""
+    return " ".join(
+        str(row.get(k) or "")
+        for k in ("decision_type", "entity_type", "entity_id")
+    ).strip()
+
+
+def _decision_get(user_id: str, record_id: str) -> dict[str, Any] | None:
+    from local_ai.vision_execution import storage as S
+
+    row = S.get_decision(record_id, user_id)
+    if row is None:
+        return None
+    out = dict(row)
+    out["_discovery_title"] = _decision_title(out)
+    return out
+
+
+def _decision_list(user_id: str) -> list[dict[str, Any]]:
+    from local_ai.vision_execution import storage as S
+
+    rows = []
+    for raw in S.list_decisions(user_id, limit=500):
+        out = dict(raw)
+        out["_discovery_title"] = _decision_title(out)
+        rows.append(out)
+    return rows
+
+
+def _development_row(user_id: str, character_id: str) -> dict[str, Any] | None:
+    index = developmental_history_index(user_id, character_id)
+    total = (
+        index["act_count"]
+        + index["material_count"]
+        + index["expression_link_count"]
+    )
+    if total == 0:
+        return None
+    return {
+        "id": character_id,
+        "_discovery_title": character_id,
+        "character_id": character_id,
+        "act_count": index["act_count"],
+        "verdict_count": index["verdict_count"],
+        "material_count": index["material_count"],
+        "expression_link_count": index["expression_link_count"],
+    }
+
+
+def _development_get(user_id: str, record_id: str) -> dict[str, Any] | None:
+    return _development_row(user_id, record_id)
+
+
+def _development_list(user_id: str) -> list[dict[str, Any]]:
+    from local_ai.development.service import FOUNDATIONAL_CHARACTERS
+
+    rows = []
+    for character_id in FOUNDATIONAL_CHARACTERS:
+        row = _development_row(user_id, character_id)
+        if row is not None:
+            rows.append(row)
+    return rows
+
+
 #: kind -> the owner-scoped get/list pair + the row's title key
 #: (and its status key, which discovery's candidate facts read).
 #: Later kinds plug in here without new resolution semantics.
+#: ``extra_keys`` are addressing fields (never content) copied
+#: into each match alongside id/title.
 _KINDS: dict[str, dict[str, Any]] = {
     "project": {
         "get": _project_get,
         "list": _project_list,
         "title_key": "title",
         "status_key": "status",
+    },
+    "decision": {
+        "get": _decision_get,
+        "list": _decision_list,
+        "title_key": "_discovery_title",
+        "extra_keys": ("decision_type", "entity_type", "entity_id", "created_at"),
+    },
+    "development": {
+        "get": _development_get,
+        "list": _development_list,
+        "title_key": "_discovery_title",
+        "extra_keys": (
+            "character_id",
+            "act_count",
+            "verdict_count",
+            "material_count",
+            "expression_link_count",
+        ),
     },
 }
 
@@ -173,11 +260,17 @@ def supported_kinds() -> list[str]:
     return sorted(_KINDS)
 
 
-def _identity(row: dict[str, Any], title_key: str) -> dict[str, str]:
-    return {
+def _identity(
+    row: dict[str, Any], title_key: str, extra_keys: tuple = ()
+) -> dict[str, Any]:
+    ident: dict[str, Any] = {
         "id": str(row.get("id") or ""),
         "title": str(row.get(title_key) or ""),
     }
+    for key in extra_keys:
+        if key in row and row.get(key) is not None:
+            ident[key] = row.get(key)
+    return ident
 
 
 def _ordered(identities: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -209,7 +302,7 @@ def resolve_reference(
         # 1. the reference IS a record id.
         row = get_one(user_id, ref)
         if row is not None:
-            ident = _identity(row, title_key)
+            ident = _identity(row, title_key, entry.get("extra_keys", ()))
             return Resolution(
                 status="resolved",
                 record_id=ident["id"],
@@ -219,7 +312,7 @@ def resolve_reference(
         rows = list_all(user_id)
         corpus: list[tuple[dict[str, str], str, frozenset[str]]] = []
         for raw in rows:
-            ident = _identity(raw, title_key)
+            ident = _identity(raw, title_key, entry.get("extra_keys", ()))
             normalized = _normalize(ident["title"])
             corpus.append((ident, normalized, _tokens(normalized)))
         ref_normalized = _normalize(ref)
@@ -342,7 +435,7 @@ def discover_records(
         rows = list_all(user_id)
         corpus: list[tuple[dict[str, str], str, frozenset[str]]] = []
         for raw in rows:
-            ident = _identity(raw, title_key)
+            ident = _identity(raw, title_key, entry.get("extra_keys", ()))
             if status_key:
                 ident["status"] = str(raw.get(status_key) or "")
             normalized = _normalize(ident["title"])
@@ -358,6 +451,15 @@ def discover_records(
                 if q_tokens <= title_tokens
             ]
         )
+        if kind == "development" and not matched:
+            # A non-foundational character is not in the list
+            # corpus above; the query may still identify it
+            # exactly (a seat/character id). Address it directly.
+            row = _development_row(user_id, q.strip())
+            if row is not None:
+                matched = [
+                    _identity(row, title_key, entry.get("extra_keys", ()))
+                ]
         suggestions: list[dict[str, str]] = []
         if len(matched) < MAX_SUGGESTIONS:
             suggestions = _near_titles(
@@ -377,12 +479,176 @@ def discover_records(
         return Discovery()
 
 
+# ---------------------------------------------------------------------------
+# decision history — the general carrier (Stage 2 §4b)
+# ---------------------------------------------------------------------------
+
+
+def _one_line(value: Any) -> str:
+    return " ".join(str(value or "").split())
+
+
+def decision_history_block(
+    user_id: str,
+    *,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    limit: int = 5,
+) -> str:
+    """Bounded text lines summarising the caller's recent
+    decisions — addressing/summary facts only (type, date,
+    entity), never the decisions' snapshot content. Owner-scoped
+    through ``list_decisions`` (ownership in SQL). Returns ""
+    when there are none. Never raises."""
+    if not user_id:
+        return ""
+    try:
+        bounded = max(1, min(int(limit or 5), 20))
+    except Exception:
+        bounded = 5
+    try:
+        from local_ai.vision_execution import storage as S
+
+        rows = S.list_decisions(
+            user_id,
+            entity_type=entity_type or None,
+            entity_id=entity_id or None,
+            limit=bounded,
+        )
+    except Exception:
+        logger.exception("discovery: decision history failed")
+        return ""
+    if not rows:
+        return ""
+    lines = ["Decision history (most recent first):"]
+    for row in rows[:bounded]:
+        parts = [_one_line(row.get("decision_type")) or "(unnamed decision)"]
+        created = _one_line(row.get("created_at"))
+        if created:
+            parts.append(created)
+        etype = _one_line(row.get("entity_type"))
+        eid = _one_line(row.get("entity_id"))
+        if etype or eid:
+            parts.append(f"{etype} {eid}".strip())
+        lines.append("- " + " — ".join(parts))
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# developmental history — addressing index only (Stage 2 §4b)
+# ---------------------------------------------------------------------------
+
+
+def developmental_history_index(
+    user_id: str, character_id: str, *, service: Any = None
+) -> dict[str, Any]:
+    """ADDRESSING INFO for one character's developmental history
+    as visible to ``user_id`` as its author: counts, ids and
+    dates from ``DevelopmentService.development_history`` — no
+    verbatim, material bodies, ops or other content copies.
+
+    ``author_id`` is always the requesting ``user_id``; the
+    service/store scope acts and expression links by author and
+    filter material to the author, so another author's material
+    is unreachable here. Never raises: any failure degrades to
+    an all-zero index for the named character.
+
+    Homes NOT wired here, by design: meeting-impression claims
+    key by meeting agent id (``meeting-{archetype}-{keystone}``)
+    and seat display name, not by a character_id field, so they
+    do not key by character cleanly; the steward-proposal
+    verdict log keys by kind/row_id, not character, and is
+    already reachable through the steward review machinery."""
+    character = str(character_id or "").strip()
+    empty: dict[str, Any] = {
+        "character_id": character,
+        "author_id": str(user_id or ""),
+        "act_count": 0,
+        "acts": [],
+        "verdict_count": 0,
+        "verdicts": [],
+        "material_count": 0,
+        "material": [],
+        "expression_link_count": 0,
+        "expression_links": [],
+    }
+    if not user_id or not character:
+        return empty
+    try:
+        if service is None:
+            from local_ai.development.service import DevelopmentService
+
+            service = DevelopmentService()
+        raw = service.development_history(
+            character_id=character, author_id=user_id
+        )
+    except Exception:
+        logger.exception("discovery: developmental history failed")
+        return empty
+    acts: list[dict[str, Any]] = []
+    verdicts: list[dict[str, Any]] = []
+    for act in raw.get("history") or []:
+        verdict = act.get("verdict") if isinstance(act, dict) else None
+        acts.append(
+            {
+                "id": str(act.get("id") or ""),
+                "created_at": str(act.get("created_at") or ""),
+                "kind": str(act.get("kind") or ""),
+                "confirmation_status": str(
+                    act.get("confirmation_status") or ""
+                ),
+                "verdict_id": (
+                    str(verdict.get("id") or "") if verdict else None
+                ),
+            }
+        )
+        if verdict:
+            verdicts.append(
+                {
+                    "id": str(verdict.get("id") or ""),
+                    "act_id": str(verdict.get("act_id") or ""),
+                    "created_at": str(verdict.get("created_at") or ""),
+                }
+            )
+    material = [
+        {
+            "id": str(m.get("id") or ""),
+            "created_at": str(m.get("created_at") or ""),
+        }
+        for m in (raw.get("material_history") or [])
+        if isinstance(m, dict)
+    ]
+    links = [
+        {
+            "id": str(link.get("id") or ""),
+            "created_at": str(link.get("created_at") or ""),
+            "linked_kind": str(link.get("linked_kind") or ""),
+        }
+        for link in (raw.get("expression_links") or [])
+        if isinstance(link, dict)
+    ]
+    return {
+        "character_id": character,
+        "author_id": str(user_id),
+        "act_count": len(acts),
+        "acts": acts,
+        "verdict_count": len(verdicts),
+        "verdicts": verdicts,
+        "material_count": len(material),
+        "material": material,
+        "expression_link_count": len(links),
+        "expression_links": links,
+    }
+
+
 __all__ = [
     "MAX_CANDIDATES",
     "MAX_SUGGESTIONS",
     "SUGGESTION_SIMILARITY_THRESHOLD",
     "Discovery",
     "Resolution",
+    "decision_history_block",
+    "developmental_history_index",
     "discover_records",
     "resolve_reference",
     "supported_kinds",

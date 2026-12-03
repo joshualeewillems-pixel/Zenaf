@@ -573,6 +573,30 @@ def _declaration_lines(
         lines.append("Holds — none placed")
 
 
+def _decision_lines(
+    lines: list[str], user_id: str, entity_type: str, row: dict[str, Any]
+) -> None:
+    """Decisions about the selected entity (Stage 2 §4b): the
+    shared decision-history carrier, rendered only for the
+    entity in play. Failure-isolated and absent when no
+    decisions exist, so a decision-less subject's block is
+    byte-identical to before."""
+    try:
+        from local_ai.conversation import discovery as _discovery
+
+        block = _discovery.decision_history_block(
+            user_id,
+            entity_type=entity_type,
+            entity_id=str(row.get("id") or ""),
+            limit=5,
+        )
+    except Exception:
+        logger.exception("subject context: decision history failed")
+        return
+    if block:
+        lines.extend(_clean(line) for line in block.splitlines())
+
+
 def _compose(
     user_id: str,
     entity_type: str,
@@ -632,6 +656,7 @@ def _compose(
             project_id = str(row.get("project_id") or "")
         if project_id:
             _declaration_lines(lines, user_id, project_id)
+    _decision_lines(lines, user_id, entity_type, row)
     # Last, inside the same cap: the record's AI-written fields.
     # The record's own material always outranks generated material —
     # when the cap bites, the truncation below takes these first.

@@ -339,8 +339,8 @@ def test_discover_refuses_unregistered_kind_naming_supported(ve_conn):
     out = _discover({"query": "Tier", "kind": "task"})
     assert out["status"] == "refused"
     assert "kind 'task' is not supported" in out["summary_text"]
-    assert "supported kinds: project" in out["summary_text"]
-    assert D.supported_kinds() == ["project"]
+    assert "supported kinds: decision, development, project" in out["summary_text"]
+    assert D.supported_kinds() == ["decision", "development", "project"]
 
 
 # ---------------------------------------------------------------------------

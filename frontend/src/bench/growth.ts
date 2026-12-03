@@ -873,22 +873,32 @@ export function buildPads(
  * 2026-12-03): the TREE's foliage — all of it, anchor pads,
  * canopy pads and bridge pads alike, not only the back layer —
  * occupies TWICE the vertical span it grew with, along and
- * above the trunk; its horizontal extent is untouched. The
- * stretch is an affine map about the trunk's base, applied in
- * growTree to the dealt pads of a tree-form grow (a grow dealt
- * a 'tree' TrunkSpec): every pad centre's height above the
- * base scales by the factor, and every pad's vertical radius
- * scales with it, so the foliage's bounding height scales by
- * exactly the factor. The WOOD does not move — trunk height
- * stays the record's own (trunkHeightScale) and branch
- * geometry is the grammar's — and the depth pads are derived
- * AFTER the stretch, from the stretched bunches, so the back
- * layer still fills the gaps between the layers as they now
- * stand: a taller canopy deals larger gaps along the trunk
- * and the blocks grow to fill them. The derivation's
- * reference line is the trunk's line CONTINUED past its tip
- * (extendLinePastTip): the layers the stretch carried above
- * the tip still order along it, instead of every one of them
+ * above the trunk. The stretch is TRUNK-LINE-RELATIVE, applied
+ * in growTree to the dealt pads of a tree-form grow (a grow
+ * dealt a 'tree' TrunkSpec): every pad keeps its relationship
+ * to the trunk. Its position decomposes into (a) its station
+ * along the trunk's line — the arc length of the line's
+ * nearest point, by the depth derivation's own station
+ * machinery (stationOnPath) — and (b) its lateral offset
+ * vector from that point. The stretched centre is the point
+ * at TWICE the station along the trunk's line CONTINUED past
+ * its tip (extendLinePastTip), plus the SAME offset; the
+ * pad's vertical radius scales by the factor and its
+ * horizontal radius is untouched. The foliage therefore rides
+ * UP the trunk's own line into a column that hugs it, instead
+ * of swinging away from the wood: the first build scaled pad
+ * centres' absolute heights about the base, and pads anchored
+ * to sideways branches sheared off their branches — a
+ * detached serpentine column above a mostly bare tree. The
+ * WOOD does not move — trunk height stays the record's own
+ * (trunkHeightScale) and branch geometry is the grammar's —
+ * and the depth pads are derived AFTER the stretch, from the
+ * stretched bunches, so the back layer still fills the gaps
+ * between the layers as they now stand: a taller canopy deals
+ * larger gaps along the trunk and the blocks grow to fill
+ * them. The derivation's reference line is that same
+ * continued line: the layers the stretch carried above the
+ * tip still order along it, instead of every one of them
  * clamping to the tip's single station. Bush grows take no
  * stretch, and neither do spec-less grows (the frozen harness
  * fixture; idea/task roots, which keep the canonical trunk).
@@ -1078,32 +1088,53 @@ export function growTree(
   // The tree canopy's vertical stretch (founder directive,
   // 2026-12-03; TREE_CANOPY_VERTICAL_STRETCH above): applied
   // to every foliage pad of a tree-form grow — anchor, canopy
-  // and bridge pads — about the trunk's base, BEFORE the
-  // depth derivation below reads the bunches, so the back
-  // layer is dealt against the canopy as it will stand.
+  // and bridge pads — relative to the trunk's line, BEFORE
+  // the depth derivation below reads the bunches, so the
+  // back layer is dealt against the canopy as it will stand.
   let depthLines: readonly (readonly Pt[])[] = trunk.lines
   if (opts.trunk?.form === 'tree' && (opts.habit ?? 'bench') === 'bench') {
     const k = opts.canopyStretch ?? TREE_CANOPY_VERTICAL_STRETCH
     if (k !== 1) {
-      const baseY = trunk.path[0][1]
-      const stretch = (p: Pad): Pad => ({
-        ...p,
-        c: [p.c[0], baseY + (p.c[1] - baseY) * k] as Pt,
-        ry: p.ry * k,
-      })
+      // Each trunk line continued past its tip by the
+      // stretch's excess of the line's own length: the
+      // continued line is k× the line, so the point at a
+      // pad's station FRACTION along it stands at k× the
+      // pad's station in arc length — the pad rides up the
+      // trunk's own line, past the tip where its station
+      // carries it there. The depth reference below is this
+      // same continued line: the layers now standing above
+      // the tip keep distinct stations along it and their
+      // gaps are bridged there — uncontinued, every upper
+      // layer clamped to the tip's one station and the
+      // derivation dealt almost no blocks at all.
+      const extendedLines = trunk.lines.map((line) =>
+        extendLinePastTip(line, (k - 1) * pathLengthOf(line)),
+      )
+      const stretch = (p: Pad): Pad => {
+        // The pad's station on its nearest trunk line and
+        // its lateral offset from that line point — the
+        // relationship to the trunk the stretch preserves.
+        let anchor: { t: number; point: Pt; dist: number } | null = null
+        let anchorLine = 0
+        trunk.lines.forEach((line, li) => {
+          const s = stationOnPath(line, p.c)
+          if (anchor === null || s.dist < anchor.dist) {
+            anchor = s
+            anchorLine = li
+          }
+        })
+        const a = anchor as unknown as { t: number; point: Pt }
+        const rode = pointAlongPath(extendedLines[anchorLine], a.t).point
+        return {
+          ...p,
+          c: [rode[0] + (p.c[0] - a.point[0]), rode[1] + (p.c[1] - a.point[1])] as Pt,
+          ry: p.ry * k,
+        }
+      }
       for (const [h, pads] of padsByHandle) padsByHandle.set(h, pads.map(stretch))
       bridges = bridges.map(stretch)
       canopyPads = canopyPads.map(stretch)
-      // The depth reference follows the canopy: each trunk
-      // line continued past its tip by the stretch's excess
-      // of the line's own length, so the layers now standing
-      // above the tip keep distinct stations along it and
-      // their gaps are bridged there — unstretched, every
-      // upper layer clamped to the tip's one station and the
-      // derivation dealt almost no blocks at all.
-      depthLines = trunk.lines.map((line) =>
-        extendLinePastTip(line, (k - 1) * pathLengthOf(line)),
-      )
+      depthLines = extendedLines
     }
   }
   const bunches = [...[...padsByHandle.values()].flat(), ...bridges]

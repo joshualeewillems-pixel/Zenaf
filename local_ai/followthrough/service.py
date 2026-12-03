@@ -97,6 +97,32 @@ KIND_STALLED = "stalled"
 KIND_GROWTH_STALL = "growth_stall"
 KIND_COMMITMENT_OPEN = "commitment_open"
 
+# Stage 2 §2: ONE shared kind -> seat derivation. Values are seat
+# ROLE IDS (local_ai.council.keystones KD.SEATS seat_ref values),
+# never display names: dates implicate the champion (Firebrand —
+# cost of waiting), stalls and open commitments the guardian (Bear —
+# keeping), growth stalls the mentor (Gardener — tending). Every
+# consumer derives through here — the watchers below (the stored /
+# public ``suggested_seat``), the Today ranking, fellowship
+# attention, and the conversation subject context — so the mapping
+# can never drift between surfaces again (the pre-§2 state had three
+# private copies, two of them display-name literals).
+SEAT_ROLE_BY_KIND: dict[str, str] = {
+    KIND_DATE_OVERDUE: "champion",
+    KIND_DATE_APPROACHING: "champion",
+    KIND_STALLED: "guardian",
+    KIND_COMMITMENT_OPEN: "guardian",
+    KIND_GROWTH_STALL: "mentor",
+}
+
+
+def seat_role_for_kind(kind: str | None) -> str | None:
+    """The seat role id a nudge kind implicates, or None for an
+    unrecognized kind (fail-closed, like the render validation)."""
+    if not kind:
+        return None
+    return SEAT_ROLE_BY_KIND.get(str(kind))
+
 
 def _parse_dt(raw: str | None) -> datetime | None:
     if not raw or not str(raw).strip():
@@ -439,6 +465,19 @@ class FollowthroughService:
         the store read of the same name; ``user_id`` required."""
         return self.store.list_commitments_for_task(user_id, task_id, status)
 
+    def list_live_nudges_for_entity(
+        self, user_id: str, entity_type: str, entity_id: str
+    ) -> list[dict[str, Any]]:
+        """Live nudge rows for one entity (W3 §8.2 store read).
+        Passthrough to the store read of the same name; ``user_id``
+        required. Stage 2 §2: the conversation subject context is
+        this read's conversation caller — it renders the rows for
+        the entity in play, deriving each row's seat from its kind
+        via ``seat_role_for_kind`` (never the stored hint)."""
+        return self.store.list_live_nudges_for_entity(
+            user_id, entity_type, entity_id
+        )
+
     def link_commitment(
         self, user_id: str, commitment_id: str, task_id: str
     ) -> dict[str, Any]:
@@ -533,14 +572,14 @@ class FollowthroughService:
                     "kind": KIND_DATE_OVERDUE, "entity_type": "task",
                     "entity_id": task["id"], "severity": "must",
                     "why_text": _overdue_line(title, -delta, due.isoformat()),
-                    "entity_title": title, "suggested_seat": "Conductor",
+                    "entity_title": title, "suggested_seat": seat_role_for_kind(KIND_DATE_OVERDUE),
                 })
             elif delta <= G.APPROACH_DAYS:
                 out.append({
                     "kind": KIND_DATE_APPROACHING, "entity_type": "task",
                     "entity_id": task["id"], "severity": "should",
                     "why_text": _approaching_line(title, delta, due.isoformat()),
-                    "entity_title": title, "suggested_seat": "Conductor",
+                    "entity_title": title, "suggested_seat": seat_role_for_kind(KIND_DATE_APPROACHING),
                 })
         return out, unknown_task_ids
 
@@ -584,7 +623,7 @@ class FollowthroughService:
                         "entity_id": e["id"], "severity": "could",
                         "why_text": _growth_stall_line(
                             title, g["state"], stalled_for),
-                        "entity_title": title, "suggested_seat": "Gardener",
+                        "entity_title": title, "suggested_seat": seat_role_for_kind(KIND_GROWTH_STALL),
                     })
                 continue
             idle = _idle_days(e.get("updated_at"), now)
@@ -593,7 +632,7 @@ class FollowthroughService:
                     "kind": KIND_STALLED, "entity_type": entity_type,
                     "entity_id": e["id"], "severity": "should",
                     "why_text": _stalled_line(title, idle),
-                    "entity_title": title, "suggested_seat": "Guardian",
+                    "entity_title": title, "suggested_seat": seat_role_for_kind(KIND_STALLED),
                 })
         return out, unknown_task_ids, unknown_project_ids
 
@@ -622,7 +661,7 @@ class FollowthroughService:
                     f"You said you’d do this — “{c['text']}” — "
                     f"but it isn’t a task yet. Make it one?"
                 ),
-                "entity_title": c["text"][:80], "suggested_seat": "Guardian",
+                "entity_title": c["text"][:80], "suggested_seat": seat_role_for_kind(KIND_COMMITMENT_OPEN),
             })
         return out
 

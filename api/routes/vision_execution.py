@@ -276,12 +276,21 @@ def get_keystone_attention(current_user: dict = Depends(get_current_user)):
     gains observation fields: ``observation_reason`` (discuss | clarify
     | challenge | offer), ``observation_ids`` and ``observation_count``
     for the seat's active (pending/surfaced) observations, plus
-    ``keystone_reason`` preserved separately. Precedence: a keystone
-    reason wins ``reason`` when both sources are lit, so the tree's
-    Begin door (keyed off reason == "intro") is never masked by an
-    observation. A marker clears when its observations are discussed
+    ``keystone_reason`` preserved separately. Stage 2 §2 adds a third
+    source, live follow-through nudges, as ``nudge_count`` and
+    ``nudge_reason`` (the kind of the seat's first live nudge in feed
+    order, "" when none); a nudge's seat derives from its kind via
+    follow-through's shared ``seat_role_for_kind``. Precedence: a
+    keystone reason wins ``reason`` when sources are lit together
+    (keystone > observation > nudge), so the tree's Begin door
+    (keyed off reason == "intro") is never masked by an observation
+    or a nudge. The nudge source is gated by the feed's own R6
+    consumption gate inside ``compute_nudges`` — no second gate here.
+    A marker clears when its observations are discussed
     or dismissed — the read model derives from observation status, so
-    nothing here writes. Honest empty state: no seeded initiative →
+    the route itself writes nothing (the nudge feed's compute path
+    carries its own ruled persistence semantics, as on the feed's
+    own route). Honest empty state: no seeded initiative →
     seeded=False, keystone markers dark (observation markers, if any,
     still light — observations come from conversations, not seeding).
     """

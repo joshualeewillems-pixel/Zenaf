@@ -774,3 +774,86 @@ def test_staged_drawing_commits_only_on_a_sent_message(ve_conn, chalk, conv_stor
     assert contexts[0].get("entity_type") == "project"
     assert contexts[1].get("entity_type") == "drawing"
     assert contexts[1].get("entity_id") == drawing["id"]
+
+
+# ---------------------------------------------------------------------------
+# Stage 2 §2: live follow-through nudges for the subject in play
+# ---------------------------------------------------------------------------
+
+
+class _FakeFollowthrough:
+    """Stand-in for FollowthroughService at the subject-context seam:
+    the growth read reports no state; the live-nudge read returns
+    the seeded rows (or raises, when seeded with an exception)."""
+
+    def __init__(self, nudges):
+        self._nudges = nudges
+
+    def get_growth_state(self, user_id, entity_type, entity_id):
+        return {"entity_type": entity_type, "entity_id": entity_id,
+                "state": None, "transitioned_at": None}
+
+    def list_live_nudges_for_entity(self, user_id, entity_type, entity_id):
+        if isinstance(self._nudges, Exception):
+            raise self._nudges
+        return list(self._nudges)
+
+
+def _patch_followthrough(monkeypatch, nudges):
+    import local_ai.followthrough.service as ft_service
+
+    fake = _FakeFollowthrough(nudges)
+    monkeypatch.setattr(ft_service, "FollowthroughService", lambda: fake)
+    return fake
+
+
+def _subject_block(ve_conn, task, sheet="campaign_board"):
+    return SC.build_subject_context(
+        ALICE,
+        {"sheet_type": sheet, "entity_type": "task", "entity_id": task["id"]},
+    )
+
+
+def test_subject_block_renders_live_nudges_with_derived_seat(ve_conn, monkeypatch):
+    task = _make_task(ALICE, "Nudged task", status="Todo")
+    _patch_followthrough(monkeypatch, [
+        {"kind": "stalled", "why_text": "No recorded update in 10 days — “Nudged task”.",
+         "entity_type": "task", "entity_id": task["id"]},
+        {"kind": "date_overdue", "why_text": "Overdue by 2 days — “Nudged task” was due 2026-11-30.",
+         "entity_type": "task", "entity_id": task["id"]},
+    ])
+    block = _subject_block(ve_conn, task)
+    assert block is not None
+    assert "Follow-through nudges currently live on this record:" in block
+    # Kind, why, and the seat role derived from the kind (shared
+    # seat_role_for_kind) — stalled -> guardian, date_overdue -> champion.
+    assert "- [stalled] No recorded update in 10 days" in block
+    assert "(seat: guardian)" in block
+    assert "- [date_overdue] Overdue by 2 days" in block
+    assert "(seat: champion)" in block
+
+
+def test_subject_block_nudge_section_bounded(ve_conn, monkeypatch):
+    task = _make_task(ALICE, "Very nudged task", status="Todo")
+    _patch_followthrough(monkeypatch, [
+        {"kind": "stalled", "why_text": f"why {i}",
+         "entity_type": "task", "entity_id": task["id"]}
+        for i in range(5)
+    ])
+    block = _subject_block(ve_conn, task)
+    assert block is not None
+    assert block.count("- [stalled]") == SC.NUDGE_CAP == 3
+    assert "+2 more nudges not shown" in block
+
+
+def test_subject_block_without_nudges_is_byte_identical(ve_conn, monkeypatch):
+    task = _make_task(ALICE, "Quiet task", status="Todo")
+    _patch_followthrough(monkeypatch, [])
+    block_none = _subject_block(ve_conn, task)
+    assert block_none is not None
+    assert "Follow-through nudges" not in block_none
+    # A failing nudge read degrades to the same absent section —
+    # byte-identical, never a broken or placeholder block.
+    _patch_followthrough(monkeypatch, RuntimeError("ft store down"))
+    block_failed = _subject_block(ve_conn, task)
+    assert block_failed == block_none

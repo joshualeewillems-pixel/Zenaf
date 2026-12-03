@@ -3,9 +3,20 @@
 The per-seat attention read model (mapping §C): one merged view of
 
   (a) the existing keystone progression markers (unchanged semantics —
-      ``intro | meet | recognition``), and
+      ``intro | meet | recognition``),
   (b) P1's pending observations — a seat has something relevant to
-      discuss, clarify, challenge, or offer.
+      discuss, clarify, challenge, or offer, and
+  (c) live follow-through nudges (Stage 2 §2) — a seat's kind-derived
+      follow-through feed has something standing for the user. The
+      nudge source is the feed's own compute path
+      (``FollowthroughService.compute_nudges``), whose R6 consumption
+      gate at its entry point IS this source's consent gate: unless
+      R6 resolves to Just do it the feed is empty and no nudge marker
+      can light. No second gate is added here. Consuming the feed
+      through its compute path carries the feed's own ruled
+      semantics (W3 §2.1: computing persists genuinely new nudges
+      and auto-resolves cleared ones, exactly as a feed fetch does);
+      this module adds no writes of its own beyond that.
 
 Doctrine §3: "!" is persistent awareness WITHOUT constant interruption.
 This module therefore produces markers only. It never injects a seat
@@ -26,12 +37,19 @@ observations, so serving attention cannot change a turn's cost.
 
 Marker rules (all deliberate, all tested):
 
-- One marker per seat. ``attention`` is lit when EITHER source is lit.
+- One marker per seat. ``attention`` is lit when ANY source is lit.
 - ``reason`` preserves the existing contract: a keystone reason wins
-  when both sources are lit (the Living Tree's Begin door keys off
-  ``reason == "intro"`` and must never be masked by an observation).
-  The observation's own reason is always visible separately as
-  ``observation_reason``.
+  when sources are lit together (the Living Tree's Begin door keys
+  off ``reason == "intro"`` and must never be masked by an
+  observation). Precedence is keystone > observation > nudge. The
+  observation's own reason is always visible separately as
+  ``observation_reason``; the nudge source's own reason (the kind
+  of the seat's first live nudge in feed order) is
+  always visible separately as ``nudge_reason``, with the seat's
+  live nudge count as ``nudge_count``. A nudge's seat is derived
+  from its kind via follow-through's shared ``seat_role_for_kind``
+  — never from the nudge's public ``suggested_seat`` (null for
+  provenance tasks).
 - Observation markers cover observations with status ``pending`` or
   ``surfaced`` ("active"). ``discussed``/``dismissed`` clear the marker
   automatically — the read model derives from status, so there is no
@@ -53,16 +71,21 @@ Marker rules (all deliberate, all tested):
   statuses as active and leaves the transition to the surface that
   actually shows content.
 
-No LLM, no network, no writes: this module's only I/O is SQLite reads
-(observations) plus the keystone read it already performed. The turn
+No LLM, no network: this module's own I/O is SQLite reads
+(observations) plus the keystone read it already performed, and the
+follow-through feed read described above (whose compute path carries
+the feed's own ruled persistence semantics — see (c)). The turn
 path never imports this module (pinned by test).
 """
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 from local_ai.council import keystones as KD
 from local_ai.fellowship.derivation import CandidateMatch, candidate_seats
@@ -169,6 +192,11 @@ class SeatAttention:
     observation_reason: str | None
     observation_ids: tuple[str, ...] = ()
     observation_count: int = 0
+    # Stage 2 §2: the nudge source's own fields. Defaults keep every
+    # existing constructor working; ``nudge_reason`` is the kind of
+    # the seat's first live nudge in feed order ("" when none).
+    nudge_count: int = 0
+    nudge_reason: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -178,6 +206,8 @@ class SeatAttention:
             "observation_reason": self.observation_reason,
             "observation_ids": list(self.observation_ids),
             "observation_count": self.observation_count,
+            "nudge_count": self.nudge_count,
+            "nudge_reason": self.nudge_reason,
         }
 
 
@@ -196,13 +226,49 @@ def _active_observations(
     return by_seat
 
 
+def _live_nudges_by_seat(
+    user_id: str, followthrough_service: Any = None
+) -> dict[str, list[dict[str, Any]]]:
+    """Live feed nudges grouped by their kind-derived seat role.
+
+    The source is the follow-through feed's compute path — its R6
+    consumption gate (checked at ``compute_nudges`` entry, on every
+    call) is this source's consent gate, so a denied or unresolved
+    R6 yields an empty feed and therefore no nudge markers; no
+    second gate lives here. The seat comes from
+    ``seat_role_for_kind(kind)``, never the public ``suggested_seat``.
+    Imported lazily (the keystone read's pattern) so this package
+    never imports the follow-through layer at module load.
+    Failure-isolated: a broken feed read degrades to no nudge
+    markers, never a broken attention response.
+    """
+    try:
+        if followthrough_service is None:
+            from local_ai.followthrough.service import FollowthroughService
+
+            followthrough_service = FollowthroughService()
+        from local_ai.followthrough.service import seat_role_for_kind
+
+        feed = followthrough_service.compute_nudges(user_id) or []
+    except Exception:
+        logger.exception("fellowship attention: nudge feed read failed")
+        return {}
+    by_seat: dict[str, list[dict[str, Any]]] = {}
+    for nudge in feed:
+        seat = seat_role_for_kind(nudge.get("kind"))
+        if seat:
+            by_seat.setdefault(seat, []).append(nudge)
+    return by_seat
+
+
 def attention_for_user(
     user_id: str,
     *,
     observation_store: ObservationStore | None = None,
     keystone_state: dict[str, Any] | None = None,
+    followthrough_service: Any = None,
 ) -> dict[str, Any]:
-    """Merged per-seat attention for one user. Pure read, no writes.
+    """Merged per-seat attention for one user.
 
     ``keystone_state`` is injectable for tests; by default it is read
     from ``vision_execution.keystone_seeding`` (imported lazily, the
@@ -211,6 +277,10 @@ def attention_for_user(
     (whether the user has a "Meet your council" initiative); an
     unseeded user can still carry observation markers — observations
     come from conversations, not from keystone seeding.
+    ``followthrough_service`` is likewise injectable for tests; by
+    default the live feed is computed through a fresh
+    ``FollowthroughService`` (see ``_live_nudges_by_seat`` for that
+    source's consent gate and semantics).
     """
     if keystone_state is None:
         from local_ai.vision_execution import keystone_seeding
@@ -235,6 +305,11 @@ def attention_for_user(
     else:
         by_seat = {}
 
+    # Third source (Stage 2 §2): live follow-through nudges. The
+    # feed's own R6 gate is the consent gate for this source (see
+    # _live_nudges_by_seat) — no separate check here.
+    nudges_by_seat = _live_nudges_by_seat(user_id, followthrough_service)
+
     keystone_markers = keystone_state.get("markers") or {}
     markers: dict[str, dict[str, Any]] = {}
     for seat in KD.SEATS:
@@ -246,14 +321,27 @@ def attention_for_user(
         obs_reason = (
             reason_for_observation(obs_list[-1]) if obs_list else None
         )
+        seat_nudges = nudges_by_seat.get(ref, [])
+        nudge_reason = (
+            str(seat_nudges[0].get("kind") or "") if seat_nudges else ""
+        )
+        # Reason precedence: keystone > observation > nudge.
+        if keystone_lit:
+            reason = keystone_reason
+        elif obs_list:
+            reason = obs_reason
+        else:
+            reason = nudge_reason or None
         markers[ref] = SeatAttention(
             seat=ref,
-            attention=bool(keystone_lit or obs_list),
-            reason=keystone_reason if keystone_lit else obs_reason,
+            attention=bool(keystone_lit or obs_list or seat_nudges),
+            reason=reason,
             keystone_reason=keystone_reason,
             observation_reason=obs_reason,
             observation_ids=tuple(o.id for o in obs_list),
             observation_count=len(obs_list),
+            nudge_count=len(seat_nudges),
+            nudge_reason=nudge_reason,
         ).to_dict()
     # Defensive: an observation for a seat outside the canonical seven
     # must never be silently dropped from the read model.

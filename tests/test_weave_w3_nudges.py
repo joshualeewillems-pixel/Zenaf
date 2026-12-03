@@ -550,7 +550,7 @@ def test_r12_kill_switch_on(ve_conn, conv_store, svc, monkeypatch):
     assert prov["suggested_seat"] is None
     leg = by_id[legacy["id"]]
     assert "origin" not in leg
-    assert leg["suggested_seat"] == "Guardian"
+    assert leg["suggested_seat"] == "guardian"  # §2: role id
 
 
 def test_r13_kill_switch_off(ve_conn, conv_store, svc, monkeypatch):
@@ -570,7 +570,7 @@ def test_r13_kill_switch_off(ve_conn, conv_store, svc, monkeypatch):
     assert "origin" not in by_id[task["id"]]
     assert by_id[task["id"]]["suggested_seat"] is None
     assert "origin" not in by_id[legacy["id"]]
-    assert by_id[legacy["id"]]["suggested_seat"] == "Guardian"
+    assert by_id[legacy["id"]]["suggested_seat"] == "guardian"  # §2: role id
     # Correctness fixes stay active with the switch OFF (T-R3, T-R5):
     unknown = _make_task(ve_conn, ALICE, "Unknown task", status="In Review")
     _set_dates(ve_conn, unknown["id"], updated=_iso_days_ago(10))
@@ -828,7 +828,8 @@ def test_r18_internal_hint_preserved_public_null(
     ve_conn, conv_store, svc, today
 ):
     """Decision 2, §7: the public seat is null, but Today still ranks
-    the card as a Conductor card (lens + dismissal)."""
+    the card as a champion card (lens + dismissal; Stage 2 §2:
+    the kind hint is now the shared seat ROLE id)."""
     _proposal, task_a = _approve_proposal(
         ve_conn, conv_store, title="Provenance approaching",
     )
@@ -843,14 +844,14 @@ def test_r18_internal_hint_preserved_public_null(
     by_id = {n["entity_id"]: n for n in feed}
     assert by_id[task_a["id"]]["suggested_seat"] is None  # public null
     assert by_id[task_a["id"]]["origin"] is not None
-    # Dismiss the other Conductor card (B): A (Conductor by kind) sinks
-    # below C (Guardian by kind).
+    # Dismiss the other champion card (B): A (champion by kind) sinks
+    # below C (guardian by kind).
     items = today.briefing(
         ALICE, dismissed_ids=[by_id[task_b["id"]]["id"]]
     )["items"]
     assert [i["entity_id"] for i in items] == [task_c["id"], task_a["id"]]
-    # Lens matching: in Conductor mode, A leads over C.
-    lens = today.briefing(ALICE, mode="conductor")["items"]
+    # Lens matching: in champion mode, A leads over C.
+    lens = today.briefing(ALICE, mode="champion")["items"]
     lens_ids = [i["entity_id"] for i in lens]
     assert lens_ids.index(task_a["id"]) < lens_ids.index(task_c["id"])
 
@@ -971,7 +972,7 @@ def test_r22_kill_switch_public_seat_identity(
     by_on = {n["entity_id"]: n for n in feed_on}
     assert by_on[task_a["id"]]["suggested_seat"] is None
     assert by_on[task_a["id"]]["origin"] is not None
-    # Dismissal (Conductor) down-weights A in the ON state.
+    # Dismissal (champion) down-weights A in the ON state.
     dismissed_on = today.briefing(
         ALICE, dismissed_ids=[by_on[task_b["id"]]["id"]]
     )["items"]

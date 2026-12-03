@@ -210,7 +210,8 @@ def test_bad_cursor_restarts_deck():
 def test_dismissal_downweights_seat_live():
     # W3 §7: the dismissal pattern keys off the INTERNAL kind hint,
     # never the public seat — so the seats here differ by KIND
-    # (date_approaching -> Conductor, stalled -> Guardian), not by a
+    # (date_approaching -> champion, stalled -> guardian — seat ROLE
+    # ids from follow-through's shared seat_role_for_kind), not by a
     # canned suggested_seat. A provenance task's public seat is null,
     # so a test that keyed dismissal off the public seat would be
     # testing the old behavior.
@@ -237,8 +238,8 @@ def test_no_engage_no_mode():
 
 def test_mode_param_reranks_around_seat():
     # W3 §7: the sort-key lens reads the INTERNAL kind hint —
-    # date_approaching -> Conductor, stalled -> Guardian — not the
-    # public suggested_seat.
+    # date_approaching -> champion, stalled -> guardian (role ids
+    # from the shared derivation) — not the public suggested_seat.
     svc = _svc([
         _nudge("a", "date_approaching"),
         _nudge("b", "stalled"),
@@ -298,7 +299,7 @@ def test_why_carried_through():
 
 def test_lens_promotes_own_seat_over_people_waiting():
     # W3 §7: the lens reads the INTERNAL kind hint —
-    # date_approaching -> Conductor, stalled -> Guardian.
+    # date_approaching -> champion, stalled -> guardian (role ids).
     nudges = [
         _nudge("n-other", "date_approaching", entity_id="t1"),
         _nudge("n-own", "stalled", entity_id="t2"),

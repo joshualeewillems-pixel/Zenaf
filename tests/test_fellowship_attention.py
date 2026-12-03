@@ -456,3 +456,136 @@ def test_route_returns_merged_model(store, ve_ctx, monkeypatch):
     assert marker["reason"] == "intro"  # keystone wins, door preserved
     assert marker["observation_reason"] == "clarify"
     assert marker["observation_count"] == 1
+
+
+# -- Stage 2 §2: live follow-through nudges as a third source -----------------
+
+
+class _FakeVE:
+    """Minimal VE fake for the follow-through service (the
+    test_followthrough pattern): just the getters the watchers use."""
+
+    def __init__(self, tasks=(), projects=()):
+        self._tasks = {t["id"]: t for t in tasks}
+        self._projects = {p["id"]: p for p in projects}
+
+    def list_tasks(self, user_id):
+        return [t for t in self._tasks.values() if t.get("user_id") == user_id]
+
+    def list_projects(self, user_id):
+        return [p for p in self._projects.values() if p.get("user_id") == user_id]
+
+    def get_task(self, task_id, user_id=None):
+        t = self._tasks.get(task_id)
+        if t is None or (user_id is not None and t.get("user_id") != user_id):
+            return None
+        return t
+
+    def get_project(self, project_id, user_id=None):
+        p = self._projects.get(project_id)
+        if p is None or (user_id is not None and p.get("user_id") != user_id):
+            return None
+        return p
+
+
+def _iso_days_ago(n):
+    from datetime import datetime, timedelta, timezone
+
+    return (datetime.now(timezone.utc) - timedelta(days=n)).isoformat()
+
+
+def _ft_service(tmp_path, tasks=(), projects=()):
+    from local_ai.followthrough.service import FollowthroughService
+    from local_ai.followthrough.store import FollowthroughStore
+
+    store = FollowthroughStore(db_path=tmp_path / "ft.db")
+    return FollowthroughService(store=store, ve=_FakeVE(tasks, projects))
+
+
+def _stalled_task(tid="t1", user=USER):
+    return {
+        "id": tid, "user_id": user, "title": "Stale thing",
+        "status": "Todo", "due_date": None,
+        "created_at": _iso_days_ago(10), "updated_at": _iso_days_ago(10),
+    }
+
+
+@pytest.fixture()
+def _r6_opted_in(ve_ctx):
+    """Opt USER into R6 through the real stance store, on the same
+    ve_ctx-isolated VE database the autouse fellowship_derivation
+    opt-in uses — one shared permissions store, so neither gate's
+    setup shadows the other. Without this the feed's own R6 gate
+    returns [] and no nudge marker can light."""
+    from local_ai.permissions.store import set_stance
+
+    set_stance(USER, "R6", "all", "just_do_it", surface="test")
+
+
+def test_nudge_lights_derived_seat_marker(store, tmp_path, _r6_opted_in):
+    ft = _ft_service(tmp_path, tasks=[_stalled_task()])
+    out = attention_for_user(
+        USER, observation_store=store, keystone_state=_keystone_dark(),
+        followthrough_service=ft,
+    )
+    guardian = out["markers"]["guardian"]  # stalled -> guardian (role id)
+    assert guardian["attention"] is True
+    assert guardian["nudge_count"] == 1
+    assert guardian["nudge_reason"] == "stalled"
+    # No stronger source lit: the nudge reason is the merged reason.
+    assert guardian["reason"] == "stalled"
+    assert guardian["keystone_reason"] is None
+    assert guardian["observation_reason"] is None
+    # Other seats stay dark and carry the empty nudge shape.
+    for ref, marker in out["markers"].items():
+        if ref == "guardian":
+            continue
+        assert marker["attention"] is False
+        assert marker["nudge_count"] == 0
+        assert marker["nudge_reason"] == ""
+
+
+def test_nudge_markers_absent_when_r6_not_allowed(store, tmp_path):
+    # No R6 opt-in: the feed's own gate returns [] from
+    # compute_nudges, so no nudge marker lights — attention adds no
+    # second gate, it simply sees an empty feed.
+    ft = _ft_service(tmp_path, tasks=[_stalled_task()])
+    out = attention_for_user(
+        USER, observation_store=store, keystone_state=_keystone_dark(),
+        followthrough_service=ft,
+    )
+    assert _lit(out) == {}
+    assert all(m["nudge_count"] == 0 for m in out["markers"].values())
+    assert all(m["nudge_reason"] == "" for m in out["markers"].values())
+
+
+def test_keystone_reason_wins_over_nudge(store, tmp_path, _r6_opted_in):
+    ft = _ft_service(tmp_path, tasks=[_stalled_task()])
+    state = _keystone_dark()
+    state["seeded"] = True
+    state["markers"]["guardian"] = {"attention": True, "reason": "intro"}
+    out = attention_for_user(
+        USER, observation_store=store, keystone_state=state,
+        followthrough_service=ft,
+    )
+    guardian = out["markers"]["guardian"]
+    assert guardian["attention"] is True
+    assert guardian["reason"] == "intro"  # Begin door never masked
+    assert guardian["keystone_reason"] == "intro"
+    # The nudge source stays visible in its own fields.
+    assert guardian["nudge_count"] == 1
+    assert guardian["nudge_reason"] == "stalled"
+
+
+def test_observation_reason_wins_over_nudge(store, tmp_path, _r6_opted_in):
+    _obs(store, seat="guardian", interpretation="What does dependable mean here?")
+    ft = _ft_service(tmp_path, tasks=[_stalled_task()])
+    out = attention_for_user(
+        USER, observation_store=store, keystone_state=_keystone_dark(),
+        followthrough_service=ft,
+    )
+    guardian = out["markers"]["guardian"]
+    assert guardian["reason"] == "clarify"  # observation > nudge
+    assert guardian["observation_reason"] == "clarify"
+    assert guardian["nudge_reason"] == "stalled"
+    assert guardian["nudge_count"] == 1

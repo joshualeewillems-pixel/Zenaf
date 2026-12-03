@@ -143,7 +143,7 @@ def test_stalled_task_is_should_with_idle_span(tmp_path):
     assert n["kind"] == "stalled"
     assert n["severity"] == "should"
     assert "10 days" in n["why"]
-    assert n["suggested_seat"] == "Guardian"
+    assert n["suggested_seat"] == "guardian"  # Stage 2 §2: seat ROLE id, not display name
 
 
 def test_stalled_recent_task_no_nudge(tmp_path):
@@ -198,7 +198,7 @@ def test_growth_stall_is_gentle_could(tmp_path):
     assert n["kind"] == "growth_stall"
     assert n["severity"] == "could"
     assert "sprout" in n["why"] and "water it" in n["why"]
-    assert n["suggested_seat"] == "Gardener"
+    assert n["suggested_seat"] == "mentor"  # Stage 2 §2: seat ROLE id, not display name
 
 
 def test_growth_forward_transitions_ok(tmp_path):
@@ -362,3 +362,45 @@ def test_feed_ordered_must_should_could(tmp_path):
     # t1 overdue (must). t2 has a growth state → generic stall skipped,
     # growth-stall (could) fires instead.
     assert kinds == ["date_overdue", "growth_stall"]
+
+
+# -- Stage 2 §2: shared kind -> seat role derivation ---------------------------
+
+
+def test_seat_role_for_kind_covers_all_five_kinds():
+    from local_ai.followthrough.service import SEAT_ROLE_BY_KIND, seat_role_for_kind
+
+    assert SEAT_ROLE_BY_KIND == {
+        "date_overdue": "champion",
+        "date_approaching": "champion",
+        "stalled": "guardian",
+        "commitment_open": "guardian",
+        "growth_stall": "mentor",
+    }
+    # Values are seat role ids in the canonical keystone seat set.
+    from local_ai.council import keystones as KD
+
+    assert set(SEAT_ROLE_BY_KIND.values()) <= {s["seat_ref"] for s in KD.SEATS}
+    for kind, role in SEAT_ROLE_BY_KIND.items():
+        assert seat_role_for_kind(kind) == role
+    assert seat_role_for_kind("no_such_kind") is None
+    assert seat_role_for_kind(None) is None
+
+
+def test_date_kinds_suggest_champion_role(tmp_path):
+    svc, _ = _svc(tmp_path, tasks=[
+        _task("t1", due_date=_iso_days_ago(2)[:10], updated_at=_iso_days_ago(1)),
+        _task("t2", due_date=_iso_days_ahead(2)[:10], updated_at=_iso_days_ago(1)),
+    ])
+    by_kind = {n["kind"]: n for n in svc.compute_nudges("u1")}
+    assert by_kind["date_overdue"]["suggested_seat"] == "champion"
+    assert by_kind["date_approaching"]["suggested_seat"] == "champion"
+
+
+def test_commitment_open_suggests_guardian_role(tmp_path):
+    svc, _ = _svc(tmp_path)
+    svc.create_commitment("u1", "Call the dentist")
+    nudges = svc.compute_nudges("u1")
+    assert len(nudges) == 1
+    assert nudges[0]["kind"] == "commitment_open"
+    assert nudges[0]["suggested_seat"] == "guardian"

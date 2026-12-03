@@ -40,6 +40,7 @@ import { cairnMembersOf } from '../vision-map/cairn'
 import type { CairnMemberInput } from '../vision-map/cairnTower'
 import type { MapNodePayload } from '../vision-map/ontology'
 import type { Initiative, Project, Task } from '../vision-execution/types'
+import { stagedSubjectContext } from '../chat/stagedSubject'
 
 /* ------------------------------------------------------------------ */
 /* Voices                                                              */
@@ -782,19 +783,24 @@ export function conversationIdFor(target: CastTarget | null): string {
 /** The live context the cast carries into Aria's conversation — the
  *  same closed LiveContext seam the Campaign Board uses. */
 export function chatContextFor(target: CastTarget | null): Record<string, unknown> {
-  if (!target) return { sheet_type: 'aria_atelier' }
+  if (!target) return stagedSubjectContext('aria_atelier')
   switch (target.scope) {
     case 'task':
     case 'loose':
-      return { sheet_type: 'aria_atelier', entity_type: 'task', entity_id: target.taskId }
+      return stagedSubjectContext('aria_atelier', {
+        entityType: 'task',
+        entityId: target.taskId,
+      })
     case 'project':
-      return { sheet_type: 'aria_atelier', entity_type: 'project', entity_id: target.projectId }
+      return stagedSubjectContext('aria_atelier', {
+        entityType: 'project',
+        entityId: target.projectId,
+      })
     case 'initiative':
-      return {
-        sheet_type: 'aria_atelier',
-        entity_type: 'initiative',
-        entity_id: target.initiativeId,
-      }
+      return stagedSubjectContext('aria_atelier', {
+        entityType: 'initiative',
+        entityId: target.initiativeId,
+      })
   }
 }
 

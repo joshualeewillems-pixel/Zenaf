@@ -122,6 +122,7 @@ import {
   type CSSProperties,
 } from 'react'
 import CouncilChat from '../chat/CouncilChat'
+import { stagedSubjectContext } from '../chat/stagedSubject'
 import SplitShell from '../components/SplitShell'
 import './scrollScene.css'
 import { fetchScrollDrawings, fetchScrollEntities, type ScrollEntities } from './scrollApi'
@@ -427,12 +428,15 @@ export default function JynxScrollView() {
   // One staged subject at a time: a drawing first (it is the
   // sheet's own tap), then a staged scroll, then the open scroll.
   const chatContext: Record<string, unknown> = selectedDrawing
-    ? { sheet_type: 'jynx_scroll', entity_type: 'drawing', entity_id: selectedDrawing.id }
+    ? stagedSubjectContext('jynx_scroll', {
+        entityType: 'drawing',
+        entityId: selectedDrawing.id,
+      })
     : staged
-      ? { sheet_type: 'jynx_scroll', entity_type: staged.kind, entity_id: staged.id }
+      ? stagedSubjectContext('jynx_scroll', { entityType: staged.kind, entityId: staged.id })
       : open
-        ? { sheet_type: 'jynx_scroll', entity_type: open.kind, entity_id: open.id }
-        : { sheet_type: 'jynx_scroll' }
+        ? stagedSubjectContext('jynx_scroll', { entityType: open.kind, entityId: open.id })
+        : stagedSubjectContext('jynx_scroll')
 
   const stagedLabel = selectedDrawing
     ? (selectedDrawing.title ?? 'a drawing')

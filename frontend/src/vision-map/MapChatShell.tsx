@@ -27,8 +27,6 @@ type Props = {
   selected: MapNodePayload | null
   entityBundle: VisionMapEntityBundle | null
   onClearSelection: () => void
-  canExpandSelected?: boolean
-  onExpandSelected?: () => void
   /** Selected stone is a member of a fanned-out cairn: offer stacking it back. */
   canCollapseCairnSelected?: boolean
   onCollapseCairnSelected?: () => void
@@ -170,8 +168,6 @@ export function MapChatShell({
   selected,
   entityBundle,
   onClearSelection,
-  canExpandSelected,
-  onExpandSelected,
   canCollapseCairnSelected,
   onCollapseCairnSelected,
 }: Props) {
@@ -262,18 +258,8 @@ export function MapChatShell({
         </div>
       ) : (
         <div className="flex-1 min-h-0 flex flex-col">
-          {(canExpandSelected && onExpandSelected) ||
-          (canCollapseCairnSelected && onCollapseCairnSelected) ? (
+          {canCollapseCairnSelected && onCollapseCairnSelected ? (
             <div className="px-3 py-2 flex flex-wrap gap-1.5 border-b border-stone-800">
-              {canExpandSelected && onExpandSelected ? (
-                <button
-                  type="button"
-                  onClick={onExpandSelected}
-                  className="min-h-[44px] text-[11px] px-2 py-1 rounded bg-stone-800 border border-stone-600 hover:bg-stone-700"
-                >
-                  Expand group
-                </button>
-              ) : null}
               {canCollapseCairnSelected && onCollapseCairnSelected ? (
                 <button
                   type="button"

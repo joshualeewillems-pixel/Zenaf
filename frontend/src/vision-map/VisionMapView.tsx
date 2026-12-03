@@ -35,7 +35,6 @@ import './mapAesthetics.css'
 
 import { EntityMapNode } from './EntityMapNode'
 import { CairnNode } from './CairnNode'
-import { NestGroupNode, NEST_NODE_LAYOUT_HEIGHT_PX } from './NestGroupNode'
 import {
   CAIRN_NARROW_THRESHOLD,
   CAIRN_WIDE_THRESHOLD,
@@ -67,24 +66,13 @@ import { ZenSandCanvas, type ZenSandCanvasHandle } from './ZenSandCanvas'
 import type { VisionMapCouncilInteraction } from './visionMapCouncilInteraction'
 import { populatedBounds } from './mapFitView'
 import { touchGestureGate, useActiveTouchPointerCount } from './touchGestureGate'
-import {
-  EMPTY_NEST_STATE,
-  applyNestTransform,
-  computeNestGrowthTriad,
-  getNestGroupForRoot,
-  updateNestAnchor,
-  withRemovedNestGroup,
-  type NestGroupNodeData,
-  type NestState,
-} from './nesting'
-import { applyLocalRepulsion, expandRelativePositions } from './nestLayout'
 import { mapVisualTriad } from './mapGrowthMetrics'
 import { detectMissingDimensions } from './guidanceScripts'
 import { assessNodeFlowAndChannels } from '../flow/assessNodeFlowAndChannels'
 import { useVisionExecutionFocusOptional } from '../vision-execution/focus/VisionExecutionFocusContext'
 import { mapPayloadToConversationFocusDescriptor } from './mapFocusDescriptor'
 
-const nodeTypes = { entityMap: EntityMapNode, nestGroup: NestGroupNode, cairn: CairnNode }
+const nodeTypes = { entityMap: EntityMapNode, cairn: CairnNode }
 const edgeTypes = { mapFlow: MapFlowEdge }
 const TRACKPAD_ZOOM_GAIN = 2.2
 const SCENE_BASE_HEIGHT_PX = 560
@@ -121,11 +109,11 @@ type VisionMapMapWorldProps = {
   mapViewportReady: boolean
   selectedNodeId: string | null
   sceneHeightPx: number
-  nodes: Node<MapNodePayload | NestGroupNodeData>[]
+  nodes: Node<MapNodePayload>[]
   edges: Edge[]
   onNodesChange: (changes: NodeChange[]) => void
   onEdgesChange: (changes: EdgeChange<Edge>[]) => void
-  onNodeClick: (_: MouseEvent, node: Node<MapNodePayload | NestGroupNodeData>) => void
+  onNodeClick: (_: MouseEvent, node: Node<MapNodePayload>) => void
   onPaneClick: () => void
   onViewportChange: (viewport: { zoom: number }) => void
   zoomLevel: number
@@ -401,7 +389,7 @@ function VisionMapFlow({
   const swallowNextClickRef = useRef(false)
   /** Last node tap, for double-tap detection over the ordinary click stream (no click delay is introduced). */
   const lastNodeTapRef = useRef<{ nodeId: string; at: number } | null>(null)
-  const nodesRef = useRef<Node<MapNodePayload | NestGroupNodeData>[]>([])
+  const nodesRef = useRef<Node<MapNodePayload>[]>([])
   const onNodesChangeRef = useRef<(changes: NodeChange[]) => void>(() => {})
 
   /** End the armed drag, if any. `commit` records the final position (and swallows the release click) — the stone stays where it was dragged. */
@@ -448,7 +436,6 @@ function VisionMapFlow({
   }, [entityBundle, onCouncilEntityBundleSnapshot])
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [selectedPayload, setSelectedPayload] = useState<MapNodePayload | null>(null)
-  const [nestState, setNestState] = useState<NestState>(EMPTY_NEST_STATE)
   const [positionOverrides, setPositionOverrides] = useState<Record<string, XYPosition>>({})
   /**
    * Session-only drag positions for expanded cairn members. Dragged members
@@ -464,7 +451,7 @@ function VisionMapFlow({
   /** Overflow menu for the slim chrome header (Refresh data / Reset layout / tables). */
   const [chromeMenuOpen, setChromeMenuOpen] = useState(false)
 
-  const [nodes, setNodes] = useNodesState<Node<MapNodePayload | NestGroupNodeData>>([])
+  const [nodes, setNodes] = useNodesState<Node<MapNodePayload>>([])
   nodesRef.current = nodes
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [zoomLevel, setZoomLevel] = useState(1)
@@ -543,7 +530,6 @@ function VisionMapFlow({
          at the base; the hold ladder unstacks per initiative. */
       setStackedInitiatives(defaultStackedTreeIds(g.nodes))
       setBaseGraph({ nodes: g.nodes, edges: g.edges })
-      setNestState(EMPTY_NEST_STATE)
       setPositionOverrides({})
       setMemberDragPositions({})
       setSelectedNodeId(null)
@@ -702,7 +688,7 @@ function VisionMapFlow({
   const onOpenStoneData = useCallback(
     (nodeId: string) => {
       const node = nodes.find((n) => n.id === nodeId)
-      if (!node || node.type === 'nestGroup') return
+      if (!node) return
       setSelectedNodeId(node.id)
       setSelectedPayload((node.data as MapNodePayload) ?? null)
     },
@@ -768,19 +754,6 @@ function VisionMapFlow({
   }, [])
 
   useEffect(() => {
-    if (!selectedNodeId || !baseGraph) return
-    const nestId = nestState.nodeToNestId[selectedNodeId]
-    if (!nestId) return
-    const g = nestState.groups[nestId]
-    if (!g?.collapsed) return
-    const rootNode = baseGraph.nodes.find((n) => n.id === g.rootNodeId)
-    if (!rootNode) return
-    if (selectedNodeId === g.rootNodeId) return
-    setSelectedNodeId(g.rootNodeId)
-    setSelectedPayload(rootNode.data)
-  }, [selectedNodeId, nestState, baseGraph])
-
-  useEffect(() => {
     const viewGraph = displayGraph
     if (!baseGraph) {
       setNodes([])
@@ -804,57 +777,12 @@ function VisionMapFlow({
       viewGraph.edges,
       selectedNodeId,
     )
-    const focusByNodeId: Record<string, { dimmed?: boolean; focusLineage?: boolean }> = {}
-    for (const n of focusAll.nodes) {
-      focusByNodeId[n.id] = { dimmed: n.data.dimmed, focusLineage: n.data.focusLineage }
-    }
-    const transformed = applyNestTransform(
+    const focused = applyFocusToVisionMap(
       focusAll.nodes as Node<MapNodePayload>[],
       focusAll.edges,
-      nestState,
-      selectedNodeId,
-      (rootNodeId: string) => {
-        setSelectedNodeId(rootNodeId)
-        requestAnimationFrame(() => {
-          const g = getNestGroupForRoot(rootNodeId, nestState)
-          if (!g) return
-          const expandedRel = expandRelativePositions(g.relativePositions, g.relativeDepths, {
-            baseScale: 1.06,
-            depthStep: 0.07,
-            maxScale: 1.34,
-            floorRadius: 34,
-            kindById: g.memberKinds,
-          })
-          const restored: Record<string, XYPosition> = {}
-          for (const id of g.memberNodeIds) {
-            const rel = expandedRel[id]
-            if (!rel) continue
-            restored[id] = { x: g.anchorPosition.x + rel.x, y: g.anchorPosition.y + rel.y }
-          }
-          const allNodesWithPos = baseGraph.nodes.map((n) => ({
-            ...n,
-            position: restored[n.id] ?? positionOverrides[n.id] ?? n.position,
-          }))
-          const mergedPos: Record<string, XYPosition> = {}
-          for (const n of allNodesWithPos) mergedPos[n.id] = n.position
-          const repulsed = applyLocalRepulsion(
-            g.memberNodeIds,
-            allNodesWithPos as Node<MapNodePayload>[],
-            mergedPos,
-            { padding: 180, maxPush: 190, passCount: 2 },
-          )
-          setPositionOverrides((prev) => ({ ...prev, ...restored, ...repulsed }))
-          setNestState((prev) => withRemovedNestGroup(prev, rootNodeId))
-        })
-      },
-      focusByNodeId,
-    )
-    const focused = applyFocusToVisionMap(
-      transformed.visibleEntityNodes as Node<MapNodePayload>[],
-      transformed.visibleEdges,
       selectedNodeId,
     )
-    setNodes([...(focused.nodes as Node<MapNodePayload>[]), ...transformed.nestNodes])
+    setNodes(focused.nodes as Node<MapNodePayload>[])
     setEdges(focused.edges)
   }, [
     displayGraph,
@@ -862,7 +790,6 @@ function VisionMapFlow({
     selectedNodeId,
     setNodes,
     setEdges,
-    nestState,
     positionOverrides,
     memberDragPositions,
     guidancePulseNodeId,
@@ -924,7 +851,7 @@ function VisionMapFlow({
   }, [baseGraph, rf])
 
   const onNodeClick = useCallback(
-    (_: MouseEvent, node: Node<MapNodePayload | NestGroupNodeData>) => {
+    (_: MouseEvent, node: Node<MapNodePayload>) => {
       // A spent press (tier-2 hold, or an armed drag) ends in a click
       // that means nothing — swallow it and reset the tap tracker.
       if (swallowNextClickRef.current) {
@@ -953,17 +880,9 @@ function VisionMapFlow({
           onOpenStoneData(target.nodeId)
           return
         }
-        // 'none' (nest groups): fall through to the ordinary click.
+        // 'none': fall through to the ordinary click.
       } else {
         lastNodeTapRef.current = { nodeId: node.id, at: now }
-      }
-      if (node.type === 'nestGroup') {
-        const nestData = node.data as unknown as NestGroupNodeData
-        const rootId = nestData.rootNodeId
-        const rootNode = baseGraph?.nodes.find((n) => n.id === rootId)
-        setSelectedNodeId(rootId)
-        setSelectedPayload(rootNode?.data ?? null)
-        return
       }
       setSelectedNodeId(node.id)
       setSelectedPayload((node.data as MapNodePayload) ?? null)
@@ -992,7 +911,7 @@ function VisionMapFlow({
       // fights that and causes rapid A↔B bouncing between clicks.
       const structural = changes.filter((c) => c.type !== 'select')
       if (structural.length > 0) {
-        setNodes((nds) => applyNodeChanges(structural, nds) as Node<MapNodePayload | NestGroupNodeData>[])
+        setNodes((nds) => applyNodeChanges(structural, nds) as Node<MapNodePayload>[])
       }
       const moveChanges = structural.filter(
         (c) => c.type === 'position' && !!(c as { position?: XYPosition }).position && !(c as { dragging?: boolean }).dragging,
@@ -1005,9 +924,7 @@ function VisionMapFlow({
       const otherMoves: Array<{ id: string; position: XYPosition }> = []
       for (const c of moveChanges) {
         const n = nodes.find((nn) => nn.id === c.id)
-        if (n?.type === 'nestGroup') {
-          setNestState((cur) => updateNestAnchor(cur, c.id, c.position))
-        } else if ((n?.data as { expandedFromCairn?: string } | undefined)?.expandedFromCairn) {
+        if ((n?.data as { expandedFromCairn?: string } | undefined)?.expandedFromCairn) {
           memberMoves.push(c)
         } else {
           otherMoves.push(c)
@@ -1083,77 +1000,26 @@ function VisionMapFlow({
     }
   }, [rf, endArmedDrag])
 
-  const expandSelectedGroup = useCallback(() => {
-    if (!baseGraph || !selectedNodeId) return
-    const g = getNestGroupForRoot(selectedNodeId, nestState)
-    if (!g) return
-    const expandedRel = expandRelativePositions(g.relativePositions, g.relativeDepths, {
-      baseScale: 1.06,
-      depthStep: 0.07,
-      maxScale: 1.34,
-      floorRadius: 34,
-      kindById: g.memberKinds,
-    })
-    const restored: Record<string, XYPosition> = {}
-    for (const id of g.memberNodeIds) {
-      const rel = expandedRel[id]
-      if (!rel) continue
-      restored[id] = {
-        x: g.anchorPosition.x + rel.x,
-        y: g.anchorPosition.y + rel.y,
-      }
-    }
-    const allNodesWithPos = baseGraph.nodes.map((n) => ({
-      ...n,
-      position: restored[n.id] ?? positionOverrides[n.id] ?? n.position,
-    }))
-    const mergedPos: Record<string, XYPosition> = {}
-    for (const n of allNodesWithPos) mergedPos[n.id] = n.position
-    const repulsed = applyLocalRepulsion(
-      g.memberNodeIds,
-      allNodesWithPos as Node<MapNodePayload>[],
-      mergedPos,
-      { padding: 180, maxPush: 190, passCount: 2 },
-    )
-    setPositionOverrides((prev) => ({ ...prev, ...restored, ...repulsed }))
-    setNestState((prev) => withRemovedNestGroup(prev, selectedNodeId))
-  }, [baseGraph, selectedNodeId, nestState, positionOverrides])
-
-  const canExpandSelected = (() => {
-    if (!selectedNodeId) return false
-    return Boolean(getNestGroupForRoot(selectedNodeId, nestState))
-  })()
-
-  const selectedNest = selectedNodeId ? getNestGroupForRoot(selectedNodeId, nestState) : null
-  /** Must be memoized — a fresh object every render was invalidating `developmentalSnapshotForPrompt` and re-firing parent/shell effects. */
-  const selectedNestTriad = useMemo(() => {
-    if (!selectedNest || !baseGraph) return null
-    const members = baseGraph.nodes.filter((n) => selectedNest.memberNodeIds.includes(n.id))
-    return computeNestGrowthTriad(selectedNest, members, entityBundle)
-  }, [selectedNest, baseGraph, entityBundle])
-
+  /** Must be memoized — a fresh object every render was invalidating parent/shell effects. */
   const developmentalSnapshotForPrompt = useMemo((): MapTriadDevelopmentalSnapshot | null => {
     if (!selectedNodeId || !selectedPayload) return null
-    const triad = selectedNestTriad ?? mapVisualTriad(selectedPayload, entityBundle)
+    const triad = mapVisualTriad(selectedPayload, entityBundle)
     const missing_dimensions = detectMissingDimensions(triad)
-    let node_interpretation = null as MapTriadDevelopmentalSnapshot['node_interpretation']
-    if (!selectedNestTriad) {
-      node_interpretation = assessNodeFlowAndChannels(selectedPayload, {
-        bundle: entityBundle,
-        councilRuns: [],
-      }).interpretation
-    }
+    const node_interpretation = assessNodeFlowAndChannels(selectedPayload, {
+      bundle: entityBundle,
+      councilRuns: [],
+    }).interpretation
     return {
       node_id: selectedNodeId,
-      is_nest_aggregate: Boolean(selectedNestTriad),
-      node_kind: selectedNestTriad ? 'nest' : selectedPayload.kind,
+      is_nest_aggregate: false,
+      node_kind: selectedPayload.kind,
       triad,
       missing_dimensions,
       node_label: selectedPayload.label?.trim() || null,
       triad_scope: 'vision_map',
       node_interpretation,
     }
-  }, [selectedNodeId, selectedPayload, entityBundle, selectedNestTriad])
+  }, [selectedNodeId, selectedPayload, entityBundle])
 
   const lastDevSnapshotJsonRef = useRef<string | null>(null)
   useEffect(() => {
@@ -1182,11 +1048,9 @@ function VisionMapFlow({
       const y = n.position.y
       const h =
         n.measured?.height ??
-        (n.type === 'nestGroup'
-          ? NEST_NODE_LAYOUT_HEIGHT_PX
-          : n.type === 'entityMap'
-            ? mapEntityNodeLayoutPx((n.data as MapNodePayload).kind).height
-            : MAP_ENTITY_FALLBACK_LAYOUT_PX.height)
+        (n.type === 'entityMap'
+          ? mapEntityNodeLayoutPx((n.data as MapNodePayload).kind).height
+          : MAP_ENTITY_FALLBACK_LAYOUT_PX.height)
       minY = Math.min(minY, y)
       maxY = Math.max(maxY, y + h)
     }
@@ -1196,7 +1060,6 @@ function VisionMapFlow({
 
   const handleResetStoneLayout = useCallback(() => {
     setPositionOverrides({})
-    setNestState(EMPTY_NEST_STATE)
     const bg = baseGraphRef.current
     if (!bg?.nodes.length) {
       setMapViewportReady(true)
@@ -1395,8 +1258,6 @@ function VisionMapFlow({
             selected={selectedPayload}
             entityBundle={entityBundle}
             onClearSelection={clearSelection}
-            canExpandSelected={canExpandSelected}
-            onExpandSelected={expandSelectedGroup}
             canCollapseCairnSelected={!!selectedCairnId}
             onCollapseCairnSelected={
               selectedCairnId ? () => toggleCairn(selectedCairnId) : undefined

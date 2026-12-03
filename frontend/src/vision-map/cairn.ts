@@ -19,7 +19,6 @@
 import type { Edge, Node, XYPosition } from '@xyflow/react'
 import type { ConditionSeverity, MapNodePayload } from './ontology'
 import { effectiveConditionSeverity } from './resolveConditionSeverity'
-import { activityScore } from './nesting'
 import {
   towerLayoutForMembers,
   type CairnMemberInput,
@@ -52,6 +51,38 @@ export const CAIRN_LONG_PRESS_MS = 450
 export const CAIRN_HOLD_TOGGLE_MS = 1100
 /** Two taps on the same node within this window read as a double-tap. */
 export const MAP_DOUBLE_TAP_MS = 350
+
+const CONDITION_ACTIVITY_WEIGHT: Record<ConditionSeverity, number> = {
+  0: 1,
+  1: 0.65,
+  2: 0.4,
+  3: 0.28,
+}
+
+/**
+ * Per-stone activity score (growth, water, condition, pulse) — the
+ * cairn ordering signal. Moved here verbatim from the retired
+ * `nesting.ts` (Visual Convergence dormant-machinery removal,
+ * 2026-12-02): this module was its only live consumer.
+ */
+export function activityScore(d: MapNodePayload): number {
+  const g =
+    d.growth === 'fruiting'
+      ? 1
+      : d.growth === 'growing'
+        ? 0.78
+        : d.growth === 'germinating'
+          ? 0.56
+          : d.growth === 'decaying'
+            ? 0.35
+            : d.growth === 'dormant'
+              ? 0.28
+              : 0.18
+  const w = d.water_level === 'high' ? 0.9 : d.water_level === 'medium' ? 0.6 : 0.3
+  const c = CONDITION_ACTIVITY_WEIGHT[effectiveConditionSeverity(d)]
+  const pulse = d.fertilizer_pulse ? 0.12 : 0
+  return g * 0.5 + w * 0.28 + c * 0.22 + pulse
+}
 
 export type CairnEntry = {
   cairnId: string

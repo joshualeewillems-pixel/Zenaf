@@ -34,7 +34,9 @@ import {
   APTOS_LAT,
   APTOS_LON,
   ensoAngleDeg,
-  moonLitPoints,
+  moonDarkOpacity,
+  moonLitKey,
+  moonPathD,
   moonRingAngleDeg,
   stateAt,
 } from '../living-tree/astro'
@@ -44,17 +46,9 @@ import ensoMoonUrl from '../assets/living-sky/enso-moon.webp'
 import moonFaceUrl from '../assets/living-sky/moon-face.webp'
 import { skyBackdropRect } from './gardenLogic'
 
-/* The moon's lit-boundary path in local coords (r = 20, pre-×1.5)
- * — the same serialization LivingSkyScene applies to
- * astro.moonLitPoints. */
-function moonPathD(k: number, r: number): string {
-  const pts = moonLitPoints(k)
-  let d = ''
-  pts.forEach((p, i) => {
-    d += (i ? 'L' : 'M') + (p[0] * r).toFixed(2) + ' ' + (p[1] * r).toFixed(2)
-  })
-  return pts.length ? d + 'Z' : ''
-}
+/* The moon's full dark disc (r = 20, pre-×1.5), drawn through the
+ * shared serializer in astro (moonPathD) — the same serialization
+ * the Living Sky scene and the Campaign Board apply. */
 const MOON_DARK_D = moonPathD(1, 20)
 
 export default function GardenSky({ width, height }: { width: number; height: number }) {
@@ -111,14 +105,14 @@ export default function GardenSky({ width, height }: { width: number; height: nu
             'transform',
             `rotate(${st.moon.angDeg.toFixed(1)})`,
           )
-          const litKey = Math.round(st.moon.illum * 40)
+          const litKey = moonLitKey(st.moon.illum)
           if (litKey !== lastLitKey) {
             lastLitKey = litKey
             moonLitRef.current?.setAttribute('d', moonPathD(st.moon.illum, 20))
           }
           moonDarkRef.current?.setAttribute(
             'opacity',
-            (0.16 * (1 - st.moon.illum * 0.5)).toFixed(3),
+            moonDarkOpacity(st.moon.illum).toFixed(3),
           )
         } else {
           mg.setAttribute('opacity', '0')

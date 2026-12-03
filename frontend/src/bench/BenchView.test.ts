@@ -186,7 +186,7 @@ describe("Severine's Bench — render verification", () => {
     expect(text.split('Take on an apprentice').length - 1).toBe(1)
   })
 
-  it('foliage is marked ONLY on the twig with discussion evidence', async () => {
+  it('attention provenance is marked ONLY on the twig with discussion evidence', async () => {
     await renderBench()
     await click(findButton('', ['data-shelf-item', 'p1']))
     // the project's tasks stand as twig rows — there are no task branches
@@ -202,12 +202,11 @@ describe("Severine's Bench — render verification", () => {
     // selecting the evidenced twig states the evidence in words
     await click(findButton('', ['data-twig-row', 't-timber']))
     const detail = container!.querySelector('[data-twig-detail="t-timber"]')
-    expect(detail?.textContent).toContain('foliage in Maeve’s colour')
     expect(detail?.textContent).toContain('discussed with Maeve')
     // selecting a bare twig says so honestly
     await click(findButton('', ['data-twig-row', 't-bookings']))
     const bare = container!.querySelector('[data-twig-detail="t-bookings"]')
-    expect(bare?.textContent).toContain('It is bare')
+    expect(bare?.textContent).toContain('carries no discussion yet')
   })
 
   it('the wire tap opens the proposal and "Let this stand" takes the governed approve path', async () => {

@@ -32,12 +32,12 @@
 import { seedRng, type PythonRandom } from './rng'
 import {
   chaikin,
+  INV_PHI,
   padStyleFor,
   resample,
   sweepPolygon,
   trunkPoint,
   PARAMS,
-  SEAT_COLOURS,
   type BenchElement,
   type GrownTree,
   type Pad,
@@ -392,12 +392,12 @@ function light(rgb: RGB, f = 0.38): RGB {
   ]
 }
 
-/** Sumi-register foliage (build_sumi_bonsai2.paint_pad): stipple in
- *  the discussing seats' OWN colours. */
+/** Sumi-register foliage (build_sumi_bonsai2.paint_pad): stipple —
+ *  since Rulings 3+6 in the neutral pink family, never a seat colour. */
 export function paintPadSumi(
   ctx: CanvasRenderingContext2D,
   pad: Pad,
-  seatColours: RGB[],
+  colours: RGB[],
   density: number,
   rng: PythonRandom,
 ): void {
@@ -415,7 +415,7 @@ export function paintPadSumi(
     const y = cy + gy
     const r = rng.uniform(3.5, 8.0)
     ctx.beginPath()
-    ctx.fillStyle = rgba(deep(seatColours[i % seatColours.length]), rng.randint(24, 48) / 255)
+    ctx.fillStyle = rgba(deep(colours[i % colours.length]), rng.randint(24, 48) / 255)
     ctx.ellipse(x, y, r / 2, (r / 2) * 0.82, 0, 0, Math.PI * 2)
     ctx.fill()
   }
@@ -426,7 +426,7 @@ export function paintPadSumi(
     if ((gx / (rx * 1.04)) ** 2 + (gy / (ry * 1.04)) ** 2 > 1.0) continue
     const x = cx + gx
     const y = cy + gy
-    const base = seatColours[i % seatColours.length]
+    const base = colours[i % colours.length]
     const pick = rng.random()
     const col = pick < 0.58 ? base : pick < 0.82 ? deep(base, 0.68) : light(base)
     const r = rng.uniform(0.9, 2.7)
@@ -493,57 +493,41 @@ export function drawCoil(
 /* Pencil — one sumi stroke (§3, build_bench_scene.draw_sumi_stroke)   */
 /* ------------------------------------------------------------------ */
 
+/**
+ * The stroke's filled outline for a proposed branch's dealt line:
+ * a tapered sumi sweep ALONG the polyline (thick at the root,
+ * hairline at the tip — the brush lifting). Pure geometry, so the
+ * stroke-follows-the-branch law is testable without a canvas.
+ */
+export function pencilStrokePolygon(pts: readonly Pt[]): Pt[] {
+  if (pts.length < 2) return []
+  const path = resample(chaikin(pts, 2), 1.6)
+  return sweepPolygon(path, 3.4, 0.35).polygon
+}
+
+/** The proposed branch's centreline, smoothed — the line the
+ *  stroke follows and the tap target's midpoint is taken from. */
+export function pencilStrokeLine(pts: readonly Pt[]): Pt[] {
+  if (pts.length < 2) return []
+  return resample(chaikin(pts, 2), 1.6)
+}
+
 export function drawSumiStroke(
   ctx: CanvasRenderingContext2D,
-  start: Pt,
-  u: Pt,
-  length: number,
+  pts: readonly Pt[],
 ): void {
-  const n: Pt = [-u[1], u[0]]
-  const pts: Pt[] = []
-  for (let i = 0; i < 25; i++) {
-    const f = i / 24.0
-    const bow = Math.sin(f * Math.PI) * 5.0
-    pts.push([start[0] + u[0] * length * f + n[0] * bow, start[1] + u[1] * length * f + n[1] * bow])
-  }
-  const prof = (f: number) =>
-    (3.1 + 1.6 * Math.sin(Math.PI * Math.min(1.0, f * 1.15))) * (1.0 - 0.88 * f * f)
-  const left: Pt[] = []
-  const right: Pt[] = []
-  for (let i = 0; i < pts.length; i++) {
-    const [x, y] = pts[i]
-    const f = i / (pts.length - 1)
-    let dx: number, dy: number
-    if (i === 0) {
-      dx = pts[1][0] - x
-      dy = pts[1][1] - y
-    } else if (i === pts.length - 1) {
-      dx = x - pts[i - 1][0]
-      dy = y - pts[i - 1][1]
-    } else {
-      dx = pts[i + 1][0] - pts[i - 1][0]
-      dy = pts[i + 1][1] - pts[i - 1][1]
-    }
-    const L = Math.hypot(dx, dy) || 1.0
-    const nx = -dy / L
-    const ny = dx / L
-    const w = prof(f)
-    left.push([x + nx * w, y + ny * w])
-    right.push([x - nx * w, y - ny * w])
-  }
-  tracePolygon(ctx, [...left, ...right.reverse()])
+  const polygon = pencilStrokePolygon(pts)
+  if (!polygon.length) return
+  tracePolygon(ctx, polygon)
   ctx.fillStyle = rgba(PENCIL_FILL, 235 / 255)
   ctx.fill()
-  const line: Pt[] = []
-  for (let i = 0; i < pts.length; i++) {
-    const f = i / (pts.length - 1)
-    if (!(0.12 <= f && f <= 0.6)) continue
-    line.push([pts[i][0] + n[0] * prof(f) * 0.15, pts[i][1] + n[1] * prof(f) * 0.15])
-  }
-  if (line.length > 1) {
+  // one paper breath along the stroke's first stretch
+  const line = pencilStrokeLine(pts)
+  const breath = line.slice(2, Math.max(3, Math.floor(line.length * 0.6)))
+  if (breath.length > 1) {
     ctx.strokeStyle = rgba([150, 138, 124], 70 / 255)
     ctx.lineWidth = 0.5
-    strokePath(ctx, line)
+    strokePath(ctx, breath)
   }
 }
 
@@ -551,25 +535,53 @@ export function drawSumiStroke(
 /* Footing — ONE triangle with root textures (§4, corrected)           */
 /* ------------------------------------------------------------------ */
 
-/** The footing triangle's geometry (§4): size carries the amount of
- *  prose in the record, within a small limit; assumed footing has no
- *  triangle at all. Pure — the view's tap target uses the same box. */
+/** The pot's bounds, as drawPot paints it (rim 356..444 × 540,
+ *  body 362..438 at the rim narrowing to 372..428 at 584, soil
+ *  surface inside the rim at y≈543..550). The root fan is anchored
+ *  INSIDE these bounds (ruled form §10.2, repaired 2026-12-02: the
+ *  old fan was an abstract triangle growing irrespective of the
+ *  pot — base half-width up to 56 against the pot's 44, apex up to
+ *  86 above the soil). */
+export const POT_BOUNDS = {
+  rimLeft: 356,
+  rimRight: 444,
+  rimY: 540,
+  bodyTopLeft: 362,
+  bodyTopRight: 438,
+  bodyBottomLeft: 372,
+  bodyBottomRight: 428,
+  bottomY: 584,
+  soilY: 552,
+} as const
+
+/** The footing's geometry (§4, ruled form §10.2): a fan of ROOTS
+ *  rising from the soil up the trunk, anchored inside the pot.
+ *  Size carries the amount of prose in the record, within a small
+ *  limit — the soil spread widens with prose but never leaves the
+ *  pot's soil width; the apex sits ON the trunk just above the rim,
+ *  where the roots converge into it. Assumed footing = no fan at
+ *  all. Pure — the view's tap target uses the same box, and the
+ *  notebook tap on the roots keeps working off it. */
 export function footingTriangle(
   footing: Footing,
 ): { tri: Pt[]; box: { x: number; y: number; w: number; h: number }; cx: number; baseHalf: number; apexH: number } | null {
   if (footing.kind === 'assumed') return null
   const s = footing.proseScale
-  const baseHalf = 26 + 30 * s
-  const apexH = 40 + 46 * s
-  const baseY = 554
+  // Soil spread: 30..62 wide — always inside the pot's soil span
+  // (body top 362..438, so |offset| <= 31 keeps roots in the soil).
+  const baseHalf = 15 + 16 * s
+  const baseY = POT_BOUNDS.soilY
   const { point: trunkBase } = trunkPoint(0.02)
   const cx = trunkBase[0]
-  const apex: Pt = [trunkPoint(0.1).point[0], 548 - apexH]
+  // Apex ON the trunk, a short rise above the rim — roots climb the
+  // trunk, they do not hover beside it.
+  const apex: Pt = [...trunkPoint(0.055).point]
   const tri: Pt[] = [
     [cx - baseHalf, baseY],
     [cx + baseHalf, baseY],
     apex,
   ]
+  const apexH = baseY - apex[1]
   return {
     tri,
     box: { x: cx - baseHalf, y: apex[1], w: baseHalf * 2, h: baseY - apex[1] },
@@ -579,6 +591,31 @@ export function footingTriangle(
   }
 }
 
+/** The individual root paths of the fan: each root runs from its
+ *  soil point up to the shared apex on the trunk, bowing slightly
+ *  outward mid-way. Documented footing grows more, stronger roots;
+ *  reported fewer, slighter — the fan's mass still tracks prose
+ *  (footing.proseScale sets the spread, footing.kind the count). */
+export function footingRoots(footing: Footing): Pt[][] {
+  const ft = footingTriangle(footing)
+  if (!ft) return []
+  const { cx, baseHalf } = ft
+  const apex = ft.tri[2]
+  const baseY = POT_BOUNDS.soilY
+  const count = footing.kind === 'documented' ? 7 : 4
+  const roots: Pt[][] = []
+  for (let i = 0; i < count; i++) {
+    const f = i / (count - 1)
+    const bx = cx - baseHalf + 2 * baseHalf * f
+    const mid: Pt = [
+      bx + (apex[0] - bx) * 0.5 + (f - 0.5) * 5,
+      baseY - ft.apexH * 0.45,
+    ]
+    roots.push([[bx, baseY], mid, [apex[0], apex[1] + 3]])
+  }
+  return roots
+}
+
 export function drawFooting(
   ctx: CanvasRenderingContext2D,
   footing: Footing,
@@ -586,47 +623,27 @@ export function drawFooting(
 ): { x: number; y: number; w: number; h: number } | null {
   const ft = footingTriangle(footing)
   if (!ft) return null
-  const { tri, cx, baseHalf, apexH } = ft
-  const soilY = 550
-  const baseY = 554
-  const apex = tri[2]
+  const { tri } = ft
   const documented = footing.kind === 'documented'
-  if (register === 'wood') {
-    tracePolygon(ctx, tri)
-    ctx.fillStyle = rgba([72, 53, 36], documented ? 0.92 : 0.62)
+  // A faint soil mound inside the triangle — the roots themselves
+  // carry the form now; the fill only grounds them in the soil.
+  tracePolygon(ctx, tri)
+  ctx.fillStyle =
+    register === 'wood'
+      ? rgba([72, 53, 36], documented ? 0.35 : 0.22)
+      : rgba(SUMI_INK, documented ? 0.3 : 0.18)
+  ctx.fill()
+  // Tapered roots: thick where they meet the trunk, hairline at
+  // the soil tip — swept polygons along each root path.
+  for (const root of footingRoots(footing)) {
+    const path = resample(chaikin(root, 2), 2.0)
+    const { polygon } = sweepPolygon(path, documented ? 0.5 : 0.35, documented ? 2.1 : 1.4)
+    tracePolygon(ctx, polygon)
+    ctx.fillStyle =
+      register === 'wood'
+        ? rgba([101, 76, 50], documented ? 0.95 : 0.6)
+        : rgba(SUMI_INK, documented ? A_BRANCH : A_TWIG)
     ctx.fill()
-    // root textures: tapered strokes converging into the trunk —
-    // thick and holding for documented, slighter for reported.
-    const strokes = documented ? 7 : 4
-    ctx.lineCap = 'round'
-    for (let i = 0; i < strokes; i++) {
-      const f = i / (strokes - 1)
-      const bx = cx - baseHalf + 2 * baseHalf * f
-      const midX = bx + (apex[0] - bx) * 0.45 + (f - 0.5) * 6
-      const midY = soilY - apexH * 0.4
-      ctx.strokeStyle = rgba([126, 100, 72], documented ? 0.75 : 0.4)
-      ctx.lineWidth = documented ? 2.0 : 1.2
-      strokePath(ctx, [
-        [bx, baseY],
-        [midX, midY],
-        [apex[0], apex[1] + 6],
-      ])
-    }
-  } else {
-    tracePolygon(ctx, tri)
-    ctx.fillStyle = rgba(SUMI_INK, documented ? A_BRANCH : A_TWIG)
-    ctx.fill()
-    const strokes = documented ? 6 : 3
-    for (let i = 0; i < strokes; i++) {
-      const f = i / (strokes - 1)
-      const bx = cx - baseHalf + 2 * baseHalf * f
-      ctx.strokeStyle = rgba(SUMI_GROUND, documented ? 0.5 : 0.28)
-      ctx.lineWidth = 1.1
-      strokePath(ctx, [
-        [bx, baseY],
-        [apex[0], apex[1] + 6],
-      ])
-    }
   }
   return ft.box
 }
@@ -768,7 +785,10 @@ export interface SceneModel {
   footing: Footing
   showExploratory: boolean
   selectedId: string | null
-  pencil: { start: Pt; u: Pt; length: number } | null
+  /** The proposed branch under consideration, as its DEALT LINE
+   *  (the branch's own grown primary/twig polyline): the pencil
+   *  stroke is painted along exactly this line (ruled form §10.1). */
+  pencil: { pts: Pt[] } | null
   /** The shared-scenery underlay (scenery.ts): the wide background,
    *  the long fence, the one gravel ground and Severine's table,
    *  painted in place of the paper fill + procedural bench surface.
@@ -908,9 +928,13 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
       ctx.restore()
     }
   }
-  // foliage pads — ONLY where discussion evidence exists (§7)
+  // foliage pads — the neutral pink family throughout (Rulings 3+6):
+  // anchor pads, canopy pads (coverage from the developed structure)
+  // and bridge pads all foliate; attention (model.discussion) is
+  // inspection provenance and moves no foliage.
   const allPads: Pad[] = []
   for (const pads of grown.padsByHandle.values()) allPads.push(...pads)
+  allPads.push(...grown.canopyPads)
   allPads.push(...grown.bridges)
   for (const pad of allPads) {
     const style = padStyleFor(pad, model.elementsByHandle, model.discussion)
@@ -918,23 +942,114 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
     ctx.save()
     if (dimmed(pad.handle)) ctx.globalAlpha = 0.38
     if (register === 'wood') {
-      drawPadWood(ctx, pad, style, seedRng('grammar5', pad.handle, 'pad'))
+      drawPadWood(ctx, pad, style, seedRng('grammar5', pad.handle, 'pad', pyRound(pad.c[0]), pyRound(pad.c[1])))
     } else {
-      const seats = pad.pair
-        ? [...(model.discussion.get(pad.pair[0]) ?? []), ...(model.discussion.get(pad.pair[1]) ?? [])]
-        : (model.discussion.get(pad.handle) ?? [])
-      const colours = [...new Set(seats)]
-        .map((s) => SEAT_COLOURS[s])
-        .filter((c): c is RGB => Array.isArray(c))
-      if (colours.length) {
-        paintPadSumi(ctx, pad, colours, style.density, seedRng('sumi2', 'pad', pad.handle, pyRound(pad.c[0]), pyRound(pad.c[1])))
-      }
+      const colours = style.tints.map(([petal]) => petal)
+      paintPadSumi(ctx, pad, colours, style.density, seedRng('sumi2', 'pad', pad.handle, pyRound(pad.c[0]), pyRound(pad.c[1])))
     }
     ctx.restore()
   }
-  // pencil — one session sumi stroke (exploratory layer)
+  // and the same line paints as wood by the ordinary flow — no
+  // stroke is left behind, because the stroke was never furniture)
   if (model.showExploratory && model.pencil) {
-    drawSumiStroke(ctx, model.pencil.start, model.pencil.u, model.pencil.length)
+    drawSumiStroke(ctx, model.pencil.pts)
   }
   ctx.restore()
 }
+
+/* ------------------------------------------------------------------ */
+/* Branch portrait — one project's branch as a standalone form       */
+/* ------------------------------------------------------------------ */
+
+/** The handles a branch portrait carries: the branch itself plus
+ *  its record twigs (its tasks). A null handle is a loose project's
+ *  own portrait — every grown handle paints. */
+export function portraitHandles(grown: GrownTree, handle: string | null): string[] {
+  if (handle === null) {
+    return [...new Set(grown.wood.map((w) => w.handle))]
+  }
+  const handles = [handle]
+  for (const t of grown.recordTwigs) {
+    if (t.parentHandle === handle) handles.push(t.handle)
+  }
+  return handles
+}
+
+/**
+ * Paint ONE branch as a standalone form (ruled forms §10.7/§10.8:
+ * bushes are branch-portraits, not the whole tree scaled down;
+ * bushes grow WIDE — the caller grows the portrait tree with
+ * growTree's wide habit). The portrait is the SHARED botanical
+ * form (founder amendment, 2026-12-02): wood + neutral foliage
+ * only — no pot, no scenery, no wire, no pencil, no footing: the
+ * Bench-local interaction marks do not travel with the form.
+ * Painted bare onto the caller's canvas inside `frame`, fitted and
+ * centred; returns the painted form's size, or null when the
+ * branch grew no wood.
+ */
+export function paintBranchPortrait(
+  ctx: CanvasRenderingContext2D,
+  grown: GrownTree,
+  handle: string | null,
+  elementsByHandle: ReadonlyMap<string, BenchElement>,
+  frame: { x: number; y: number; w: number; h: number },
+): { width: number; height: number } | null {
+  const handles = new Set(portraitHandles(grown, handle))
+  const wood = grown.wood.filter((w) => handles.has(w.handle))
+  if (!wood.length) return null
+  // Portrait composition: pads are drawn at a reduced scale
+  // (×1/φ) so the branch's WOOD carries the form and the foliage
+  // dresses it — at Bench scale the same pads read as canopy, but
+  // a standalone branch fitted to a frame would otherwise be all
+  // blossom and no branch.
+  const pads: Pad[] = []
+  for (const h of handles) pads.push(...(grown.padsByHandle.get(h) ?? []))
+  pads.push(...grown.canopyPads.filter((p) => handles.has(p.handle)))
+  for (let i = 0; i < pads.length; i++) {
+    pads[i] = { ...pads[i], rx: pads[i].rx * INV_PHI, ry: pads[i].ry * INV_PHI }
+  }
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  const eat = (x: number, y: number) => {
+    minX = Math.min(minX, x)
+    minY = Math.min(minY, y)
+    maxX = Math.max(maxX, x)
+    maxY = Math.max(maxY, y)
+  }
+  for (const w of wood) for (const [x, y] of w.pts) eat(x, y)
+  for (const p of pads) {
+    eat(p.c[0] - p.rx, p.c[1] - p.ry)
+    eat(p.c[0] + p.rx, p.c[1] + p.ry)
+  }
+  const bw = Math.max(1, maxX - minX)
+  const bh = Math.max(1, maxY - minY)
+  const scale = Math.min(frame.w / bw, frame.h / bh)
+  ctx.save()
+  ctx.translate(
+    frame.x + (frame.w - bw * scale) / 2 - minX * scale,
+    frame.y + (frame.h - bh * scale) / 2 - minY * scale,
+  )
+  ctx.scale(scale, scale)
+  for (const gen of [2, 1, 0] as const) {
+    for (const w of wood) {
+      if (w.gen !== gen) continue
+      drawWoodBranch(
+        ctx,
+        w.pts,
+        w.wRoot,
+        w.wTip,
+        seedRng('grammar5', w.handle, 'wood', gen, pyRound(w.wRoot * 10) / 10, pyRound(w.pts[0][0]), pyRound(w.pts[0][1])),
+      )
+    }
+  }
+  for (const pad of pads) {
+    const style = padStyleFor(pad, elementsByHandle)
+    if (!style) continue
+    drawPadWood(ctx, pad, style, seedRng('grammar5', pad.handle, 'pad', pyRound(pad.c[0]), pyRound(pad.c[1])))
+  }
+  ctx.restore()
+  return { width: bw * scale, height: bh * scale }
+}
+  // (exploratory layer; on acceptance the record's state changes

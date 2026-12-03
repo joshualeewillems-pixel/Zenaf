@@ -1,0 +1,38 @@
+/**
+ * Rumi's Garden — scene-local rules.
+ *
+ * The cairn tint-stack rules below are the Vision Map's own
+ * (vision-map/mapAesthetics.css), repeated so this surface stands
+ * alone — the Atelier does the same (aria-atelier/atelier.css).
+ * CairnStoneSprite assigns the blend layers' masks and tint
+ * backgrounds itself after mount (isolation row E construction;
+ * see vision-map/CairnStoneSprite.tsx); these rules only carry
+ * the layer geometry.
+ */
+
+/* Cairn tint stack (the map's rules, mapAesthetics.css). */
+.cairn-tint-stack {
+  position: absolute;
+  inset: 0;
+}
+.cairn-stone-base {
+  display: block;
+  width: 100%;
+  height: 100%;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.cairn-tint-layer {
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: color;
+  pointer-events: none;
+}
+.cairn-soft-layer {
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: soft-light;
+  opacity: 0.5;
+  pointer-events: none;
+}

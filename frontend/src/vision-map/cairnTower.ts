@@ -44,6 +44,7 @@ import {
   SLAB_SPRITE,
   UPPER_POOL,
   UPPER_POOL_EXT,
+  WIDE_GROUND_SPRITE,
   type CairnSegment,
   type CairnSprite,
 } from './cairnSprites'
@@ -1254,7 +1255,7 @@ function searchSeat(
        candidate set and ranking are unchanged. Rejection counters
        below count unique seat evaluations, not raw attempts. */
     const seatCache = new Map<string, { st: StoneRec; hov: number; fp: SegPair } | null>()
-    const evalSeat = (tilt: number, cx: number, seg: CairnSegment): { st: StoneRec; hov: number; fp: SegPair } | null => {
+  const evalSeat = (tilt: number, cx: number, seg: CairnSegment): { st: StoneRec; hov: number; fp: SegPair } | null => {
       const key = `${tilt}|${cx}|${upSegs.indexOf(seg)}`
       if (seatCache.has(key)) return seatCache.get(key)!
       const st = mkStone(sprite, pos, g.w, g.h, cx, cy0, tilt, tint)
@@ -1899,9 +1900,659 @@ function computeLayout(cairnId: string, membersIn: CairnMemberInput[]): Internal
   return { ported, col, accents, companions, scale: s }
 }
 
-/** The ported layout for a cairn's real members. Pure + deterministic. */
-export function towerLayoutForMembers(cairnId: string, members: CairnMemberInput[]): PortedTowerLayout {
-  return computeLayout(cairnId, members).ported
+/* ================= assembly profiles (Consolidation Ruling 2, 2026-12-02) =================
+   ONE cairn process, different assembly parameters. The tower profile
+   above is the default and is unchanged. The WIDE profile below is the
+   Garden arrangement of the same process: the same contact-search
+   seating over the sprites' measured alpha (pairing by bearing
+   segments, profile-nested sink, float gate), the same determinism
+   (every draw keyed by the stable cairn/member ids), the same
+   placement order (parentage, then arrival) and the same role
+   vocabulary — spread into a low pyramid over open ground instead of
+   a column on a slab.
+
+   Wide-profile honesty rules (the failure modes of the descoped
+   naive swap, draft PR #559, designed out here):
+   - NO structural slab is emitted: the ground supporter below is a
+     seating surface only and never appears in the layout's stones.
+   - NO seeded decoration: no companions, no rim accents — every
+     rendered stone is a member stone (memberId set, role 'column').
+   - Exactly min(members, 12) stones render; a 2-member assembly
+     renders 2 stones. The rest ride the count badge, as in the tower.
+   - A stone, once seated, is never written again by a later arrival
+     (no triple repair in wide mode — balance is gated at seat time by
+     pairing-span + float + collision, not corrected after the fact).
+   The row plan is a function of the rendered member count (as the
+   Garden's retired private pile's level pattern always was); within
+   one seating, placement is strictly append-only. */
+
+export type CairnAssemblyOptions = {
+  /** 'tower' (default) — the accepted column; 'wide' — the Garden pyramid. */
+  profile?: 'tower' | 'wide'
+}
+
+const WIDE_FIT_W = 264
+const WIDE_FIT_H = 176
+/** Max shared occupancy cells between a candidate and any one
+    already-seated non-supporter stone before the seat reads as
+    interpenetration rather than contact. Side-by-side neighbours in
+    a row and a stone bridging two below it touch legitimately; deep
+    overlap shares far more cells. */
+const WIDE_COLLIDE_MAX = 14
+
+/** Bottom-up row counts for a wide pile of n stones: a triangular
+    plan (b, b−1, …, partial top row) — the silhouette the Garden's
+    piles have always had (H/W in the 0.28–0.73 band for the
+    representative counts 2, 3, 5, 8, 12). */
+function wideRowPlan(n: number): number[] {
+  /* A three-stone pile stands as a row of three, not a 2-over-1
+     triangle: at full stone size the triangle reads as a stack and
+     measures outside the garden band (0.79 in the Step 2A sweep),
+     while the row is the Garden's own first level — the retired
+     private pile's level pattern also opened with three. */
+  if (n === 3) return [3]
+  let b = 1
+  while ((b * (b + 1)) / 2 < n) b++
+  const rows: number[] = []
+  let remaining = n
+  let count = b
+  while (remaining > 0) {
+    const c = Math.min(count, remaining)
+    rows.push(c)
+    remaining -= c
+    count = Math.max(1, count - 1)
+  }
+  return rows
+}
+
+/** Slot centres of one row, in fill order: centre-out, so the first
+    stone placed in a row (the parent, in the base row) takes the
+    centre slot — the project stone at the base centre, as the
+    Garden's piles have always stood. */
+function wideSlotOrder(count: number, step: number): number[] {
+  const centres: number[] = []
+  for (let j = 0; j < count; j++) centres.push((j - (count - 1) / 2) * step)
+  return centres.sort((a, b) => Math.abs(a) - Math.abs(b) || a - b)
+}
+
+/** Horizontal pitch of a wide pile's lattice (layout units). */
+const WIDE_STEP = 152
+
+type WideDrawn = { w: number; h: number; tilt: number; hE: number; nest: number }
+
+function wideDrawnFor(
+  seed: string,
+  member: CairnMemberInput,
+  sprite: string,
+  row: number,
+  planRows: number,
+  B: Blend,
+): WideDrawn {
+  const sprMeta = meta(sprite)
+  const s = `${seed}:m${member.id}`
+  const hA = hash01(s + ':a')
+  const hC = hash01(s + ':c')
+  const hE = hash01(s + ':e')
+  /* Member-keyed size character, like the tower's draws: a base
+     width near the row pitch with the member's own jitter, tapering
+     gently by row; height from the sprite's measured aspect, capped
+     so a tall-aspect sprite cannot turn the pile back into a column
+     (the tower's hCap discipline, applied to the row instead of the
+     supporter). */
+  let w = WIDE_STEP * 1.02 * clamp(1 + (hA - 0.5) * 0.3, 0.85, 1.15) * (1 - 0.11 * row)
+  let h = (w * sprMeta.bodyH) / sprMeta.bodyW
+  const hCap = WIDE_STEP * 1.04 * (1 - 0.12 * row)
+  if (h > hCap) {
+    h = hCap
+    w = h / (sprMeta.bodyH / sprMeta.bodyW)
+  }
+  const tilt = (hC - 0.5) * 2 * B.rotMax
+  /* Nesting depth (fraction of the stone's own height sunk past the
+     supporter's surface at the anchor): base-row stones settle
+     shallowly into the ground; upper stones settle DEEP into the
+     pocket between the stones below — that depth is what keeps a
+     pyramid's silhouette low instead of stacking full heights. */
+  let nest = row === 0 ? 0.18 + 0.12 * hE : 0.38 + 0.14 * hE
+  /* The summit row draws smaller and settles deepest of all — the
+     pyramid's cap is what decides the silhouette's top edge. */
+  if (planRows > 1 && row === planRows - 1) {
+    w *= 0.93
+    h *= 0.93
+    nest += 0.06
+  }
+  return { w, h, tilt, hE, nest }
+}
+
+type WideSeatOutcome = {
+  st: StoneRec
+  floatIf: number
+  dA: number
+  dcx: number
+  viable: number
+} | null
+
+/**
+ * The wide seat search: the tower arrival search's gates, aimed at a
+ * lattice target instead of a column top. Supporters are the ground
+ * (base row) or the one/two stones of the row below flanking the
+ * target pocket; for each supporter, tilts are the drawn tilt, the
+ * temperament sweep and every angle-matching tilt of the pair list;
+ * centres are sampled across each compatible bearing segment's span,
+ * leashed to the target. Gates in order: ANGLE → SPAN (pairing) →
+ * FLOAT (profile hover) → GROUND (never sunk through the ground
+ * line) → COLLISION (no interpenetration with any seated stone but
+ * the supporter). Ranking: interface float, pairing residual, least
+ * departure from the target centre.
+ */
+/**
+ * The wide seat's vertical anchor: the supporter's MEASURED alpha
+ * surface at the candidate centre, plus a nesting depth — never the
+ * supporter's body box. (The tower's body-box overlap formula works
+ * for its column because a stone's alpha top hugs its body top; the
+ * wide seat search anchors on the profiles themselves so the same
+ * law seats a stone on flat ground and on a rounded shoulder
+ * alike. A body-box anchor against a curved supporter buries or
+ * floats the stone — measured in the Step 2A probes.) The
+ * candidate is first built at cy = 0 so its own bottom contour at
+ * the centre can be read, then translated so that contour point
+ * lands at surface + nest.
+ */
+/** The ground supporter's column position — a seating surface
+    only, never emitted (see computeWideLayout). */
+const WIDE_GROUND_POS = -100
+
+function wideAnchoredStone(
+  member: CairnMemberInput,
+  sprite: string,
+  g: WideDrawn,
+  S: StoneRec,
+  cx: number,
+  tilt: number,
+  tint: string,
+): StoneRec {
+  const st = mkStone(sprite, -1, g.w, g.h, cx, 0, tilt, tint)
+  st.role = 'column'
+  st.kind = member.kind
+  st.memberId = member.id
+  st.onEdge = false
+  st.supporter = S.pos
+  if (S.pos === WIDE_GROUND_POS) {
+    /* Base-row anchor: equalize the stone's deepest penetration
+       through the ground's surface, not its centre height. The
+       ground is invisible in the render — what the eye reads is
+       the pile's ground LINE, and the adapter anchors the pile at
+       its lowest base-stone bottom; if one base stone sinks 60
+       and another 15, the second floats. Anchoring every base
+       stone to the same surface-relative depth keeps the line
+       true. (Centre-contour anchoring measured 40–70 units of
+       variance across sprites in the Step 2A probe.) */
+    const topPts = boundaryPts(S, 'top')
+    let maxPen = -Infinity
+    for (const [bx, by] of boundaryPts(st, 'bottom')) {
+      const tl = interpPts(topPts, bx)
+      if (tl == null) continue
+      if (by - tl > maxPen) maxPen = by - tl
+    }
+    if (maxPen > -Infinity) {
+      const target = g.h * 0.14
+      st.cy += target - maxPen
+      st.overlap = target
+      place(st)
+      return st
+    }
+  }
+  const bAtCx = interpPts(boundaryPts(st, 'bottom'), cx)
+  const sAtCx = interpPts(boundaryPts(S, 'top'), cx)
+  if (bAtCx != null && sAtCx != null) {
+    const nest = g.h * g.nest
+    st.cy += sAtCx + nest - bAtCx
+    st.overlap = nest
+    place(st)
+  } else {
+    /* Off the measured profiles (a steep tilt's contour bins miss
+       the centre): fall back to the body-box anchor. */
+    const ratio = 0.36 + g.hE * (0.52 - 0.36)
+    const overlap = Math.min(Math.max(g.h * ratio, S.h * 0.3), S.h * 0.58)
+    st.cy = S.cy - S.h / 2 + overlap - g.h / 2
+    st.overlap = overlap
+    place(st)
+  }
+  return st
+}
+
+type WideSupporter = { S: StoneRec; tier: number }
+
+function searchWideSeat(
+  member: CairnMemberInput,
+  sprite: string,
+  g: WideDrawn,
+  row: number,
+  supporters: WideSupporter[],
+  targetCx: number,
+  placed: StoneRec[],
+  ground: StoneRec,
+  B: Blend,
+  tint: string,
+): WideSeatOutcome {
+  /* How far from the lattice target a seat may wander: base-row
+     stones hold their pitch (the pile's width is the plan's), upper
+     stones may range wider to find their pocket. */
+  const leash = WIDE_STEP * (row === 0 ? 0.34 : row === 1 ? 0.52 : 0.8)
+  /* The ground's top boundary, for the ground gate: a seat may sink
+     into the ground's LOCAL surface (the profile is uneven — its
+     highest point is not its surface), but never pathologically
+     far through it. */
+  const groundTopPts = boundaryPts(ground, 'top')
+  const candidates: Array<{ st: StoneRec; tier: number; floatIf: number; dA: number; dcx: number }> = []
+  let perfect: { st: StoneRec; tier: number; floatIf: number; dA: number; dcx: number } | null = null
+  /* An evaluation budget per search: past it, the best seat found
+     stands. Iteration order is fixed, so the budget never makes a
+     layout nondeterministic — it bounds the worst case (a census
+     of cairns seats in seconds, not the tower search's measured
+     tens of seconds at census scale). */
+  let evalsLeft = 420
+  for (const { S, tier } of supporters) {
+    if (perfect) break
+    const cyProbe = S.cy - S.h / 2
+    const tilts = new Set<number>([+g.tilt.toFixed(2)])
+    for (const tv of [-B.rotMax / 2, 0, B.rotMax / 2]) tilts.add(tv)
+    const probe0 = mkStone(sprite, -1, g.w, g.h, targetCx, cyProbe, g.tilt, tint)
+    for (const p of allPairs(S, probe0).slice(0, 10)) {
+      const nt = clamp(g.tilt + normAng(p.tA - p.bA), -B.rotMax, B.rotMax)
+      tilts.add(+nt.toFixed(2))
+    }
+    const seatCache = new Map<string, { st: StoneRec; hov: number; fp: SegPair } | null>()
+    const evalSeat = (tilt: number, cx: number, seg: CairnSegment): { st: StoneRec; hov: number; fp: SegPair } | null => {
+      const key = `${tilt}|${cx}|${(meta(S.sprite).segments[upSide(S.tilt)] || []).indexOf(seg)}`
+      if (seatCache.has(key)) return seatCache.get(key)!
+      if (evalsLeft-- <= 0) return null
+      const st = wideAnchoredStone(member, sprite, g, S, cx, tilt, tint)
+      let out: { st: StoneRec; hov: number; fp: SegPair } | null = null
+      const fp = findPairOn(S, st, seg)
+      if (fp) {
+        st.pair = fp
+        const seat = profileSeat(S, st)
+        st.sink = seat.sink
+        st.rimSettled = seat.rim
+        st.overlap += seat.sink
+        const hov = seat.hover
+        if (hov == null || hov > 0.5) {
+          /* FLOAT gate — the profile interface hovers. */
+        } else {
+          /* COLLISION gate (before the ground walk: upstairs it is
+             the stricter filter, and the walk is the search's most
+             expensive check per candidate). */
+          let collides = false
+          /* The candidate's world body AABB (rotation-aware): the
+             two bodies' shared-cell AREA cannot exceed their AABBs'
+             intersection area, so when that area is below the
+             collision cap's area the cell walk is provably
+             unnecessary. An exact filter — it never changes a
+             verdict, only skips walks that cannot convict. */
+          const stRad = (st.tilt * Math.PI) / 180
+          const stEx = (st.w / 2) * Math.abs(Math.cos(stRad)) + (st.h / 2) * Math.abs(Math.sin(stRad))
+          const stEy = (st.w / 2) * Math.abs(Math.sin(stRad)) + (st.h / 2) * Math.abs(Math.cos(stRad))
+          const cellArea = (st.fw / 56) * (st.fh / 56)
+          for (const q of placed) {
+            if (q === S) continue
+            /* Cheap box pre-check before the cell walk: stones
+               whose body boxes (plus a contact margin) do not meet
+               cannot share occupancy cells. */
+            if (Math.abs(st.cx - q.cx) > (st.w + q.w) / 2 + 6) continue
+            if (Math.abs(st.cy - q.cy) > (st.h + q.h) / 2 + 6) continue
+            const qRad = (q.tilt * Math.PI) / 180
+            const qEx = (q.w / 2) * Math.abs(Math.cos(qRad)) + (q.h / 2) * Math.abs(Math.sin(qRad))
+            const qEy = (q.w / 2) * Math.abs(Math.sin(qRad)) + (q.h / 2) * Math.abs(Math.cos(qRad))
+            const ix = Math.min(st.cx + stEx, q.cx + qEx) - Math.max(st.cx - stEx, q.cx - qEx)
+            const iy = Math.min(st.cy + stEy, q.cy + qEy) - Math.max(st.cy - stEy, q.cy - qEy)
+            if (ix > 0 && iy > 0 && ix * iy < (WIDE_COLLIDE_MAX + 1) * cellArea) continue
+            if (contactCountUpTo(st, stoneCells(q), WIDE_COLLIDE_MAX + 1) > WIDE_COLLIDE_MAX) {
+              collides = true
+              break
+            }
+          }
+          if (!collides) {
+            /* Ground gate, profile-relative: walk the stone's own
+               bottom contour against the ground's local surface
+               along its whole span — the deepest point the contour
+               passes THROUGH the surface (penetration) and the
+               closest it comes to touching. A single-point
+               comparison against the surface at the stone's centre
+               misreads uneven-bottomed stones (measured in the
+               Step 2A probes: sound seats refused on phantom
+               "penetration" that was the stone's own hanging
+               corner over lower ground). */
+            let maxPen = -Infinity
+            let minGap = Infinity
+            for (const [bx, by] of boundaryPts(st, 'bottom')) {
+              const tl = interpPts(groundTopPts, bx)
+              if (tl == null) continue
+              if (by - tl > maxPen) maxPen = by - tl
+              if (tl - by < minGap) minGap = tl - by
+            }
+            if (maxPen > 0.3 * st.h) {
+              /* GROUND gate — sunk too far through the ground. */
+            } else if (row === 0 && minGap > 0.2 * st.h) {
+              /* REACH gate — a base-row stone must come to the
+                 ground, not ride a row-mate: a lean seat (tier 1)
+                 is a rest against the neighbour, never a lift
+                 clear of the surface. (Upper rows are exempt —
+                 their ground is the row below.) */
+            } else {
+              out = { st, hov, fp }
+            }
+          }
+        }
+      }
+      seatCache.set(key, out)
+      return out
+    }
+    for (const tilt of tilts) {
+      if (perfect) break
+      const probe = mkStone(sprite, -1, g.w, g.h, targetCx, cyProbe, tilt, tint)
+      for (const p of allPairs(S, probe)) {
+        if (p.dA > PAIR_TOL) continue
+        const lo = Math.max(p.tS[0] + 1, targetCx - leash)
+        const hi = Math.min(p.tS[1] - 1, targetCx + leash)
+        const cxs = new Set<number>()
+        if (hi >= lo) {
+          const step = Math.max(2, (hi - lo) / (row === 0 ? 4 : 6))
+          for (let x = lo; x <= hi + 0.01; x += step) cxs.add(+x.toFixed(2))
+          cxs.add(+((lo + hi) / 2).toFixed(2))
+          cxs.add(+hi.toFixed(2))
+        }
+        if (targetCx >= p.tS[0] - 1.5 && targetCx <= p.tS[1] + 1.5) cxs.add(+targetCx.toFixed(2))
+        for (const cx of cxs) {
+          const ev = evalSeat(tilt, cx, p.t)
+          if (!ev) continue
+          const cand = { st: { ...ev.st, pair: ev.fp }, tier, floatIf: ev.hov, dA: ev.fp.dA, dcx: Math.abs(cx - targetCx) }
+          candidates.push(cand)
+          /* A seat in the target's own lattice bucket that floats
+             (almost) nowhere and pairs near-exactly, on a primary
+             supporter, is the search's own best case — take it
+             without enumerating the rest (the ranking below could
+             only tie it). Keeps census-scale piles render-grade. */
+          if (tier === 0 && ev.hov <= 0.05 && ev.fp.dA <= 4 && cand.dcx < 16) {
+            perfect = cand
+            break
+          }
+        }
+        if (perfect) break
+      }
+    }
+  }
+  if (perfect) return { ...perfect, viable: candidates.length }
+  /* Ranking: supporter tier, then LATTICE FIDELITY (distance from
+     the target centre, bucketed so near-ties still compete on seat
+     quality), then interface float, then pairing residual. The
+     tower ranks float first because its drawn centre is itself a
+     draw; the wide target is structural — a base stone that
+     wanders to its leash edge for a marginally better float
+     stops reading as a planned pyramid and crowds its neighbour
+     (measured in the Step 2A probes: a −17° base stone at the
+     leash edge, its neighbour draped over its shoulder). */
+  candidates.sort(
+    (a, b) =>
+      a.tier - b.tier ||
+      Math.floor(a.dcx / 8) - Math.floor(b.dcx / 8) ||
+      a.floatIf - b.floatIf ||
+      a.dA - b.dA ||
+      a.dcx - b.dcx,
+  )
+  return candidates.length ? { ...candidates[0]!, viable: candidates.length } : null
+}
+
+/** Seat one arriving member in the wide profile. Never writes to an
+    already-seated stone. Mirrors the tower placer's contract, with
+    one wide addition: when the row below offers no seat, the stone
+    may lean on its nearest already-seated row-mate (a tier-1
+    supporter — stones in a row rest against each other; the ground
+    gate still forbids a base-row stone from riding its neighbour
+    clear of the ground). Order: assigned sprite on the primary
+    supporters, assigned sprite with the row-mate admitted, the
+    member's remaining sequence the same way, and — only when no
+    sprite seats — the stone placed as drawn, disclosed exhausted. */
+function placeWideMember(
+  seed: string,
+  member: CairnMemberInput,
+  assigned: string,
+  row: number,
+  planRows: number,
+  supporters: WideSupporter[],
+  rowMate: StoneRec | null,
+  targetCx: number,
+  placed: StoneRec[],
+  ground: StoneRec,
+  B: Blend,
+  tint: string,
+): PlacementResult {
+  const extended: WideSupporter[] = rowMate
+    ? [...supporters, { S: rowMate, tier: 1 }]
+    : supporters
+  const allSupporters = extended
+  const finish = (st: StoneRec, seatedSprite: string, viableSeats: number, fellBack: boolean, exhausted: boolean): PlacementResult => {
+    st.pos = placed.length
+    placed.push(st)
+    const S = allSupporters.find((s) => s.S.pos === st.supporter)?.S ?? supporters[0]!.S
+    st.pair = findPair(S, st)
+    st.pairOK = !!st.pair
+    return { st, seatedSprite, viableSeats, fellBack, exhausted, repairs: 0 }
+  }
+  const trySprite = (sprite: string, sup: WideSupporter[]): WideSeatOutcome => {
+    const g = wideDrawnFor(seed, member, sprite, row, planRows, B)
+    return searchWideSeat(member, sprite, g, row, sup, targetCx, placed, ground, B, tint)
+  }
+  const main = trySprite(assigned, supporters)
+  if (main) return finish(main.st, assigned, main.viable, false, false)
+  if (rowMate) {
+    const lean = trySprite(assigned, extended)
+    if (lean) return finish(lean.st, assigned, lean.viable, false, false)
+  }
+  const held = new Set(placed.filter((s) => s.role === 'column').map((s) => s.sprite))
+  const seq = spriteSequence(seed, member.id)
+  let candList = seq.filter((c) => c !== assigned && !held.has(c))
+  if (!candList.length) candList = seq.filter((c) => c !== assigned)
+  for (const cand of candList) {
+    const r = trySprite(cand, supporters) ?? (rowMate ? trySprite(cand, extended) : null)
+    if (r) return finish(r.st, cand, r.viable, true, false)
+  }
+  /* Exhaustion: placed as drawn on the first supporter, anchored
+     on its measured surface like every wide seat. */
+  const S = supporters[0]!.S
+  const g = wideDrawnFor(seed, member, assigned, row, planRows, B)
+  const st = wideAnchoredStone(member, assigned, g, S, targetCx, g.tilt, tint)
+  st.pairOK = ensurePairing(S, st, B)
+  st.pair = findPair(S, st)
+  if (st.pairOK) {
+    const seat = profileSeat(S, st)
+    st.sink = seat.sink
+    st.rimSettled = seat.rim
+    st.overlap += seat.sink
+  }
+  return finish(st, assigned, 0, true, true)
+}
+
+function computeWideLayout(cairnId: string, membersIn: CairnMemberInput[]): InternalLayout {
+  const blendIdx = cairnBlend(cairnId)
+  const B = BLENDS[blendIdx]!
+  const build = buildOrderOf(membersIn)
+  const rendered = build.slice(0, MAX_COLUMN_MEMBERS)
+  const n = rendered.length
+  const assigned = assignSprites(cairnId, rendered)
+  const insertions: CairnInsertionDiagnostic[] = []
+
+  /* The ground: the wide profile's flat synthetic seating surface
+     (cairnSprites.ts WIDE_GROUND_SPRITE), scaled wide, used ONLY
+     as a supporter — base-row stones seat against its bearing
+     segment and top profile. It is never emitted as a stone: the
+     wide profile has no slab. Its top surface is the layout's
+     ground line, y = 0. */
+  const rows = wideRowPlan(Math.max(1, n))
+  const baseCount = rows[0]!
+  const rowWidth = (baseCount - 1) * WIDE_STEP + WIDE_STEP * 1.2
+  const groundW = Math.max(BASE_W * 1.4, rowWidth * 1.5)
+  const groundMeta = meta(WIDE_GROUND_SPRITE)
+  const groundH = (groundW * groundMeta.bodyH) / groundMeta.bodyW
+  const ground = mkStone(WIDE_GROUND_SPRITE, WIDE_GROUND_POS, groundW, groundH, 0, 0, 0, NEUTRAL_WASH)
+  ground.role = 'slab'
+  ground.cy -= alphaTop(ground)
+  place(ground)
+  const groundTopY = 0
+
+  /* Slots in build order: rows bottom-up, centre-out within a row —
+     placement order stays parentage-then-arrival; the lattice only
+     says where each arrival's seat is searched. */
+  type Slot = { row: number; cx: number }
+  const slots: Slot[] = []
+  rows.forEach((count, row) => {
+    for (const cx of wideSlotOrder(count, WIDE_STEP * (1 - 0.04 * row))) slots.push({ row, cx })
+  })
+
+  const placed: StoneRec[] = []
+  const rowStones: StoneRec[][] = rows.map(() => [])
+  for (let i = 0; i < n; i++) {
+    const member = rendered[i]!
+    const slot = slots[i]!
+    const sprite = assigned.get(member.id)!
+    const tint = jitterTint(memberBaseTint(member), `${cairnId}:tint:m${member.id}`, B.jitter)
+    let supporters: WideSupporter[]
+    if (slot.row === 0) {
+      supporters = [{ S: ground, tier: 0 }]
+    } else {
+      /* The flanking stones of the row below: those whose centres
+         bracket the target pocket, nearest first. */
+      const below = [...rowStones[slot.row - 1]!].sort(
+        (a, b) => Math.abs(a.cx - slot.cx) - Math.abs(b.cx - slot.cx),
+      )
+      supporters = below.slice(0, 3).map((S) => ({ S, tier: 0 }))
+    }
+    /* The nearest already-seated stone of this stone's own row —
+       admitted as a tier-1 (lean) supporter only when the row
+       below offers no seat. */
+    const rowMate =
+      [...rowStones[slot.row]!].sort((a, b) => Math.abs(a.cx - slot.cx) - Math.abs(b.cx - slot.cx))[0] ?? null
+    const res = placeWideMember(
+      cairnId, member, sprite, slot.row, rows.length, supporters, rowMate, slot.cx, placed, ground, B, tint,
+    )
+    res.st.pos = i
+    rowStones[slot.row]!.push(res.st)
+    insertions.push({
+      memberId: member.id,
+      assignedSprite: sprite,
+      seatedSprite: res.seatedSprite,
+      viableSeats: res.viableSeats,
+      capWidthAfter: Math.round(cellsWidth(res.st) * 10) / 10,
+      fellBack: res.fellBack,
+      exhausted: res.exhausted,
+    })
+  }
+
+  /* Fit: bounding box over the member stones' rotated frame boxes,
+     uniform scale into the wide fit box. */
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const st of placed) {
+    const corners: Array<[number, number]> = [
+      [-st.fw / 2, -st.fh / 2],
+      [st.fw / 2, -st.fh / 2],
+      [st.fw / 2, st.fh / 2],
+      [-st.fw / 2, st.fh / 2],
+    ]
+    for (const [ox, oy] of corners) {
+      const [wx, wy] = rotVec(ox, oy, st.tilt)
+      const X = st.fcx + wx
+      const Y = st.fcy + wy
+      if (X < minX) minX = X
+      if (Y < minY) minY = Y
+      if (X > maxX) maxX = X
+      if (Y > maxY) maxY = Y
+    }
+  }
+  if (!placed.length) {
+    minX = 0
+    minY = 0
+    maxX = 1
+    maxY = 1
+  }
+  const bw = Math.max(maxX - minX, 1)
+  const bh = Math.max(maxY - minY, 1)
+  const s = Math.min(1, WIDE_FIT_W / bw, WIDE_FIT_H / bh)
+
+  const toPorted = (st: StoneRec): PortedStone => {
+    const m = meta(st.sprite)
+    return {
+      left: (st.fcx - minX) * s - (st.fw * s) / 2,
+      top: (st.fcy - minY) * s - (st.fh * s) / 2,
+      width: st.fw * s,
+      height: st.fh * s,
+      rotation: st.tilt,
+      originX: (m.frame[0] / 2 + m.bboxOff[0]) * st.scale * s,
+      originY: (m.frame[1] / 2 + m.bboxOff[1]) * st.scale * s,
+      sprite: st.sprite,
+      spriteUrl: m.url,
+      tint: st.tint,
+      role: st.role,
+      memberId: st.memberId,
+      bodyWidth: st.w * s,
+      bodyHeight: st.h * s,
+      bodyCx: (st.cx - minX) * s,
+      bodyCy: (st.cy - minY) * s,
+      seed: st.memberId ? `${cairnId}:member:${st.memberId}` : `${cairnId}:${st.role}:${st.pos}`,
+    }
+  }
+
+  /* Footprint: the ground-contact span of the base row. */
+  let gMin = Infinity
+  let gMax = -Infinity
+  for (const st of rowStones[0] ?? []) {
+    const corners: Array<[number, number]> = [
+      [-st.fw / 2, -st.fh / 2],
+      [st.fw / 2, -st.fh / 2],
+      [st.fw / 2, st.fh / 2],
+      [-st.fw / 2, st.fh / 2],
+    ]
+    for (const [ox, oy] of corners) {
+      const [wx] = rotVec(ox, oy, st.tilt)
+      const X = (st.fcx + wx - minX) * s
+      if (X < gMin) gMin = X
+      if (X > gMax) gMax = X
+    }
+  }
+  const footprintCx = gMin === Infinity ? bw * s * 0.5 : (gMin + gMax) / 2
+  const footprintHalfWidth = gMin === Infinity ? bw * s * 0.5 : Math.max(footprintCx - gMin, gMax - footprintCx)
+
+  const ported: PortedTowerLayout = {
+    stones: placed.map(toPorted),
+    width: bw * s,
+    height: bh * s,
+    columnCount: n,
+    memberCount: membersIn.length,
+    groundY: (groundTopY - minY) * s,
+    footprintCx,
+    footprintHalfWidth,
+    diagnostics: {
+      blend: blendIdx,
+      orderDebt: orderDebt(rendered, aprilOrderOf(rendered)),
+      insertions,
+      dropped: [],
+      repairs: 0,
+    },
+  }
+  return { ported, col: placed, accents: [], companions: [], scale: s }
+}
+
+/** The ported layout for a cairn's real members. Pure + deterministic.
+    Default (no options) is the tower profile, byte-identical to the
+    pre-profile engine; `{ profile: 'wide' }` selects the Garden
+    arrangement of the same process (Consolidation Ruling 2). */
+export function towerLayoutForMembers(
+  cairnId: string,
+  members: CairnMemberInput[],
+  options?: CairnAssemblyOptions,
+): PortedTowerLayout {
+  return (options?.profile === 'wide' ? computeWideLayout(cairnId, members) : computeLayout(cairnId, members)).ported
 }
 
 export type CairnDebugBody = {
@@ -1929,8 +2580,9 @@ export type CairnDebugBody = {
 export function towerDebugForMembers(
   cairnId: string,
   members: CairnMemberInput[],
+  options?: CairnAssemblyOptions,
 ): { col: CairnDebugBody[]; accents: CairnDebugBody[]; companions: CairnDebugBody[]; scale: number } {
-  const internal = computeLayout(cairnId, members)
+  const internal = options?.profile === 'wide' ? computeWideLayout(cairnId, members) : computeLayout(cairnId, members)
   const body = (st: StoneRec): CairnDebugBody => ({
     memberId: st.memberId,
     role: st.role,

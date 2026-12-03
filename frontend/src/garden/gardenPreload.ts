@@ -17,11 +17,22 @@ import channelMask from './assets/channel-mask.png'
 import plantBamboo from './assets/plant-bamboo.webp'
 import plantBush from './assets/plant-bush.webp'
 import plantTree from './assets/plant-tree.webp'
-import stoneAngular from './assets/stone-angular.png'
-import stoneChunk from './assets/stone-chunk.png'
-import stoneMedium from './assets/stone-medium.png'
-import stoneRound from './assets/stone-round.png'
-import stoneSmall from './assets/stone-small.png'
+import { CAIRN_SPRITES } from '../vision-map/cairnSprites'
+
+/* The court's stones are the shared cairn sprites (the wide
+ * profile's member pool, plus the fallback sequence's round and
+ * standing) — the same files the scene renders through
+ * CairnStoneSprite. The Garden's former private stone copies are
+ * retired (Consolidation Ruling 2). */
+const COURT_STONE_URLS = [
+  'stone-medium',
+  'stone-small',
+  'stone-chunk',
+  'pebble',
+  'stone-angular',
+  'stone-round',
+  'stone-standing',
+].map((name) => CAIRN_SPRITES[name]!.url)
 
 export const GARDEN_ASSET_URLS: string[] = [
   skyPlate,
@@ -33,11 +44,7 @@ export const GARDEN_ASSET_URLS: string[] = [
   plantTree,
   plantBush,
   plantBamboo,
-  stoneAngular,
-  stoneChunk,
-  stoneMedium,
-  stoneRound,
-  stoneSmall,
+  ...COURT_STONE_URLS,
 ]
 
 export const gardenPreloader = createImagePreloader(GARDEN_ASSET_URLS)

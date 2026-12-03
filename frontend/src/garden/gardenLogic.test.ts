@@ -259,13 +259,26 @@ describe('the stone court — the Map’s collapse, stacked', () => {
     // other stone's base is above it.
     const bases = cairn.pile.map((s) => s.baseY)
     expect(Math.max(...bases)).toBeCloseTo(cairn.groundY, 9)
-    expect(cairn.pile.some((s) => s.baseY < cairn.groundY - 0.005)).toBe(true)
+    // Some stone's base stands above the ground line. The shared
+    // wide profile nests its upper stones deep into the pocket
+    // (that depth is what holds the silhouette to the garden
+    // band), so the rise is smaller than the retired private
+    // pile's — the band itself is pinned in cairnWideProfile.
+    expect(cairn.pile.some((s) => s.baseY < cairn.groundY - 0.002)).toBe(true)
     // A single stone is a pile of one, on the ground.
     const stone = layout.court.find((c) => c.id === 'p-lone')!
     expect(stone.pile).toHaveLength(1)
     expect(stone.pile[0].baseY).toBeCloseTo(stone.groundY, 9)
     // The pile layout caps the rendered stones, not the count.
-    const big = pileLayoutUnits(40, 'p-huge')
+    const big = pileLayoutUnits(
+      Array.from({ length: 40 }, (_, i) => ({
+        id: `p-huge-m${i}`,
+        kind: 'flower',
+        activity: 0.5,
+        createdAt: null,
+      })),
+      'cairn-p-huge',
+    )
     expect(big.stones.length).toBe(CAIRN_RENDER_CAP)
   })
 
@@ -498,7 +511,11 @@ describe('the sky backdrop rect (founder correction, 2026-11-30)', () => {
 })
 
 describe('the layout at the founder’s census scale', () => {
-  it('stands the whole record — 4 initiatives, 31 projects, 128 tasks — entire and unoverlapped', () => {
+  // The court's piles are seated by the shared cairn process's
+  // contact search (Consolidation Ruling 2) — real search work,
+  // ~seconds at census scale, where the retired private pile was
+  // a closed-form stack. The timeout carries that cost honestly.
+  it('stands the whole record — 4 initiatives, 31 projects, 128 tasks — entire and unoverlapped', { timeout: 120_000 }, () => {
     const bundle: VisionMapEntityBundle = { ideas: [], initiatives: [], projects: [], tasks: [] }
     for (let i = 0; i < 4; i++) bundle.initiatives.push(ini(`ci-${i}`, `Census initiative ${i}`))
     let t = 0

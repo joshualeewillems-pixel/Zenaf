@@ -53,12 +53,9 @@ import channelMaskUrl from './assets/channel-mask.png'
 import plantBamboo from './assets/plant-bamboo.webp'
 import plantBush from './assets/plant-bush.webp'
 import plantTree from './assets/plant-tree.webp'
-import stoneAngular from './assets/stone-angular.png'
-import stoneChunk from './assets/stone-chunk.png'
-import stoneMedium from './assets/stone-medium.png'
-import stoneRound from './assets/stone-round.png'
-import stoneSmall from './assets/stone-small.png'
+import { CairnStoneSprite } from '../vision-map/CairnStoneSprite'
 import { createGardenStream } from './gardenStream'
+import './garden.css'
 import GardenSky from './GardenSky'
 import {
   PLATE_H,
@@ -70,7 +67,6 @@ import {
   type GardenFocus,
   type GardenForm,
   type GardenLayout,
-  type StoneSprite,
 } from './gardenLogic'
 
 export { PLATE_H, PLATE_W }
@@ -79,14 +75,6 @@ const PLANT_URLS: Record<GardenForm, string> = {
   tree: plantTree,
   bush: plantBush,
   bamboo: plantBamboo,
-}
-
-const STONE_URLS: Record<StoneSprite, string> = {
-  round: stoneRound,
-  angular: stoneAngular,
-  chunk: stoneChunk,
-  medium: stoneMedium,
-  small: stoneSmall,
 }
 
 /** The stone sprites were painted cool grey; a warm wash brings
@@ -279,21 +267,30 @@ export default function GardenScene({
                 }}
               >
                 {item.pile.map((stone, i) => (
-                  <img
-                    key={i}
-                    src={STONE_URLS[stone.sprite]}
-                    alt=""
-                    draggable={false}
-                    className="absolute block"
+                  /* The shared cairn sprite stack (the Map's own
+                     component and paintings), in the stone's frame
+                     box from the shared wide layout. The warm wash
+                     rides the wrapper: it brings the cool-grey
+                     paintings into the plate's family, as it did
+                     the Garden's former private copies. */
+                  <div
+                    key={stone.memberId ?? i}
+                    data-testid="garden-pile-stone"
+                    className="absolute"
                     style={{
                       width: `${(stone.w / item.width) * 100}%`,
-                      left: `${(0.5 + (stone.dx - stone.w / 2) / item.width) * 100}%`,
-                      bottom: `${((item.groundY - stone.baseY) / item.height) * 100}%`,
+                      height: `${(stone.h / item.height) * 100}%`,
+                      left: `${((stone.left - (item.cx - item.width / 2)) / item.width) * 100}%`,
+                      bottom: `${((item.groundY - (stone.top + stone.h)) / item.height) * 100}%`,
+                      transform: `rotate(${stone.rotation}deg)`,
+                      transformOrigin: `${stone.originX * 100}% ${stone.originY * 100}%`,
                       filter: isStaged
                         ? `${STONE_WARMTH} drop-shadow(0 0 10px rgba(146,182,146,0.95))`
                         : STONE_WARMTH,
                     }}
-                  />
+                  >
+                    <CairnStoneSprite src={stone.spriteUrl} tint={stone.tint} />
+                  </div>
                 ))}
               </button>
             )

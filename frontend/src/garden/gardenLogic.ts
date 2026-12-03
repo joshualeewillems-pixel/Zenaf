@@ -69,13 +69,17 @@
  * it (auto-fit), so everything always stands.
  */
 import { stagedSubjectContext } from '../chat/stagedSubject'
-import type { CairnModeResult } from '../vision-map/cairn'
+import { cairnMembersOf, type CairnModeResult } from '../vision-map/cairn'
+import {
+  towerLayoutForMembers,
+  type CairnMemberInput,
+  type PortedTowerLayout,
+} from '../vision-map/cairnTower'
 import { PROJECTION_UNSCOPED_INITIATIVE_ID } from '../vision-map/mapCouncilActions'
 import type { VisionMapEntityBundle } from '../vision-map/blockersFromVe'
 
 export type GardenVeType = 'initiative' | 'project' | 'task'
 export type GardenForm = 'tree' | 'bush' | 'bamboo'
-export type StoneSprite = 'round' | 'angular' | 'chunk' | 'medium' | 'small'
 
 export interface GardenPlanting {
   key: string
@@ -97,13 +101,32 @@ export interface GardenPlanting {
 }
 
 export interface GardenPileStone {
-  /** Centre offset from the court item's centre, plate x-fraction. */
-  dx: number
-  /** Width as a fraction of the plate's width. */
+  /** The member this stone is (null only for a stone the engine
+   *  did not assign — the wide profile assigns every stone). */
+  memberId: string | null
+  /** The shared cairn sprite key (vision-map/cairnSprites). */
+  sprite: string
+  /** The shared sprite's image URL — the Garden paints the Map's
+   *  own stone paintings, never its former private copies. */
+  spriteUrl: string
+  /** The member's own strand-blend tint (the shared engine's). */
+  tint: string
+  /** Frame-box left edge, plate x-fraction. */
+  left: number
+  /** Frame-box top edge, plate y-fraction. */
+  top: number
+  /** Frame-box width, plate x-fraction. */
   w: number
-  /** The stone's base line, normalized plate y. */
+  /** Frame-box height, plate y-fraction. */
+  h: number
+  /** Stone rotation, degrees. */
+  rotation: number
+  /** Transform origin inside the frame box, as fractions. */
+  originX: number
+  originY: number
+  /** The stone body's base line, normalized plate y. The pile's
+   *  lowest base is the court item's ground line, exactly. */
   baseY: number
-  sprite: StoneSprite
 }
 
 export interface GardenCourtItem {
@@ -137,16 +160,6 @@ export const PLANT_SPRITE_PX = {
   bush: { w: 180, h: 197 },
   bamboo: { w: 312, h: 354 },
 } as const
-
-export const STONE_SPRITE_PX: Record<StoneSprite, { w: number; h: number }> = {
-  round: { w: 320, h: 249 },
-  angular: { w: 263, h: 320 },
-  chunk: { w: 309, h: 260 },
-  medium: { w: 320, h: 263 },
-  small: { w: 300, h: 244 },
-}
-
-const STONE_SPRITES: StoneSprite[] = ['round', 'chunk', 'medium', 'angular', 'small']
 
 /** Base widths, as fractions of the plate's width: the tree
  *  stands roughly twice the bush; the stalk is a cane clump
@@ -386,59 +399,75 @@ function fitGround<T extends FlowSpec>(
 }
 
 /* ------------------------------------------------------------------ */
-/* Cairn piles                                                         */
+/* Cairn piles — the shared cairn process, wide profile               */
 /* ------------------------------------------------------------------ */
 
-function hashKey(s: string): number {
-  let h = 0
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0
-  return Math.abs(h)
-}
-
-/** Stones rendered in a pile — the Map's own render cap; the
- *  cairn's count (its label, its staging) always carries the
- *  true member count. */
+/** Stones rendered in a pile — the shared engine's own render
+ *  cap; the cairn's count (its label, its staging) always
+ *  carries the true member count. */
 export const CAIRN_RENDER_CAP = 12
 
-const PILE_LEVEL_COUNTS = [3, 2, 1, 2, 1, 2, 1, 1]
+/** One stone of a pile in unit space (the pile's width = 1, the
+ *  ground line = 0, heights in width-units): the shared layout's
+ *  frame box and body base, ready to be scaled onto the plate. */
+export interface GardenPileUnitStone {
+  memberId: string | null
+  sprite: string
+  spriteUrl: string
+  tint: string
+  /** Frame-box left edge, offset from the pile's centre. */
+  dx: number
+  /** Frame-box width. */
+  w: number
+  /** Frame-box height, in width-units. */
+  h: number
+  /** The frame box's bottom edge, height above the ground line. */
+  frameBase: number
+  /** The stone body's base line, height above the ground line. */
+  base: number
+  rotation: number
+  originX: number
+  originY: number
+}
 
 /**
- * A cairn's pile in unit space (the cairn's width = 1): stone
- * widths and base heights in width-units, the project stone at
- * the base centre, members stacked above in shrinking levels —
- * the Map's pile read in garden grammar. Deterministic: the
- * sprite cycle is seeded by the project id.
+ * A cairn's pile in unit space, from the SHARED cairn process in
+ * its wide profile (Consolidation Ruling 2, 2026-12-02: one
+ * seating and contact process, wider assembly parameters for the
+ * Garden). This adapter is the Garden's only pile path — it holds
+ * no geometry of its own: members are seated by
+ * `towerLayoutForMembers(cairnId, members, { profile: 'wide' })`
+ * (contact search over the shared sprites' measured alpha,
+ * parentage then arrival, exactly the member stones — no slab, no
+ * seeded decoration), and the result is re-expressed in the
+ * Garden's unit space, anchored so the pile's lowest body base
+ * is the ground line. The Garden's former private pile layout
+ * (a divergent count-only reimplementation over byte-divergent
+ * sprite copies) is retired by the same ruling.
  */
 export function pileLayoutUnits(
-  memberCount: number,
-  seedKey: string,
-): { stones: Array<{ dx: number; w: number; base: number; sprite: StoneSprite }>; heightUnits: number } {
-  const n = Math.max(1, Math.min(memberCount, CAIRN_RENDER_CAP))
-  const seed = hashKey(seedKey)
-  const stones: Array<{ dx: number; w: number; base: number; sprite: StoneSprite }> = []
-  let idx = 0
-  let level = 0
-  let base = 0
-  let prevStoneH = 0
-  let remaining = n
-  while (remaining > 0) {
-    const count = Math.min(PILE_LEVEL_COUNTS[level % PILE_LEVEL_COUNTS.length], remaining)
-    const wUnit = level === 0 ? 0.34 : 0.34 * Math.pow(0.86, level)
-    const sprite = STONE_SPRITES[(seed + idx) % STONE_SPRITES.length]
-    const px = STONE_SPRITE_PX[sprite]
-    const stoneH = wUnit * (px.h / px.w)
-    if (level > 0) base += prevStoneH * 0.52
-    const spread = count * wUnit * 1.04
-    for (let i = 0; i < count; i++) {
-      const s = STONE_SPRITES[(seed + idx) % STONE_SPRITES.length]
-      stones.push({ dx: -spread / 2 + wUnit * 1.04 * (i + 0.5), w: wUnit, base, sprite: s })
-      idx++
-    }
-    prevStoneH = stoneH
-    remaining -= count
-    level++
-  }
-  return { stones, heightUnits: base + prevStoneH }
+  members: CairnMemberInput[],
+  cairnId: string,
+): { stones: GardenPileUnitStone[]; heightUnits: number; layout: PortedTowerLayout } {
+  const layout = towerLayoutForMembers(cairnId, members, { profile: 'wide' })
+  const W = Math.max(layout.width, 1e-9)
+  const lowestBodyBase = Math.max(...layout.stones.map((s) => s.bodyCy + s.bodyHeight / 2), 0)
+  const highestTop = Math.min(...layout.stones.map((s) => s.top), 0)
+  const stones: GardenPileUnitStone[] = layout.stones.map((s) => ({
+    memberId: s.memberId,
+    sprite: s.sprite,
+    spriteUrl: s.spriteUrl,
+    tint: s.tint,
+    dx: s.left / W - 0.5,
+    w: s.width / W,
+    h: s.height / W,
+    frameBase: (lowestBodyBase - (s.top + s.height)) / W,
+    base: (lowestBodyBase - (s.bodyCy + s.bodyHeight / 2)) / W,
+    rotation: s.rotation,
+    originX: s.width > 0 ? s.originX / s.width : 0.5,
+    originY: s.height > 0 ? s.originY / s.height : 0.5,
+  }))
+  return { stones, heightUnits: (lowestBodyBase - highestTop) / W, layout }
 }
 
 /* ------------------------------------------------------------------ */
@@ -464,6 +493,10 @@ interface CourtSpec extends FlowSpec {
   name: string
   status: string
   memberCount: number
+  /** The pile, laid out by the shared cairn process (wide
+   *  profile) at spec time — the flow needs the item's true
+   *  height, and the layout is a pure function of the members. */
+  units: ReturnType<typeof pileLayoutUnits>
 }
 
 /**
@@ -579,6 +612,12 @@ export function buildGardenLayout(
     if (d.kind === 'tree' && d.ref.veType === 'initiative' && d.ref.id !== PROJECTION_UNSCOPED_INITIATIVE_ID) {
       const ini = initiativeById.get(d.ref.id)
       if (!ini) continue
+      /* A lone stone, from the same shared process: a one-member
+         wide assembly — the member's own stone, seated on the
+         ground. (The Map paints lone stones from the same
+         machinery; the Garden's hash-picked private sprite is
+         retired with the pile.) */
+      const units = pileLayoutUnits(cairnMembersOf([node], node.id), node.id)
       courtSpecs.push({
         kind: 'stone',
         veType: 'initiative',
@@ -587,7 +626,8 @@ export function buildGardenLayout(
         status: ini.status || '',
         memberCount: 1,
         width: STONE_WIDTH,
-        height: spriteHeightY(STONE_WIDTH, STONE_SPRITE_PX[STONE_SPRITES[hashKey(ini.id) % STONE_SPRITES.length]]),
+        height: STONE_WIDTH * (PLATE_W / PLATE_H) * units.heightUnits,
+        units,
       })
     } else if (d.kind === 'cairn') {
       const pid = (d as { cairnProjectId?: unknown }).cairnProjectId
@@ -600,7 +640,21 @@ export function buildGardenLayout(
         (typeof (d as { cairnCount?: unknown }).cairnCount === 'number'
           ? ((d as { cairnCount?: number }).cairnCount as number)
           : 1)
-      const units = pileLayoutUnits(memberCount, pid)
+      /* The cairn's REAL members, exactly as the Map's cairn node
+         carries them (threaded by the cairn-mode pass); the
+         cairn index's member nodes are the fallback derivation,
+         through the Map's own member builder. */
+      const threaded = (d as { cairnMembers?: unknown }).cairnMembers
+      const members: CairnMemberInput[] =
+        Array.isArray(threaded) && threaded.length
+          ? (threaded as CairnMemberInput[])
+          : entry
+            ? cairnMembersOf(
+                entry.memberNodes,
+                entry.memberNodes.find((m) => (m.data as { kind?: string }).kind === 'branch')?.id,
+              )
+            : []
+      const units = pileLayoutUnits(members, node.id)
       courtSpecs.push({
         kind: 'cairn',
         veType: 'project',
@@ -610,10 +664,12 @@ export function buildGardenLayout(
         memberCount,
         width: CAIRN_WIDTH,
         height: CAIRN_WIDTH * (PLATE_W / PLATE_H) * units.heightUnits,
+        units,
       })
     } else if (d.kind === 'branch' && d.ref.veType === 'project') {
       const proj = projectById.get(d.ref.id)
       if (!proj) continue
+      const units = pileLayoutUnits(cairnMembersOf([node], node.id), node.id)
       courtSpecs.push({
         kind: 'stone',
         veType: 'project',
@@ -622,7 +678,8 @@ export function buildGardenLayout(
         status: proj.status || '',
         memberCount: 1,
         width: STONE_WIDTH,
-        height: spriteHeightY(STONE_WIDTH, STONE_SPRITE_PX[STONE_SPRITES[hashKey(proj.id) % STONE_SPRITES.length]]),
+        height: STONE_WIDTH * (PLATE_W / PLATE_H) * units.heightUnits,
+        units,
       })
     }
     // seeds (ideas), fruit (synthesised outcomes) and landmarks
@@ -630,15 +687,20 @@ export function buildGardenLayout(
   }
   const sand = fitGround(courtSpecs, SAND_GROUND)
   const court: GardenCourtItem[] = sand.placed.map((p) => {
-    const units =
-      p.item.kind === 'cairn'
-        ? pileLayoutUnits(p.item.memberCount, p.item.id)
-        : { stones: [{ dx: 0, w: 1, base: 0, sprite: STONE_SPRITES[hashKey(p.item.id) % STONE_SPRITES.length] }], heightUnits: 0 }
-    const pile: GardenPileStone[] = units.stones.map((s) => ({
-      dx: s.dx * p.width,
-      w: s.w * p.width,
-      baseY: p.groundY - s.base * p.width * (PLATE_W / PLATE_H),
+    const yPerUnit = p.width * (PLATE_W / PLATE_H)
+    const pile: GardenPileStone[] = p.item.units.stones.map((s) => ({
+      memberId: s.memberId,
       sprite: s.sprite,
+      spriteUrl: s.spriteUrl,
+      tint: s.tint,
+      left: p.cx + s.dx * p.width,
+      top: p.groundY - (s.frameBase + s.h) * yPerUnit,
+      w: s.w * p.width,
+      h: s.h * yPerUnit,
+      rotation: s.rotation,
+      originX: s.originX,
+      originY: s.originY,
+      baseY: p.groundY - s.base * yPerUnit,
     }))
     return {
       key: `${p.item.veType}:${p.item.id}`,

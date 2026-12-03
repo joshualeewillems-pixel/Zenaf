@@ -89,19 +89,24 @@ adds one seat-general READ capability on the same resolver:
   while the interface-selected subject stays as the interface
   set it.
 
-THE ACCUMULATION GATE (founder's ruling, 2026-11-28 10:55 PT):
-durable diagnosis accumulation for ordinary visitors remains
-gated until the diagnosis governance work is complete
-(whole-VE-store erasure coverage + takeout extension — S4's
-completion). Both write capabilities therefore sit behind
-``ZENAF_DIAGNOSIS_ACCUMULATION``, CLOSED by default in every
-environment (the sketch/chalk flag pattern): with the gate
-closed they are refused with a plain recorded reason, the seat
-keeps its read capabilities and its prose, and nothing is
+THE ACCUMULATION GATE (founder's ruling, 2026-11-28 10:55 PT;
+flip 2026-12-02): durable diagnosis accumulation for ordinary
+visitors was gated until the diagnosis governance work was
+complete (whole-VE-store erasure coverage + takeout extension —
+S4's completion). That precondition is now implemented on main:
+``diagnosis_proposals`` sits in ``ERASURE_COVERED_TABLES`` with
+its reference columns and wipe order (vision_execution/storage),
+and diagnosis proposals are exported in takeout v3
+(identity/service ``build_takeout``) — verified first-hand in
+the Stage 0(a) reconciliation, 2026-12-02. Per the founder
+Seat-Function Direction 2026-12-02 §3, the gate therefore now
+defaults OPEN in every environment: both write capabilities sit
+behind ``ZENAF_DIAGNOSIS_ACCUMULATION``, and only an explicit
+env "0" (or other non-affirmative value) closes it. With the
+gate closed they are refused with a plain recorded reason, the
+seat keeps its read capabilities and its prose, and nothing is
 created. The gate lives HERE, at the conversational write seam;
 the library functions (assemble / propose / edit) are unchanged.
-When the governance completion lands, opening the gate is an env
-setting, not a code change.
 
 Shared faculties (founder's ruling §1): the registry is not
 seat-gated. Every seat may invoke; jurisdiction shapes a seat's
@@ -382,14 +387,21 @@ DIAGNOSIS_WRITE_ADVERTISEMENT = (
 
 
 # ---------------------------------------------------------------------------
-# the accumulation gate — diagnosis writing, closed by default
+# the accumulation gate — diagnosis writing, open by default since
+# the 2026-12-02 flip; an explicit env "0" still closes it
 # ---------------------------------------------------------------------------
 
 #: The env flag gating the WRITE capabilities (founder's ruling,
-#: 2026-11-28 10:55 PT). What opens it: the diagnosis governance
-#: completion — whole-VE-store erasure coverage plus the takeout
-#: extension (S4's completion). Until then, durable diagnosis
-#: accumulation for ordinary visitors does not happen.
+#: 2026-11-28 10:55 PT; flip 2026-12-02). What opened it: the
+#: diagnosis governance completion — whole-VE-store erasure
+#: coverage plus the takeout extension (S4's completion) — is
+#: implemented on main (``diagnosis_proposals`` in
+#: ``ERASURE_COVERED_TABLES``; diagnosis exported in takeout v3),
+#: per the Stage 0(a) reconciliation 2026-12-02, and the founder
+#: Seat-Function Direction 2026-12-02 §3 the gate now defaults
+#: open. An explicit env "0" still closes it, and with it closed,
+#: durable diagnosis accumulation for ordinary visitors does not
+#: happen.
 DIAGNOSIS_ACCUMULATION_ENV = "ZENAF_DIAGNOSIS_ACCUMULATION"
 
 #: The capabilities that write durable proposal material.
@@ -484,17 +496,20 @@ def _args_refusal_detail(
 
 
 def diagnosis_accumulation_enabled() -> bool:
-    """The diagnosis accumulation gate, following the house
-    default-OFF flag pattern (``sketch_shaping_enabled``): an
-    explicit ``ZENAF_DIAGNOSIS_ACCUMULATION`` value wins
-    ("1"/"true"/"yes"/"on" = on; anything else = off), read per
-    call so tests can flip it with ``monkeypatch.setenv``;
-    otherwise OFF in every environment — local, staging, and
-    production."""
+    """The diagnosis accumulation gate: an explicit
+    ``ZENAF_DIAGNOSIS_ACCUMULATION`` value wins
+    ("1"/"true"/"yes"/"on" = on; anything else, including "0"
+    and "false", = off), read per call so tests can flip it with
+    ``monkeypatch.setenv``; otherwise ON in every environment —
+    local, staging, and production — since the 2026-12-02 flip:
+    the S4 governance precondition the gate waited on (erasure
+    coverage + takeout export for diagnosis) is implemented on
+    main, per the Stage 0(a) reconciliation 2026-12-02 and the
+    founder Seat-Function Direction 2026-12-02 §3."""
     raw = os.environ.get(DIAGNOSIS_ACCUMULATION_ENV)
     if raw is not None:
         return raw.strip().lower() in ("1", "true", "yes", "on")
-    return False
+    return True
 
 
 def _accumulation_gate_refusal(capability: str) -> str:
@@ -1002,6 +1017,23 @@ def _weekly_rate_clauses(user_id: str, detail: dict[str, Any]) -> list[str]:
     return clauses
 
 
+def _recorded_decisions_clause(decisions: list[dict[str, Any]]) -> str:
+    """The seat-text clause summarising recorded decisions in
+    scope (Stage 2 prioritization composition, 2026-12-02): each
+    decision as its type and its recorded date, bounded by the
+    derivation's own limit (5). No snapshot contents — the clause
+    says THAT decisions were recorded, of what kind, and when.
+    Callers add it ONLY when the list is non-empty: with no
+    decisions in scope the standing text stays byte-identical to
+    what it was before composition."""
+    items = ", ".join(
+        f"{d.get('decision_type') or 'decision'} "
+        f"({str(d.get('created_at') or '')[:10]})"
+        for d in decisions
+    )
+    return f"Recorded decisions in scope: {items}"
+
+
 def _temporal_standing(
     user_id: str,
     seat_id: str,
@@ -1111,6 +1143,10 @@ def _temporal_standing(
             parts.append(_recorded_effort_line(effort))
         if disp_total:
             parts.append(_displacement_clause(disp_entries, disp_total))
+        recorded = TD.recorded_decision_summaries(user_id, project_id)
+        if recorded:
+            detail["recorded_decisions"] = recorded
+            parts.append(_recorded_decisions_clause(recorded))
         basis_out = {
             "fold_seq": basis.get("fold_seq", fold_seq),
             "kernel_version": basis.get("kernel_version"),
@@ -1156,6 +1192,10 @@ def _temporal_standing(
             f"; Capacity — {label}: "
             f"{_num(capacity['hours_per_week'])} h/week recorded"
         )
+    recorded = TD.recorded_decision_summaries(user_id, project_id)
+    if recorded:
+        detail["recorded_decisions"] = recorded
+        summary += f"; {_recorded_decisions_clause(recorded)}"
     summary += "."
     return "ok", summary, detail, {"fold_seq": fold_seq, "kernel_version": None}
 
@@ -1172,6 +1212,7 @@ def _portfolio_standing(
     Recorded standing only: no diagnosis is consulted and no
     arrangement is computed. Reads only."""
     from local_ai.vision_execution import storage as S
+    from local_ai.vision_execution import temporal_diagnosis as TD
     from local_ai.vision_execution import temporal_standing as TS
 
     fold = TS.derive_temporal_standing(user_id)
@@ -1211,12 +1252,29 @@ def _portfolio_standing(
         "projects": projects_detail,
         "persons": persons,
     }
+    # Prioritization composition (Stage 2, 2026-12-02): the
+    # portfolio scope composes over the owner's recent recorded
+    # decisions — the same shared derivation as the project
+    # scopes, unfiltered by entity. Guarded like the title/name
+    # reads above: a store that cannot answer leaves the standing
+    # exactly as it was.
+    try:
+        recorded = TD.recorded_decision_summaries(user_id, None, limit=5)
+    except Exception:
+        recorded = []
+    if recorded:
+        detail["recorded_decisions"] = recorded
     if not projects_detail and not persons:
-        return (
-            "ok",
+        text = (
             "Portfolio standing at fold "
             f"{_num(fold_seq)}: nothing is recorded yet — no spans, "
-            "no allocations, no capacity profile.",
+            "no allocations, no capacity profile."
+        )
+        if recorded:
+            text += f" {_recorded_decisions_clause(recorded)}."
+        return (
+            "ok",
+            text,
             detail,
             {"fold_seq": fold_seq, "kernel_version": None},
         )
@@ -1225,6 +1283,8 @@ def _portfolio_standing(
         f"{_num(fold_seq)}, not a computed arrangement): "
         f"{len(projects_detail)} undertaking(s) with recorded spans."
     ]
+    if recorded:
+        parts.append(_recorded_decisions_clause(recorded) + ".")
     for person_id in sorted(persons):
         entry = persons[person_id]
         label = names.get(person_id) or person_id

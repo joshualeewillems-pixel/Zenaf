@@ -544,6 +544,52 @@ def _question(qid: str, question: str, discovery: str, gates: list[str]) -> dict
     }
 
 
+def recorded_decision_summaries(
+    user_id: str, project_id: str | None = None, limit: int = 5
+) -> list[dict[str, Any]]:
+    """The recorded decisions a temporal surface composes over
+    (Stage 2 prioritization composition, 2026-12-02).
+
+    One shared derivation for every prioritization surface: the
+    diagnosis construction below and the conversational standing
+    reads both draw from here, so a proposal-producing diagnosis
+    and the assessment path that reads it are composed over the
+    SAME recorded decisions.
+
+    Scope: with ``project_id``, the decisions recorded against
+    that project (``entity_type="project"``, ``entity_id`` the
+    project); without one, the owner's most recent decisions
+    across entities (the portfolio scope). Storage is
+    owner-scoped in SQL and newest-first; ``limit`` bounds the
+    result (default 5).
+
+    Metadata only — id, decision type, creation stamp, and the
+    entity addressed. The decision snapshots (the proposal and
+    final-values payloads) never ride along: composition needs
+    THAT decisions were recorded, of what kind, and when — not
+    their contents.
+    """
+    if project_id:
+        rows = S.list_decisions(
+            user_id,
+            entity_type="project",
+            entity_id=project_id,
+            limit=limit,
+        )
+    else:
+        rows = S.list_decisions(user_id, limit=limit)
+    return [
+        {
+            "id": row.get("id"),
+            "decision_type": row.get("decision_type"),
+            "created_at": row.get("created_at"),
+            "entity_type": row.get("entity_type"),
+            "entity_id": row.get("entity_id"),
+        }
+        for row in rows[:limit]
+    ]
+
+
 def build_diagnosis_from_record(
     user_id: str, project_id: str
 ) -> dict[str, Any]:
@@ -730,6 +776,15 @@ def build_diagnosis_from_record(
     }
     if gap_inventory:
         diagnosis["gap_inventory_text"] = gap_inventory["text"]
+    # Prioritization composition (Stage 2, 2026-12-02): the
+    # diagnosis is composed over the project's recorded decisions
+    # — the same derivation the standing reads surface — so what
+    # was decided is part of what a proposal is built from, not
+    # context only the reader had. Metadata only; the key is
+    # present only when decisions exist for the project.
+    recorded = recorded_decision_summaries(user_id, project_id)
+    if recorded:
+        diagnosis["recorded_decisions"] = recorded
     return diagnosis
 
 

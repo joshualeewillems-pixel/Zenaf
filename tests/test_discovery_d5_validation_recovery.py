@@ -96,7 +96,10 @@ def gate_open(monkeypatch: pytest.MonkeyPatch):
 
 @pytest.fixture()
 def gate_closed(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv(CA.DIAGNOSIS_ACCUMULATION_ENV, raising=False)
+    # Explicit "0", not an unset env: since the 2026-12-02 gate
+    # flip an unset env defaults OPEN, so a closed gate must be
+    # requested explicitly.
+    monkeypatch.setenv(CA.DIAGNOSIS_ACCUMULATION_ENV, "0")
 
 
 def _world(*, with_diagnosis: bool = False) -> dict:

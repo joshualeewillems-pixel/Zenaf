@@ -19,6 +19,7 @@
  * inside grow() are ported and simply never trigger.
  */
 import { PythonRandom, seedRng } from './rng'
+import { seatRgb, type SeatId } from '../council/colors'
 
 export type Pt = [number, number]
 export type GeometryRegister = 'ink' | 'wire' | 'pencil'
@@ -692,14 +693,30 @@ export function growTree(
 /* Foliage tints (growth_demo3.pad_tints / seat_tint, stills_v2 TINTS) */
 /* ------------------------------------------------------------------ */
 
-export const SEAT_COLOURS: Record<string, [number, number, number]> = {
-  Rumi: [0x92, 0xb6, 0x92],
-  Valen: [0xe2, 0x4e, 0x4e],
-  Maeve: [0xac, 0x7c, 0x5b],
-  Jynx: [0xa5, 0x5c, 0xce],
-  Lucian: [0x5c, 0x9c, 0xea],
-  Aria: [0x88, 0x92, 0xc3],
+/**
+ * Foliage tint RGB triples, keyed by seat name — DERIVED from the
+ * canonical palette (`council/colors.ts: SEAT_COLORS`) by parsing
+ * each canonical hex (`seatRgb`), never a private RGB table.
+ *
+ * DELIBERATE SEMANTIC EXCLUSION: Severine (the `skeptic` seat) is
+ * absent on purpose, not by omission. She is the examiner; her
+ * colour never foliates her own Bench (§7). Do not "complete"
+ * this map with her row — `SEAT_NAME_TO_SEAT_ID` intentionally
+ * has no Severine entry.
+ */
+const SEAT_NAME_TO_SEAT_ID: Record<string, SeatId> = {
+  Rumi: 'mentor',
+  Valen: 'champion',
+  Maeve: 'guardian',
+  Jynx: 'maverick',
+  Lucian: 'ambassador',
+  Aria: 'conductor',
+  // Severine: 'skeptic' deliberately excluded — see note above.
 }
+
+export const SEAT_COLOURS: Record<string, [number, number, number]> = Object.fromEntries(
+  Object.entries(SEAT_NAME_TO_SEAT_ID).map(([name, id]) => [name, seatRgb(id)]),
+)
 
 export const TINTS: Record<number, [[number, number, number], [number, number, number]]> = {
   0: [

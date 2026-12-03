@@ -44,6 +44,19 @@ Verdict mapping (existing store transitions only, nothing new):
   open for revision; the reading row itself is never edited);
   reject → ``dismissed`` (candidacy cleared, reading stands).
   Unresolved → no transition for all three new kinds.
+- diagnosis (Stage 2; a Vision Execution temporal diagnosis
+  proposal, latest version per project, in state ``pending``
+  or ``approved`` — NOT a narrative proposal row):
+  accept → the diagnosis lifecycle's own transitions
+  (``pending`` → approve; ``approved`` → establish);
+  reject → withdraw (pending/approved only, which is exactly
+  why ``partially_established`` never appears in this queue:
+  it has no withdraw path, so a reject could not be honoured);
+  unresolved → no transition. Verdicts dispatch to
+  ``local_ai/vision_execution/temporal_diagnosis``; the
+  narrative rejection-dismissal write does not apply (it
+  targets narrative thread proposals), but the verdict log
+  records diagnosis verdicts like every other kind.
 
 Durability note, stated honestly: a decided proposal never
 reappears as pending — rejected/accepted statuses are terminal in
@@ -146,7 +159,7 @@ logger = logging.getLogger(__name__)
 # record_review_verdict's kind tuple must match ITEM_KINDS).
 ITEM_KINDS: tuple[str, ...] = (
     "birth", "reading", "change", "fitting", "revision",
-    "oversight", "correspondence", "reconsideration",
+    "oversight", "correspondence", "reconsideration", "diagnosis",
 )
 VERDICTS: tuple[str, ...] = ("accepted", "rejected", "unresolved")
 
@@ -160,6 +173,7 @@ SURFACE_BY_KIND: dict[str, str] = {
     "oversight": "queue_card",
     "correspondence": "queue_card",
     "reconsideration": "queue_card",
+    "diagnosis": "queue_card",
 }
 
 
@@ -413,6 +427,55 @@ def pending_review_items(store: NarrativeStore, user_id: str) -> list[ReviewItem
                 },
             )
         )
+    # Stage 2: temporal diagnosis proposals (Vision Execution)
+    # append after the narrative items — the latest proposal per
+    # project, in a state a verdict can act on (pending /
+    # approved). The VE read is fail-soft: a failure there must
+    # never take down the narrative queue, which is this
+    # surface's primary content, so the whole block is isolated
+    # and logged, following this module's failure-isolation
+    # convention for secondary writes (the dismissal write).
+    try:
+        from local_ai.vision_execution import temporal_diagnosis
+
+        proposals = (
+            temporal_diagnosis.list_reviewable_diagnosis_proposals(user_id)
+        )
+    except Exception:
+        logger.exception(
+            "review: diagnosis enumeration failed for user %s; "
+            "returning the narrative queue alone",
+            user_id,
+        )
+        proposals = []
+    for proposal in proposals:
+        diagnosis = proposal.get("diagnosis") or {}
+        project_id = str(proposal.get("project_id") or "")
+        project_title = str(
+            (diagnosis.get("goal") or {}).get("title") or ""
+        )
+        items.append(
+            ReviewItem(
+                item_id=_item_id("diagnosis", str(proposal["id"])),
+                item_kind="diagnosis",
+                thread_id=project_id,
+                surface=SURFACE_BY_KIND["diagnosis"],
+                status=str(proposal.get("state") or ""),
+                title=(
+                    f"Diagnosis for {project_title}"
+                    if project_title
+                    else "Diagnosis"
+                ),
+                payload={
+                    "project_id": project_id,
+                    "project_title": project_title,
+                    "version": proposal.get("version"),
+                    "state": proposal.get("state"),
+                    "diagnosis_kind": diagnosis.get("kind"),
+                    "has_arrangement": bool(proposal.get("arrangement")),
+                },
+            )
+        )
     return items
 
 
@@ -633,6 +696,67 @@ def _record_rejection_dismissal(
         )
 
 
+def _apply_diagnosis_verdict(
+    store: NarrativeStore, user_id: str, proposal_id: str, verdict: str
+) -> ReviewItem:
+    """Apply one verdict to one temporal diagnosis proposal.
+
+    Diagnosis proposals are NOT narrative rows: their lifecycle
+    lives in ``local_ai/vision_execution/temporal_diagnosis``
+    (which records its own VE decisions for approval, withdrawal,
+    and establishment), so the verdict dispatches there instead
+    of through the narrative transition machinery:
+
+    - accepted: ``pending`` → approve; ``approved`` → establish.
+    - rejected: withdraw (the reviewable states are exactly the
+      withdrawable ones — pending and approved).
+    - unresolved: no transition.
+
+    The steward verdict log still records the verdict
+    (``store.record_review_verdict``), like every other kind.
+    The narrative rejection-dismissal write is skipped: it
+    targets narrative thread proposals and their evidence
+    fingerprints, which a diagnosis proposal does not have.
+
+    Error mapping follows the narrative path's signals so the
+    route needs no new semantics: a missing/foreign proposal is
+    the same ``no pending review item`` ValueError (the route's
+    indistinguishable 404), and a state conflict is a plain
+    ValueError carrying the library's message (the route's 400).
+    """
+    from local_ai.vision_execution import temporal_diagnosis as td
+
+    item = _find_pending(store, user_id, "diagnosis", proposal_id)
+    try:
+        if verdict == "accepted":
+            if item.status == "pending":
+                td.approve_diagnosis_proposal(user_id, proposal_id)
+            else:  # approved — the only other reviewable state
+                td.establish_diagnosis_proposal(user_id, proposal_id)
+        elif verdict == "rejected":
+            td.withdraw_diagnosis_proposal(user_id, proposal_id)
+    except td.DiagnosisNotFound as exc:
+        raise ValueError(
+            f"no pending review item: diagnosis:{proposal_id}"
+        ) from exc
+    except td.DiagnosisConflict as exc:
+        raise ValueError(str(exc)) from exc
+    store.record_review_verdict(user_id, "diagnosis", proposal_id, verdict)
+    if verdict == "unresolved":
+        return item
+    proposal = td.get_diagnosis_proposal(user_id, proposal_id)
+    status = str(proposal["state"]) if proposal else "unknown"
+    return ReviewItem(
+        item_id=item.item_id,
+        item_kind="diagnosis",
+        thread_id=item.thread_id,
+        surface=item.surface,
+        status=status,
+        title=item.title,
+        payload=item.payload,
+    )
+
+
 def apply_verdict(
     store: NarrativeStore, user_id: str, item_id: str, verdict: str
 ) -> ReviewItem:
@@ -648,6 +772,11 @@ def apply_verdict(
     if verdict not in VERDICTS:
         raise ValueError(f"unknown review verdict: {verdict!r}")
     kind, row_id = _parse_item_id(item_id)
+    if kind == "diagnosis":
+        # Diagnosis proposals dispatch to the VE lifecycle
+        # library before the narrative transition machinery
+        # (see _apply_diagnosis_verdict).
+        return _apply_diagnosis_verdict(store, user_id, row_id, verdict)
     item = _find_pending(store, user_id, kind, row_id)
     if verdict == "accepted":
         if kind == "birth":

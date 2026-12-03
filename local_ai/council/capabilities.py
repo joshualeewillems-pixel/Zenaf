@@ -770,7 +770,13 @@ CAPABILITIES: tuple[Capability, ...] = (
             "/steward/review and renders the pending proposals). "
             "The presence-review/ directory "
             "is the ingest-signal UI (entry review_intake), not "
-            "an evidence display."
+            "an evidence display. Narrative evidence contents now "
+            "reach seat context through evidence_access envelopes "
+            "(Stage 2 §4a: the envelope's first consumer is the "
+            "shared narrative preparation in narrative/context.py), "
+            "bounded (≤3 threads, ≤5 items per thread, ≤300 chars "
+            "per item) and provenance-preserving (speaker/author, "
+            "timestamp, form and durability rendered alongside)."
         ),
         prerequisites=("signed_in",),
         prerequisite_note=(

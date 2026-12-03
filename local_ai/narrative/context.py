@@ -13,12 +13,28 @@ no per-request model analysis, and no new foreground work:
   count — plus, since Gate B recognition, standing-frame facts: an
   ACCEPTED fitting's lens name and the count of ACCEPTED
   correspondences citing the thread. Proposed frames are never
-  rendered. Readings (interpretations) are never rendered into a seat's
-  prompt, and evidence text is never copied — the layer cites by
-  ref, and the block carries ref counts, not ref contents. One
-  thread rendered for two branches shows identical fact lines; only
-  the registry-derived framing line names the receiving branch, so
-  no cross-seat lexicon leaks into another seat's context.
+  rendered. One thread rendered for two branches shows identical
+  fact lines; only the registry-derived framing line names the
+  receiving branch, so no cross-seat lexicon leaks into another
+  seat's context.
+- Stage 2 §4a is the sanctioned widening of the facts-only rule,
+  inside this same consent-gated preparation (so consent and
+  relevance are inherited, never re-decided): (a) an evidence-
+  contents segment carries evidence TEXT, but only through
+  ``evidence_access`` envelopes — per-row ownership guard first
+  (fail-closed), durability determined per row, content only when
+  durability is RETRIEVABLE or QUOTED, and speaker/author,
+  timestamp, form and durability always rendered alongside the
+  content (provenance-preserving). Rows the guard refuses or
+  durability cannot resolve degrade to the pre-§4a counts/citations
+  behaviour — absence of content, never an error. (b) a prior-
+  readings segment carries a CURRENT reading's milestones, cast
+  notes and primary scale/progression — explicitly labelled as an
+  interpretation with its author and date, never as fact;
+  superseded readings (currency-derived) never travel. Both
+  segments are read live at assembly time and retained nowhere:
+  nothing here copies evidence or reading material into any store,
+  which the erasure hooks depend on.
 - Only standing threads condition a seat: status ``active`` or
   ``dormant``. Nascent threads are proposals awaiting a user verdict
   (Phase 1 review); retired and archived threads are finished
@@ -61,6 +77,13 @@ from .branches import get_branch
 from .consent import coordination_allowed
 from .coordination import prepare_context
 from .currency import derive_currency
+from .evidence_access import (
+    CarrierRef,
+    EvidenceEnvelope,
+    OwnershipRefusal,
+    determine_durability,
+    guard_rows,
+)
 from .lenses import get_lens
 from .store import NarrativeStore
 
@@ -68,6 +91,13 @@ logger = logging.getLogger(__name__)
 
 #: The Weaver's branch id (archetype ``conductor``).
 WEAVER_BRANCH_ID = "seat:conductor"
+
+#: The Raven's branch id (archetype ``skeptic``) — the seat whose
+#: jurisdiction is evidence, so the evidence-contents segment below
+#: renders with prominence (its own heading, before the facts) for
+#: this branch. Access is NOT exclusive: every branch this shared
+#: preparation serves receives the same segment.
+SKEPTIC_BRANCH_ID = "seat:skeptic"
 
 #: Thread statuses that may condition a seat. Nascent threads are
 #: unaccepted proposals; resolved threads are finished stories;
@@ -83,6 +113,16 @@ MAX_CONTEXT_CHARS = 2000
 _MAX_TITLE_CHARS = 120
 _MAX_SCOPE_CHARS = 80
 _MAX_ASPIRATION_LINE_CHARS = 200
+
+# Bounds for the Stage 2 §4a segments (evidence contents + prior
+# readings), inside the same overall block cap.
+MAX_EVIDENCE_THREADS = 3
+MAX_EVIDENCE_ITEMS_PER_THREAD = 5
+_MAX_EVIDENCE_ITEM_CHARS = 300
+MAX_READING_THREADS = 2
+_MAX_READING_ITEM_CHARS = 200
+_MAX_READING_MILESTONES = 3
+_MAX_READING_CAST_NOTES = 3
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
@@ -135,6 +175,10 @@ class PreparedContext:
     threads: tuple[dict, ...] = ()
     aspiration_included: bool = False
     assessment_ids: tuple[str, ...] = field(default_factory=tuple)
+    #: Stage 2 §4a: whether the block carries envelope-guarded
+    #: evidence contents / labelled prior-reading contents.
+    evidence_contents_included: bool = False
+    reading_contents_included: bool = False
 
 
 def _default_aspiration_reader(user_id: str):
@@ -201,11 +245,239 @@ def _aspiration_lines(
     return lines, bool(lines)
 
 
+# ---------------------------------------------------------------------------
+# Stage 2 §4a segments: evidence contents + prior-reading contents.
+#
+# Both are read LIVE at assembly time from the narrative store and
+# retained nowhere — no envelope, note, or reading text is copied
+# into any store by this preparation (the erasure hooks depend on
+# carriers reading live and retaining nothing).
+# ---------------------------------------------------------------------------
+
+#: Char budgets for the §4a segments, on top of the facts block's own
+#: cap: whole items are dropped past the budget, never cut mid-item
+#: (the per-item caps above still apply first).
+_MAX_EVIDENCE_SEGMENT_CHARS = 2900
+_MAX_READING_SEGMENT_CHARS = 1200
+
+
+def _evidence_envelopes_for_rows(
+    user_id: str,
+    thread,
+    rows: list,
+    *,
+    event_text_resolver: Callable[[str], "str | None"] | None = None,
+) -> list[EvidenceEnvelope]:
+    """Envelope-guarded contents for one thread's evidence rows.
+
+    Every row passes ``guard_rows`` first (per-row ownership,
+    fail-closed): a ThreadEvidence row carries no user_id of its
+    own, so the mapping handed to the guard names the row's owning
+    thread's user — rows exist only under their thread, and the
+    store's evidence reads are thread-scoped. A refused row
+    contributes nothing at all.
+
+    Durability per surviving row (``determine_durability``):
+    live_fetch resolves ONLY ``event`` refs, through the fellowship
+    activity-log resolver the pencil channel already uses (the one
+    ref resolver the narrative layer has); every other ref kind has
+    no live resolver here and falls through to the single named
+    carrier — the evidence row itself, consulted as
+    ``CarrierRef(kind="evidence_note", ref_id=row.id)`` and yielding
+    the row's note. Content is kept only when the outcome carries
+    it (RETRIEVABLE / QUOTED); UNAVAILABLE rows are dropped, which
+    is exactly the pre-§4a counts/citations behaviour.
+    """
+    mappings: list[dict] = []
+    for row in rows:
+        mapping = dict(row.to_dict())
+        mapping["user_id"] = thread.user_id
+        mappings.append(mapping)
+    guarded = guard_rows(mappings, user_id)
+    notes = {row.id: (row.note or "") for row in rows}
+    resolver = event_text_resolver or _resolve_event_evidence_text
+
+    envelopes: list[EvidenceEnvelope] = []
+    for row, guarded_row in zip(rows, guarded):
+        if isinstance(guarded_row, OwnershipRefusal):
+            continue
+
+        def live_fetch(row=row, resolver=resolver) -> str | None:
+            if row.ref_kind != "event":
+                return None
+            try:
+                return resolver(row.ref_id)
+            except Exception:
+                return None
+
+        def carrier_lookup(ref: CarrierRef, notes=notes) -> str | None:
+            text = notes.get(ref.ref_id, "").strip()
+            return text or None
+
+        outcome = determine_durability(
+            source_ids=(row.id,),
+            live_fetch=live_fetch,
+            carrier_lookup=carrier_lookup,
+            carrier_ref=CarrierRef(kind="evidence_note", ref_id=row.id),
+        )
+        if outcome.content is None:
+            continue
+        envelopes.append(
+            EvidenceEnvelope(
+                source_system=f"narrative:{row.ref_kind}",
+                source_ids=outcome.source_ids,
+                speaker_or_author=(
+                    "user"
+                    if row.evidence_kind == "quote"
+                    else f"{row.ref_kind} record"
+                ),
+                timestamp=row.created_at or "",
+                form=(
+                    "verbatim"
+                    if outcome.durability == "RETRIEVABLE"
+                    else "quoted"
+                ),
+                durability=outcome.durability,
+                content=outcome.content,
+                stored_type_text=None,
+                about_target=row.entity_ref or thread.id,
+            )
+        )
+        if len(envelopes) >= MAX_EVIDENCE_ITEMS_PER_THREAD:
+            break
+    return envelopes
+
+
+def _reading_contents_for_thread(
+    store: NarrativeStore, user_id: str, thread
+) -> dict | None:
+    """One thread's CURRENT reading contents (§4a), or None.
+
+    Beyond the pencil channel's tensions/open questions, this
+    carries milestones, cast notes, and primary scale/progression
+    from the latest currency-CURRENT reading. Currency is derived
+    fresh (``derive_currency``): superseded readings are history
+    and never travel. Every block is labelled an interpretation
+    with its author and date at render time — this segment never
+    presents reading material as fact.
+    """
+    readings = store.readings_for(user_id, thread.id)
+    if not readings:
+        return None
+    currency = derive_currency(
+        thread, readings, store.changes_for(user_id, thread.id)
+    )
+    current = [r for r in readings if currency[r.id].placement == "current"]
+    if not current:
+        return None
+    reading = current[-1]
+    data = reading.reading or {}
+    milestones = [
+        str(m).strip()[:_MAX_READING_ITEM_CHARS]
+        for m in (data.get("milestones") or [])
+        if str(m).strip()
+    ][:_MAX_READING_MILESTONES]
+    cast_notes_raw = data.get("cast_notes") or {}
+    cast_notes = [
+        f"{seat}: {str(note).strip()}"[:_MAX_READING_ITEM_CHARS]
+        for seat, note in sorted(cast_notes_raw.items())
+        if str(note).strip()
+    ][:_MAX_READING_CAST_NOTES]
+    progression_text = None
+    progression = reading.progression
+    if progression is not None and progression.state == "positioned":
+        progression_text = (
+            f"{progression.lens_id} — phase {progression.phase}"
+        )
+    if (
+        not milestones
+        and not cast_notes
+        and not reading.primary_scale
+        and not progression_text
+    ):
+        return None
+    return {
+        "thread_id": thread.id,
+        "title": (thread.title or "")[:_MAX_TITLE_CHARS],
+        "author": reading.author,
+        "date": (reading.created_at or "")[:10],
+        "milestones": milestones,
+        "cast_notes": cast_notes,
+        "primary_scale": reading.primary_scale,
+        "progression": progression_text,
+    }
+
+
+def _evidence_segment_lines(evidence_segments: list) -> list[str]:
+    """Render evidence contents with provenance + durability.
+
+    Speaker/author, source, timestamp, form and durability ride
+    alongside every item — content never travels bare."""
+    lines = [
+        "Evidence contents — original evidence, carried with its "
+        "provenance. Treat each item according to its form and "
+        "durability: verbatim/retrievable is the source's own text; "
+        "quoted survives only as a quote in its named carrier."
+    ]
+    used = len(lines[0])
+    for title, envelopes in evidence_segments:
+        for envelope in envelopes:
+            content = " ".join((envelope.content or "").split())[
+                :_MAX_EVIDENCE_ITEM_CHARS
+            ]
+            line = (
+                f'- [{title}] "{content}" — speaker/author: '
+                f"{envelope.speaker_or_author} · source: "
+                f"{envelope.source_system} "
+                f"{' '.join(envelope.source_ids)} · at "
+                f"{envelope.timestamp or 'unknown time'} · form: "
+                f"{envelope.form} · durability: {envelope.durability}"
+            )
+            if used + len(line) > _MAX_EVIDENCE_SEGMENT_CHARS:
+                return lines
+            lines.append(line)
+            used += len(line)
+    return lines
+
+
+def _reading_segment_lines(reading_segments: list[dict]) -> list[str]:
+    """Render prior-reading contents, labelled as interpretations."""
+    lines = ["Prior readings — interpretations, not facts:"]
+    used = len(lines[0])
+    for segment in reading_segments:
+        header = (
+            f"Interpretation — reading by {segment['author']}, "
+            f"{segment['date'] or 'undated'} (thread: "
+            f"{segment['title']}):"
+        )
+        items: list[str] = []
+        for milestone in segment["milestones"]:
+            items.append(f"- milestone: {milestone}")
+        for note in segment["cast_notes"]:
+            items.append(f"- cast note: {note}")
+        if segment["primary_scale"]:
+            items.append(f"- primary scale: {segment['primary_scale']}")
+        if segment["progression"]:
+            items.append(f"- progression: {segment['progression']}")
+        block_lines = [header, *items]
+        if used + sum(len(line) for line in block_lines) > (
+            _MAX_READING_SEGMENT_CHARS
+        ):
+            break
+        lines.extend(block_lines)
+        used += sum(len(line) for line in block_lines)
+    return lines
+
+
 def _render_block(
     branch_display_name: str,
     thread_facts: list[dict],
     hidden_count: int,
     aspiration_lines: list[str],
+    *,
+    evidence_segments: list | None = None,
+    reading_segments: list[dict] | None = None,
+    prominent_evidence: bool = False,
 ) -> str:
     """Bounded facts-only render. Identical fact lines for every
     branch; only the framing line names the receiving branch."""
@@ -215,6 +487,19 @@ def _render_block(
         "or set them aside if they don't fit.",
         f"Prepared for {branch_display_name}.",
     ]
+    evidence_lines = (
+        _evidence_segment_lines(evidence_segments) if evidence_segments else []
+    )
+    reading_lines = (
+        _reading_segment_lines(reading_segments) if reading_segments else []
+    )
+    if prominent_evidence:
+        # Prominence by jurisdiction: for the skeptic (evidence is
+        # its jurisdiction) the evidence-contents segment leads,
+        # under its own heading, before the facts summary. The
+        # segment's contents are identical for every branch —
+        # access is shared, only placement differs.
+        lines.extend(evidence_lines)
     for fact in thread_facts:
         line = f"- {fact['title']} [{fact['status']}]"
         if fact["scope"]:
@@ -234,6 +519,9 @@ def _render_block(
         lines.append(line)
     if hidden_count > 0:
         lines.append(f"+{hidden_count} more relevant thread(s) not shown.")
+    if not prominent_evidence:
+        lines.extend(evidence_lines)
+    lines.extend(reading_lines)
     if aspiration_lines:
         lines.append(
             "Your stated aspirations (shown only where you have "
@@ -241,8 +529,16 @@ def _render_block(
         )
         lines.extend(aspiration_lines)
     block = "\n".join(lines)
-    if len(block) > MAX_CONTEXT_CHARS:
-        block = block[:MAX_CONTEXT_CHARS].rstrip() + "\n[…truncated]"
+    # The facts block keeps its own cap; the §4a segments carry
+    # their own budgets, so the combined cap grows by exactly those
+    # budgets and no more.
+    cap = MAX_CONTEXT_CHARS
+    if evidence_lines:
+        cap += _MAX_EVIDENCE_SEGMENT_CHARS
+    if reading_lines:
+        cap += _MAX_READING_SEGMENT_CHARS
+    if len(block) > cap:
+        block = block[:cap].rstrip() + "\n[…truncated]"
     return block
 
 
@@ -258,6 +554,7 @@ def narrative_context_for(
     aspiration_reader=None,
     aspiration_permission_check=None,
     max_threads: int = MAX_CONTEXT_THREADS,
+    evidence_text_resolver: Callable[[str], "str | None"] | None = None,
 ) -> PreparedContext:
     """Prepare bounded steward context for one branch, or refuse it.
 
@@ -373,13 +670,50 @@ def narrative_context_for(
 
     shown = available_facts[:max_threads]
     hidden = len(available_facts) - len(shown)
+
+    # Stage 2 §4a segments, built only from threads that already
+    # passed every gate above (consent + relevance re-validated per
+    # thread through prepare_context), read live at assembly and
+    # retained nowhere. Any failure degrades that thread's segment
+    # to the pre-§4a counts/citations behaviour — never an error.
+    threads_by_id = {t.id: t for t in standing}
+    evidence_segments: list = []
+    for fact in shown[:MAX_EVIDENCE_THREADS]:
+        thread = threads_by_id[fact["thread_id"]]
+        try:
+            envelopes = _evidence_envelopes_for_rows(
+                user_id,
+                thread,
+                evidence_by_thread[thread.id],
+                event_text_resolver=evidence_text_resolver,
+            )
+        except Exception:
+            envelopes = []
+        if envelopes:
+            evidence_segments.append((fact["title"], envelopes))
+    reading_segments: list[dict] = []
+    for fact in shown[:MAX_READING_THREADS]:
+        thread = threads_by_id[fact["thread_id"]]
+        try:
+            segment = _reading_contents_for_thread(store, user_id, thread)
+        except Exception:
+            segment = None
+        if segment is not None:
+            reading_segments.append(segment)
+
     aspiration_lines, aspiration_included = _aspiration_lines(
         user_id,
         aspiration_reader=aspiration_reader,
         aspiration_permission_check=aspiration_permission_check,
     )
     block = _render_block(
-        contract.display_name, shown, hidden, aspiration_lines
+        contract.display_name,
+        shown,
+        hidden,
+        aspiration_lines,
+        evidence_segments=evidence_segments,
+        reading_segments=reading_segments,
+        prominent_evidence=(branch_id == SKEPTIC_BRANCH_ID),
     )
     return PreparedContext(
         available=True,
@@ -388,6 +722,8 @@ def narrative_context_for(
         threads=tuple(shown),
         aspiration_included=aspiration_included,
         assessment_ids=tuple(assessment_ids),
+        evidence_contents_included=bool(evidence_segments),
+        reading_contents_included=bool(reading_segments),
     )
 
 

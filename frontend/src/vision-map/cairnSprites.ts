@@ -73,6 +73,46 @@ export const CAIRN_SPRITES: Record<string, CairnSprite> = {
 
 /** The slab's sprite key — structural support, never a member. */
 export const SLAB_SPRITE = 'cairn-slab'
+
+/**
+ * The wide profile's ground (Consolidation Ruling 2, Step 2A): a
+ * SYNTHETIC seating surface for the Garden arrangement — flat
+ * earth, not a painted sprite. Unlike every entry above, its
+ * metadata is authored here rather than measured by the prep
+ * script, because there is no painting to measure: the wide
+ * layout seats its base row on open ground, and the ground is
+ * never emitted as a stone or rendered (its `url` is the slab's,
+ * unused). A flat surface is the honest geometry of garden
+ * ground — seating the base row on the slab sprite's domed top
+ * instead made side stones ride a slope no garden pile stands
+ * on (measured in the Step 2A probes: sound seats refused,
+ * neighbours stacked). Frame 560×120; the surface line is y=30,
+ * the body fills from there to the frame's bottom.
+ */
+export const WIDE_GROUND_SPRITE = 'cairn-ground'
+
+const WIDE_GROUND_OCC: string[] = Array.from({ length: 56 }, (_, gy) =>
+  gy >= 14 ? '1'.repeat(56) : '0'.repeat(56),
+)
+
+CAIRN_SPRITES[WIDE_GROUND_SPRITE] = {
+  frame: [560, 120],
+  bodyW: 560,
+  bodyH: 90,
+  bboxOff: [0, 15],
+  cenOff: [0, 15],
+  alphaArea: 560 * 90,
+  occ: WIDE_GROUND_OCC,
+  topProfile: Array.from({ length: 25 }, () => 30),
+  bottomProfile: Array.from({ length: 56 }, () => 120),
+  segments: {
+    top: [{ x0: 2, y0: 30, x1: 558, y1: 30, ang: 0, span: 556 }],
+    bottom: [{ x0: 2, y0: 120, x1: 558, y1: 120, ang: 0, span: 556 }],
+    left: [{ x0: 0, y0: 30, x1: 0, y1: 120, ang: 90, span: 90 }],
+    right: [{ x0: 560, y0: 30, x1: 560, y1: 120, ang: 90, span: 90 }],
+  },
+  url: cairnSlabUrl,
+}
 /** Member sprite pool, in study order (assignSprites2's walk). */
 export const UPPER_POOL = ['stone-medium', 'stone-small', 'stone-chunk', 'pebble', 'stone-angular']
 export const UPPER_POOL_EXT = [...UPPER_POOL, 'stone-round', 'stone-standing']

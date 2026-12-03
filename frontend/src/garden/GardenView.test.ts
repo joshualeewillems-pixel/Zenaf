@@ -297,11 +297,13 @@ describe("Rumi's Garden", () => {
     const cairn = container.querySelector('[data-testid="garden-court-project-p-big"]')!
     expect(cairn).not.toBeNull()
     expect(cairn.getAttribute('aria-label')).toContain('a cairn of 4 stones')
-    // The pile is rendered stones, stacked: more than one img,
-    // at more than one height.
+    // The pile is rendered stones, stacked: one shared-sprite
+    // image per stone, at more than one height.
     const imgs = cairn.querySelectorAll('img')
     expect(imgs.length).toBe(4)
-    const bottoms = new Set(Array.from(imgs).map((i) => (i as HTMLElement).style.bottom))
+    const stoneEls = cairn.querySelectorAll('[data-testid="garden-pile-stone"]')
+    expect(stoneEls.length).toBe(4)
+    const bottoms = new Set(Array.from(stoneEls).map((i) => (i as HTMLElement).style.bottom))
     expect(bottoms.size).toBeGreaterThan(1)
     tap(cairn)
     expect(lastChat().stagedLabel).toBe('Big project · Active')

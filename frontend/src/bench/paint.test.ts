@@ -20,6 +20,7 @@ import {
   SCENE_FIT_MARGIN,
   SCENE_H,
   SCENE_W,
+  TREE_FOLIAGE_DENSITY,
   type SceneModel,
 } from './paint'
 import fixture from './__fixtures__/growth-fixture.json'
@@ -570,5 +571,97 @@ describe('paintScene — the whole form fits the Bench frame (founder, 2026-12-0
       bare: true,
     })
     expect(ctx.scales).toEqual([])
+  })
+})
+
+describe('paintScene — the dealt tree’s foliage paints thinner (founder rebalance, 2026-12-03 15:31)', () => {
+  // "Lean it more towards coverage also; the foliage is now
+  // too dense": alongside the mass factor's cut (×1.5 →
+  // ×1.25 in growth.ts), a coverage-dealt tree's pads paint
+  // at TREE_FOLIAGE_DENSITY of the neutral blossom-mark
+  // count. The scope is the dealing's own — the painter keys
+  // on GrownTree.coverageDealt — so an undealt grow of the
+  // same form paints at full density.
+  const element: BenchElement = {
+    handle: 'A',
+    register: 'ink',
+    side: 1,
+    tGrow: 0.5,
+    elev: 24,
+    lenOld: 90,
+    sprite: 1,
+  }
+  const padAt = (x: number, y: number): Pad => ({
+    c: [x, y],
+    handle: 'A',
+    rx: 34,
+    ry: 27,
+    n: 5,
+  })
+  const mkGrown = (dealt: boolean, withPads: boolean): GrownTree => ({
+    primaries: new Map(),
+    wood: [
+      {
+        pts: [
+          [320, 420],
+          [330, 320],
+          [310, 220],
+        ],
+        wRoot: 3,
+        wTip: 0.7,
+        gen: 0,
+        handle: 'A',
+        register: 'ink',
+      },
+    ],
+    twigs: [],
+    recordTwigs: [],
+    anchors: new Map(),
+    padsByHandle: new Map(withPads ? [['A', [padAt(300, 200)]]] : []),
+    canopyPads: [],
+    bridges: [],
+    depthPads: withPads ? [padAt(320, 330)] : [],
+    depthPadsVertical: withPads ? [padAt(320, 330)] : [],
+    trunkPath: [
+      [400, 600],
+      [400, 300],
+    ],
+    coverageDealt: dealt,
+  })
+  const model = (grown: GrownTree): SceneModel => ({
+    grown,
+    register: 'wood',
+    elementsByHandle: new Map([['A', element]]),
+    discussion: new Map(),
+    branches: [{ id: 'A', jin: false, widthScale: 1, wireSeatColour: null }],
+    twigs: [],
+    footing: { kind: 'assumed', proseChars: 0, proseScale: 0, rule: '' },
+    showExploratory: false,
+    selectedId: null,
+    pencil: null,
+  })
+  const fillCount = (grown: GrownTree): number => {
+    const ctx = new RecordingContext()
+    paintScene(ctx as unknown as CanvasRenderingContext2D, model(grown))
+    return ctx.fills.length
+  }
+
+  it('the constant is the founder’s ~70%', () => {
+    expect(TREE_FOLIAGE_DENSITY).toBe(0.7)
+  })
+
+  it('a dealt tree’s foliage fills fall to ~70% of the same form undealt; the wood is untouched', () => {
+    const base = fillCount(mkGrown(false, false))
+    const undealt = fillCount(mkGrown(false, true)) - base
+    const dealt = fillCount(mkGrown(true, true)) - base
+    expect(undealt).toBeGreaterThan(0)
+    expect(dealt).toBeLessThan(undealt)
+    // measured on this form: 517 → 385 fills, ratio ≈0.745 —
+    // above the bare 0.7 because the pad painters' minimum
+    // stamp counts (their max(16, …) / max(6, …) floors) do
+    // not thin
+    const ratio = dealt / undealt
+    expect(ratio).toBeGreaterThanOrEqual(0.65)
+    expect(ratio).toBeLessThanOrEqual(0.85)
   })
 })

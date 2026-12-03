@@ -435,8 +435,8 @@ describe('dealCoveragePads — the study construction, exactly', () => {
     expect(dealt[1].c[0]).toBeCloseTo(415, 9)
   })
 
-  it('half-mass: every pad’s vertical radius ×1.5, horizontal untouched, inputs unmutated', () => {
-    expect(TREE_FOLIAGE_VERTICAL_MASS).toBe(1.5)
+  it('the mass factor: every pad’s vertical radius ×1.25, horizontal untouched, inputs unmutated', () => {
+    expect(TREE_FOLIAGE_VERTICAL_MASS).toBe(1.25)
     const pads = [mk('A', 400, 148, 30, 24), mk('B', 430, 198, 20, 16)]
     const dealt = dealCoveragePads(pads, [line], baseY)
     for (let i = 0; i < pads.length; i++) {
@@ -448,7 +448,7 @@ describe('dealCoveragePads — the study construction, exactly', () => {
   })
 })
 
-describe('growTree — the TREE canopy is dealt for coverage at half-mass (founder ruling, 2026-12-03)', () => {
+describe('growTree — the TREE canopy is dealt for coverage, at the mass factor (founder ruling, 2026-12-03)', () => {
   // The founder's path here: "make the tree foliage twice as
   // wide vertically" first built two span stretches — affine
   // about the base, then trunk-line-relative — and both moved
@@ -456,14 +456,17 @@ describe('growTree — the TREE canopy is dealt for coverage at half-mass (found
   // sheet (CURRENT / COVERAGE / MASS / FORM) put the readings
   // side by side, and the ruling took the composite: "between
   // coverage and mass, mostly coverage, but half as much as
-  // the picture on the mass side." So a bench-habit tree-form
-  // grow's foliage is re-dealt along its own wood by
-  // dealCoveragePads (coverage) with every pad at ×1.5
-  // vertical radius (half-mass), and the back layer re-derives
-  // from the dealt bunches at the same factor. The
-  // before-measure is the as-grown set, reconstructed from the
-  // grown tree's own anchors and wood by the same builders
-  // growTree dealt from (buildPads / buildCanopyPads).
+  // the picture on the mass side" — the factor first stood at
+  // ×1.5, and the 15:31 rebalance leaned it further toward
+  // coverage (×1.25) with a painter-side density thinning
+  // besides. So a bench-habit tree-form grow's foliage is
+  // re-dealt along its own wood by dealCoveragePads
+  // (coverage) with every pad at the mass factor's vertical
+  // radius, and the back layer re-derives from the dealt
+  // bunches at the same factor. The before-measure is the
+  // as-grown set, reconstructed from the grown tree's own
+  // anchors and wood by the same builders growTree dealt
+  // from (buildPads / buildCanopyPads).
   const b1 = (
     fixture as unknown as {
       trees: Record<
@@ -551,12 +554,14 @@ describe('growTree — the TREE canopy is dealt for coverage at half-mass (found
     expect(meanDist(after)).toBeLessThan(3.5)
   })
 
-  it('the back layer re-derives from the dealt bunches, at half-mass', () => {
+  it('the back layer re-derives from the dealt bunches, at the mass factor', () => {
     const grown = grow()
-    // the composite deals two blocks on this fixture (three
-    // under coverage alone: the thickened bunches merge one
-    // layer pair past bridging)
-    expect(grown.depthPads.length).toBe(2)
+    expect(grown.coverageDealt).toBe(true)
+    // the composite deals three blocks on this fixture (two
+    // at the factor's first strength, ×1.5: the thicker
+    // bunches merged one more layer pair past bridging; at
+    // ×1.25 the pair stands apart again and bridges)
+    expect(grown.depthPads.length).toBe(3)
     const bunches = [...[...grown.padsByHandle.values()].flat(), ...grown.bridges]
     const raw = buildTrunkDepthPads(bunches, [grown.trunkPath])
     expect(grown.depthPads.map((p) => p.c)).toEqual(raw.map((p) => p.c))
@@ -574,6 +579,7 @@ describe('growTree — the TREE canopy is dealt for coverage at half-mass (found
       habit: 'wide',
       trunk: { form: 'bush', nestedCount: elements.length },
     })
+    expect(bush.coverageDealt).toBe(false)
     const built = buildPads(elements, bush.anchors, crosses)
     expect(JSON.stringify([...bush.padsByHandle.values()])).toBe(
       JSON.stringify([...built.padsByHandle.values()]),
@@ -594,6 +600,7 @@ describe('growTree — the TREE canopy is dealt for coverage at half-mass (found
       habit: 'wide',
       trunk: { form: 'tree', nestedCount: elements.length },
     })
+    expect(wide.coverageDealt).toBe(false)
     const built = buildPads(elements, wide.anchors, crosses)
     expect(JSON.stringify([...wide.padsByHandle.values()])).toBe(
       JSON.stringify([...built.padsByHandle.values()]),
@@ -609,6 +616,7 @@ describe('growTree — the TREE canopy is dealt for coverage at half-mass (found
 
   it('a spec-less grow takes no dealing — the canonical trunk keeps the grown span', () => {
     const plain = growTree(elements, crosses)
+    expect(plain.coverageDealt).toBe(false)
     const built = buildPads(elements, plain.anchors, crosses)
     expect(JSON.stringify([...plain.padsByHandle.values()])).toBe(
       JSON.stringify([...built.padsByHandle.values()]),

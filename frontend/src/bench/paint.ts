@@ -64,6 +64,23 @@ export const SCENE_H = 676
 export const BENCH_FRONT_FOLIAGE_OPACITY = 0.25
 
 /**
+ * The dealt tree's foliage density (founder rebalance,
+ * 2026-12-03 15:31: "lean it more towards coverage also; the
+ * foliage is now too dense"): a coverage-dealt tree's pads
+ * paint with their blossom-mark counts — the neutral density
+ * the pad painters consume — scaled by this factor, ~70% of
+ * the grown count. The scope is the blend's own: paintScene
+ * applies it only when the grown tree carries the dealing
+ * (GrownTree.coverageDealt — a bench-habit tree-form grow),
+ * so bush grows, wide-habit portraits and spec-less grows
+ * paint at the full neutral density, exactly as before. The
+ * pad STYLE's density stays the neutral 1.0 (padStyleFor:
+ * density encodes no score); this factor is the blend's
+ * rendering calibration, applied by the painter.
+ */
+export const TREE_FOLIAGE_DENSITY = 0.7
+
+/**
  * The Bench scene's fit margin: the grown form — wood and
  * foliage together — is contained inside the scene frame with
  * this much air around it (founder, 2026-12-03: "keep it
@@ -952,16 +969,24 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
   const paintPad = (pad: Pad, front: boolean) => {
     const style = padStyleFor(pad, model.elementsByHandle, model.discussion)
     if (!style) return
+    // The blend's density rebalance (TREE_FOLIAGE_DENSITY,
+    // above): a coverage-dealt tree's blossom marks thin to
+    // ~70% — front layer and back layer alike, in either
+    // register; every other grow paints at the style's own
+    // neutral density.
+    const density = grown.coverageDealt
+      ? style.density * TREE_FOLIAGE_DENSITY
+      : style.density
     ctx.save()
     let alpha = 1
     if (front && !model.bare) alpha *= BENCH_FRONT_FOLIAGE_OPACITY
     if (dimmed(pad.handle)) alpha *= 0.38
     if (alpha !== 1) ctx.globalAlpha = alpha
     if (register === 'wood') {
-      drawPadWood(ctx, pad, style, seedRng('grammar5', pad.handle, 'pad', pyRound(pad.c[0]), pyRound(pad.c[1])))
+      drawPadWood(ctx, pad, { ...style, density }, seedRng('grammar5', pad.handle, 'pad', pyRound(pad.c[0]), pyRound(pad.c[1])))
     } else {
       const colours = style.tints.map(([petal]) => petal)
-      paintPadSumi(ctx, pad, colours, style.density, seedRng('sumi2', 'pad', pad.handle, pyRound(pad.c[0]), pyRound(pad.c[1])))
+      paintPadSumi(ctx, pad, colours, density, seedRng('sumi2', 'pad', pad.handle, pyRound(pad.c[0]), pyRound(pad.c[1])))
     }
     ctx.restore()
   }

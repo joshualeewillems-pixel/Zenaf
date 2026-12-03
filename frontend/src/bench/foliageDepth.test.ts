@@ -20,8 +20,9 @@
  * single branch has no trunk to anchor to.
  *
  * THE DEALT CANOPY (founder ruling, 2026-12-03): a bench-habit
- * tree-form grow's foliage is re-dealt for coverage at half-mass
- * (dealCoveragePads in growth.ts), and its depth pads are derived
+ * tree-form grow's foliage is re-dealt for coverage at the
+ * mass factor (dealCoveragePads in growth.ts), and its depth
+ * pads are derived
  * from the dealt bunches against the trunk's own line — no
  * continued line anywhere: the dealing moves pads along the wood
  * that exists, so the layers order along the trunk itself. The

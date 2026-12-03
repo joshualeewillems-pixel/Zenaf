@@ -142,6 +142,14 @@ export interface GrownTree {
    *  as a second trunk stroke from the fork. The main trunkPath
    *  carries stem + left arm. Absent for tree trunks. */
   trunkArm?: Pt[]
+  /** True when this grow took the coverage dealing (a
+   *  bench-habit TREE-form grow — see dealCoveragePads): the
+   *  foliage was re-dealt over twice the vertical range at the
+   *  mass factor. The painters key the blend's rendering
+   *  rebalance (TREE_FOLIAGE_DENSITY in paint.ts) on it, so
+   *  the thinning follows the dealing's own scope exactly —
+   *  bush, wide-habit and spec-less grows carry false. */
+  coverageDealt?: boolean
 }
 
 /**
@@ -874,23 +882,30 @@ export function buildPads(
 /* ------------------------------------------------------------------ */
 
 /**
- * The tree canopy's COVERAGE DEALING, at half-mass (founder
- * ruling, 2026-12-03, chosen from the four-panel study sheet of
- * the same day): the TREE's foliage — all of it, anchor pads,
- * canopy pads and bridge pads alike — is RE-DEALT over twice
- * the vertical range along the wood it grew on, and every pad
- * stands at ×1.5 vertical radius (HALF-MASS: halfway between
- * the grown ×1 and the study's MASS panel at ×2). The founder
- * first asked for the foliage "twice as wide vertically"; the
- * span-stretch builds that reading produced (affine about the
- * base, then trunk-line-relative — both retired by this ruling)
- * moved pads into twice the span and off their branches: a
- * detached column above a mostly bare tree, twice over. The
- * study sheet put the readings side by side — CURRENT /
- * COVERAGE / MASS / FORM — and the ruling took "between
- * coverage and mass, mostly coverage, but half as much as the
- * picture on the mass side": the COVERAGE dealing below, plus
- * half the MASS thickening.
+ * The tree canopy's COVERAGE DEALING, with its mass factor
+ * (founder ruling, 2026-12-03, chosen from the four-panel
+ * study sheet of the same day; rebalanced 2026-12-03 15:31):
+ * the TREE's foliage — all of it, anchor pads, canopy pads
+ * and bridge pads alike — is RE-DEALT over twice the vertical
+ * range along the wood it grew on, and every pad stands at
+ * TREE_FOLIAGE_VERTICAL_MASS (×1.25) vertical radius. The
+ * ruling first took ×1.5 — "half as much as the picture on
+ * the mass side", halfway between the grown ×1 and the
+ * study's MASS panel at ×2 — and the 15:31 rebalance leaned
+ * the blend further toward coverage ("the foliage is now
+ * too dense"): the factor came down to ×1.25, and the
+ * painter thins the dealt tree's blossom marks besides
+ * (TREE_FOLIAGE_DENSITY in paint.ts). The founder first
+ * asked for the foliage "twice as wide vertically"; the
+ * span-stretch builds that reading produced (affine about
+ * the base, then trunk-line-relative — both retired by this
+ * ruling) moved pads into twice the span and off their
+ * branches: a detached column above a mostly bare tree,
+ * twice over. The study sheet put the readings side by
+ * side — CURRENT / COVERAGE / MASS / FORM — and the ruling
+ * took "between coverage and mass, mostly coverage": the
+ * COVERAGE dealing below, plus the mass thickening at the
+ * factor named above.
  *
  * THE DEALING (the study's COVERAGE construction, exactly):
  * heights are measured above the trunk's base over the whole
@@ -915,7 +930,7 @@ export function buildPads(
  * — and the depth pads are derived AFTER the dealing, from
  * the dealt bunches, so the back layer fills the gaps between
  * the layers as they now stand; the derived blocks take the
- * half-mass factor too (the ruling's own enumeration: anchor,
+ * mass factor too (the ruling's own enumeration: anchor,
  * canopy and bridge pads, "and the depth pads derived from
  * them" — the study's MASS panel thickened its depth pads
  * likewise, at ×2). Applied in growTree to a bench-habit
@@ -928,7 +943,7 @@ export function buildPads(
  * belongs to the Bench tree and the whole forms grown in its
  * habit, the surfaces the ruling was given on.
  */
-export const TREE_FOLIAGE_VERTICAL_MASS = 1.5
+export const TREE_FOLIAGE_VERTICAL_MASS = 1.25
 
 /** The coverage dealing's floor: no pad is dealt lower than
  *  this height above the trunk's base — below it lies the
@@ -952,11 +967,12 @@ function nearestPointOnLines(
 
 /**
  * Re-deal a coverage set of pads over twice the vertical range
- * along the wood, at half-mass — the composite construction in
- * the ruling above. `lines` is the wood the pads grew on (every
- * wood polyline, the trunk path last); `baseY` is the trunk
- * base's y, the heights' origin. Pure: the input pads are not
- * mutated, and the dealt pads come back in the input's order.
+ * along the wood, at the mass factor — the composite
+ * construction in the ruling above. `lines` is the wood the
+ * pads grew on (every wood polyline, the trunk path last);
+ * `baseY` is the trunk base's y, the heights' origin. Pure:
+ * the input pads are not mutated, and the dealt pads come
+ * back in the input's order.
  */
 export function dealCoveragePads(
   pads: readonly Pad[],
@@ -1103,7 +1119,7 @@ export function growTree(
   let padsByHandle = built.padsByHandle
   let bridges = built.bridges
   let canopyPads = buildCanopyPads(out.wood)
-  // The coverage dealing at half-mass (founder ruling,
+  // The coverage dealing, at the mass factor (founder ruling,
   // 2026-12-03; dealCoveragePads above): a bench-habit
   // TREE-form grow's foliage is re-dealt over twice the
   // vertical range along the wood it grew on, BEFORE the
@@ -1145,11 +1161,11 @@ export function growTree(
   // one derivation — the placement rule no longer splits by
   // pairing.
   const derivedDepth = buildTrunkDepthPads(bunches, trunk.lines)
-  // Half-mass reaches the back layer too (the ruling's own
-  // enumeration): under the coverage gate the derived blocks
-  // stand at ×1.5 vertical radius — the study's MASS treatment
-  // of its depth pads, at half strength. Every other grow
-  // keeps the derivation's own size.
+  // The mass factor reaches the back layer too (the ruling's
+  // own enumeration): under the coverage gate the derived
+  // blocks stand at ×1.25 vertical radius — the study's MASS
+  // treatment of its depth pads, at the blend's strength.
+  // Every other grow keeps the derivation's own size.
   const depthPads = coverageDealt
     ? derivedDepth.map((p) => ({ ...p, ry: p.ry * TREE_FOLIAGE_VERTICAL_MASS }))
     : derivedDepth
@@ -1166,6 +1182,7 @@ export function growTree(
     depthPadsVertical: depthPads,
     trunkPath: trunk.path,
     trunkArm: trunk.arm,
+    coverageDealt,
   }
 }
 

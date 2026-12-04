@@ -17,6 +17,7 @@ import {
   BENCH_FRONT_FOLIAGE_OPACITY,
   BENCH_SCENE_PLANT_SCALE_X,
   benchSceneFit,
+  BUSH_FAUX_OPACITY,
   paintScene,
   POT_BOUNDS,
   SCENE_FIT_MARGIN,
@@ -437,10 +438,14 @@ describe('paintScene — the bush’s fork split (founder, 2026-12-03 22:12)', (
   // was pinned in this describe until the founder's
   // correction (2026-12-04 11:42): the transparent foliage
   // must ALL be tied to system data and ALL paint in front
-  // of the branches, the same as the tree. The veil is
-  // removed — growth.ts deals no dispersion pads and
-  // BUSH_DISPERSION_OPACITY is gone — and its pins here are
-  // superseded; the corrected layering is pinned in the
+  // of the branches, the same as the tree. The veil was
+  // removed under that correction — and restored the
+  // same day at 14:00 under the founder's own name for
+  // it, the FAUX foliage, re-scoped to the middle as his
+  // named exception: growth.ts deals it as fauxPads,
+  // BUSH_FAUX_OPACITY carries its treatment, and its
+  // paint is pinned in the faux describe below. The
+  // corrected record-foliage layering is pinned in the
   // front-foliage describe below.
   const BARK_BASE_FILL = 'rgba(115,94,76,1)'
 
@@ -657,7 +662,13 @@ describe('paintScene — the snapshot: the captured form at full strength (found
   // the founder's correction of 2026-12-04 11:42 superseded
   // both — ALL the transparent foliage is tied to system
   // data and ALL of it paints in front, the same as the
-  // tree, and the veil is removed.) The plant composition
+  // tree, and the veil was removed. His clarification of
+  // 14:00 then restored the filler itself as the FAUX
+  // layer, his named exception, assigned to the middle —
+  // so the captured form once again carries the fill at
+  // full strength, behind the wood and the record's front
+  // foliage, closing the middle's gaps: the faux describe
+  // below pins its paint.) The plant composition
   // — the fit and the 40% horizontal narrowing — applies
   // in bare compositions too, so the portable snapshot
   // carries the form exactly as it stands on the Bench,
@@ -781,6 +792,140 @@ describe('paintScene — the snapshot: the captured form at full strength (found
     const plain = new FaithfulContext()
     paintScene(plain as unknown as CanvasRenderingContext2D, model(grown, { bare: true }))
     expect(plain.scales).toEqual([])
+  })
+})
+
+describe('paintScene — the bush’s FAUX layer: the founder’s filler, behind everything (founder, 2026-12-04 14:00)', () => {
+  // "Yes, but I explicitly mentioned the faux foliage...
+  // fill in the gaps with the faux foliage." The layer is
+  // the founder's named exception to the 11:42 provenance
+  // rule: procedural fill, dealt by growth.ts over the
+  // central canopy, standing in its own set (fauxPads,
+  // every pad marked faux). Its paint, pinned here: FIRST,
+  // behind everything — the depth blocks, the wood and
+  // the record's front foliage all paint over it — at the
+  // filler's own treatment: BUSH_FAUX_OPACITY (15%) in
+  // ordinary compositions, bare or roomed, and FULL
+  // strength under the snapshot flag alone, where the
+  // captured form's fill stands solid. The fixture is the
+  // layering describe's hand form — one branch, one bunch
+  // on it, one depth block behind — plus one faux pad in
+  // the middle of it.
+  const element: BenchElement = {
+    handle: 'A',
+    register: 'ink',
+    side: 1,
+    tGrow: 0.5,
+    elev: 24,
+    lenOld: 90,
+    sprite: 1,
+  }
+  const padAt = (x: number, y: number): Pad => ({
+    c: [x, y],
+    handle: 'A',
+    rx: 34,
+    ry: 27,
+    n: 5,
+  })
+  const grown: GrownTree = {
+    primaries: new Map(),
+    wood: [
+      {
+        pts: [
+          [320, 420],
+          [330, 320],
+          [310, 220],
+        ],
+        wRoot: 3,
+        wTip: 0.7,
+        gen: 0,
+        handle: 'A',
+        register: 'ink',
+      },
+    ],
+    twigs: [],
+    recordTwigs: [],
+    anchors: new Map(),
+    padsByHandle: new Map([['A', [padAt(300, 200)]]]),
+    canopyPads: [],
+    bridges: [],
+    depthPads: [padAt(320, 330)],
+    depthPadsVertical: [padAt(320, 330)],
+    fauxPads: [{ ...padAt(400, 380), faux: true }],
+    trunkPath: [
+      [400, 600],
+      [400, 450],
+      [310, 432],
+    ],
+    trunkArm: [
+      [400, 450],
+      [490, 432],
+    ],
+  }
+  const model = (extra: Partial<SceneModel>): SceneModel => ({
+    grown,
+    register: 'wood',
+    elementsByHandle: new Map([['A', element]]),
+    discussion: new Map(),
+    branches: [{ id: 'A', jin: false, widthScale: 1, wireSeatColour: null }],
+    twigs: [],
+    footing: { kind: 'assumed', proseChars: 0, proseScale: 0, rule: '' },
+    showExploratory: false,
+    selectedId: null,
+    pencil: null,
+    ...extra,
+  })
+  const PETAL = `rgba(${TINTS[1][0][0]},${TINTS[1][0][1]},${TINTS[1][0][2]},0.92)`
+  const BARK_BASE_FILL = 'rgba(115,94,76,1)'
+  const blossomAlphas = (ctx: RecordingContext) => {
+    const firstBark = ctx.fills.findIndex((f) => f === BARK_BASE_FILL)
+    const before: number[] = []
+    const after: number[] = []
+    ctx.fills.forEach((f, i) => {
+      if (f !== PETAL) return
+      ;(i < firstBark ? before : after).push(ctx.fillAlphas[i])
+    })
+    return { before, after }
+  }
+
+  it('the constant is the founder’s named 15%', () => {
+    expect(BUSH_FAUX_OPACITY).toBe(0.15)
+  })
+
+  it('on the sheet (bare) the fill stands behind everything at 15% — the depth block and the bunch at full strength', () => {
+    const ctx = new FaithfulContext()
+    paintScene(ctx as unknown as CanvasRenderingContext2D, model({ bare: true }))
+    const { before, after } = blossomAlphas(ctx)
+    // behind the wood: the faux fill first (15%), then the
+    // depth block at full strength — the order is the pin
+    expect(before.length).toBeGreaterThan(0)
+    expect(before[0]).toBe(BUSH_FAUX_OPACITY)
+    expect(before).toContain(1)
+    expect(before.lastIndexOf(BUSH_FAUX_OPACITY)).toBeLessThan(before.indexOf(1))
+    // the record's bunch in front, at full strength
+    expect(after.length).toBeGreaterThan(0)
+    expect(after.every((a) => a === 1)).toBe(true)
+  })
+
+  it('in the Bench scene the fill stays 15% behind, and the front canopy reads at the ruled 15% over it', () => {
+    const ctx = new FaithfulContext()
+    paintScene(ctx as unknown as CanvasRenderingContext2D, model({}))
+    const { before, after } = blossomAlphas(ctx)
+    expect(before.length).toBeGreaterThan(0)
+    expect(before[0]).toBe(BUSH_FAUX_OPACITY)
+    expect(before).toContain(1)
+    expect(after.length).toBeGreaterThan(0)
+    expect(after.every((a) => a === BENCH_FRONT_FOLIAGE_OPACITY)).toBe(true)
+  })
+
+  it('under the snapshot flag the fill stands solid — full strength behind the wood, the front foliage full in front', () => {
+    const ctx = new FaithfulContext()
+    paintScene(ctx as unknown as CanvasRenderingContext2D, model({ snapshot: true }))
+    const { before, after } = blossomAlphas(ctx)
+    expect(before.length).toBeGreaterThan(0)
+    expect(before.every((a) => a === 1)).toBe(true)
+    expect(after.length).toBeGreaterThan(0)
+    expect(after.every((a) => a === 1)).toBe(true)
   })
 })
 

@@ -72,6 +72,26 @@ export const SCENE_H = 676
 export const BENCH_FRONT_FOLIAGE_OPACITY = 0.15
 
 /**
+ * The bush's FAUX-foliage opacity (founder's name for the
+ * layer, clarified 2026-12-04 14:00): the dispersed filler
+ * (growth.ts's faux pads) renders at 15% in ordinary
+ * compositions — the treatment the founder named for it
+ * at its founding ("the system referenced foliage the
+ * same 15% opacity", 2026-12-03 22:12): a soft fill the
+ * wood and the record's foliage stand in front of, in
+ * every room the bush stands in — the layer's opacity is
+ * a property of the layer, not of the room. Under the
+ * snapshot flag alone it paints at FULL strength: the
+ * captured form's fill is solid, closing the middle's
+ * gaps into the continuous canopy his 14:00 outline
+ * draws. Scoped to the faux pads alone: the record's
+ * masses, the tip clusters and the depth blocks keep
+ * their own opacities, and the tree carries no such
+ * layer.
+ */
+export const BUSH_FAUX_OPACITY = 0.15
+
+/**
  * The dealt tree's foliage density (founder rebalance,
  * 2026-12-03 15:31: "lean it more towards coverage also; the
  * foliage is now too dense"): a coverage-dealt tree's pads
@@ -157,6 +177,7 @@ export function benchSceneFit(grown: GrownTree): { scale: number; base: Pt } {
     ...[...grown.padsByHandle.values()].flat(),
     ...grown.canopyPads,
     ...(grown.middlePads ?? []),
+    ...(grown.fauxPads ?? []),
     ...grown.bridges,
     ...grown.depthPadsVertical,
   ]
@@ -945,7 +966,12 @@ export interface SceneModel {
    *  Bench scene's plant composition (the fit and the 40%
    *  horizontal narrowing) still applies, in bare
    *  compositions too: the snapshot is the form as it stands
-   *  on the Bench, pot unscaled as ever. */
+   *  on the Bench, pot unscaled as ever. The bush's FAUX
+   *  layer (the founder's dispersed filler, restored
+   *  2026-12-04 14:00) travels with the captured form at
+   *  full strength too — solid behind the wood, closing
+   *  the middle's gaps, as his outline of that hour
+   *  draws them. */
   snapshot?: boolean
 }
 
@@ -1024,8 +1050,11 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
   // opacity too, as does a snapshot's, in any composition.
   // Every form takes this same treatment — a bush's foliage
   // stands in front of its wood exactly as a tree's does
-  // (founder correction, 2026-12-04 11:42). The selection
-  // dim compounds with either.
+  // (founder correction, 2026-12-04 11:42). The one layer
+  // with an opacity of its own is the bush's FAUX filler
+  // (founder, 2026-12-04 14:00): BUSH_FAUX_OPACITY in
+  // ordinary compositions, full strength under the
+  // snapshot flag. The selection dim compounds with any.
   const paintPad = (pad: Pad, front: boolean) => {
     const style = padStyleFor(pad, model.elementsByHandle, model.discussion)
     if (!style) return
@@ -1043,6 +1072,12 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
     // a snapshot (SceneModel.snapshot): the captured form's
     // front foliage keeps full strength, as on the sheet.
     if (front && !model.bare && !model.snapshot) alpha *= BENCH_FRONT_FOLIAGE_OPACITY
+    // The bush's faux pads carry their own opacity
+    // (BUSH_FAUX_OPACITY, above): the filler is 15% in
+    // every ordinary composition, bare or roomed — and
+    // full strength under the snapshot flag alone, where
+    // the captured form's fill stands solid.
+    if (pad.faux && !model.snapshot) alpha *= BUSH_FAUX_OPACITY
     if (dimmed(pad.handle)) alpha *= 0.38
     if (alpha !== 1) ctx.globalAlpha = alpha
     if (register === 'wood') {
@@ -1072,6 +1107,16 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
   allPads.push(...grown.canopyPads)
   allPads.push(...(grown.middlePads ?? []))
   allPads.push(...grown.bridges)
+
+  // The bush's FAUX layer (founder's name for it,
+  // 2026-12-04 14:00): the dispersed filler, assigned to
+  // the middle — painted FIRST, behind everything, at
+  // the opacity paintPad applies to faux pads, so the
+  // depth blocks, the wood and the record's own front
+  // foliage all stand in front of the fill that closes
+  // the gaps between the middle's columns. Bush-form
+  // grows only; every other form carries none.
+  for (const pad of grown.fauxPads ?? []) paintPad(pad, false)
 
   // Depth pads (founder, 2026-12-03): the interpolated blocks
   // sit BEHIND the tree on the Bench — painted before the wood,

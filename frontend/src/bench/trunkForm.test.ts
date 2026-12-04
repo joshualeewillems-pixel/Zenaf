@@ -45,6 +45,7 @@ import {
   trunkHeightScale,
   BUSH_BRANCH_ROOT_W,
   BUSH_BRANCH_TIP_W,
+  BUSH_FAUX_BAND,
   FORK_ELEVATION_DEG,
   INV_PHI,
   INV_PHI_SQ,
@@ -968,8 +969,13 @@ describe('growTree — the bush’s DIAGONALS and converged widths (founder, 202
   // was superseded by the founder's correction of
   // 2026-12-04 11:42: ALL the foliage is tied to system
   // data and ALL of it paints in front, the same as the
-  // tree. The veil is removed from growth.ts; the last
-  // test in this describe pins its absence.)
+  // tree. The veil was removed from growth.ts under that
+  // correction — and restored the same day at 14:00 under
+  // the founder's own name for it, the FAUX foliage,
+  // re-scoped to the middle as his named exception (its
+  // own describe below); what the correction settled for
+  // good is the RECORD foliage's provenance and place,
+  // pinned by the last test in this describe.)
   //
   // Measured on his diagonals annotation's own pixels
   // (PCA fits): the two red lines stand at 62.4° and 68.9°
@@ -1212,21 +1218,31 @@ describe('growTree — the bush’s DIAGONALS and converged widths (founder, 202
     }
   })
 
-  it('no foliage beyond the record’s own — the dispersed veil is removed (founder correction, 2026-12-04 11:42)', () => {
-    // The 22:12 veil — a grid of pads dealt from the wood's
-    // geometry alone, no record behind it — filled this
-    // test until the correction: "the transparent foliage
+  it('the record’s foliage is all the record’s own — and the FAUX layer stands as the founder’s named exception (2026-12-04 11:42, restated 14:00)', () => {
+    // The 11:42 correction: "the transparent foliage
     // should all be tied to system data and should all be
     // in front of the branches, not behind it the same as
-    // the tree." The grow now deals no such layer, and
-    // every foliage pad the bush carries stands in the
-    // record's own sets, under a record handle — or, since
-    // the founder's middle direction (2026-12-04 13:42,
-    // pinned in its own describe below), in the MIDDLE
-    // set: foliage assigned along the fan stems' own wood,
+    // the tree." Under it the 22:12 veil — a grid of pads
+    // dealt from the wood's geometry alone, no record
+    // behind it — was struck, and this pin asserted no
+    // such layer was dealt. The founder's clarification
+    // of the same day (14:00) restates the rule with its
+    // exception named: "faux foliage" is HIS name for
+    // that filler layer — a legitimate layer of the form,
+    // restored and assigned to the middle ("fill in the
+    // gaps with the faux foliage"). The rule as it now
+    // stands, and as this pin states it: every pad in the
+    // RECORD's sets is the record's own, under a record
+    // handle — the bunches, bridges and tip clusters, or,
+    // since the middle direction (2026-12-04 13:42,
+    // pinned in its own describe below), the MIDDLE set:
+    // foliage assigned along the fan stems' own wood,
     // still under a record handle, still on a real branch
-    // of the form — the boundary the 13:42 direction kept
-    // standing while it delegated the mechanism.
+    // of the form. The FAUX layer stands apart in its own
+    // set: every pad in it marked faux, none of the
+    // record's pads marked, the old dispersion field name
+    // gone for good — and the layer's own dealing pinned
+    // in its own describe below.
     // every handle the record's own sets may carry: the
     // record's elements, plus 'apex' — the trunk's own
     // shoot, the grammar's standing handle for the form's
@@ -1235,7 +1251,7 @@ describe('growTree — the bush’s DIAGONALS and converged widths (founder, 202
     for (const [name, grown] of forms) {
       expect(
         (grown as unknown as Record<string, unknown>).dispersionPads,
-        `${name}: no dispersion layer is dealt`,
+        `${name}: the struck layer's field name stays gone`,
       ).toBeUndefined()
       const own = [
         ...[...grown.padsByHandle.values()].flat(),
@@ -1252,6 +1268,30 @@ describe('growTree — the bush’s DIAGONALS and converged widths (founder, 202
           recordHandles.has(p.handle) ||
           (p.pair !== undefined && p.pair.every((h) => recordHandles.has(h)))
         expect(tied, `${name}: pad tied to the record (${p.handle})`).toBe(true)
+        // and no pad of the record's sets wears the fill's
+        // mark: the exception stands in its own set only
+        expect(p.faux, `${name}: record pad unmarked (${p.handle})`).toBeUndefined()
+      }
+      // the faux layer itself: dealt, marked, and inside
+      // its middle assignment — no faux centre stands
+      // beyond the band the dealing names
+      const faux = grown.fauxPads ?? []
+      expect(faux.length, `${name}: the faux layer is dealt`).toBeGreaterThan(0)
+      let minX = Infinity
+      let maxX = -Infinity
+      for (const w of grown.wood) {
+        for (const p of w.pts) {
+          minX = Math.min(minX, p[0])
+          maxX = Math.max(maxX, p[0])
+        }
+      }
+      const halfSpan = (maxX - minX) / 2
+      for (const p of faux) {
+        expect(p.faux, `${name}: faux pad marked`).toBe(true)
+        expect(
+          Math.abs(p.c[0] - fork[0]),
+          `${name}: faux centre inside the middle band`,
+        ).toBeLessThanOrEqual(BUSH_FAUX_BAND * halfSpan + 1)
       }
       // the depth derivation stands untouched beside the
       // correction: the same two blocks the fork build dealt
@@ -1284,10 +1324,13 @@ describe('growTree — the bush’s BALANCE dealing (founder, 2026-12-03 22:42)'
   // mains, bottom edge on the line, top reach kept. No
   // centre moves; the wood does not move; and the set the
   // dealing moves is the record's own foliage, all of it
-  // (the geometry-dealt dispersion veil of 22:12 is
-  // removed — founder correction, 2026-12-04 11:42). The
-  // pins below state the shift on the frozen B1
-  // record in both habits, measured from the dealt pads.
+  // (the geometry-dealt dispersion veil of 22:12 was
+  // removed under the founder correction of 2026-12-04
+  // 11:42 — and restored at 14:00 as the FAUX layer, his
+  // named exception, in its own set: no part of it stands
+  // in any set this dealing moves). The pins below state
+  // the shift on the frozen B1 record in both habits,
+  // measured from the dealt pads.
   const b1 = (
     fixture as unknown as {
       trees: Record<
@@ -1478,11 +1521,15 @@ describe('growTree — the bush’s MIDDLE dealing (founder, 2026-12-04 13:42)',
   // fixed arc spacing, clustered by the canopy's own
   // merge machinery per carrier, sized at the canopy's own
   // caps, area-weighted by centrality (the balance
-  // dealing's quartic shape). The 11:42 boundary stands:
-  // every pad hangs on a real branch of the form — centre
-  // ON its own stem's wood, under the stem's own handle —
-  // and nothing is dealt on a free-floating grid (the
-  // veil stays struck). The record's own sets are not
+  // dealing's quartic shape). The 11:42 boundary stands
+  // for THIS dealing: every pad it deals hangs on a real
+  // branch of the form — centre ON its own stem's wood,
+  // under the stem's own handle — and nothing in it is
+  // dealt on a free-floating grid. (The grid-dealt filler
+  // itself returned at 14:00 as the FAUX layer — the
+  // founder's named exception, assigned to the middle in
+  // its own dealing, pinned in its own describe below.)
+  // The record's own sets are not
   // re-dealt: the balance dealing's centres and conserved
   // total stand as pinned above; the middle's mass is
   // this dealing's addition, and the depth derivation
@@ -1640,6 +1687,208 @@ describe('growTree — the bush’s MIDDLE dealing (founder, 2026-12-04 13:42)',
           )
         }
       }
+    }
+  })
+})
+
+describe('growTree — the bush’s FAUX foliage (founder, 2026-12-04 14:00)', () => {
+  // The founder, on the middle-filled snapshot — the
+  // blossom columns standing with pale gaps between
+  // them, his cloud outline drawn around the central
+  // canopy and the gaps alike: "Yes, but I explicitly
+  // mentioned the faux foliage... fill in the gaps with
+  // the faux foliage."
+  //
+  // "Faux foliage" is his name for the dispersed FILLER:
+  // built 2026-12-03 22:12 as an even spread over the
+  // whole canopy; struck 2026-12-04 11:42 under a reading
+  // of that morning's correction as banning foliage no
+  // record dealt; re-directed at 13:42 as an assignment
+  // to be moved to the middle; and named outright at
+  // 14:00. The layer stands as his NAMED EXCEPTION to
+  // the 11:42 provenance rule (the record's sets stay
+  // all the record's own — the provenance pin above
+  // states both halves), restored in its own set with
+  // the 22:12 machinery recovered and its assignment
+  // inverted: dealt over the central canopy only — the
+  // centre band of the field the grown wood bounds,
+  // floor the mains' lines, ceiling the wood's own
+  // silhouette — full at the fork's line, thinning to
+  // nothing at the band's edge, and nothing beyond it:
+  // the sides keep their real foliage only. The pins
+  // below state the assignment on the frozen B1 record
+  // in both habits, measured from the dealt pads.
+  const b1 = (
+    fixture as unknown as {
+      trees: Record<
+        string,
+        {
+          elements: Array<{
+            handle: string
+            register: BenchElement['register']
+            side: 1 | -1
+            t_grow: number
+            elev: number
+            len_old: number
+            sprite: number
+          }>
+          crosses: Array<[string, string]>
+        }
+      >
+    }
+  ).trees.B1
+  const elements: BenchElement[] = b1.elements.map((e) => ({
+    handle: e.handle,
+    register: e.register,
+    side: e.side,
+    tGrow: e.t_grow,
+    elev: e.elev,
+    lenOld: e.len_old,
+    sprite: e.sprite,
+  }))
+  const crosses: Array<readonly [string, string]> = b1.crosses.map(
+    (c) => [c[0], c[1]] as const,
+  )
+  const trunk = buildTrunk({ form: 'bush', nestedCount: elements.length })
+  const fork = trunk.fork!
+  const forms: Array<[string, GrownTree]> = [
+    [
+      'wide',
+      growTree(elements, crosses, [], {
+        habit: 'wide',
+        trunk: { form: 'bush', nestedCount: elements.length },
+      }),
+    ],
+    [
+      'bench',
+      growTree(elements, crosses, [], {
+        habit: 'bench',
+        trunk: { form: 'bush', nestedCount: elements.length },
+      }),
+    ],
+  ]
+  const spanOf = (grown: GrownTree): { minX: number; halfSpan: number } => {
+    let minX = Infinity
+    let maxX = -Infinity
+    for (const w of grown.wood) {
+      for (const p of w.pts) {
+        minX = Math.min(minX, p[0])
+        maxX = Math.max(maxX, p[0])
+      }
+    }
+    return { minX, halfSpan: (maxX - minX) / 2 }
+  }
+  const uOf = (grown: GrownTree, p: Pad): number =>
+    Math.abs(p.c[0] - fork[0]) / spanOf(grown).halfSpan
+  // the canopy field at x, as the dealing itself reads
+  // it: the arm line for its floor, the wood's silhouette
+  // (highest wood point within the column's band) for its
+  // ceiling
+  const floorY = (x: number): number => {
+    const [left, right] = [trunk.lines[0], trunk.lines[1]]
+    const lEnd = left[left.length - 1]
+    const rEnd = right[right.length - 1]
+    if (x <= fork[0]) {
+      const t = Math.min(1, Math.max(0, (fork[0] - x) / Math.max(1e-6, fork[0] - lEnd[0])))
+      return fork[1] + (lEnd[1] - fork[1]) * t
+    }
+    const t = Math.min(1, Math.max(0, (x - fork[0]) / Math.max(1e-6, rEnd[0] - fork[0])))
+    return fork[1] + (rEnd[1] - fork[1]) * t
+  }
+  const ceilY = (grown: GrownTree, x: number): number | null => {
+    let c: number | null = null
+    for (const w of grown.wood) {
+      for (const p of w.pts) {
+        if (Math.abs(p[0] - x) <= 30) c = c === null ? p[1] : Math.min(c, p[1])
+      }
+    }
+    return c
+  }
+  const insideAny = (pads: readonly Pad[], x: number, y: number): boolean =>
+    pads.some((p) => ((x - p.c[0]) / p.rx) ** 2 + ((y - p.c[1]) / p.ry) ** 2 <= 1)
+  const coverage = (grown: GrownTree, withFaux: boolean): number => {
+    const { halfSpan } = spanOf(grown)
+    const sets: Pad[] = [
+      ...[...grown.padsByHandle.values()].flat(),
+      ...grown.bridges,
+      ...grown.canopyPads,
+      ...(grown.middlePads ?? []),
+      ...grown.depthPads,
+      ...(withFaux ? (grown.fauxPads ?? []) : []),
+    ]
+    let total = 0
+    let covered = 0
+    for (
+      let x = fork[0] - BUSH_FAUX_BAND * halfSpan;
+      x <= fork[0] + BUSH_FAUX_BAND * halfSpan;
+      x += 15
+    ) {
+      const ceil = ceilY(grown, x)
+      if (ceil === null) continue
+      const floor = floorY(x)
+      for (let y = ceil; y <= floor; y += 15) {
+        total++
+        if (insideAny(sets, x, y)) covered++
+      }
+    }
+    return covered / total
+  }
+
+  it('bush grows deal the faux set; tree and spec-less grows deal none', () => {
+    for (const [name, grown] of forms) {
+      expect(
+        (grown.fauxPads ?? []).length,
+        `${name}: faux pads dealt`,
+      ).toBeGreaterThan(0)
+      for (const p of grown.fauxPads ?? []) {
+        expect(p.faux, `${name}: faux pad marked`).toBe(true)
+      }
+    }
+    const tree = growTree(elements, crosses, [], {
+      habit: 'bench',
+      trunk: { form: 'tree', nestedCount: elements.length },
+    })
+    expect(tree.fauxPads ?? [], 'tree: no faux layer').toEqual([])
+    const plain = growTree(elements, crosses, [])
+    expect(plain.fauxPads ?? [], 'spec-less: no faux layer').toEqual([])
+  })
+
+  it('the assignment spans the centre band and thins toward its edges — the sides take none', () => {
+    for (const [name, grown] of forms) {
+      const faux = grown.fauxPads ?? []
+      const us = faux.map((p) => uOf(grown, p))
+      // nothing beyond the band the dealing names
+      expect(Math.max(...us), `${name}: reach within the band`).toBeLessThanOrEqual(
+        BUSH_FAUX_BAND,
+      )
+      // and the fill genuinely spans the band — it is not
+      // a knot at the fork's line (measured: reach ≈0.51
+      // of the half-span in both habits)
+      expect(Math.max(...us), `${name}: the fill spans the band`).toBeGreaterThanOrEqual(0.4)
+      // density per unit width in the band's inner half
+      // against its outer half: the assignment leans into
+      // the middle (measured ≈3.6 in both habits)
+      const inner = us.filter((u) => u <= BUSH_FAUX_BAND / 2).length
+      const outer = us.filter((u) => u > BUSH_FAUX_BAND / 2).length
+      expect(outer, `${name}: the outer half still takes some`).toBeGreaterThan(0)
+      expect(
+        inner / outer,
+        `${name}: centre-weighted density`,
+      ).toBeGreaterThanOrEqual(2.5)
+    }
+  })
+
+  it('the gaps inside the outline close: sampled coverage of the central field passes 0.93', () => {
+    for (const [name, grown] of forms) {
+      // measured on this fixture: 0.810 → 0.956 (bench),
+      // 0.840 → 0.968 (wide) — the sampled points are the
+      // central field his outline draws (the band, floor
+      // to ceiling); the fill's own rise is the second pin
+      const before = coverage(grown, false)
+      const after = coverage(grown, true)
+      expect(before, `${name}: the gaps stand before`).toBeLessThanOrEqual(0.9)
+      expect(after, `${name}: the field reads continuous`).toBeGreaterThanOrEqual(0.93)
+      expect(after - before, `${name}: the fill’s own rise`).toBeGreaterThanOrEqual(0.1)
     }
   })
 })

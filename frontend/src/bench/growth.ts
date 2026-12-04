@@ -60,6 +60,15 @@ export interface Pad {
    *  bunches this block interpolates between — provenance for the
    *  painters' composition filters, never a style input. */
   depthFrom?: [string, string]
+  /** Faux pads only (buildBushFauxPads): the founder's FAUX
+   *  foliage — his name for the layer (clarified 2026-12-04
+   *  14:00): dispersed filler dealt procedurally over the
+   *  central canopy, standing behind everything at its own
+   *  opacity (BUSH_FAUX_OPACITY in paint.ts). The layer is
+   *  the founder's named exception to the data-tied rule:
+   *  it carries no record and encodes no dimension — it is
+   *  fill, and the painters treat it as its own layer. */
+  faux?: boolean
 }
 
 export interface Twig {
@@ -126,6 +135,19 @@ export interface GrownTree {
    *  depth pads they stand outside foliageCoverage: the
    *  coverage metric stays the record-derived sets' own. */
   middlePads?: Pad[]
+  /** The bush's FAUX foliage (founder's name for the layer,
+   *  clarified 2026-12-04 14:00; buildBushFauxPads):
+   *  dispersed filler dealt procedurally over the CENTRAL
+   *  canopy — the centre band of the canopy field the grown
+   *  wood bounds — filling the gaps between the record
+   *  foliage's columns so the middle reads continuous, and
+   *  thinning to nothing toward the sides. Bush-form grows
+   *  only; every other grow carries none. The founder's
+   *  named exception to the 2026-12-04 11:42 data-tied
+   *  rule: the record's sets stay all the record's own —
+   *  this layer is fill, dealt in its own set, and like
+   *  the depth pads it stands outside foliageCoverage. */
+  fauxPads?: Pad[]
   bridges: Pad[]
   /** Depth pads (founder, 2026-12-03; placement corrected
    *  2026-12-03): interpolated foliage blocks derived ONLY from
@@ -1415,11 +1437,14 @@ export function dealCoveragePads(
  * The wood does not move either — fork, risers, diagonals and
  * the converged widths stand exactly as the earlier builds
  * left them. And the set the dealing moves is the record's
- * OWN foliage, all of it: since the founder's correction
- * (2026-12-04 11:42) the bush carries no other foliage — the
- * geometry-dealt dispersion grid of 2026-12-03 22:12, which
- * had no record behind it, is removed, and every pad on the
- * form derives from the record, as the tree's does. Measured on the B1 fixture (both habits; the pins in
+ * OWN foliage, all of it: the dealing touches nothing else.
+ * (The geometry-dealt filler of 2026-12-03 22:12 — struck
+ * at the founder's correction of 2026-12-04 11:42, when
+ * every pad was to derive from the record — stands
+ * restored since his clarification of 14:00 as the FAUX
+ * layer, his named exception, in its own set:
+ * buildBushFauxPads. No part of it stands in any set this
+ * dealing moves.) Measured on the B1 fixture (both habits; the pins in
  * trunkForm.test.ts restate them): the centre third of the
  * full-strength foliage's span carries 21.0% (wide) / 22.8%
  * (bench) of its area before the dealing and 35.7% / 38.8%
@@ -1588,8 +1613,12 @@ export function settleBushDepthPads(
  * keeps one boundary from the 11:42 ruling standing:
  * foliage hangs on REAL branches — every pad attributed
  * to a branch of the form, none dealt on a free-floating
- * grid. The veil stays struck; what is dealt here stands
- * ON the wood.
+ * grid. What is dealt here stands ON the wood. (The
+ * grid-dealt filler itself — the founder's "faux
+ * foliage" — returned later the same day, at his 14:00
+ * clarification, as a separate layer with its own
+ * assignment to the middle: buildBushFauxPads. It is no
+ * part of this dealing, whose boundary stands as stated.)
  *
  * THE DEALING, bush-form grows only, in growTree after
  * the balance dealing (the record's sets keep the balance
@@ -1700,6 +1729,204 @@ export function buildBushMiddlePads(
         ...weighted,
         rx: Math.min(weighted.rx, 30),
         ry: Math.min(weighted.ry, 24),
+      })
+    }
+  }
+  return pads
+}
+
+/* ------------------------------------------------------------------ */
+/* The bush's FAUX foliage — the founder's filler, in the middle     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * THE FAUX FOLIAGE (the founder's name for the layer,
+ * clarified 2026-12-04 14:00): "Yes, but I explicitly
+ * mentioned the faux foliage... fill in the gaps with the
+ * faux foliage" — drawn as a cloud outline over the bare
+ * snapshot's central canopy, enclosing the blossom
+ * columns AND the pale gaps between them.
+ *
+ * The vocabulary is the ruling: "faux foliage" is what
+ * the founder calls the DISPERSED FILLER — a legitimate
+ * layer of the form, not a defect. Its history: built
+ * 2026-12-03 22:12 as an even spread over the whole
+ * canopy; struck 2026-12-04 11:42 under a reading of
+ * that morning's correction as banning any foliage no
+ * record dealt; re-directed at 13:42 ("most of the faux
+ * foliage you still have assigned to the sides, so
+ * assign more to the middle") — a REASSIGNMENT of this
+ * layer, which the middle dealing answered with branch-
+ * borne foliage alone; and named outright at 14:00: the
+ * gaps are to be filled with the faux foliage itself.
+ * The layer therefore stands as the founder's NAMED
+ * EXCEPTION to the 11:42 provenance rule: the record's
+ * foliage is all the record's own (11:42 stands), and
+ * this layer is procedural fill, dealt in its own set,
+ * marked as what it is.
+ *
+ * THE DEALING, bush-form grows only, in growTree after
+ * every other dealing — the recovered machinery of the
+ * 22:12 spread (the grid, the field, the pad size),
+ * re-scoped by the 14:00 assignment:
+ *
+ * - The FIELD is the grown wood's own, as before: its
+ *   FLOOR is the two arm lines, its CEILING at each grid
+ *   column the highest wood point in the column's band —
+ *   the canopy's own silhouette, riser crowns and all —
+ *   so the fill stands from the mains' line up to the
+ *   crown, between and behind the real-foliage columns
+ *   the middle dealing raised.
+ * - The ASSIGNMENT is inverted toward the middle: a
+ *   candidate stands only where the seeded draw falls
+ *   under its station's centrality weight — full at the
+ *   fork's line, falling to zero at BUSH_FAUX_BAND of
+ *   the wood's half-span — and beyond the band none are
+ *   dealt at all. The dealt fill
+ *   therefore spans roughly the centre 60% of the
+ *   canopy's width, dense at the centre, thinning
+ *   outward to nothing: the sides keep their real
+ *   foliage only, exactly the reassignment the 13:42
+ *   direction named.
+ * - Each pad is attributed to the nearest branch tip's
+ *   handle (the style system's key; the foliage is
+ *   neutral, so the attribution moves nothing but
+ *   provenance) and marked faux.
+ *
+ * The painters stand the layer BEHIND everything — the
+ * depth blocks, the wood and the record's front foliage
+ * all paint over it — at the filler's own treatment
+ * (BUSH_FAUX_OPACITY in paint.ts: 15% in ordinary
+ * compositions; full strength under the snapshot flag,
+ * where it closes the gaps into the continuous canopy
+ * his outline shows). Like the depth pads it stands
+ * outside foliageCoverage, and the depth derivation
+ * never reads it: the blocks stay the bunches' own.
+ */
+/** The faux grid's horizontal pitch — the 22:12 spread's
+ *  own, recovered: neighbouring pads overlap into one
+ *  continuous fill. */
+export const BUSH_FAUX_STEP_X = 40
+/** The faux grid's vertical pitch. */
+export const BUSH_FAUX_STEP_Y = 32
+/** The faux pad's horizontal radius. */
+export const BUSH_FAUX_PAD_RX = 34
+/** The faux pad's vertical radius. */
+export const BUSH_FAUX_PAD_RY = 26
+/** The middle assignment's reach: the fill's centrality
+ *  weight falls to zero at this fraction of the grown
+ *  wood's half-span from the fork, so the dealt fill
+ *  spans roughly the centre 60% of the canopy's width
+ *  and the sides take none. */
+export const BUSH_FAUX_BAND = 0.6
+
+export function buildBushFauxPads(
+  wood: readonly WoodEntry[],
+  trunk: TrunkForm,
+): Pad[] {
+  if (!trunk.fork || trunk.lines.length < 2 || !wood.length) return []
+  const fork = trunk.fork
+  const leftEnd = trunk.lines[0][trunk.lines[0].length - 1]
+  const rightEnd = trunk.lines[1][trunk.lines[1].length - 1]
+  const floorY = (x: number): number => {
+    if (x <= fork[0]) {
+      const span = Math.max(1e-6, fork[0] - leftEnd[0])
+      const t = Math.min(1, Math.max(0, (fork[0] - x) / span))
+      return fork[1] + (leftEnd[1] - fork[1]) * t
+    }
+    const span = Math.max(1e-6, rightEnd[0] - fork[0])
+    const t = Math.min(1, Math.max(0, (x - fork[0]) / span))
+    return fork[1] + (rightEnd[1] - fork[1]) * t
+  }
+  let minX = Infinity
+  let maxX = -Infinity
+  for (const w of wood) {
+    for (const p of w.pts) {
+      minX = Math.min(minX, p[0])
+      maxX = Math.max(maxX, p[0])
+    }
+  }
+  const halfSpan = Math.max(1e-6, (maxX - minX) / 2)
+  const tips: Array<{ p: Pt; handle: string }> = wood.map((w) => ({
+    p: w.pts[w.pts.length - 1],
+    handle: w.handle,
+  }))
+  const cols: number[] = []
+  for (
+    let x = minX + BUSH_FAUX_STEP_X / 2;
+    x < maxX;
+    x += BUSH_FAUX_STEP_X
+  ) {
+    cols.push(x)
+  }
+  // The ceiling at each column: the highest wood point in
+  // the column's band. A band the wood never enters (a
+  // narrow stem can thread between bands) inherits the
+  // nearest entered band's ceiling, so the field stays
+  // continuous across the span the wood bounds.
+  const rawCeil: Array<number | null> = cols.map((x) => {
+    let c: number | null = null
+    for (const w of wood) {
+      for (const p of w.pts) {
+        if (Math.abs(p[0] - x) <= BUSH_FAUX_STEP_X * 0.75) {
+          c = c === null ? p[1] : Math.min(c, p[1])
+        }
+      }
+    }
+    return c
+  })
+  if (rawCeil.every((c) => c === null)) return []
+  const ceils: number[] = rawCeil.map((c, i) => {
+    if (c !== null) return c
+    for (let d = 1; d < rawCeil.length; d++) {
+      if (rawCeil[i - d] != null) return rawCeil[i - d]!
+      if (rawCeil[i + d] != null) return rawCeil[i + d]!
+    }
+    return fork[1]
+  })
+  const rng = seedRng('grammar5', 'faux')
+  const pads: Pad[] = []
+  for (let ci = 0; ci < cols.length; ci++) {
+    const x = cols[ci]
+    const ceil = ceils[ci]
+    const floor = floorY(x)
+    // A column too thin to hold a pad — the field's ends,
+    // where floor and ceiling meet at the arm tips —
+    // deals none.
+    if (floor - ceil < BUSH_FAUX_STEP_Y * 0.5) continue
+    for (
+      let y = ceil + BUSH_FAUX_STEP_Y * 0.5;
+      y <= floor + 6;
+      y += BUSH_FAUX_STEP_Y
+    ) {
+      const jx = x + rng.uniform(-7, 7)
+      const jy = y + rng.uniform(-5, 5)
+      // The middle assignment (founder, 2026-12-04
+      // 13:42/14:00): the candidate stands only where
+      // the seeded draw falls under its station's
+      // centrality weight — full at the fork's line,
+      // falling to nothing at the band's edge — and
+      // beyond the band no candidate stands at all.
+      const u = Math.abs(jx - fork[0]) / halfSpan
+      if (u >= BUSH_FAUX_BAND) continue
+      const weight = 1 - (u / BUSH_FAUX_BAND) ** 2
+      if (rng.uniform(0, 1) >= weight) continue
+      let handle = tips[0].handle
+      let bestd = Infinity
+      for (const t of tips) {
+        const d = Math.hypot(t.p[0] - jx, t.p[1] - jy)
+        if (d < bestd) {
+          bestd = d
+          handle = t.handle
+        }
+      }
+      pads.push({
+        c: [jx, jy],
+        handle,
+        rx: BUSH_FAUX_PAD_RX,
+        ry: BUSH_FAUX_PAD_RY,
+        n: 0,
+        faux: true,
       })
     }
   }
@@ -2279,14 +2506,17 @@ export function growTree(
   const depthPads = balanceWeights
     ? settleBushDepthPads(derivedDepthPads, trunk, balanceWeights)
     : derivedDepthPads
-  // No dispersed layer is dealt (founder correction,
-  // 2026-12-04 11:42): the geometry-dealt dispersion grid
-  // of 2026-12-03 22:12 (buildBushDispersionPads, removed)
-  // put foliage on the bush that no record dealt. The
-  // record's own sets — anchor bunches, bridges, tip
-  // clusters — stand re-weighted toward the middle by the
-  // balance dealing above, exactly the foliage sources
-  // the tree carries.
+  // Provenance (founder correction, 2026-12-04 11:42,
+  // restated at his clarification of 14:00): the record's
+  // own sets — anchor bunches, bridges, tip clusters —
+  // are all the record dealt, re-weighted toward the
+  // middle by the balance dealing above, exactly the
+  // foliage sources the tree carries. The one exception
+  // is the founder's own: the FAUX layer dealt below —
+  // his name for the dispersed filler, struck at 11:42
+  // under a banning reading and restored at 14:00 as his
+  // named exception, assigned to the middle — procedural
+  // fill standing in its own set, never in the record's.
   // The MIDDLE dealing (founder, 2026-12-04 13:42;
   // buildBushMiddlePads above): foliage assigned along
   // the fan stems' own wood — the form's central
@@ -2310,6 +2540,20 @@ export function growTree(
           ),
         )
       : []
+  // The FAUX dealing (founder, 2026-12-04 14:00;
+  // buildBushFauxPads above): the dispersed filler —
+  // his "faux foliage" — restored as his named exception
+  // to the 11:42 provenance rule and assigned to the
+  // middle: dealt over the central canopy, behind
+  // everything, filling the gaps between the record
+  // foliage's columns. Dealt last, from the grown wood
+  // alone, so no earlier dealing's terms move: the
+  // balance dealing's sets keep their centres and their
+  // conserved total, the middle dealing's pads stand as
+  // dealt, and the depth derivation has already read
+  // the bunches it reads — it never reads this set.
+  const fauxPads =
+    trunk.form === 'bush' ? buildBushFauxPads(out.wood, trunk) : undefined
   return {
     primaries,
     wood: out.wood,
@@ -2319,6 +2563,7 @@ export function growTree(
     padsByHandle,
     canopyPads,
     middlePads,
+    fauxPads,
     bridges,
     depthPads,
     depthPadsVertical: depthPads,

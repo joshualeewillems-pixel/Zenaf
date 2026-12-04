@@ -17,7 +17,6 @@ import {
   BENCH_FRONT_FOLIAGE_OPACITY,
   BENCH_SCENE_PLANT_SCALE_X,
   benchSceneFit,
-  BUSH_FAUX_OPACITY,
   paintScene,
   POT_BOUNDS,
   SCENE_FIT_MARGIN,
@@ -442,9 +441,9 @@ describe('paintScene — the bush’s fork split (founder, 2026-12-03 22:12)', (
   // removed under that correction — and restored the
   // same day at 14:00 under the founder's own name for
   // it, the FAUX foliage, re-scoped to the middle as his
-  // named exception: growth.ts deals it as fauxPads,
-  // BUSH_FAUX_OPACITY carries its treatment, and its
-  // paint is pinned in the faux describe below. The
+  // named exception: growth.ts deals it as fauxPads, it
+  // paints behind everything at full strength (14:42),
+  // and its paint is pinned in the faux describe below. The
   // corrected record-foliage layering is pinned in the
   // front-foliage describe below.
   const BARK_BASE_FILL = 'rgba(115,94,76,1)'
@@ -803,11 +802,12 @@ describe('paintScene — the bush’s FAUX layer: the founder’s filler, behind
   // central canopy, standing in its own set (fauxPads,
   // every pad marked faux). Its paint, pinned here: FIRST,
   // behind everything — the depth blocks, the wood and
-  // the record's front foliage all paint over it — at the
-  // filler's own treatment: BUSH_FAUX_OPACITY (15%) in
-  // ordinary compositions, bare or roomed, and FULL
-  // strength under the snapshot flag alone, where the
-  // captured form's fill stands solid. The fixture is the
+  // the record's front foliage all paint over it — at
+  // FULL strength in every composition: it is background
+  // foliage, and the 15% treatment belongs to the
+  // system-tied front foliage alone (founder correction,
+  // 2026-12-04 14:42, superseding this build's first
+  // BUSH_FAUX_OPACITY treatment of the same hour). The fixture is the
   // layering describe's hand form — one branch, one bunch
   // on it, one depth block behind — plus one faux pad in
   // the middle of it.
@@ -888,32 +888,25 @@ describe('paintScene — the bush’s FAUX layer: the founder’s filler, behind
     return { before, after }
   }
 
-  it('the constant is the founder’s named 15%', () => {
-    expect(BUSH_FAUX_OPACITY).toBe(0.15)
-  })
-
-  it('on the sheet (bare) the fill stands behind everything at 15% — the depth block and the bunch at full strength', () => {
+  it('on the sheet (bare) the fill stands behind everything at FULL strength, like the depth block — background takes no transparency (founder, 2026-12-04 14:42)', () => {
     const ctx = new FaithfulContext()
     paintScene(ctx as unknown as CanvasRenderingContext2D, model({ bare: true }))
     const { before, after } = blossomAlphas(ctx)
-    // behind the wood: the faux fill first (15%), then the
-    // depth block at full strength — the order is the pin
+    // behind the wood: the faux fill first, then the depth
+    // block — every back-layer fill at full strength
     expect(before.length).toBeGreaterThan(0)
-    expect(before[0]).toBe(BUSH_FAUX_OPACITY)
-    expect(before).toContain(1)
-    expect(before.lastIndexOf(BUSH_FAUX_OPACITY)).toBeLessThan(before.indexOf(1))
+    expect(before.every((a) => a === 1)).toBe(true)
     // the record's bunch in front, at full strength
     expect(after.length).toBeGreaterThan(0)
     expect(after.every((a) => a === 1)).toBe(true)
   })
 
-  it('in the Bench scene the fill stays 15% behind, and the front canopy reads at the ruled 15% over it', () => {
+  it('in the Bench scene the fill stands at FULL strength behind, and the system-tied front canopy reads at the ruled 15% over it', () => {
     const ctx = new FaithfulContext()
     paintScene(ctx as unknown as CanvasRenderingContext2D, model({}))
     const { before, after } = blossomAlphas(ctx)
     expect(before.length).toBeGreaterThan(0)
-    expect(before[0]).toBe(BUSH_FAUX_OPACITY)
-    expect(before).toContain(1)
+    expect(before.every((a) => a === 1)).toBe(true)
     expect(after.length).toBeGreaterThan(0)
     expect(after.every((a) => a === BENCH_FRONT_FOLIAGE_OPACITY)).toBe(true)
   })

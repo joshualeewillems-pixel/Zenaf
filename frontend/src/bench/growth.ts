@@ -63,10 +63,12 @@ export interface Pad {
   /** Faux pads only (buildBushFauxPads): the founder's FAUX
    *  foliage — his name for the layer (clarified 2026-12-04
    *  14:00): dispersed filler dealt procedurally over the
-   *  central canopy, standing behind everything at its own
-   *  opacity (BUSH_FAUX_OPACITY in paint.ts). The layer is
-   *  the founder's named exception to the data-tied rule:
-   *  it carries no record and encodes no dimension — it is
+   *  central canopy, standing behind everything at full
+   *  strength — background foliage (founder correction,
+   *  2026-12-04 14:42: the 15% treatment belongs to the
+   *  system-tied front foliage alone). The layer is the
+   *  founder's named exception to the data-tied rule: it
+   *  carries no record and encodes no dimension — it is
    *  fill, and the painters treat it as its own layer. */
   faux?: boolean
 }

@@ -114,6 +114,25 @@ export const TREE_FOLIAGE_DENSITY = 0.7
 export const SCENE_FIT_MARGIN = 12
 
 /**
+ * The Bench scene's plant width (founder, 2026-12-04):
+ * "Shrink everything by 40%" — corrected in the same breath:
+ * "Not the pot just the plant", then "just horizontally."
+ * The grown plant — wood and foliage together — stands 40%
+ * NARROWER on the Bench: its width scales by this factor,
+ * its height is untouched, and the pot keeps its full size.
+ * The scale is horizontal-only, about the trunk's centreline
+ * (the base point benchSceneFit already scales about), so
+ * the trunk base never shifts sideways off the pot and the
+ * plant stays rooted in it. It composes with the fit in
+ * paintScene's one plant transform — (fit × SCALE_X)
+ * horizontally, fit vertically. A property of the Bench
+ * scene's presentation of a plant, both forms alike: bare
+ * compositions (the sheet, the Shelf) and the branch
+ * portrait keep the plant at its grown width.
+ */
+export const BENCH_SCENE_PLANT_SCALE_X = 0.6
+
+/**
  * The Bench scene's fit-to-frame (founder, 2026-12-03): the
  * whole grown form — every wood polyline, the trunk and its
  * arm, the twigs, and every foliage pad including the back
@@ -968,11 +987,23 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
   // and foliage sit inside the frame — the room (underlay,
   // pot, surface) is already painted and never scales. Bare
   // compositions are the caller's to fit and take none.
+  //
+  // Composed with the fit, the founder's horizontal shrink
+  // (BENCH_SCENE_PLANT_SCALE_X, above): the plant — never
+  // the pot, which is already painted — stands 40% narrower
+  // in the scene. One transform about the trunk base carries
+  // both: (fit × SCALE_X) horizontally, fit vertically. The
+  // base sits on the trunk's centreline, so the plant narrows
+  // toward the pot's middle and its base does not move; its
+  // height is the fit's own. The transform now applies
+  // whenever the scene composes the plant (a form whose fit
+  // is 1 still takes the width), where before a fitting form
+  // painted untransformed.
   const fit = model.bare ? null : benchSceneFit(grown)
   ctx.save()
-  if (fit && fit.scale < 1) {
+  if (fit) {
     ctx.translate(fit.base[0], fit.base[1])
-    ctx.scale(fit.scale, fit.scale)
+    ctx.scale(fit.scale * BENCH_SCENE_PLANT_SCALE_X, fit.scale)
     ctx.translate(-fit.base[0], -fit.base[1])
   }
 

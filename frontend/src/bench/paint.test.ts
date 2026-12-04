@@ -15,9 +15,11 @@ import { growTree, seatTint, TINTS, type BenchElement, type GrownTree, type Pad,
 import { SEAT_COLORS, hexToRgbTuple } from '../council/colors'
 import {
   BENCH_FRONT_FOLIAGE_OPACITY,
+  BENCH_SCENE_PLANT_SCALE_X,
   BUSH_DISPERSION_OPACITY,
   benchSceneFit,
   paintScene,
+  POT_BOUNDS,
   SCENE_FIT_MARGIN,
   SCENE_H,
   SCENE_W,
@@ -860,7 +862,16 @@ describe('paintScene — the whole form fits the Bench frame (founder, 2026-12-0
     expect(box.scale).toBe(1)
   })
 
-  it('paintScene applies the fit: the B1 tree paints under its fit scale, the bush under none', () => {
+  it('paintScene applies the composed scene transform: fit × the plant width, for tree and bush alike', () => {
+    // Re-pinned 2026-12-04 (founder: the plant stands 40%
+    // narrower on the Bench — BENCH_SCENE_PLANT_SCALE_X,
+    // the describe below): the scene's one plant transform
+    // now always applies, carrying the fit vertically and
+    // fit × SCALE_X horizontally (the recording context
+    // keeps scale()'s x argument). Where this pin once read
+    // "the bush under none" — a fitting form painted
+    // untransformed — the bush now paints under the width
+    // alone, its fit being 1.
     const modelFor = (grown: GrownTree): SceneModel => ({
       grown,
       register: 'wood',
@@ -881,14 +892,16 @@ describe('paintScene — the whole form fits the Bench frame (founder, 2026-12-0
     const tree = growB1Tree(elements.length)
     const ctxTree = new RecordingContext()
     paintScene(ctxTree as unknown as CanvasRenderingContext2D, modelFor(tree))
-    expect(ctxTree.scales).toEqual([benchSceneFit(tree).scale])
+    expect(ctxTree.scales).toEqual([
+      benchSceneFit(tree).scale * BENCH_SCENE_PLANT_SCALE_X,
+    ])
     const bush = growTree(elements, crosses, [], {
       habit: 'wide',
       trunk: { form: 'bush', nestedCount: elements.length },
     })
     const ctxBush = new RecordingContext()
     paintScene(ctxBush as unknown as CanvasRenderingContext2D, modelFor(bush))
-    expect(ctxBush.scales).toEqual([])
+    expect(ctxBush.scales).toEqual([BENCH_SCENE_PLANT_SCALE_X])
   })
 
   it('a bare composition takes no fit transform — its caller fits its own frame', () => {
@@ -913,6 +926,153 @@ describe('paintScene — the whole form fits the Bench frame (founder, 2026-12-0
       bare: true,
     })
     expect(ctx.scales).toEqual([])
+  })
+})
+
+describe('paintScene — the plant stands 40% narrower on the Bench (founder, 2026-12-04)', () => {
+  // "Shrink everything by 40%" — "Not the pot just the
+  // plant" — "just horizontally." The Bench scene paints
+  // the grown plant under (fit × BENCH_SCENE_PLANT_SCALE_X,
+  // fit): its painted width is 0.6 × its fit-only width, its
+  // painted height is the fit's own, the narrowing is about
+  // the trunk's centreline so the base never leaves the pot,
+  // and the pot — painted before the plant transform, at
+  // POT_BOUNDS — takes no scale at all. Both forms alike.
+  // Bare compositions and the portrait keep the grown width
+  // (the bare pin in the fit describe above stands).
+  const b1 = (
+    fixture as unknown as {
+      trees: Record<
+        string,
+        {
+          elements: Array<{
+            handle: string
+            register: BenchElement['register']
+            side: 1 | -1
+            t_grow: number
+            elev: number
+            len_old: number
+            sprite: number
+          }>
+          crosses: Array<[string, string]>
+        }
+      >
+    }
+  ).trees.B1
+  const elements: BenchElement[] = b1.elements.map((e) => ({
+    handle: e.handle,
+    register: e.register,
+    side: e.side,
+    tGrow: e.t_grow,
+    elev: e.elev,
+    lenOld: e.len_old,
+    sprite: e.sprite,
+  }))
+  const crosses: Array<readonly [string, string]> = b1.crosses.map(
+    (c) => [c[0], c[1]] as const,
+  )
+  const forms: Array<[string, GrownTree]> = [
+    [
+      'tree',
+      growTree(elements, crosses, [], {
+        trunk: { form: 'tree', nestedCount: elements.length },
+      }),
+    ],
+    [
+      'bush',
+      growTree(elements, crosses, [], {
+        habit: 'wide',
+        trunk: { form: 'bush', nestedCount: elements.length },
+      }),
+    ],
+  ]
+  /** A form's bounding box under a mapping of its points —
+   *  every wood point, the trunk and arm, the twigs, and
+   *  every foliage pad's extremes, dispersion included. */
+  const boxUnder = (
+    grown: GrownTree,
+    map: (x: number, y: number) => [number, number],
+  ) => {
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    const eat = (x: number, y: number) => {
+      const [mx, my] = map(x, y)
+      minX = Math.min(minX, mx)
+      minY = Math.min(minY, my)
+      maxX = Math.max(maxX, mx)
+      maxY = Math.max(maxY, my)
+    }
+    for (const w of grown.wood) for (const p of w.pts) eat(p[0], p[1])
+    for (const p of grown.trunkPath) eat(p[0], p[1])
+    if (grown.trunkArm) for (const p of grown.trunkArm) eat(p[0], p[1])
+    for (const t of grown.twigs) {
+      eat(t.p0[0], t.p0[1])
+      eat(t.p1[0], t.p1[1])
+    }
+    const pads: Pad[] = [
+      ...[...grown.padsByHandle.values()].flat(),
+      ...grown.canopyPads,
+      ...grown.bridges,
+      ...grown.depthPadsVertical,
+      ...(grown.dispersionPads ?? []),
+    ]
+    for (const p of pads) {
+      eat(p.c[0] - p.rx, p.c[1] - p.ry)
+      eat(p.c[0] + p.rx, p.c[1] + p.ry)
+    }
+    return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY }
+  }
+
+  it('the width factor is the founder’s 0.6', () => {
+    expect(BENCH_SCENE_PLANT_SCALE_X).toBe(0.6)
+  })
+
+  it.each(forms)(
+    'the %s: scene width = 0.6 × its fit-only width, height unchanged, centred on the trunk',
+    (_name, grown) => {
+      const { scale, base } = benchSceneFit(grown)
+      const fitOnly = boxUnder(grown, (x, y) => [
+        base[0] + (x - base[0]) * scale,
+        base[1] + (y - base[1]) * scale,
+      ])
+      const scene = boxUnder(grown, (x, y) => [
+        base[0] + (x - base[0]) * scale * BENCH_SCENE_PLANT_SCALE_X,
+        base[1] + (y - base[1]) * scale,
+      ])
+      expect(scene.w).toBeCloseTo(fitOnly.w * BENCH_SCENE_PLANT_SCALE_X, 9)
+      expect(scene.h).toBeCloseTo(fitOnly.h, 9)
+      // about the centreline: each side's reach from the
+      // trunk base narrows by the same factor — the base
+      // itself, and so the trunk's footing in the pot, does
+      // not shift sideways
+      expect(scene.minX - base[0]).toBeCloseTo(
+        (fitOnly.minX - base[0]) * BENCH_SCENE_PLANT_SCALE_X,
+        9,
+      )
+      expect(scene.maxX - base[0]).toBeCloseTo(
+        (fitOnly.maxX - base[0]) * BENCH_SCENE_PLANT_SCALE_X,
+        9,
+      )
+      // and the narrowed plant still sits inside the frame
+      expect(scene.minX).toBeGreaterThanOrEqual(SCENE_FIT_MARGIN - 1e-9)
+      expect(scene.minY).toBeGreaterThanOrEqual(SCENE_FIT_MARGIN - 1e-9)
+      expect(scene.maxX).toBeLessThanOrEqual(SCENE_W - SCENE_FIT_MARGIN + 1e-9)
+      expect(scene.maxY).toBeLessThanOrEqual(SCENE_H - SCENE_FIT_MARGIN + 1e-9)
+    },
+  )
+
+  it('the pot keeps its bounds — it is painted outside the plant transform', () => {
+    // drawPot paints the pot at POT_BOUNDS before the plant
+    // transform is composed (paintScene's order), and the
+    // scene's only scale call is the plant's own (the fit
+    // describe's pin). The bounds themselves stand:
+    expect(POT_BOUNDS.rimLeft).toBe(356)
+    expect(POT_BOUNDS.rimRight).toBe(444)
+    expect(POT_BOUNDS.rimY).toBe(540)
+    expect(POT_BOUNDS.bottomY).toBe(584)
+    expect(POT_BOUNDS.soilY).toBe(552)
   })
 })
 

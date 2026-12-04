@@ -422,35 +422,53 @@ const TRUNK_BASE: Pt = TRUNK_CTRL[0]
 /** The canonical trunk's vertical extent, base to tip. */
 const TRUNK_EXTENT_PX = TRUNK_BASE[1] - TRUNK_CTRL[TRUNK_CTRL.length - 1][1]
 
-/** The bush's fork split — the MAINS' angle (founder
- *  synthesis, 2026-12-03 15:50–15:56, the final reading of
- *  the annotated branch drawing): the stock forks almost
- *  immediately into LEFT and RIGHT MAINS, and the mains ARE
- *  the bush's main stock — they span almost vertically, each
- *  diverging from TRUE VERTICAL — the perpendicular to the
- *  ground, measured absolutely, never against the trunk's
- *  local direction — by 15°. In the founder's angle
- *  convention (his sketch, 2026-12-03 19:14: angles at a
- *  joint are measured on the UNDERSIDE, against the
- *  straight 180° line, between the branch LINES — the
- *  obtuse angle, 180° less the acute deviation) that is
- *  150° between the two mains' lines, and 165° between a
- *  main's line and the stem's line. The whole branch
- *  system keys off these mains: growTree deals every
- *  lateral's direction as an offset from the main that
- *  carries it, so this constant is the one angle the
- *  bush's wood answers to. The diagonal branches of the
- *  drawing are LATERALS forking off these mains, not the
- *  structure itself:
- *  the f250e6b fan build inverted the two, dealing the
- *  diagonals as the primaries off a short stock under arms
- *  of 15/φ ≈ 9.3°, and the founder's synthesis restores the
- *  mains to the stock. The mains are LONG besides: at the
- *  golden stem fraction below, an arm's reach from the fork
- *  is φ³ − 1 ≈ 3.24× the stock's length below the fork —
- *  the drawing's ≈2.3×, with the ruled floor at 2×. */
-export const FORK_HALF_ANGLE_DEG = 15
-const FORK_HALF_ANGLE_RAD = (FORK_HALF_ANGLE_DEG * Math.PI) / 180
+/** The bush's fork split — the MAINS' ELEVATION off the
+ *  ground (founder's fork-angles annotation, 2026-12-03
+ *  19:21, drawn on the bush itself, correcting the
+ *  near-vertical reading of the 15:50–15:56 synthesis):
+ *  the stock forks almost immediately into LEFT and
+ *  RIGHT MAINS, and each main leaves the fork at 15°
+ *  ELEVATION — 15° above the GROUND (the horizontal),
+ *  which is 75° off TRUE VERTICAL, the perpendicular to
+ *  the ground, measured absolutely, never against the
+ *  trunk's local direction. The three angles around the
+ *  fork, stated plainly and in the founder's convention
+ *  alike (his convention sketch, 2026-12-03 19:14:
+ *  angles at a joint are measured on the UNDERSIDE,
+ *  against the straight 180° line, between the branch
+ *  LINES — the obtuse angle, 180° less the acute
+ *  deviation):
+ *
+ *  - the OPENING between the mains across the top: 150°;
+ *  - between each main and the downward stock: ≈105°
+ *    (his annotation writes ~105 on both sides of the
+ *    stock);
+ *  - 105° + 105° + 150° = 360° around the fork.
+ *
+ *  The trap this constant's history teaches: "150°
+ *  between the mains' lines" in the underside-obtuse
+ *  measure is ALSO true of the rejected configuration
+ *  (mains 15° off vertical — a 30° opening across the
+ *  top, 165° main-to-stock), so that measure alone does
+ *  not discriminate between the two forks. The
+ *  discriminating measures are the OPENING across the
+ *  top (150°, not 30°) and the main-to-stock angle
+ *  (≈105°, not 165°); the pins in trunkForm.test.ts
+ *  state all three on the painted wood.
+ *
+ *  The whole branch system keys off these mains:
+ *  growTree deals every lateral's direction as an
+ *  offset from the main that carries it, so this
+ *  constant is the one angle the bush's wood answers
+ *  to. The branches of the founder's drawing fork UP
+ *  off the shallow mains — each lateral rises from its
+ *  carrying main toward the vertical — forking again
+ *  toward their ends. The mains are LONG besides: at
+ *  the golden stem fraction below, an arm's reach from
+ *  the fork is φ³ − 1 ≈ 3.24× the stock's length below
+ *  the fork. */
+export const FORK_ELEVATION_DEG = 15
+const FORK_ELEVATION_RAD = (FORK_ELEVATION_DEG * Math.PI) / 180
 /** The fork sits at 1/φ³ ≈ 0.236 of the bush's trunk extent —
  *  the S becomes a Y almost immediately. */
 const BUSH_STEM_FRACTION = INV_PHI * INV_PHI * INV_PHI
@@ -505,23 +523,23 @@ export function buildTrunk(spec?: TrunkSpec): TrunkForm {
     return { form: 'tree', path, pointAt: (t) => pointAlongPath(path, t), lines: [path] }
   }
   // Bush: the Y. A short straight stem from the base to the fork,
-  // then the two MAINS rising as straight lines at the fork
-  // angle from TRUE VERTICAL (see FORK_HALF_ANGLE_DEG) — the
-  // mains are the bush's main stock, the structure the whole
-  // form reads by. The mains are not bowed: a bow spends the
-  // split's budget on curve the founder never asked for — an
-  // earlier bowed build's measured local angle drifted past
-  // its nominal — and the Y should read as two upright
-  // leaders spanning almost vertically, the laterals forking
-  // diagonally off them.
+  // then the two MAINS leaving the fork as straight lines at
+  // FORK_ELEVATION_DEG above the ground — 75° off true
+  // vertical (see the constant) — the mains are the bush's
+  // main stock, the structure the whole form reads by: a
+  // wide, low fork whose opening across the top is 150°,
+  // the laterals forking up off the mains. The mains are
+  // not bowed: a bow spends the split's budget on curve the
+  // founder never asked for — an earlier bowed build's
+  // measured local angle drifted past its nominal.
   const extent = TRUNK_EXTENT_PX * s * BUSH_EXTENT_FRACTION
   const stemLen = extent * BUSH_STEM_FRACTION
   const fork: Pt = [TRUNK_BASE[0], TRUNK_BASE[1] - stemLen]
   const armLen = extent - stemLen
-  const sin = Math.sin(FORK_HALF_ANGLE_RAD)
-  const cos = Math.cos(FORK_HALF_ANGLE_RAD)
+  const run = Math.cos(FORK_ELEVATION_RAD)
+  const rise = Math.sin(FORK_ELEVATION_RAD)
   const armPath = (side: 1 | -1): Pt[] => {
-    const dir: Pt = [side * sin, -cos]
+    const dir: Pt = [side * run, -rise]
     const mid: Pt = [fork[0] + dir[0] * armLen * 0.5, fork[1] + dir[1] * armLen * 0.5]
     const tip: Pt = [fork[0] + dir[0] * armLen, fork[1] + dir[1] * armLen]
     return resample(catmullRom([fork, mid, tip]), 2.0)
@@ -636,15 +654,17 @@ export const WIDE_PARAMS: GrowParams = {
  *  structure settled by the synthesis of 15:50–15:56; the
  *  branch system keyed to the fork by the rebuild of
  *  2026-12-03 evening, after the diagnosis found two
- *  unrelated skeletons): the bush's element branches are
+ *  unrelated skeletons; the fork angle itself settled by
+ *  the founder's fork-angles annotation, 2026-12-03
+ *  19:21): the bush's element branches are
  *  LATERALS forking off the two mains (the trunk arms at
- *  FORK_HALF_ANGLE_DEG — the bush's main stock, spanning
- *  almost vertically: 150° between their lines in the
- *  founder's underside-obtuse measure, 15° off vertical
- *  each). The laterals are the drawing's diagonal family:
- *  from their stations on the mains they angle OUTWARD
- *  AND UP, forking again toward their ends, the end forks
- *  turning UPWARD.
+ *  FORK_ELEVATION_DEG of elevation — the bush's main
+ *  stock, spanning wide and low: a 150° opening between
+ *  the mains across the top, ≈105° between each main
+ *  and the stock). The laterals are the drawing's rising
+ *  family: from their stations on the mains they fork UP
+ *  off the main toward the vertical, forking again
+ *  toward their ends, the end forks turning UPWARD.
  *
  *  These are RATES, not angles: the fraction of the
  *  remaining distance to the branch's target direction
@@ -672,8 +692,8 @@ export const WIDE_PARAMS: GrowParams = {
  *  'bush', over whichever habit's parameters the grow
  *  otherwise takes; a tree's growth never takes them —
  *  its branch behaviour is unchanged. The bush's width
- *  comes from these laterals and from the mains' length —
- *  never from splaying the mains themselves. */
+ *  comes from the mains' own shallow span and from the
+ *  laterals rising off them toward their tips. */
 export const BUSH_LIFT: readonly [number, number, number] = [0.1, 0.26, 0.26]
 
 /** The bush's wire bend RATE, at one golden step (×1/φ²):
@@ -1213,25 +1233,28 @@ export function growTree(
       // at the lateral's own station sets the base direction
       // — the arm's tangent, in grow()'s phi measure — and
       // the record's elevation, clamped to its dealt band as
-      // before, is now the angle the lateral OPENS AWAY from
-      // that main, outward. In the founder's underside-
-      // obtuse measure the lateral leaves its main at
-      // 180° − elev between their lines (an acute opening of
-      // elev from the main's line); with the mains at 150°
-      // between their own lines (15° off vertical each), a
-      // lateral's start stands 15° + elev off vertical —
-      // on B1, 39.8–48.6°, the drawing's diagonal family.
-      // The lateral then eases toward its REST direction —
-      // the same offset stepped in by 1/φ — which grow()
-      // takes as the generation-0 lift target, so the whole
-      // run is an interpolation between two fork-derived
-      // directions and a change to the fork geometry moves
-      // every lateral with it. Nothing in the dealing names
-      // an absolute angle any more: the elevation clamp is
+      // before, is now the angle the lateral RISES from that
+      // main toward the vertical: the drawing's branches
+      // fork UP off the shallow mains, so the offset turns
+      // the lateral from its main's line toward straight
+      // up, on the main's own side. In the founder's
+      // underside-obtuse measure the lateral leaves its
+      // main at 180° − elev between their lines (an acute
+      // opening of elev from the main's line); with the
+      // mains at 15° elevation (75° off vertical), a
+      // lateral's start stands 75° − elev off vertical —
+      // on B1, ≈41–50° up off the mains. The lateral then
+      // eases toward its REST direction — the same offset
+      // stepped in by 1/φ — which grow() takes as the
+      // generation-0 lift target, so the whole run is an
+      // interpolation between two fork-derived directions
+      // and a change to the fork geometry moves every
+      // lateral with it. Nothing in the dealing names an
+      // absolute angle any more: the elevation clamp is
       // the offset's band, not an angle universe.
       const mainPhi = (Math.atan2(-tangent[1], tangent[0]) * 180) / Math.PI
-      phi = mainPhi - el.side * elev
-      elP = { ...P, liftTarget: mainPhi - el.side * elev * INV_PHI }
+      phi = mainPhi + el.side * elev
+      elP = { ...P, liftTarget: mainPhi + el.side * elev * INV_PHI }
     } else {
       phi = el.side > 0 ? elev : 180.0 - elev
     }

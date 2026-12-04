@@ -605,10 +605,9 @@ describe('buildTrunkDepthPads — the block OCCUPIES the gap (founder annotation
         }
       }
     }
-    // the check is not vacuous: the dealt tree deals two
-    // blocks and the bush one, and the matches found above
-    // number four (the bush's block is found from both of its
-    // lines' layer orders) — every dealt block is checked
+    // the check is not vacuous: the dealt tree deals five
+    // blocks and the bush two, and the matches found above
+    // number seven — every dealt block is checked
     expect(checked).toBeGreaterThanOrEqual(4)
   })
 })

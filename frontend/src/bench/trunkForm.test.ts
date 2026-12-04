@@ -31,6 +31,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
+  balanceBushPads,
   branchLinesByHandle,
   buildBridges,
   buildCanopyPads,
@@ -39,6 +40,7 @@ import {
   buildTrunkDepthPads,
   dealCoveragePads,
   growTree,
+  settleBushDepthPads,
   pointAlongPath,
   trunkHeightScale,
   BUSH_BRANCH_ROOT_W,
@@ -626,15 +628,22 @@ describe('growTree — the bush’s structure: two mains, laterals forking up (f
       minY = Math.min(minY, p.c[1] - p.ry)
       maxY = Math.max(maxY, p.c[1] + p.ry)
     }
-    // measured on this fixture: ≈650.6 wide × ≈366.7 tall
+    // measured on this fixture: ≈627.0 wide × ≈260.3 tall
     // — the shallow fork carries the mass out over the
     // mains' span, the tip clusters at the branch ends;
     // the height is the risers' (their crowns stand above
     // the mass — at the fork build it measured ≈306.0
-    // tall), the width is the fork's, unchanged. The
-    // near-vertical fork measured ≈392.3 wide, the
-    // fan build ≈358.7 with its along-branch canopy, and
-    // the riser column ≈193.4 at the same record
+    // tall), the width is the fork's. (At the refinement
+    // build it measured ≈650.6 × ≈366.7; the balance
+    // dealing, 2026-12-03 22:42, drew the edges in — the
+    // outermost pads at the profile's cut weight — and
+    // settled the depth blocks onto the mains, so the
+    // height no longer counts the left block's hang below
+    // the arm: its bottom edge stood ≈139 under the line
+    // it now rests on.) The near-vertical fork measured
+    // ≈392.3 wide, the fan build ≈358.7 with its
+    // along-branch canopy, and the riser column ≈193.4
+    // at the same record
     expect(maxX - minX).toBeGreaterThan(600)
     expect(maxX - minX).toBeGreaterThan(maxY - minY)
   })
@@ -1115,6 +1124,197 @@ describe('growTree — the bush’s DIAGONALS, converged widths and dispersed ve
   })
 })
 
+describe('growTree — the bush’s BALANCE dealing (founder, 2026-12-03 22:42)', () => {
+  // The founder, on the refinement render: "Getting much
+  // closer but we need considerably less going on at the
+  // edges and more going on in the middle." His movement
+  // diagram of the same minute, drawn on that render: a
+  // big X over the large mass hanging BELOW the left main,
+  // and arrows sweeping from the left mass, the lower-left
+  // mass and the far right edge INTO the centre. The
+  // hanging mass was the left DEPTH BLOCK — centred on the
+  // arm by the trunk derivation, half its bulk (area
+  // ≈38.0k, ry ≈139) below the mains' line beside the
+  // stock. His canopy outline of 22:12 had already drawn
+  // the floor: the fill's bottom edge runs along the mains.
+  //
+  // The dealing (growTree, balanceBushPads +
+  // settleBushDepthPads in growth.ts): every full-strength
+  // pad — anchor bunches, bridges, tip clusters — is scaled
+  // in area by a centre-weighted quartic profile of its
+  // horizontal station, conservation-normalized so the
+  // total is the record's own; the depth derivation reads
+  // the balanced bunches; the blocks settle onto their
+  // mains, bottom edge on the line, top reach kept. No
+  // centre moves; the wood does not move; the veil is not
+  // dealt. The pins below state the shift on the frozen B1
+  // record in both habits, measured from the dealt pads.
+  const b1 = (
+    fixture as unknown as {
+      trees: Record<
+        string,
+        {
+          elements: Array<{
+            handle: string
+            register: BenchElement['register']
+            side: 1 | -1
+            t_grow: number
+            elev: number
+            len_old: number
+            sprite: number
+          }>
+          crosses: Array<[string, string]>
+        }
+      >
+    }
+  ).trees.B1
+  const elements: BenchElement[] = b1.elements.map((e) => ({
+    handle: e.handle,
+    register: e.register,
+    side: e.side,
+    tGrow: e.t_grow,
+    elev: e.elev,
+    lenOld: e.len_old,
+    sprite: e.sprite,
+  }))
+  const crosses: Array<readonly [string, string]> = b1.crosses.map(
+    (c) => [c[0], c[1]] as const,
+  )
+  const trunk = buildTrunk({ form: 'bush', nestedCount: elements.length })
+  const fork = trunk.fork!
+  const lineY = (x: number): number =>
+    fork[1] - Math.tan((FORK_ELEVATION_DEG * Math.PI) / 180) * Math.abs(x - fork[0])
+  const forms: Array<[string, GrownTree]> = [
+    [
+      'wide',
+      growTree(elements, crosses, [], {
+        habit: 'wide',
+        trunk: { form: 'bush', nestedCount: elements.length },
+      }),
+    ],
+    [
+      'bench',
+      growTree(elements, crosses, [], {
+        habit: 'bench',
+        trunk: { form: 'bush', nestedCount: elements.length },
+      }),
+    ],
+  ]
+  const fullStrength = (grown: GrownTree): Pad[] => [
+    ...[...grown.padsByHandle.values()].flat(),
+    ...grown.bridges,
+    ...grown.canopyPads,
+  ]
+  const asGrown = (grown: GrownTree): Pad[] => {
+    const built = buildPads(elements, grown.anchors, crosses)
+    return [
+      ...[...built.padsByHandle.values()].flat(),
+      ...built.bridges,
+      ...buildCanopyPads(grown.wood),
+    ]
+  }
+  const area = (pads: readonly Pad[]): number =>
+    pads.reduce((s, p) => s + Math.PI * p.rx * p.ry, 0)
+  const centreShare = (pads: readonly Pad[]): number => {
+    const xs = pads.map((p) => p.c[0])
+    const minX = Math.min(...xs)
+    const maxX = Math.max(...xs)
+    const t1 = minX + (maxX - minX) / 3
+    const t2 = maxX - (maxX - minX) / 3
+    const mid = pads.filter((p) => p.c[0] >= t1 && p.c[0] <= t2)
+    return area(mid) / area(pads)
+  }
+
+  it('the middle carries the mass: the centre third’s share rises substantially, the total conserved', () => {
+    for (const [name, grown] of forms) {
+      const before = asGrown(grown)
+      const after = fullStrength(grown)
+      // measured on this fixture: 21.0% → 35.7% (wide),
+      // 22.8% → 38.8% (bench)
+      expect(centreShare(before), `${name}: before`).toBeGreaterThanOrEqual(0.19)
+      expect(centreShare(before), `${name}: before`).toBeLessThanOrEqual(0.25)
+      expect(centreShare(after), `${name}: after`).toBeGreaterThanOrEqual(
+        centreShare(before) + 0.12,
+      )
+      expect(centreShare(after), `${name}: after`).toBeGreaterThanOrEqual(0.33)
+      // the dealing moves the record's mass; it mints none
+      expect(
+        Math.abs(area(after) - area(before)) / area(before),
+        `${name}: total conserved`,
+      ).toBeLessThan(1e-9)
+      // and no centre moved doing it — the shift is size
+      // and density by station, never relocation
+      expect(after.map((p) => p.c), `${name}: centres unmoved`).toEqual(
+        before.map((p) => p.c),
+      )
+    }
+  })
+
+  it('the edges go quiet, the innermost laterals fill in', () => {
+    for (const [name, grown] of forms) {
+      const before = asGrown(grown)
+      const after = fullStrength(grown)
+      const bunchesBefore = [...buildPads(elements, grown.anchors, crosses).padsByHandle.values()].flat()
+      const bunchesAfter = [...grown.padsByHandle.values()].flat()
+      const outer = (pads: readonly Pad[]): number =>
+        area(pads.filter((p) => p.handle === 'B1-b' || p.handle === 'B1-c'))
+      const inner = (pads: readonly Pad[]): number =>
+        area(pads.filter((p) => p.handle === 'B1-T1' || p.handle === 'B1-T2'))
+      // measured: the outermost stations' bunches fall to
+      // ≈41% of their as-grown area; the innermost
+      // laterals' foliage (bunches and crowns) rises ≈1.69×
+      expect(outer(bunchesAfter), `${name}: outer bunches`).toBeLessThanOrEqual(
+        0.5 * outer(bunchesBefore),
+      )
+      expect(inner(after), `${name}: inner foliage`).toBeGreaterThanOrEqual(
+        1.5 * inner(before),
+      )
+    }
+  })
+
+  it('nothing hangs below the mains’ line — the X’d mass stands on its main', () => {
+    for (const [name, grown] of forms) {
+      // every full-strength pad, blocks included: sampled
+      // across its width, its lower edge crosses the mains'
+      // line by no more than the trunk rule's own tolerance
+      // (measured worst graze on this fixture: 0.22, a
+      // centre-boosted bunch's flank in the wide habit)
+      for (const p of [...fullStrength(grown), ...grown.depthPads]) {
+        for (let i = -10; i <= 10; i++) {
+          const f = i / 10
+          const x = p.c[0] + f * p.rx
+          const edge = p.c[1] + p.ry * Math.sqrt(Math.max(0, 1 - f * f))
+          expect(edge, `${name}: ${p.handle} below the line`).toBeLessThanOrEqual(
+            lineY(x) + 0.6,
+          )
+        }
+      }
+      // the blocks themselves: still two, still bridging
+      // the same pairs — but settled. The left block's area
+      // halves against the derivation's unsettled block
+      // over the as-grown bunches (38.0k → 19.1k wide,
+      // 38.2k → 18.9k bench), and its bottom edge rests on
+      // the line its centre used to straddle
+      expect(grown.depthPads.length, `${name}: two blocks`).toBe(2)
+      const builtRaw = buildPads(elements, grown.anchors, crosses)
+      const raw = buildTrunkDepthPads(
+        [...[...builtRaw.padsByHandle.values()].flat(), ...builtRaw.bridges],
+        trunk.lines,
+      )
+      const left = grown.depthPads.find((p) => p.handle === 'B1-T1+B1-b')!
+      const leftRaw = raw.find((p) => p.handle === 'B1-T1+B1-b')!
+      expect(
+        (Math.PI * left.rx * left.ry) / (Math.PI * leftRaw.rx * leftRaw.ry),
+        `${name}: the hanging mass, halved`,
+      ).toBeLessThanOrEqual(0.55)
+      expect(
+        Math.abs(left.c[1] + left.ry - lineY(left.c[0])),
+        `${name}: bottom edge at the line`,
+      ).toBeLessThanOrEqual(5)
+    }
+  })
+})
+
 describe('dealCoveragePads — the coverage remap, along the pad’s own branch only', () => {
   // One straight wood line, x = 400, from the base (y = 548) to
   // the tip (y = 124); heights are measured above the base.
@@ -1419,24 +1619,44 @@ describe('growTree — the TREE canopy is dealt for coverage, at the mass factor
     expect(grown.depthPadsVertical).toEqual(grown.depthPads)
   })
 
-  it('the bush takes no dealing — as-grown pads, the derivation’s own block size', () => {
+  it('the bush takes no COVERAGE dealing — its pads are the as-grown ones at the BALANCE dealing’s weights, its blocks the derivation’s, settled', () => {
+    // The bush is never coverage-dealt (coverageDealt stays
+    // false, and no pad slides along a branch). Since the
+    // balance dealing (founder, 2026-12-03 22:42 — its own
+    // describe below) its full-strength sets are the as-grown
+    // ones re-weighted toward the middle, centres unmoved;
+    // its depth blocks are the trunk derivation's over the
+    // BALANCED bunches, settled onto the mains. Both facts
+    // are pinned here as exact composite constructions over
+    // the as-grown parts, the same idiom as the tree's
+    // composite pin above.
     const bush = growTree(elements, crosses, [], {
       habit: 'wide',
       trunk: { form: 'bush', nestedCount: elements.length },
     })
     expect(bush.coverageDealt).toBe(false)
     const built = buildPads(elements, bush.anchors, crosses)
+    const trunk = buildTrunk({ form: 'bush', nestedCount: elements.length })
+    const bal = balanceBushPads(
+      built.padsByHandle,
+      built.bridges,
+      buildCanopyPads(bush.wood),
+      trunk.fork![0],
+    )
     expect(JSON.stringify([...bush.padsByHandle.values()])).toBe(
-      JSON.stringify([...built.padsByHandle.values()]),
+      JSON.stringify([...bal.padsByHandle.values()]),
     )
-    expect(JSON.stringify(bush.canopyPads)).toBe(
-      JSON.stringify(buildCanopyPads(bush.wood)),
-    )
-    expect(JSON.stringify(bush.bridges)).toBe(JSON.stringify(built.bridges))
+    expect(JSON.stringify(bush.canopyPads)).toBe(JSON.stringify(bal.canopyPads))
+    expect(JSON.stringify(bush.bridges)).toBe(JSON.stringify(bal.bridges))
     const bunches = [...[...bush.padsByHandle.values()].flat(), ...bush.bridges]
-    const lines = buildTrunk({ form: 'bush', nestedCount: elements.length }).lines
     expect(JSON.stringify(bush.depthPads)).toBe(
-      JSON.stringify(buildTrunkDepthPads(bunches, lines)),
+      JSON.stringify(
+        settleBushDepthPads(
+          buildTrunkDepthPads(bunches, trunk.lines),
+          trunk,
+          bal.weights,
+        ),
+      ),
     )
   })
 

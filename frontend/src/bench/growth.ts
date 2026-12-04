@@ -135,7 +135,10 @@ export interface GrownTree {
    *  facing edges and reaches halfway into the foliage on
    *  either side — never at a free midpoint between group
    *  centres, where blocks walled up beside the trunk or
-   *  floated off it. */
+   *  floated off it. A BUSH grow's blocks are settled onto
+   *  their mains after the derivation (the balance dealing,
+   *  2026-12-03 22:42 — settleBushDepthPads): the mains are
+   *  the bush canopy's floor, and no block hangs below them. */
   depthPads: Pad[]
   /** The Bench/table set: the same trunk-anchored derivation
    *  as depthPads (one placement rule for the whole form, read
@@ -1365,6 +1368,214 @@ export function dealCoveragePads(
   })
 }
 
+/* ------------------------------------------------------------------ */
+/* The bush's BALANCE dealing — the middle carries the mass          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The bush's BALANCE dealing (founder, 2026-12-03 22:42, on the
+ * refinement render: "Getting much closer but we need
+ * considerably less going on at the edges and more going on in
+ * the middle" — and his movement diagram of the same minute,
+ * drawn on that render: a big X over the large mass hanging
+ * BELOW the left main, arrows sweeping from the left mass, the
+ * lower-left mass and the far right edge INTO the centre).
+ *
+ * The grown bush concentrated its full-strength foliage at the
+ * two ends — the record's masses and the tip clusters standing
+ * largest at the outermost stations, the centre (the innermost
+ * laterals, the risers, the diagonals) comparatively sparse —
+ * and its left depth block, centred on the arm with the
+ * derivation's symmetric reach, hung half its bulk BELOW the
+ * mains' line, down beside the stock: the X'd mass. (No bunch
+ * or cluster centre stands below the line; the hang was the
+ * back layer's alone.) His canopy outline of 22:12 already
+ * drew the floor: the fill's bottom edge runs ALONG the mains.
+ * Foliage does not belong below the mains' line.
+ *
+ * THE DEALING, bush-form grows only, in growTree — a pure
+ * re-weighting of the dealt pads, like the coverage dealing
+ * is for the Bench tree:
+ *
+ * - Every full-strength pad (the record's anchor bunches, the
+ *   bridges rebuilt among them, the canopy's tip clusters) is
+ *   scaled in AREA by a centre-weighted profile of its station
+ *   along the form: BUSH_BALANCE_CENTRE at the fork, falling
+ *   by the quartic (1 − u²)² to BUSH_BALANCE_EDGE at the
+ *   form's edge, u the pad centre's horizontal distance from
+ *   the fork against its own side's reach over the dealt set.
+ *   The bush's mains run near-horizontal, so a pad's
+ *   horizontal station IS its station along the form. Radii
+ *   scale by the weight's square root, so painted area — and
+ *   with it the blossom count paintPadSumi deals from area —
+ *   scales by the weight itself. A conservation factor over
+ *   the whole set keeps the total full-strength area the
+ *   record grew: the dealing MOVES the mass, it does not mint
+ *   or burn it. No centre moves — a tip cluster still stands
+ *   at its branch's outermost point, a bunch where its branch
+ *   dealt it; attribution is untouched, being a property of
+ *   centres and handles, never of radii.
+ * - The depth derivation then reads the BALANCED bunches, as
+ *   it reads the coverage-dealt ones on the tree — the back
+ *   layer is dealt against the canopy as it will stand.
+ * - The derived blocks are SETTLED onto the mains
+ *   (settleBushDepthPads): scaled by the same profile, then
+ *   floored — a block's bottom edge comes to rest ON its
+ *   main's line, its top edge where the derivation reached.
+ *   The block still fills the gap between its layers and the
+ *   arm; it simply no longer spends half of itself below the
+ *   floor the canopy stands on. (For the tree the derivation's
+ *   symmetric block stands as built: a tree's trunk is no
+ *   canopy floor, and no ruling moves it.)
+ *
+ * The dispersed veil is NOT dealt: it derives from the wood
+ * alone, even by its own ruling, at its own opacity. The wood
+ * does not move either — fork, risers, diagonals and the
+ * converged widths stand exactly as the earlier builds left
+ * them. Measured on the B1 fixture (both habits; the pins in
+ * trunkForm.test.ts restate them): the centre third of the
+ * full-strength foliage's span carries 21.0% (wide) / 22.8%
+ * (bench) of its area before the dealing and 35.7% / 38.8%
+ * after; the outermost stations' bunches (B1-b, B1-c) lose
+ * ≈59% of their area; the innermost laterals' foliage
+ * (B1-T1, B1-T2 — bunches and crowns together) gains ≈69%;
+ * the left depth block's area halves (38.0k → 19.1k) and
+ * stands on its main; and no full-strength pad — block,
+ * bunch or cluster — crosses below the mains' line beyond
+ * a hair's graze (≤0.25 measured on the fixture, inside
+ * the 0.6 tolerance the trunk rule itself states).
+ */
+export const BUSH_BALANCE_CENTRE = 1.9
+export const BUSH_BALANCE_EDGE = 0.3
+
+/** The balance dealing's weights over one dealt set: the raw
+ *  quartic profile of horizontal station, and the conservation
+ *  factor that keeps the set's total area the record's own. */
+export interface BushBalanceWeights {
+  /** The area weight the dealing gives a pad standing at x. */
+  weightAt(x: number): number
+  /** Raw profile × this factor is the dealt area scale. */
+  conserve: number
+}
+
+export function bushBalanceWeights(
+  pads: readonly Pad[],
+  forkX: number,
+): BushBalanceWeights {
+  let halfL = 0
+  let halfR = 0
+  for (const p of pads) {
+    const d = Math.abs(p.c[0] - forkX)
+    if (p.c[0] < forkX) halfL = Math.max(halfL, d)
+    else halfR = Math.max(halfR, d)
+  }
+  const rawAt = (x: number): number => {
+    const half = x < forkX ? halfL : halfR
+    const u = half > 0 ? Math.min(1, Math.abs(x - forkX) / half) : 0
+    return (
+      BUSH_BALANCE_EDGE +
+      (BUSH_BALANCE_CENTRE - BUSH_BALANCE_EDGE) * (1 - u * u) ** 2
+    )
+  }
+  let total = 0
+  let raw = 0
+  for (const p of pads) {
+    const a = Math.PI * p.rx * p.ry
+    total += a
+    raw += a * rawAt(p.c[0])
+  }
+  const conserve = raw > 0 ? total / raw : 1
+  return { weightAt: (x) => conserve * rawAt(x), conserve }
+}
+
+/** One pad at a dealt area scale: radii by the scale's square
+ *  root, centre and handle untouched. */
+const scalePadArea = (p: Pad, s: number): Pad =>
+  s === 1 ? p : { ...p, rx: p.rx * Math.sqrt(s), ry: p.ry * Math.sqrt(s) }
+
+/**
+ * The balance dealing over the bush's full-strength sets —
+ * the record's bunches, the bridges and the canopy's tip
+ * clusters — returning the dealt sets and the weights the
+ * depth blocks settle by. Centres never move.
+ */
+export function balanceBushPads(
+  padsByHandle: ReadonlyMap<string, Pad[]>,
+  bridges: readonly Pad[],
+  canopyPads: readonly Pad[],
+  forkX: number,
+): {
+  padsByHandle: Map<string, Pad[]>
+  bridges: Pad[]
+  canopyPads: Pad[]
+  weights: BushBalanceWeights
+} {
+  const all = [
+    ...[...padsByHandle.values()].flat(),
+    ...bridges,
+    ...canopyPads,
+  ]
+  const weights = bushBalanceWeights(all, forkX)
+  const deal = (p: Pad): Pad => scalePadArea(p, weights.weightAt(p.c[0]))
+  const dealt = new Map<string, Pad[]>()
+  for (const [h, pads] of padsByHandle) dealt.set(h, pads.map(deal))
+  return {
+    padsByHandle: dealt,
+    bridges: bridges.map(deal),
+    canopyPads: canopyPads.map(deal),
+    weights,
+  }
+}
+
+/**
+ * The bush's depth blocks, settled onto the mains (the
+ * balance dealing's second half): each block takes the
+ * profile's area scale at its own station, then its bottom
+ * edge comes to rest ON its main's line — the arm's own
+ * straight line out of the fork, the flank's graze against
+ * the climbing arm shaved so no part of the edge crosses
+ * below — its top edge standing where the derivation
+ * reached into the layer above. A
+ * block centred on the stock itself (none is dealt on B1:
+ * the layers ride the arms) keeps the derivation's form —
+ * the floor is the mains' line, and the stock is not a main.
+ */
+export function settleBushDepthPads(
+  depthPads: readonly Pad[],
+  trunk: TrunkForm,
+  weights: BushBalanceWeights,
+): Pad[] {
+  const fork = trunk.fork
+  if (!fork) return [...depthPads]
+  const tanE = Math.tan(FORK_ELEVATION_RAD)
+  return depthPads.map((p) => {
+    let q = scalePadArea(p, weights.weightAt(p.c[0]))
+    if (Math.abs(q.c[0] - fork[0]) > 1) {
+      const floorY = fork[1] - tanE * Math.abs(q.c[0] - fork[0])
+      const top = q.c[1] - q.ry
+      if (top < floorY && q.c[1] + q.ry > floorY) {
+        q = { ...q, c: [q.c[0], (top + floorY) / 2] as Pt, ry: (floorY - top) / 2 }
+        // The arm climbs away from the fork while an
+        // axis-aligned ellipse's bottom is flat at its
+        // centre: rested on the line at the centre, the
+        // block would still graze below it on the outer
+        // flank, by ry·(√(1+q²) − 1) with q = tanE·rx/ry
+        // (≈3.8 on the B1 left block). Shave half the
+        // graze off the vertical radius — the top edge,
+        // the derivation's reach into the layer above,
+        // stands where it was — and the whole lower edge
+        // clears the line, touching it at the flank.
+        const qq = (tanE * q.rx) / q.ry
+        const graze = q.ry * (Math.sqrt(1 + qq * qq) - 1)
+        if (graze > 0 && q.ry - graze / 2 > 0) {
+          q = { ...q, c: [q.c[0], top + (q.ry - graze / 2)] as Pt, ry: q.ry - graze / 2 }
+        }
+      }
+    }
+    return q
+  })
+}
+
 export function growTree(
   elements: readonly BenchElement[],
   crosses: ReadonlyArray<readonly [string, string]> = [],
@@ -1686,6 +1897,28 @@ export function growTree(
       ry: p.ry * TREE_FOLIAGE_VERTICAL_MASS,
     }))
   }
+  // The bush's BALANCE dealing (founder, 2026-12-03 22:42;
+  // balanceBushPads above): a bush-form grow's full-strength
+  // foliage is re-weighted toward the middle of the form —
+  // the edges quieter, the centre richer, the total the
+  // record's own — BEFORE the depth derivation below reads
+  // the bunches, so the back layer is dealt against the
+  // canopy as it will stand, exactly as the coverage dealing
+  // precedes the derivation on the Bench tree. Tree-form and
+  // spec-less grows are never balanced.
+  let balanceWeights: BushBalanceWeights | null = null
+  if (trunk.form === 'bush') {
+    const bal = balanceBushPads(
+      padsByHandle,
+      bridges,
+      canopyPads,
+      trunk.fork![0],
+    )
+    padsByHandle = bal.padsByHandle
+    bridges = bal.bridges
+    canopyPads = bal.canopyPads
+    balanceWeights = bal.weights
+  }
   const bunches = [...[...padsByHandle.values()].flat(), ...bridges]
   // Depth pads anchor to the trunk the tree actually grew on
   // (buildTrunkDepthPads): behind that trunk, in the vertical
@@ -1698,20 +1931,29 @@ export function growTree(
   // blocks stand at ×1.25 vertical radius — the study's MASS
   // treatment of its depth pads, at the blend's strength.
   // Every other grow keeps the derivation's own size.
-  const depthPads = coverageDealt
+  const derivedDepthPads = coverageDealt
     ? derivedDepth.map((p) => ({ ...p, ry: p.ry * TREE_FOLIAGE_VERTICAL_MASS }))
     : derivedDepth
+  // The bush's blocks settle onto their mains (the balance
+  // dealing's second half): no block hangs below the line
+  // the canopy stands on. Every other grow keeps the
+  // derivation's blocks exactly as dealt.
+  const depthPads = balanceWeights
+    ? settleBushDepthPads(derivedDepthPads, trunk, balanceWeights)
+    : derivedDepthPads
   // The bush's dispersed back layer (founder, 2026-12-03
   // 22:12; buildBushDispersionPads below): an even spread
   // behind the branches across the whole canopy, derived
   // from the grown wood alone. It stands ALONGSIDE the
   // trunk-anchored depth pads, which are untouched by it —
-  // the derivation above reads the same bunches as before
-  // (the growth-form stems deal no anchors), so the bush's
-  // depth blocks stand exactly as the fork and riser
-  // builds left them, and the dispersion fills the field
-  // AROUND and ABOVE them that bunch geometry never
-  // reaches: the bare middle behind the risers.
+  // the dispersion derives from the wood alone and deals
+  // no bunches for the derivation above to read (the
+  // growth-form stems deal no anchors) — and it fills the
+  // field AROUND and ABOVE them that bunch geometry never
+  // reaches: the bare middle behind the risers. (Since the
+  // balance dealing, 2026-12-03 22:42, the blocks it stands
+  // alongside are the settled ones — on their mains, at the
+  // profile's weight; the veil's even spread is unchanged.)
   const dispersionPads =
     trunk.form === 'bush' ? buildBushDispersionPads(out.wood, trunk) : undefined
   return {

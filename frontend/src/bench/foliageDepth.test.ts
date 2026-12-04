@@ -719,19 +719,83 @@ describe('B1 fixture — the trunk rule on the real forms', () => {
     expectTrunkRule(grown, treeDepthLines(grown))
   })
 
-  it('the whole forms — tree and bush: every block on its trunk’s lines', () => {
+  it('the whole forms — tree: every block on its trunk’s lines; bush: every block settled on its main', () => {
     const tree = growTree(b1Elements, b1Crosses, [], {
       habit: 'bench',
       trunk: { form: 'tree', nestedCount: b1Elements.length },
     })
     expect(tree.depthPads.length).toBeGreaterThan(0)
     expectTrunkRule(tree, treeDepthLines(tree))
+    // The bush's blocks no longer take the trunk rule in its
+    // centred form: the balance dealing (founder, 2026-12-03
+    // 22:42, refining his 22:12 canopy outline — the fill's
+    // bottom edge runs along the mains) settles each derived
+    // block ONTO its main. What stands for the bush instead:
+    // the block's BOTTOM EDGE rests on the arm's line, no
+    // part of the block crosses below it, and its top still
+    // reaches at least halfway into the visually upper layer
+    // of the pair it bridges — the gap coverage the
+    // derivation dealt, kept on the side where a layer
+    // actually stands. (The derivation itself is unchanged:
+    // the blocks below are buildTrunkDepthPads' own, over
+    // the balanced bunches, then settled — the composite
+    // construction is pinned in trunkForm.test.ts.)
     const bush = growTree(b1Elements, b1Crosses, [], {
       habit: 'wide',
       trunk: { form: 'bush', nestedCount: b1Elements.length },
     })
     expect(bush.depthPads.length).toBeGreaterThan(0)
-    expectTrunkRule(bush, bushLines(bush))
+    const trunk = buildTrunk({ form: 'bush', nestedCount: b1Elements.length })
+    const fork = trunk.fork!
+    const lines = bushLines(bush)
+    const lineY = (x: number): number => {
+      // the arm's own line at x: the point of the side's
+      // stem+arm path nearest that x (the arm is straight,
+      // so this is the line itself, not an approximation)
+      const line = lines[x <= fork[0] ? 0 : 1]
+      let best = Infinity
+      let y = Infinity
+      for (const p of line) {
+        const d = Math.abs(p[0] - x)
+        if (d < best) {
+          best = d
+          y = p[1]
+        }
+      }
+      return y
+    }
+    const groups = foliageGroups(bunchesOf(bush))
+    for (const block of bush.depthPads) {
+      // no part of the block crosses below its main, and
+      // the block RESTS on it: sampled across the block's
+      // width, the lower edge never passes the arm's line,
+      // and its closest approach is within the graze the
+      // settling shaves (≈3.8 on the left block, ≈1.9 on
+      // the right — an ellipse's flat bottom against the
+      // climbing arm; the pin allows 5, a branch's width)
+      let closest = Infinity
+      for (const f of [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1]) {
+        const x = block.c[0] + f * block.rx * 0.98
+        const edgeY =
+          block.c[1] + block.ry * Math.sqrt(1 - (f * 0.98) ** 2)
+        expect(edgeY, `${block.handle}: nothing below the main`).toBeLessThanOrEqual(
+          lineY(x) + 0.6,
+        )
+        closest = Math.min(closest, lineY(x) - edgeY)
+      }
+      expect(closest, `${block.handle}: rests on its main`).toBeLessThanOrEqual(5)
+      // its top still reaches halfway into the upper layer
+      // of its pair (the facing-edge measure of the
+      // occupies-the-gap test, restated for one side)
+      const [ha, hb] = block.depthFrom!
+      const ga = groups.find((g) => g.handle === ha)!
+      const gb = groups.find((g) => g.handle === hb)!
+      const up = ga.c[1] < gb.c[1] ? ga : gb
+      const reqTop = up.c[1] + groupExtentToward(up, 0, 1) / 2
+      expect(block.c[1] - block.ry, `${block.handle}: top reach`).toBeLessThanOrEqual(
+        reqTop + 0.6,
+      )
+    }
   })
 })
 

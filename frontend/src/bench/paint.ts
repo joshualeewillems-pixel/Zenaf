@@ -72,23 +72,6 @@ export const SCENE_H = 676
 export const BENCH_FRONT_FOLIAGE_OPACITY = 0.15
 
 /**
- * The bush's dispersed-foliage opacity (founder, 2026-12-03
- * 22:12): the bush's even back-layer spread (growth.ts's
- * dispersion pads) renders at 15% — his words, "the system
- * referenced foliage the same 15% opacity": the same
- * treatment the Bench scene's front foliage takes, so the
- * dispersed fill reads as a soft veil the wood reads
- * through, in every composition the bush stands in (the
- * sheet included — the veil is a property of the layer,
- * not of the room). Scoped to the dispersed pads alone:
- * the record's masses, the tip clusters and the depth
- * blocks keep their own opacities, the tree's foliage is
- * untouched, and the Bench scene's front-layer rule above
- * is unchanged.
- */
-export const BUSH_DISPERSION_OPACITY = 0.15
-
-/**
  * The dealt tree's foliage density (founder rebalance,
  * 2026-12-03 15:31: "lean it more towards coverage also; the
  * foliage is now too dense"): a coverage-dealt tree's pads
@@ -175,7 +158,6 @@ export function benchSceneFit(grown: GrownTree): { scale: number; base: Pt } {
     ...grown.canopyPads,
     ...grown.bridges,
     ...grown.depthPadsVertical,
-    ...(grown.dispersionPads ?? []),
   ]
   for (const p of pads) {
     eat(p.c[0] - p.rx, p.c[1] - p.ry)
@@ -951,20 +933,18 @@ export interface SceneModel {
    *  side on one canvas. The tree is an object in the caller's
    *  world, never a picture on a filled card. */
   bare?: boolean
-  /** The SNAPSHOT treatment (founder, 2026-12-04): paint the
-   *  form as the captured snapshot the Garden would receive —
-   *  every foliage layer at FULL strength. The 15% treatments
-   *  are Bench-room depth cues and do not travel with the
-   *  captured form: a bush's dispersed veil paints at full
-   *  opacity (a solid background canopy), and a bush takes NO
-   *  front pass (the behind-the-wood ruling stands — a full
-   *  front pass would bury the skeleton). The Bench scene's
-   *  plant composition (the fit and the 40% horizontal
-   *  narrowing) still applies, in bare compositions too: the
-   *  snapshot is the form as it stands on the Bench, pot
-   *  unscaled as ever. Defined for the bush form — the form
-   *  the snapshot pipeline carries; a tree's paint order is
-   *  untouched by the flag. */
+  /** The SNAPSHOT treatment (founder, 2026-12-04; corrected
+   *  the same day, 11:42): paint the form as the captured
+   *  snapshot the Garden would receive — the form's foliage
+   *  in FRONT of its wood at FULL strength, exactly as the
+   *  tree's sheet paints it. The Bench scene's 15% front
+   *  treatment is a depth cue of the room and does not
+   *  travel with the captured form: under this flag the
+   *  front pass keeps full opacity even in the scene. The
+   *  Bench scene's plant composition (the fit and the 40%
+   *  horizontal narrowing) still applies, in bare
+   *  compositions too: the snapshot is the form as it stands
+   *  on the Bench, pot unscaled as ever. */
   snapshot?: boolean
 }
 
@@ -1032,18 +1012,19 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
     model.selectedId !== null && handle !== model.selectedId && handle !== 'apex'
 
   // One foliage pad, in the scene's register. Shared by the
-  // back layer behind the wood and the front pass after it:
-  // same style, same seeds — only the layer differs, and with
-  // it the opacity: the Bench scene's FRONT foliage paints at
-  // BENCH_FRONT_FOLIAGE_OPACITY (founder ruling, 2026-12-03)
-  // so the branches read through it, while the back layer
-  // behind the wood keeps full opacity. Bare compositions
-  // (the sheet, the Shelf) are not the Bench scene: a tree's
-  // front foliage keeps full opacity there too. A bush's
-  // foliage paints in the back layer in every composition
-  // (the bush layering, below), and its only front pass is
-  // the Bench scene's, at the same 15%. The selection dim
-  // compounds with either.
+  // back layer behind the wood (the depth blocks) and the
+  // front pass after it: same style, same seeds — only the
+  // layer differs, and with it the opacity: the Bench scene's
+  // FRONT foliage paints at BENCH_FRONT_FOLIAGE_OPACITY
+  // (founder ruling, 2026-12-03) so the branches read
+  // through it, while the back layer behind the wood keeps
+  // full opacity. Bare compositions (the sheet, the Shelf)
+  // are not the Bench scene: their front foliage keeps full
+  // opacity too, as does a snapshot's, in any composition.
+  // Every form takes this same treatment — a bush's foliage
+  // stands in front of its wood exactly as a tree's does
+  // (founder correction, 2026-12-04 11:42). The selection
+  // dim compounds with either.
   const paintPad = (pad: Pad, front: boolean) => {
     const style = padStyleFor(pad, model.elementsByHandle, model.discussion)
     if (!style) return
@@ -1057,15 +1038,10 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
       : style.density
     ctx.save()
     let alpha = 1
-    if (front && !model.bare) alpha *= BENCH_FRONT_FOLIAGE_OPACITY
-    // The bush's dispersed pads carry their own opacity
-    // (BUSH_DISPERSION_OPACITY, above): the veil is 15% in
-    // every composition, bare or roomed — it never takes
-    // the back layer's full strength. The SNAPSHOT is the
-    // exception (founder, 2026-12-04): the captured form
-    // carries the veil at full strength — the 15% is a
-    // Bench-room depth cue and does not travel with it.
-    if (pad.dispersed && !model.snapshot) alpha *= BUSH_DISPERSION_OPACITY
+    // The Bench scene's front treatment (above) — waived for
+    // a snapshot (SceneModel.snapshot): the captured form's
+    // front foliage keeps full strength, as on the sheet.
+    if (front && !model.bare && !model.snapshot) alpha *= BENCH_FRONT_FOLIAGE_OPACITY
     if (dimmed(pad.handle)) alpha *= 0.38
     if (alpha !== 1) ctx.globalAlpha = alpha
     if (register === 'wood') {
@@ -1081,28 +1057,15 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
   // family throughout (Rulings 3+6): anchor pads, canopy
   // pads (coverage from the developed structure) and bridge
   // pads all foliate; attention (model.discussion) is
-  // inspection provenance and moves no foliage. Collected
-  // here, ahead of the layers, because WHERE the set paints
-  // is itself a rule — the bush layering below: a bush's
-  // foliage stands behind its wood, a tree's in front of it.
+  // inspection provenance and moves no foliage. Every pad
+  // in the set derives from the record, for a bush exactly
+  // as for a tree (founder correction, 2026-12-04 11:42),
+  // and the set paints in the front pass below, after the
+  // wood — the one layering both forms share.
   const allPads: Pad[] = []
   for (const pads of grown.padsByHandle.values()) allPads.push(...pads)
   allPads.push(...grown.canopyPads)
   allPads.push(...grown.bridges)
-  // A bush-form grow carries its trunk's right arm; a tree
-  // trunk never does (buildTrunk) — the same marker the
-  // fork split below keys on.
-  const bushForm = grown.trunkArm !== undefined
-
-  // The bush's dispersed layer (founder, 2026-12-03 22:12):
-  // the even spread behind the branches across the whole
-  // canopy — painted FIRST, behind everything, at the veil
-  // opacity paintPad applies to dispersed pads, so the
-  // depth blocks, the wood and the record's own masses all
-  // stand in front of the soft fill that closes the bare
-  // middle between them. Bush-form grows only; every other
-  // form carries none.
-  for (const pad of grown.dispersionPads ?? []) paintPad(pad, false)
 
   // Depth pads (founder, 2026-12-03): the interpolated blocks
   // sit BEHIND the tree on the Bench — painted before the wood,
@@ -1114,22 +1077,6 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
   // trunk — never at a free midpoint between bunches, where
   // blocks walled up beside the trunk or floated off it.
   for (const pad of grown.depthPadsVertical) paintPad(pad, false)
-
-  // Bush layering (founder, 2026-12-03 23:03): a bush's
-  // full-strength foliage stands BEHIND its wood — "just
-  // behind", never in front at full opacity — so the branch
-  // structure (the fork, the mains, the diagonals, the
-  // risers, the laterals) reads cleanly everywhere on the
-  // form. The set paints HERE, in the back layer after the
-  // depth blocks, at full strength, in every composition
-  // paintScene serves: the sheet and the Shelf (bare) take
-  // no front pass for a bush at all, and the Bench scene's
-  // front pass below adds only its ruled 15% on top. A
-  // tree's foliage keeps the order it was accepted under:
-  // its masses paint in the front pass, after the wood.
-  if (bushForm) {
-    for (const pad of allPads) paintPad(pad, false)
-  }
 
   // branches, finest generation first (the machinery's draw order)
   for (const gen of [2, 1, 0] as const) {
@@ -1256,22 +1203,16 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
       ctx.restore()
     }
   }
-  // The front pass. A tree's foliage paints here, after the
-  // wood, at the composition's front strength — full on the
-  // sheet, BENCH_FRONT_FOLIAGE_OPACITY in the Bench scene.
-  // A bush's foliage already stands behind the wood (the
-  // back layer, above); the Bench scene alone re-paints it
-  // here at its ruled 15%, the room's depth cue, so in the
-  // scene a bush carries the same light front haze as a
-  // tree — while bare compositions take no bush front pass
-  // at all, and nothing anywhere stands in front of a
-  // bush's branches above 15%. A SNAPSHOT takes no bush
-  // front pass even in the scene (founder, 2026-12-04):
-  // the captured form has no front haze — a full-strength
-  // front pass would bury the skeleton.
-  if (!bushForm || (!model.bare && !model.snapshot)) {
-    for (const pad of allPads) paintPad(pad, true)
-  }
+  // The front pass: the form's foliage paints here, after
+  // the wood, at the composition's front strength — full on
+  // the sheet, BENCH_FRONT_FOLIAGE_OPACITY in the Bench
+  // scene, full again under the snapshot flag. A bush takes
+  // exactly this pass, exactly as a tree does (founder
+  // correction, 2026-12-04 11:42 — superseding the
+  // behind-the-wood bush layering of 2026-12-03 23:03):
+  // its branches read THROUGH the scene's 15% front canopy,
+  // never around a full-strength back layer.
+  for (const pad of allPads) paintPad(pad, true)
   // and the same line paints as wood by the ordinary flow — no
   // stroke is left behind, because the stroke was never furniture)
   if (model.showExploratory && model.pencil) {
@@ -1402,24 +1343,12 @@ export function paintBranchPortrait(
   if (depthLayer === 'behind') {
     for (const pad of depthPads) paintDepthPad(pad)
   }
-  const paintPads = () => {
-    for (const pad of pads) {
-      const style = padStyleFor(pad, elementsByHandle)
-      if (!style) continue
-      drawPadWood(ctx, pad, style, seedRng('grammar5', pad.handle, 'pad', pyRound(pad.c[0]), pyRound(pad.c[1])))
-    }
-  }
-  // Bush layering (founder, 2026-12-03 23:03), the
-  // portrait's share: a loose project's own portrait grows
-  // the bush FORM (buildProjectPortrait — its trunk carries
-  // the right arm), and a bush's foliage stands behind its
-  // wood here too, as in paintScene. The portrait has no
-  // front pass of its own (the Bench scene's 15% belongs to
-  // paintScene), so behind is the whole rule. A tree-form
-  // portrait — one branch of an initiative's tree — keeps
-  // its accepted order: its foliage paints after the wood.
-  const bushForm = grown.trunkArm !== undefined
-  if (bushForm) paintPads()
+  // The portrait's foliage paints AFTER the wood, for every
+  // form — a bush-form portrait (a loose project's own, the
+  // bush form buildProjectPortrait grows) takes the same
+  // order as a tree-form one (founder correction, 2026-12-04
+  // 11:42, superseding the portrait's share of the
+  // behind-the-wood bush layering of 2026-12-03 23:03).
   for (const gen of [2, 1, 0] as const) {
     for (const w of wood) {
       if (w.gen !== gen) continue
@@ -1432,7 +1361,11 @@ export function paintBranchPortrait(
       )
     }
   }
-  if (!bushForm) paintPads()
+  for (const pad of pads) {
+    const style = padStyleFor(pad, elementsByHandle)
+    if (!style) continue
+    drawPadWood(ctx, pad, style, seedRng('grammar5', pad.handle, 'pad', pyRound(pad.c[0]), pyRound(pad.c[1])))
+  }
   if (depthLayer === 'front') {
     for (const pad of depthPads) paintDepthPad(pad)
   }

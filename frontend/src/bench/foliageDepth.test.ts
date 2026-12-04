@@ -998,16 +998,19 @@ describe('paintBranchPortrait — depth pads behind the wood (table-side form)',
     expect(rec.alphas.every((a) => a === 1)).toBe(true)
   })
 
-  it('a bush-form portrait (a loose project’s own) stands its foliage behind the wood too', () => {
-    // Bush layering (founder, 2026-12-03 23:03): the portrait
-    // painter shares the rule with paintScene — a bush-form
-    // grow (its trunk carries the right arm, as
-    // buildProjectPortrait grows a loose project) paints its
-    // bunches BEFORE the wood; a tree-form portrait keeps its
-    // accepted order, foliage after the wood. The merged
-    // bunches derive no depth block, so the wood's first bark
-    // fill is the dividing line: only the bunches can precede
-    // it. Same paint either way — the same fills, reordered.
+  it('a bush-form portrait (a loose project’s own) stands its foliage in front of the wood, as a tree’s does', () => {
+    // Founder correction (2026-12-04 11:42), superseding
+    // the portrait's share of the behind-the-wood bush
+    // layering of 2026-12-03 23:03 (whose pin stood here):
+    // the portrait painter shares paintScene's corrected
+    // rule — a bush-form grow (its trunk carries the right
+    // arm, as buildProjectPortrait grows a loose project)
+    // paints its bunches AFTER the wood, exactly as a
+    // tree-form portrait does. The merged bunches derive
+    // no depth block, so the wood's first bark fill is the
+    // dividing line: no bunch precedes it, either way.
+    // Same paint both ways — the same fills, in the same
+    // order.
     const bushGrown: GrownTree = {
       ...grownWith(merged),
       trunkArm: [
@@ -1019,9 +1022,9 @@ describe('paintBranchPortrait — depth pads behind the wood (table-side form)',
     paintBranchPortrait(bush.ctx, bushGrown, 'A', elementsByHandle, frame)
     const tree = recordingCtx()
     paintBranchPortrait(tree.ctx, grownWith(merged), 'A', elementsByHandle, frame)
-    expect(bush.fills.length).toBe(tree.fills.length)
+    expect(bush.fills).toEqual(tree.fills)
     expect(firstBark(tree.fills)).toBe(0)
-    expect(firstBark(bush.fills)).toBeGreaterThan(0)
+    expect(firstBark(bush.fills)).toBe(0)
   })
 
   it('never paints a block the whole tree derived for a neighbouring branch', () => {

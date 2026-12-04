@@ -60,12 +60,6 @@ export interface Pad {
    *  bunches this block interpolates between — provenance for the
    *  painters' composition filters, never a style input. */
   depthFrom?: [string, string]
-  /** Dispersion pads only (buildBushDispersionPads): the bush's
-   *  even back-layer spread (founder, 2026-12-03 22:12). The
-   *  painters render a dispersed pad at the veil opacity
-   *  (BUSH_DISPERSION_OPACITY in paint.ts) wherever it stands;
-   *  every other pad paints at its layer's own opacity. */
-  dispersed?: boolean
 }
 
 export interface Twig {
@@ -146,17 +140,6 @@ export interface GrownTree {
    *  Bench paints it behind the trunk and wood, so the layers
    *  read stacked with depth between them. */
   depthPadsVertical: Pad[]
-  /** The bush's DISPERSED foliage (founder, 2026-12-03
-   *  22:12): an even spread of pads behind the branches
-   *  across the whole canopy (buildBushDispersionPads) — the
-   *  continuous fill his cloud outline draws over the form,
-   *  closing the bare middle the bunch-derived layers leave
-   *  between the end masses. Bush-form grows only; every
-   *  other grow carries none. Pure rendering, like the depth
-   *  pads: no record, no dimension, excluded from
-   *  foliageCoverage. The painters stand it behind the wood
-   *  at the veil opacity (BUSH_DISPERSION_OPACITY). */
-  dispersionPads?: Pad[]
   trunkPath: Pt[]
   /** The bush trunk's right arm (TrunkSpec form 'bush'): painted
    *  as a second trunk stroke from the fork. The main trunkPath
@@ -884,27 +867,6 @@ export const BUSH_DIAGONAL_LIFT = PARAMS.lift[1]
 export const BUSH_BRANCH_ROOT_W = 4.6
 export const BUSH_BRANCH_TIP_W = 0.9
 
-/** The bush's DISPERSION grid (founder, 2026-12-03 22:12:
- *  "Have the foliage dispersed more evenly behind these
- *  branches to look more bush like" — with a cloud outline
- *  drawn over the form: a continuous fill spanning the
- *  full width above the mains, closing the bare middle
- *  behind the risers and diagonals). buildBushDispersionPads
- *  deals pads on this grid over the canopy field the grown
- *  wood itself bounds — the arm lines for its floor, the
- *  wood's own silhouette for its ceiling — at this pad
- *  size, so neighbouring pads overlap into one continuous
- *  veil. The pads paint BEHIND the wood at the veil
- *  opacity (BUSH_DISPERSION_OPACITY in paint.ts, the
- *  founder's "the same 15% opacity"): the even spread is a
- *  soft backdrop the branches read through, while the
- *  record's own masses and the tip clusters stand at full
- *  strength in front of it, exactly as they are. */
-export const BUSH_DISPERSION_STEP_X = 40
-export const BUSH_DISPERSION_STEP_Y = 32
-export const BUSH_DISPERSION_PAD_RX = 34
-export const BUSH_DISPERSION_PAD_RY = 26
-
 function grow(
   start: Pt,
   phi: number,
@@ -1440,11 +1402,14 @@ export function dealCoveragePads(
  *   symmetric block stands as built: a tree's trunk is no
  *   canopy floor, and no ruling moves it.)
  *
- * The dispersed veil is NOT dealt: it derives from the wood
- * alone, even by its own ruling, at its own opacity. The wood
- * does not move either — fork, risers, diagonals and the
- * converged widths stand exactly as the earlier builds left
- * them. Measured on the B1 fixture (both habits; the pins in
+ * The wood does not move either — fork, risers, diagonals and
+ * the converged widths stand exactly as the earlier builds
+ * left them. And the set the dealing moves is the record's
+ * OWN foliage, all of it: since the founder's correction
+ * (2026-12-04 11:42) the bush carries no other foliage — the
+ * geometry-dealt dispersion grid of 2026-12-03 22:12, which
+ * had no record behind it, is removed, and every pad on the
+ * form derives from the record, as the tree's does. Measured on the B1 fixture (both habits; the pins in
  * trunkForm.test.ts restate them): the centre third of the
  * full-strength foliage's span carries 21.0% (wide) / 22.8%
  * (bench) of its area before the dealing and 35.7% / 38.8%
@@ -2144,21 +2109,14 @@ export function growTree(
   const depthPads = balanceWeights
     ? settleBushDepthPads(derivedDepthPads, trunk, balanceWeights)
     : derivedDepthPads
-  // The bush's dispersed back layer (founder, 2026-12-03
-  // 22:12; buildBushDispersionPads below): an even spread
-  // behind the branches across the whole canopy, derived
-  // from the grown wood alone. It stands ALONGSIDE the
-  // trunk-anchored depth pads, which are untouched by it —
-  // the dispersion derives from the wood alone and deals
-  // no bunches for the derivation above to read (the
-  // growth-form stems deal no anchors) — and it fills the
-  // field AROUND and ABOVE them that bunch geometry never
-  // reaches: the bare middle behind the risers. (Since the
-  // balance dealing, 2026-12-03 22:42, the blocks it stands
-  // alongside are the settled ones — on their mains, at the
-  // profile's weight; the veil's even spread is unchanged.)
-  const dispersionPads =
-    trunk.form === 'bush' ? buildBushDispersionPads(out.wood, trunk) : undefined
+  // No dispersed layer is dealt (founder correction,
+  // 2026-12-04 11:42): the geometry-dealt dispersion grid
+  // of 2026-12-03 22:12 (buildBushDispersionPads, removed)
+  // put foliage on the bush that no record dealt. Every
+  // pad this grow returns derives from the record — anchor
+  // bunches, bridges, tip clusters — re-weighted toward
+  // the middle by the balance dealing above, exactly the
+  // foliage sources the tree carries.
   return {
     primaries,
     wood: out.wood,
@@ -2170,7 +2128,6 @@ export function growTree(
     bridges,
     depthPads,
     depthPadsVertical: depthPads,
-    dispersionPads,
     trunkPath: trunk.path,
     trunkArm: trunk.arm,
     coverageDealt,
@@ -2270,186 +2227,6 @@ export function buildCanopyPads(wood: readonly WoodEntry[]): Pad[] {
       // Canopy pads hug the wood: cap their spread so coverage reads
       // as a canopy ON the structure, not a cloud around it.
       pads.push({ ...pad, rx: Math.min(pad.rx, 30), ry: Math.min(pad.ry, 24) })
-    }
-  }
-  return pads
-}
-
-/* ------------------------------------------------------------------ */
-/* Dispersion — the bush's even back layer                             */
-/* ------------------------------------------------------------------ */
-
-/**
- * The bush's DISPERSED foliage (founder, 2026-12-03 22:12):
- * an even spread of foliage BEHIND the branches across the
- * whole canopy, so the form reads as a bush — a continuous
- * fill spanning the full width above the mains — where the
- * bunch-derived layers (anchor masses at the ends, the
- * trunk-anchored depth blocks along the arms) leave the
- * middle bare behind the risers and diagonals.
- *
- * The field is the grown wood's own: its FLOOR is the two
- * arm lines (the mains are straight by construction, so
- * the floor at any x is the arm's height there), and its
- * CEILING at each grid column is the highest wood point in
- * the column's band — the canopy's own silhouette, riser
- * crowns and all. Pads stand on the BUSH_DISPERSION grid
- * between floor and ceiling, each attributed to the
- * nearest branch tip's handle (the style system's key; the
- * foliage is neutral, so the attribution moves nothing but
- * provenance). No pad stands where the wood does not reach:
- * at the span's ends the floor and ceiling meet at the arm
- * tips and the field tapers out on its own — with ONE
- * bounded exception, the centre wedge (founder, 2026-12-03
- * 23:24): between the two central risers the ceiling is
- * the line joining their tips, so the veil fills the
- * triangle the stems enclose with the fork — a region the
- * wood bounds on every side, though no wood stands above
- * its middle. Centres stop a breath below the floor line;
- * a pad's own radius carries the veil a little under the
- * mains, as his outline's lower edge dips under them.
- *
- * Pure rendering, like the canopy and the depth pads: a
- * deterministic function of the grown wood and the trunk,
- * no record input, excluded from foliageCoverage. The
- * painters stand the layer behind the wood at the veil
- * opacity (BUSH_DISPERSION_OPACITY in paint.ts).
- */
-export function buildBushDispersionPads(
-  wood: readonly WoodEntry[],
-  trunk: TrunkForm,
-): Pad[] {
-  if (!trunk.fork || trunk.lines.length < 2 || !wood.length) return []
-  const fork = trunk.fork
-  const leftEnd = trunk.lines[0][trunk.lines[0].length - 1]
-  const rightEnd = trunk.lines[1][trunk.lines[1].length - 1]
-  const floorY = (x: number): number => {
-    if (x <= fork[0]) {
-      const span = Math.max(1e-6, fork[0] - leftEnd[0])
-      const t = Math.min(1, Math.max(0, (fork[0] - x) / span))
-      return fork[1] + (leftEnd[1] - fork[1]) * t
-    }
-    const span = Math.max(1e-6, rightEnd[0] - fork[0])
-    const t = Math.min(1, Math.max(0, (x - fork[0]) / span))
-    return fork[1] + (rightEnd[1] - fork[1]) * t
-  }
-  let minX = Infinity
-  let maxX = -Infinity
-  for (const w of wood) {
-    for (const p of w.pts) {
-      minX = Math.min(minX, p[0])
-      maxX = Math.max(maxX, p[0])
-    }
-  }
-  const tips: Array<{ p: Pt; handle: string }> = wood.map((w) => ({
-    p: w.pts[w.pts.length - 1],
-    handle: w.handle,
-  }))
-  const cols: number[] = []
-  for (
-    let x = minX + BUSH_DISPERSION_STEP_X / 2;
-    x < maxX;
-    x += BUSH_DISPERSION_STEP_X
-  ) {
-    cols.push(x)
-  }
-  // The ceiling at each column: the highest wood point in
-  // the column's band. A band the wood never enters (a
-  // narrow stem can thread between bands) inherits the
-  // nearest entered band's ceiling, so the field stays
-  // continuous across the span the wood bounds.
-  const rawCeil: Array<number | null> = cols.map((x) => {
-    let c: number | null = null
-    for (const w of wood) {
-      for (const p of w.pts) {
-        if (Math.abs(p[0] - x) <= BUSH_DISPERSION_STEP_X * 0.75) {
-          c = c === null ? p[1] : Math.min(c, p[1])
-        }
-      }
-    }
-    return c
-  })
-  if (rawCeil.every((c) => c === null)) return []
-  const ceils: number[] = rawCeil.map((c, i) => {
-    if (c !== null) return c
-    for (let d = 1; d < rawCeil.length; d++) {
-      if (rawCeil[i - d] != null) return rawCeil[i - d]!
-      if (rawCeil[i + d] != null) return rawCeil[i + d]!
-    }
-    return fork[1]
-  })
-  // The CENTRE WEDGE (founder, 2026-12-03 23:24): the pale
-  // gap between the two central risers above the fork. The
-  // silhouette ceiling cannot fill it — between the stems
-  // no wood stands ABOVE the gap for a column to read, so
-  // the field stopped at the stems' own heights and the
-  // wedge read empty against the fence. The two central
-  // risers bound the wedge on either side (they are the
-  // generation-1 stems rooted at the fork itself — the
-  // centre-attach dealing, growTree's fan), so the field's
-  // ceiling across the span between their tips is the
-  // line joining those tips: the veil fills the triangle
-  // the stems and the fork enclose, at the veil's own
-  // opacity, behind the wood as always. Where either stem
-  // is absent (a record too sparse to carry a central
-  // riser on a side), no wedge is dealt — the field stands
-  // as the silhouette bounds it.
-  const rooted = wood.filter(
-    (w) =>
-      w.gen === 1 &&
-      Math.hypot(w.pts[0][0] - fork[0], w.pts[0][1] - fork[1]) <= 1,
-  )
-  const tipOf = (w: WoodEntry): Pt => w.pts[w.pts.length - 1]
-  const leftStem = rooted
-    .filter((w) => tipOf(w)[0] < fork[0])
-    .sort((a, b) => tipOf(b)[0] - tipOf(a)[0])[0]
-  const rightStem = rooted
-    .filter((w) => tipOf(w)[0] > fork[0])
-    .sort((a, b) => tipOf(a)[0] - tipOf(b)[0])[0]
-  if (leftStem && rightStem) {
-    const lt = tipOf(leftStem)
-    const rt = tipOf(rightStem)
-    for (let i = 0; i < cols.length; i++) {
-      const x = cols[i]
-      if (x <= lt[0] || x >= rt[0]) continue
-      const topEdge = lt[1] + ((rt[1] - lt[1]) * (x - lt[0])) / (rt[0] - lt[0])
-      if (topEdge < ceils[i]) ceils[i] = topEdge
-    }
-  }
-  const rng = seedRng('grammar5', 'dispersion')
-  const pads: Pad[] = []
-  for (let ci = 0; ci < cols.length; ci++) {
-    const x = cols[ci]
-    const ceil = ceils[ci]
-    const floor = floorY(x)
-    // A column too thin to hold a pad — the field's ends,
-    // where floor and ceiling meet at the arm tips —
-    // deals none.
-    if (floor - ceil < BUSH_DISPERSION_STEP_Y * 0.5) continue
-    for (
-      let y = ceil + BUSH_DISPERSION_STEP_Y * 0.5;
-      y <= floor + 6;
-      y += BUSH_DISPERSION_STEP_Y
-    ) {
-      const jx = x + rng.uniform(-7, 7)
-      const jy = y + rng.uniform(-5, 5)
-      let handle = tips[0].handle
-      let bestd = Infinity
-      for (const t of tips) {
-        const d = Math.hypot(t.p[0] - jx, t.p[1] - jy)
-        if (d < bestd) {
-          bestd = d
-          handle = t.handle
-        }
-      }
-      pads.push({
-        c: [jx, jy],
-        handle,
-        rx: BUSH_DISPERSION_PAD_RX,
-        ry: BUSH_DISPERSION_PAD_RY,
-        n: 0,
-        dispersed: true,
-      })
     }
   }
   return pads

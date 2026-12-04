@@ -954,7 +954,7 @@ describe('growTree — the bush’s RISERS (founder annotation, 2026-12-03 21:36
   })
 })
 
-describe('growTree — the bush’s DIAGONALS, converged widths and dispersed veil (founder, 2026-12-03 22:12)', () => {
+describe('growTree — the bush’s DIAGONALS and converged widths (founder, 2026-12-03 22:12)', () => {
   // The founder, on the riser render, in four parts: "2
   // more longer branches splitting the difference in size
   // and angle between the ones you just created and our
@@ -962,13 +962,14 @@ describe('growTree — the bush’s DIAGONALS, converged widths and dispersed ve
   // station, midway between the shallow mains and the
   // near-vertical risers in angle and length alike. "Make
   // them all pretty close to the same thickness" — the
-  // branches above the fork CONVERGE on one width. "Have
-  // the foliage dispersed more evenly behind these
-  // branches to look more bush like" — a cloud outline
-  // drawn over the form: a continuous fill spanning the
-  // full width above the mains, closing the bare middle.
-  // And the dispersed foliage renders at "the same 15%
-  // opacity" (pinned paint-side, in paint.test.ts).
+  // branches above the fork CONVERGE on one width. (The
+  // same direction's third part — the foliage dispersed
+  // evenly BEHIND the branches as a geometry-dealt veil —
+  // was superseded by the founder's correction of
+  // 2026-12-04 11:42: ALL the foliage is tied to system
+  // data and ALL of it paints in front, the same as the
+  // tree. The veil is removed from growth.ts; the last
+  // test in this describe pins its absence.)
   //
   // Measured on his diagonals annotation's own pixels
   // (PCA fits): the two red lines stand at 62.4° and 68.9°
@@ -1211,60 +1212,44 @@ describe('growTree — the bush’s DIAGONALS, converged widths and dispersed ve
     }
   })
 
-  it('the dispersed veil fills the whole canopy — the bare middle included', () => {
+  it('no foliage beyond the record’s own — the dispersed veil is removed (founder correction, 2026-12-04 11:42)', () => {
+    // The 22:12 veil — a grid of pads dealt from the wood's
+    // geometry alone, no record behind it — filled this
+    // test until the correction: "the transparent foliage
+    // should all be tied to system data and should all be
+    // in front of the branches, not behind it the same as
+    // the tree." The grow now deals no such layer, and
+    // every foliage pad the bush carries stands in the
+    // record's own sets, under a record handle.
+    // every handle the record's own sets may carry: the
+    // record's elements, plus 'apex' — the trunk's own
+    // shoot, the grammar's standing handle for the form's
+    // continuation, which the tree carries identically
+    const recordHandles = new Set([...elements.map((e) => e.handle), 'apex'])
     for (const [name, grown] of forms) {
-      const pads = grown.dispersionPads!
-      expect(pads, `${name}: the bush carries a dispersed layer`).toBeDefined()
-      // a field, not a garnish: 87 pads (wide) / 88 (bench)
-      // on this fixture — 80 / 77 before the centre-attach
-      // (2026-12-03 23:24) filled the centre wedge
-      expect(pads.length, `${name}: veil pad count`).toBeGreaterThanOrEqual(60)
-      for (const p of pads) {
-        expect(p.dispersed, `${name}: every veil pad is marked`).toBe(true)
-        // no pad stands below the arm line its column
-        // answers to (centres stop at the floor + the
-        // dealing's breath and jitter)
-        const line = trunk.lines[p.c[0] <= fork[0] ? 0 : 1]
-        const floor = (() => {
-          const end = line[line.length - 1]
-          if (p.c[0] <= fork[0]) {
-            const t = Math.min(1, Math.max(0, (fork[0] - p.c[0]) / Math.max(1e-6, fork[0] - end[0])))
-            return fork[1] + (end[1] - fork[1]) * t
-          }
-          const t = Math.min(1, Math.max(0, (p.c[0] - fork[0]) / Math.max(1e-6, end[0] - fork[0])))
-          return fork[1] + (end[1] - fork[1]) * t
-        })()
-        expect(p.c[1], `${name}: veil pad above its floor`).toBeLessThanOrEqual(floor + 12)
+      expect(
+        (grown as unknown as Record<string, unknown>).dispersionPads,
+        `${name}: no dispersion layer is dealt`,
+      ).toBeUndefined()
+      const own = [
+        ...[...grown.padsByHandle.values()].flat(),
+        ...grown.bridges,
+        ...grown.canopyPads,
+      ]
+      expect(own.length, `${name}: the record's foliage stands`).toBeGreaterThan(0)
+      for (const p of own) {
+        // a pad stands under a record handle — or, for a
+        // bridge, under the joined names of the two record
+        // branches it interpolates between (its pair)
+        const tied =
+          recordHandles.has(p.handle) ||
+          (p.pair !== undefined && p.pair.every((h) => recordHandles.has(h)))
+        expect(tied, `${name}: pad tied to the record (${p.handle})`).toBe(true)
       }
-      // the middle his outline closes over: pads stand
-      // within a hand's width of the centreline, high
-      // above the fork — 11 (both habits) on this fixture
-      // since the centre-attach filled the wedge between
-      // the central risers (9 wide / 3 bench before it);
-      // the pin is that the middle is NOT bare
-      const middle = pads.filter(
-        (p) => Math.abs(p.c[0] - fork[0]) < 45 && fork[1] - p.c[1] > 0.5 * armLen,
-      )
-      expect(middle.length, `${name}: the middle is filled`).toBeGreaterThanOrEqual(3)
-      // and the fill spans the form: the pad centres run
-      // wider than the mains' own horizontal reach
-      const xs = pads.map((p) => p.c[0])
-      const reach = armLen * Math.cos((15 * Math.PI) / 180)
-      expect(Math.max(...xs) - Math.min(...xs), `${name}: veil span`).toBeGreaterThan(
-        2 * reach,
-      )
       // the depth derivation stands untouched beside the
-      // veil: the same two blocks the fork build dealt —
-      // the dispersion derives from the wood alone and
-      // deals no bunches for it to read
+      // correction: the same two blocks the fork build dealt
       expect(grown.depthPads.length, `${name}: depth blocks unchanged`).toBe(2)
     }
-    // no other form carries the layer
-    const tree = growTree(elements, crosses, [], {
-      habit: 'bench',
-      trunk: { form: 'tree', nestedCount: elements.length },
-    })
-    expect(tree.dispersionPads).toBeUndefined()
   })
 })
 
@@ -1290,8 +1275,11 @@ describe('growTree — the bush’s BALANCE dealing (founder, 2026-12-03 22:42)'
   // total is the record's own; the depth derivation reads
   // the balanced bunches; the blocks settle onto their
   // mains, bottom edge on the line, top reach kept. No
-  // centre moves; the wood does not move; the veil is not
-  // dealt. The pins below state the shift on the frozen B1
+  // centre moves; the wood does not move; and the set the
+  // dealing moves is the record's own foliage, all of it
+  // (the geometry-dealt dispersion veil of 22:12 is
+  // removed — founder correction, 2026-12-04 11:42). The
+  // pins below state the shift on the frozen B1
   // record in both habits, measured from the dealt pads.
   const b1 = (
     fixture as unknown as {

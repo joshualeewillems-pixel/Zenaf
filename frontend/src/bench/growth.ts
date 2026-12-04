@@ -116,6 +116,16 @@ export interface GrownTree {
    *  development. A pure, deterministic function of the grown wood;
    *  no record, score or discussion input. */
   canopyPads: Pad[]
+  /** Middle pads (founder, 2026-12-04 13:42 — the MIDDLE
+   *  dealing, buildBushMiddlePads): foliage assigned
+   *  procedurally along the bush's FAN STEMS — the risers
+   *  and diagonals, real branches of the form whose long
+   *  bare runs cross the middle — under the stems' own
+   *  handles, centres on the stems' own wood. Bush-form
+   *  grows only; every other grow carries none. Like the
+   *  depth pads they stand outside foliageCoverage: the
+   *  coverage metric stays the record-derived sets' own. */
+  middlePads?: Pad[]
   bridges: Pad[]
   /** Depth pads (founder, 2026-12-03; placement corrected
    *  2026-12-03): interpolated foliage blocks derived ONLY from
@@ -1553,6 +1563,149 @@ export function settleBushDepthPads(
   })
 }
 
+/* ------------------------------------------------------------------ */
+/* The bush's MIDDLE dealing — foliage assigned to the middle        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * THE MIDDLE DEALING (founder, 2026-12-04 13:42): "figure
+ * out a procedural way to fill up the middle better. I
+ * don't care how you figure it out, exactly. Most of the
+ * faux foliage you still have assigned to the sides, so
+ * assign more to the middle one way or the other."
+ *
+ * The state it answers: the corrective build (2026-12-04
+ * 11:42) struck the geometry-dealt veil and left the bush
+ * carrying only the record's own foliage — and on this
+ * record most of that foliage hangs on the SIDE branches,
+ * so the middle of the form read sparse on the table: the
+ * risers and diagonals, the form's central branches,
+ * stood as long BARE runs through it, blossom only at
+ * their tips (the fan dealing grows them into a scratch
+ * collector and takes no anchors from them — the founding
+ * choice that kept the fan from minting record-less
+ * mass). The founder's answer delegates the mechanism and
+ * keeps one boundary from the 11:42 ruling standing:
+ * foliage hangs on REAL branches — every pad attributed
+ * to a branch of the form, none dealt on a free-floating
+ * grid. The veil stays struck; what is dealt here stands
+ * ON the wood.
+ *
+ * THE DEALING, bush-form grows only, in growTree after
+ * the balance dealing (the record's sets keep the balance
+ * dealing's own terms exactly — centres unmoved, total
+ * conserved; this dealing ADDS to them, it does not
+ * re-deal them):
+ *
+ * - The carriers are the FAN STEMS: every stem the fan
+ *   dealing adopted — the risers and the diagonals — and
+ *   the generation-2 forks they grew. These are real
+ *   branches of the form, grown by the grammar under the
+ *   record's own handles (the host lateral's), standing
+ *   in the form's middle by the fan's own placement.
+ * - Along each carrier's run, samples are walked at a
+ *   fixed arc spacing (BUSH_MIDDLE_SPACING), starting a
+ *   foot-fraction (BUSH_MIDDLE_FOOT) up the run — clear
+ *   of the foot, so no pad hangs at the mains' line the
+ *   canopy stands on — and clustered by the canopy's own
+ *   merge machinery (clusterTipPads, per carrier, so a
+ *   pad never merges across two branches), at the
+ *   canopy's own sizes (the same caps buildCanopyPads
+ *   applies: rx ≤ 30, ry ≤ 24).
+ * - Each pad's AREA is weighted by its station's
+ *   centrality — the balance dealing's quartic shape over
+ *   the pad centre's horizontal distance from the fork,
+ *   against the grown wood's own half-reach:
+ *   BUSH_MIDDLE_CENTRE at the fork falling to
+ *   BUSH_MIDDLE_EDGE at the wood's edge — so the
+ *   assignment itself leans into the middle: the central
+ *   risers carry the fullest blossom, the diagonals —
+ *   standing between centre and side — less, and nothing
+ *   is dealt on the side branches at all.
+ *
+ * Every middle pad therefore stands with its centre ON
+ * its own branch's wood (the attribution bound the
+ * founder ruled at 2026-12-03 15:49 holds by
+ * construction — the pins in trunkForm.test.ts measure
+ * it), under that branch's own handle, in front of the
+ * branches at the same treatment as every other pad the
+ * form carries (the painters take the set with the
+ * front pass). The depth derivation never reads them —
+ * the blocks stay the bunches' own, exactly as the
+ * corrective build left them — and they stand outside
+ * foliageCoverage, as the depth pads do: the metric
+ * stays the record-derived sets' own measure.
+ *
+ * Measured on the B1 fixture (both habits; the pins in
+ * trunkForm.test.ts restate them): the centre third of
+ * the full-strength foliage's span — the balance
+ * dealing's own measure, now over the full set, middle
+ * pads included — carries 39.3% (wide) / 43.8% (bench)
+ * of its area before this dealing and 53.2% / 57.2%
+ * after it, the assignment dealing ≈84k of pad area
+ * along the fan stems on a record whose own foliage
+ * totals ≈83k / ≈77k; the sides' sets are untouched,
+ * so the middle's rise is the assignment's own.
+ */
+/** Arc spacing between the samples walked along a fan
+ *  stem's run — wider than the canopy merge distance, so
+ *  each sample mostly stands as its own pad along the
+ *  stem, a blossom column rather than a single mass. */
+export const BUSH_MIDDLE_SPACING = 50
+/** The first sample stands this far along a carrier's
+ *  run: clear of the foot, where the stem leaves the
+ *  main (or the fork), so no middle pad hangs at the
+ *  mains' line. */
+export const BUSH_MIDDLE_FOOT = 0.18
+/** The middle assignment's area weight at the fork —
+ *  the centre of the form carries the fullest blossom. */
+export const BUSH_MIDDLE_CENTRE = 1.6
+/** The middle assignment's area weight at the grown
+ *  wood's edge — the diagonals' outer ends. */
+export const BUSH_MIDDLE_EDGE = 0.9
+
+export function buildBushMiddlePads(
+  carriers: readonly WoodEntry[],
+  fork: Pt,
+  halfReach: number,
+): Pad[] {
+  const pads: Pad[] = []
+  for (const w of carriers) {
+    // The carrier's own length, from its polyline.
+    let run = 0
+    for (let i = 1; i < w.pts.length; i++)
+      run += Math.hypot(w.pts[i][0] - w.pts[i - 1][0], w.pts[i][1] - w.pts[i - 1][1])
+    if (run <= 0) continue
+    const samples: Pt[] = []
+    for (
+      let d = run * BUSH_MIDDLE_FOOT;
+      d <= run;
+      d += BUSH_MIDDLE_SPACING
+    ) {
+      samples.push(pointAlongPath(w.pts, d / run).point)
+    }
+    if (!samples.length) continue
+    for (const pad of clusterTipPads(w.handle, samples)) {
+      const u =
+        halfReach > 0
+          ? Math.min(1, Math.abs(pad.c[0] - fork[0]) / halfReach)
+          : 0
+      const weight =
+        BUSH_MIDDLE_EDGE +
+        (BUSH_MIDDLE_CENTRE - BUSH_MIDDLE_EDGE) * (1 - u * u) ** 2
+      const weighted = scalePadArea(pad, weight)
+      // The canopy's own caps, applied last: no middle pad
+      // outgrows the sizes buildCanopyPads itself deals.
+      pads.push({
+        ...weighted,
+        rx: Math.min(weighted.rx, 30),
+        ry: Math.min(weighted.ry, 24),
+      })
+    }
+  }
+  return pads
+}
+
 export function growTree(
   elements: readonly BenchElement[],
   crosses: ReadonlyArray<readonly [string, string]> = [],
@@ -1684,6 +1837,11 @@ export function growTree(
       })
     }
   }
+  /** The fan's adopted wood — the MIDDLE dealing's
+   *  carriers (buildBushMiddlePads), collected by the fan
+   *  dealing below as each stem is adopted. Bush-form
+   *  grows only; every other grow leaves it empty. */
+  const fanWood: WoodEntry[] = []
   if (trunk.form === 'bush') {
     // The bush's FAN (founder, 2026-12-03 23:24 — the
     // centre-attach annotation: a red V drawn on the table
@@ -1735,7 +1893,11 @@ export function growTree(
     // collected, so it deals no anchor foliage. The masses
     // (and with them the coverage metric and the depth
     // derivation's layers) remain the record's own; the
-    // fan is bare stems, blossom only at their ends.
+    // fan is bare stems, blossom only at their ends — and,
+    // since the founder's middle direction (2026-12-04
+    // 13:42), the MIDDLE dealing's pads along their runs
+    // (buildBushMiddlePads, above), dealt from the adopted
+    // wood collected here.
     const fork = trunk.fork!
     const newScratch = (): GrowCollector => ({
       wood: [],
@@ -1754,6 +1916,14 @@ export function growTree(
       }
       out.wood.push(...scratch.wood)
       out.twigs.push(...scratch.twigs)
+      // The adopted wood — the stem and the forks it grew —
+      // is the MIDDLE dealing's carrier set (buildBushMiddlePads,
+      // above): the form's central branches, kept as they are
+      // adopted so the dealing reads exactly the wood that
+      // stands. Trial grows (the founding dealing's reads,
+      // the central riser's misses) are never adopted, so
+      // they never carry foliage.
+      fanWood.push(...scratch.wood)
     }
     /** The tip of a scratch grow's own stem (its one
      *  generation-1 entry; its children are generation 2). */
@@ -2112,11 +2282,34 @@ export function growTree(
   // No dispersed layer is dealt (founder correction,
   // 2026-12-04 11:42): the geometry-dealt dispersion grid
   // of 2026-12-03 22:12 (buildBushDispersionPads, removed)
-  // put foliage on the bush that no record dealt. Every
-  // pad this grow returns derives from the record — anchor
-  // bunches, bridges, tip clusters — re-weighted toward
-  // the middle by the balance dealing above, exactly the
-  // foliage sources the tree carries.
+  // put foliage on the bush that no record dealt. The
+  // record's own sets — anchor bunches, bridges, tip
+  // clusters — stand re-weighted toward the middle by the
+  // balance dealing above, exactly the foliage sources
+  // the tree carries.
+  // The MIDDLE dealing (founder, 2026-12-04 13:42;
+  // buildBushMiddlePads above): foliage assigned along
+  // the fan stems' own wood — the form's central
+  // branches — under their own handles. Dealt last, from
+  // the adopted fan wood and the grown wood's half-reach,
+  // so no earlier dealing's terms move: the balance
+  // dealing's sets keep their centres and their conserved
+  // total, the depth derivation has already read the
+  // bunches it reads, and the middle's mass is this
+  // dealing's own addition, standing on real branches.
+  const middlePads =
+    trunk.form === 'bush' && trunk.fork
+      ? buildBushMiddlePads(
+          fanWood,
+          trunk.fork,
+          Math.max(
+            0,
+            ...out.wood.flatMap((w) =>
+              w.pts.map((p) => Math.abs(p[0] - trunk.fork![0])),
+            ),
+          ),
+        )
+      : []
   return {
     primaries,
     wood: out.wood,
@@ -2125,6 +2318,7 @@ export function growTree(
     anchors: out.anchors,
     padsByHandle,
     canopyPads,
+    middlePads,
     bridges,
     depthPads,
     depthPadsVertical: depthPads,

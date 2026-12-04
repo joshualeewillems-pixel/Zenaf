@@ -1220,7 +1220,13 @@ describe('growTree — the bush’s DIAGONALS and converged widths (founder, 202
     // in front of the branches, not behind it the same as
     // the tree." The grow now deals no such layer, and
     // every foliage pad the bush carries stands in the
-    // record's own sets, under a record handle.
+    // record's own sets, under a record handle — or, since
+    // the founder's middle direction (2026-12-04 13:42,
+    // pinned in its own describe below), in the MIDDLE
+    // set: foliage assigned along the fan stems' own wood,
+    // still under a record handle, still on a real branch
+    // of the form — the boundary the 13:42 direction kept
+    // standing while it delegated the mechanism.
     // every handle the record's own sets may carry: the
     // record's elements, plus 'apex' — the trunk's own
     // shoot, the grammar's standing handle for the form's
@@ -1235,6 +1241,7 @@ describe('growTree — the bush’s DIAGONALS and converged widths (founder, 202
         ...[...grown.padsByHandle.values()].flat(),
         ...grown.bridges,
         ...grown.canopyPads,
+        ...(grown.middlePads ?? []),
       ]
       expect(own.length, `${name}: the record's foliage stands`).toBeGreaterThan(0)
       for (const p of own) {
@@ -1450,6 +1457,189 @@ describe('growTree — the bush’s BALANCE dealing (founder, 2026-12-03 22:42)'
         Math.abs(left.c[1] + left.ry - lineY(left.c[0])),
         `${name}: bottom edge at the line`,
       ).toBeLessThanOrEqual(5)
+    }
+  })
+})
+
+describe('growTree — the bush’s MIDDLE dealing (founder, 2026-12-04 13:42)', () => {
+  // The founder, on the corrected table render — the
+  // record's own foliage only, and most of it hanging on
+  // this record's side branches: "figure out a procedural
+  // way to fill up the middle better. I don't care how you
+  // figure it out, exactly. Most of the faux foliage you
+  // still have assigned to the sides, so assign more to
+  // the middle one way or the other."
+  //
+  // The dealing (growTree, buildBushMiddlePads in
+  // growth.ts): the fan stems — the risers and diagonals,
+  // real branches of the form that stood as long bare runs
+  // through the middle, blossom only at their tips — now
+  // carry foliage along their runs: samples walked at a
+  // fixed arc spacing, clustered by the canopy's own
+  // merge machinery per carrier, sized at the canopy's own
+  // caps, area-weighted by centrality (the balance
+  // dealing's quartic shape). The 11:42 boundary stands:
+  // every pad hangs on a real branch of the form — centre
+  // ON its own stem's wood, under the stem's own handle —
+  // and nothing is dealt on a free-floating grid (the
+  // veil stays struck). The record's own sets are not
+  // re-dealt: the balance dealing's centres and conserved
+  // total stand as pinned above; the middle's mass is
+  // this dealing's addition, and the depth derivation
+  // never reads it.
+  const b1 = (
+    fixture as unknown as {
+      trees: Record<
+        string,
+        {
+          elements: Array<{
+            handle: string
+            register: BenchElement['register']
+            side: 1 | -1
+            t_grow: number
+            elev: number
+            len_old: number
+            sprite: number
+          }>
+          crosses: Array<[string, string]>
+        }
+      >
+    }
+  ).trees.B1
+  const elements: BenchElement[] = b1.elements.map((e) => ({
+    handle: e.handle,
+    register: e.register,
+    side: e.side,
+    tGrow: e.t_grow,
+    elev: e.elev,
+    lenOld: e.len_old,
+    sprite: e.sprite,
+  }))
+  const crosses: Array<readonly [string, string]> = b1.crosses.map(
+    (c) => [c[0], c[1]] as const,
+  )
+  const trunk = buildTrunk({ form: 'bush', nestedCount: elements.length })
+  const fork = trunk.fork!
+  const lineY = (x: number): number =>
+    fork[1] - Math.tan((FORK_ELEVATION_DEG * Math.PI) / 180) * Math.abs(x - fork[0])
+  const forms: Array<[string, GrownTree]> = [
+    [
+      'wide',
+      growTree(elements, crosses, [], {
+        habit: 'wide',
+        trunk: { form: 'bush', nestedCount: elements.length },
+      }),
+    ],
+    [
+      'bench',
+      growTree(elements, crosses, [], {
+        habit: 'bench',
+        trunk: { form: 'bush', nestedCount: elements.length },
+      }),
+    ],
+  ]
+  const area = (pads: readonly Pad[]): number =>
+    pads.reduce((s, p) => s + Math.PI * p.rx * p.ry, 0)
+  const centreShare = (pads: readonly Pad[]): number => {
+    const xs = pads.map((p) => p.c[0])
+    const minX = Math.min(...xs)
+    const maxX = Math.max(...xs)
+    const t1 = minX + (maxX - minX) / 3
+    const t2 = maxX - (maxX - minX) / 3
+    const mid = pads.filter((p) => p.c[0] >= t1 && p.c[0] <= t2)
+    return area(mid) / area(pads)
+  }
+  const recordSets = (grown: GrownTree): Pad[] => [
+    ...[...grown.padsByHandle.values()].flat(),
+    ...grown.bridges,
+    ...grown.canopyPads,
+  ]
+  const arcLen = (pts: readonly Pt[]): number => {
+    let L = 0
+    for (let i = 1; i < pts.length; i++)
+      L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+    return L
+  }
+
+  it('bush grows deal the middle set; tree and spec-less grows deal none', () => {
+    for (const [name, grown] of forms) {
+      expect(
+        (grown.middlePads ?? []).length,
+        `${name}: middle pads dealt`,
+      ).toBeGreaterThan(0)
+    }
+    const tree = growTree(elements, crosses, [], {
+      habit: 'bench',
+      trunk: { form: 'tree', nestedCount: elements.length },
+    })
+    expect(tree.middlePads ?? [], 'tree: no middle dealing').toEqual([])
+    const plain = growTree(elements, crosses, [])
+    expect(plain.middlePads ?? [], 'spec-less: no middle dealing').toEqual([])
+  })
+
+  it('the middle carries the mass: the centre third’s share passes half', () => {
+    for (const [name, grown] of forms) {
+      const before = recordSets(grown)
+      const after = [...before, ...(grown.middlePads ?? [])]
+      // measured on this fixture: 39.3% → 53.2% (wide),
+      // 43.8% → 57.2% (bench) — the before share is the
+      // balance dealing's own after, restated from its
+      // describe above; the rise is the assignment's alone,
+      // the record's sets being exactly as that dealing
+      // left them
+      expect(centreShare(before), `${name}: before`).toBeGreaterThanOrEqual(0.36)
+      expect(centreShare(before), `${name}: before`).toBeLessThanOrEqual(0.46)
+      expect(centreShare(after), `${name}: after`).toBeGreaterThanOrEqual(0.5)
+      expect(centreShare(after), `${name}: after`).toBeGreaterThanOrEqual(
+        centreShare(before) + 0.1,
+      )
+    }
+  })
+
+  it('every middle pad stands on its own branch’s wood, under its own handle', () => {
+    for (const [name, grown] of forms) {
+      const lines = branchLinesByHandle(grown.wood, grown.twigs)
+      for (const p of grown.middlePads ?? []) {
+        const own = lines.get(p.handle) ?? []
+        expect(own.length, `${name}: ${p.handle} has a branch`).toBeGreaterThan(0)
+        const d = Math.min(...own.map((L) => distToPath(p.c, L)))
+        expect(d, `${name}: ${p.handle} on its branch`).toBeLessThanOrEqual(8)
+      }
+      // and every fan stem — the long generation-1 runs
+      // the fan dealing adopted (the risers and diagonals,
+      // ≥100 of arc on this fixture, where the laterals'
+      // own children run ≤92) — carries the assignment:
+      // pads of its own handle standing on its own line
+      const stems = grown.wood.filter((w) => w.gen === 1 && arcLen(w.pts) >= 100)
+      expect(stems.length, `${name}: fan stems stand`).toBeGreaterThanOrEqual(4)
+      for (const s of stems) {
+        const onStem = (grown.middlePads ?? []).filter(
+          (p) => p.handle === s.handle && distToPath(p.c, s.pts) <= 8,
+        )
+        expect(
+          onStem.length,
+          `${name}: ${s.handle} stem carries middle pads`,
+        ).toBeGreaterThanOrEqual(3)
+      }
+    }
+  })
+
+  it('no middle pad hangs below the mains’ line', () => {
+    for (const [name, grown] of forms) {
+      // the balance pin's own check, over the middle set:
+      // sampled across each pad's width, its lower edge
+      // crosses the mains' line by no more than the trunk
+      // rule's tolerance
+      for (const p of grown.middlePads ?? []) {
+        for (let i = -10; i <= 10; i++) {
+          const f = i / 10
+          const x = p.c[0] + f * p.rx
+          const edge = p.c[1] + p.ry * Math.sqrt(Math.max(0, 1 - f * f))
+          expect(edge, `${name}: ${p.handle} below the line`).toBeLessThanOrEqual(
+            lineY(x) + 0.6,
+          )
+        }
+      }
     }
   })
 })

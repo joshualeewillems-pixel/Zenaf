@@ -156,6 +156,7 @@ export function benchSceneFit(grown: GrownTree): { scale: number; base: Pt } {
   const pads: Pad[] = [
     ...[...grown.padsByHandle.values()].flat(),
     ...grown.canopyPads,
+    ...(grown.middlePads ?? []),
     ...grown.bridges,
     ...grown.depthPadsVertical,
   ]
@@ -1059,12 +1060,17 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
   // pads all foliate; attention (model.discussion) is
   // inspection provenance and moves no foliage. Every pad
   // in the set derives from the record, for a bush exactly
-  // as for a tree (founder correction, 2026-12-04 11:42),
-  // and the set paints in the front pass below, after the
+  // as for a tree (founder correction, 2026-12-04 11:42) —
+  // and, since the founder's middle direction (2026-12-04
+  // 13:42), a bush's MIDDLE pads stand in the set beside
+  // them: foliage assigned along the fan stems' own wood,
+  // under the stems' own handles, taking this same front
+  // pass at this same treatment. The set paints after the
   // wood — the one layering both forms share.
   const allPads: Pad[] = []
   for (const pads of grown.padsByHandle.values()) allPads.push(...pads)
   allPads.push(...grown.canopyPads)
+  allPads.push(...(grown.middlePads ?? []))
   allPads.push(...grown.bridges)
 
   // Depth pads (founder, 2026-12-03): the interpolated blocks
@@ -1287,6 +1293,10 @@ export function paintBranchPortrait(
   for (const h of handles) bunches.push(...(grown.padsByHandle.get(h) ?? []))
   const pads: Pad[] = [...bunches]
   pads.push(...grown.canopyPads.filter((p) => handles.has(p.handle)))
+  // A bush's middle pads (growth.ts's middle dealing) stand
+  // under their stems' handles, so a portrait carrying a fan
+  // stem's handle carries its assigned foliage too.
+  pads.push(...(grown.middlePads ?? []).filter((p) => handles.has(p.handle)))
   for (let i = 0; i < pads.length; i++) {
     pads[i] = { ...pads[i], rx: pads[i].rx * INV_PHI, ry: pads[i].ry * INV_PHI }
   }

@@ -756,29 +756,38 @@ export const BUSH_WIRE_BEND = PARAMS.wireBend * INV_PHI_SQ
  *  length, derive from the fork geometry (the lateral's
  *  station along its main, the main's length) — the
  *  record's own dealing is untouched (its stations stand
- *  as dealt: the innermost, at 0.16, already stand
- *  essentially at the fork the annotation draws from,
- *  ≈0.13, so no station moves; and the laterals' lengths,
- *  the record's progress dimension, are never scaled).
- *  A riser is dealt only where the profile stands CLEAR
- *  of the lateral's own grown reach — where the record's
+ *  as dealt, and the laterals' lengths, the record's
+ *  progress dimension, are never scaled). A riser is
+ *  dealt only where the profile stands CLEAR of the
+ *  lateral's own grown reach — where the record's
  *  branches already reach higher (B1's outer laterals),
  *  they are the form there, and no riser is dealt.
  *
+ *  WHERE a riser stands is the fan's (the centre-attach
+ *  dealing in growTree, founder 2026-12-03 23:24): the
+ *  central riser — the innermost carrier's — stands at
+ *  the FORK itself, re-dealt onto the tip this founding
+ *  dealing gives it; the middle risers stand ON THE MAIN
+ *  at the fan's graduated stations. The founding dealing
+ *  below remains the riser's measure: it is grown first,
+ *  at its lateral's foot, to read the tip it answers to.
+ *
  *  The riser itself is ordinary grammar: grow() at
- *  generation 1 under the lateral's own handle, standing
- *  at the lateral's foot (RISER_FOOT of its run), its
- *  direction the lateral's own direction there pulled
+ *  generation 1 under the lateral's own handle. Grown at
+ *  its lateral's foot (RISER_FOOT of its run), its
+ *  direction is the lateral's own direction there pulled
  *  toward vertical — it keeps RISER_LEAN of the lateral's
- *  deviation, the drawing's slight outward lean — and its
- *  length dealt so its CROWN (the tallest tip of its own
- *  generation-2 forks, the Y the drawing crowns each
- *  riser with) lands on the profile: a unit of riser
- *  length buys ≈RISER_CROWN_REACH of crown height from
- *  its foot. The riser deals no anchor foliage (see the
- *  dealing in growTree): the foliage masses remain the
- *  record's own, and the riser carries blossom only as
- *  the canopy's tip clusters at its ends, as the drawing
+ *  deviation, the drawing's slight outward lean; grown
+ *  on the main, the same lean is read off the main's
+ *  direction instead. Its length is dealt so its CROWN
+ *  (the tallest tip of its own generation-2 forks, the Y
+ *  the drawing crowns each riser with) lands on the
+ *  profile: a unit of riser length buys
+ *  ≈RISER_CROWN_REACH of crown height from its foot. The
+ *  riser deals no anchor foliage (see the dealing in
+ *  growTree): the foliage masses remain the record's
+ *  own, and the riser carries blossom only as the
+ *  canopy's tip clusters at its ends, as the drawing
  *  draws it — a bare stem, crowned. */
 export const BUSH_RISER_CROWN = 1.29
 export const BUSH_RISER_STEP = 1.06
@@ -821,11 +830,14 @@ export const BUSH_RISER_CROWN_REACH = 1.0
  *  element whose handle and register the diagonal grows
  *  under — is the side's lateral nearest the mid station
  *  (BUSH_DIAGONAL_STATION); on B1 those are the 0.52
- *  laterals themselves, so the diagonal stands at its
- *  host's own station, at the joint the record already
- *  forks there. PLACEMENT is growth-form, like the
- *  risers': which main, at what angle, how long — all
- *  fork geometry; the record's dealing is untouched.
+ *  laterals. The FOOT is the fan's (the centre-attach
+ *  dealing in growTree, founder 2026-12-03 23:24): the
+ *  diagonal stands ON THE MAIN at the fan's graduated
+ *  station for its side, not at its host's own station —
+ *  the host lends its name, the fan places the stem.
+ *  PLACEMENT is growth-form, like the risers': which
+ *  main, at what angle, how long — all fork geometry;
+ *  the record's dealing is untouched.
  *
  *  The diagonal HOLDS its dealt angle: its generation-1
  *  lift runs at the grammar's own gentle rate
@@ -1604,6 +1616,20 @@ export function growTree(
       ? { ...habitP, lift: BUSH_LIFT, wireBend: BUSH_WIRE_BEND }
       : habitP
   const out: GrowCollector = { wood: [], twigs: [], anchors: new Map() }
+  /** A bush lateral's facts for the FAN dealing below (the
+   *  bush's risers and diagonals, dealt once every lateral
+   *  stands): its dealt parameters, its own grown reach, and
+   *  the fountain profile at its station — the riser gate's
+   *  terms, exactly as the founding riser dealing read them
+   *  in this loop. */
+  interface FanFacts {
+    el: BenchElement
+    elP: GrowParams
+    own: number
+    target: number
+    armLen: number
+  }
+  const fanFacts = new Map<string, FanFacts>()
   const crossPartner = new Map<string, string>()
   for (const [a, b] of crosses) {
     crossPartner.set(a, b)
@@ -1667,121 +1693,94 @@ export function growTree(
       register: el.register,
     })
     if (trunk.form === 'bush') {
-      // The lateral's RISER (BUSH_RISER_*, above): one tall
-      // generation-1 stem dealt per lateral whose station's
-      // fountain profile stands clear of the lateral's own
-      // grown reach. The riser is growth-form — its station
-      // and length derive from the fork geometry, never the
-      // record — and it grows under the lateral's own
-      // handle, so its crown's foliage attributes to the
-      // lateral's branch.
+      // The lateral's facts for the FAN dealing below: the
+      // arm it rides and its own grown reach — the tallest
+      // tip its grown subtree (itself included) already
+      // stands at, as a height above the fork — against the
+      // fountain profile at its station. Which laterals
+      // carry a riser is decided there, on these terms,
+      // exactly as the founding riser dealing decided it
+      // here in the loop.
       const fork = trunk.fork!
       const armTip = trunk.lines[el.side > 0 ? 1 : 0]
       const armEnd = armTip[armTip.length - 1]
       const armLen = Math.hypot(armEnd[0] - fork[0], armEnd[1] - fork[1])
-      // the lateral's own reach: the tallest tip its grown
-      // subtree (itself included) already stands at, as a
-      // height above the fork
       let own = fork[1] - pts[pts.length - 1][1]
       for (const w of out.wood) {
         if (w.handle !== el.handle || w.gen === 0) continue
         own = Math.max(own, fork[1] - w.pts[w.pts.length - 1][1])
       }
-      const target =
-        armLen * (BUSH_RISER_CROWN - BUSH_RISER_STEP * el.tGrow)
-      if (target - own >= BUSH_RISER_CLEARANCE * armLen) {
-        const { point: foot, tangent: footTan } = pointAlongPath(
-          pts,
-          BUSH_RISER_FOOT,
-        )
-        const localPhi = (Math.atan2(-footTan[1], footTan[0]) * 180) / Math.PI
-        const riserPhi = 90 + (localPhi - 90) * BUSH_RISER_LEAN
-        const riserLen =
-          (target - (fork[1] - foot[1])) / BUSH_RISER_CROWN_REACH
-        const rngRiser = seedRng('grammar5', el.handle, 'riser')
-        // The riser grows into a SCRATCH collector: its
-        // wood and fan twigs join the form — they paint,
-        // their tips crown with canopy clusters like every
-        // branch end, and they stand in the lateral's
-        // branch lines for attribution — but its fan
-        // anchors are NOT collected, so it deals no anchor
-        // foliage. The masses (and with them the coverage
-        // metric and the depth derivation's layers) remain
-        // the record's own; the riser is a bare stem,
-        // blossom only at its ends — the drawing's own
-        // reading of it.
-        const scratch: GrowCollector = {
-          wood: [],
-          twigs: [],
-          anchors: new Map(),
-        }
-        grow(foot, riserPhi, riserLen, 1, el, rngRiser, scratch, true, elP)
-        // The riser's stem paints at the converged branch
-        // width (BUSH_BRANCH_*_W): one thickness above the
-        // fork. Its own forks keep the grammar's widths.
-        for (const w of scratch.wood) {
-          if (w.gen === 1) {
-            w.wRoot = BUSH_BRANCH_ROOT_W
-            w.wTip = BUSH_BRANCH_TIP_W
-          }
-        }
-        out.wood.push(...scratch.wood)
-        out.twigs.push(...scratch.twigs)
-      }
+      fanFacts.set(el.handle, {
+        el,
+        elP,
+        own,
+        target: armLen * (BUSH_RISER_CROWN - BUSH_RISER_STEP * el.tGrow),
+        armLen,
+      })
     }
   }
   if (trunk.form === 'bush') {
-    // The DIAGONALS (BUSH_DIAGONAL_*, above): ONE long
-    // branch per main, splitting the difference in size
-    // and angle between the risers and the mains. Each
-    // stands ON its main at its host lateral's station —
-    // the side's lateral nearest the main's middle lends
-    // its handle and register, as a riser's lateral does —
-    // rises from the main's line by the dealt offset, and
-    // runs BUSH_DIAGONAL_REACH of an arm. Growth-form like
-    // the risers: dealt into a scratch collector, so it
-    // deals no anchor foliage and the record's masses,
-    // coverage and depth layers stand untouched; its
-    // blossom is the canopy's tip clusters at its ends.
+    // The bush's FAN (founder, 2026-12-03 23:24 — the
+    // centre-attach annotation: a red V drawn on the table
+    // render, from the fork to the two central riser tips):
+    // "Have the tips of the inner main branches stay where
+    // they are but have it attach to the trunk considerably
+    // closer to the middle. Then adjust the branches
+    // between the center and outer ones to distribute
+    // accordingly by angle and attachment to the branch."
+    //
+    // The bush's growth-form stems — its RISERS
+    // (BUSH_RISER_*) and DIAGONALS (BUSH_DIAGONAL_*) — are
+    // dealt here as ONE fan off the fork, once every
+    // lateral stands:
+    //
+    // - The riser GATE is the founding dealing's: a lateral
+    //   carries a riser where the fountain profile at its
+    //   station stands clear of its own grown reach.
+    // - The CENTRAL riser — the innermost carrier's, one
+    //   per side — re-roots at the FORK itself: its stem is
+    //   re-dealt from the fork onto the very tip the
+    //   founding dealing (at its lateral's foot) gave it,
+    //   solved against grow() under its own seed, so the
+    //   tip stays where it was and the stem redraws as the
+    //   annotation's V. Its forks are dealt by the grammar
+    //   from the new stem, as always.
+    // - The MIDDLE stems — the side's other risers and its
+    //   diagonal — are ordered centre→outer by the tips
+    //   their founding dealings give them (no stem crosses
+    //   another) and re-dealt at GRADUATED stations: their
+    //   feet divide the span from the fork to the side's
+    //   outermost lateral station evenly, so no two feet
+    //   crowd one station and no gap yawns before the
+    //   outers. A middle riser stands ON THE MAIN at its
+    //   station under its lateral's handle — its direction
+    //   the main's own pulled toward vertical (the riser's
+    //   lean, read off the main), its length dealt so its
+    //   crown lands on the fountain profile read at the
+    //   station it stands at. The diagonal keeps its
+    //   fork-keyed offset and reach; only its foot moves
+    //   to the fan's station, its host still lending the
+    //   handle and register.
+    //
+    // Every fan stem grows into a SCRATCH collector: its
+    // wood and fan twigs join the form — they paint, their
+    // tips crown with canopy clusters like every branch
+    // end, and they stand in their handles' branch lines
+    // for attribution — but its fan anchors are NOT
+    // collected, so it deals no anchor foliage. The masses
+    // (and with them the coverage metric and the depth
+    // derivation's layers) remain the record's own; the
+    // fan is bare stems, blossom only at their ends.
     const fork = trunk.fork!
-    for (const side of [-1, 1] as const) {
-      const host = elements
-        .filter((e) => e.side === side)
-        .sort(
-          (a, b) =>
-            Math.abs(a.tGrow - BUSH_DIAGONAL_STATION) -
-            Math.abs(b.tGrow - BUSH_DIAGONAL_STATION),
-        )[0]
-      if (!host) continue
-      const armLine = trunk.lines[side > 0 ? 1 : 0]
-      const armEnd = armLine[armLine.length - 1]
-      const armLen = Math.hypot(armEnd[0] - fork[0], armEnd[1] - fork[1])
-      const { point: foot, tangent } = trunk.pointAt(host.tGrow, side)
-      const mainPhi = (Math.atan2(-tangent[1], tangent[0]) * 180) / Math.PI
-      const phi = mainPhi + side * BUSH_DIAGONAL_OFFSET_DEG
-      const diagP: GrowParams = {
-        ...P,
-        lift: [P.lift[0], BUSH_DIAGONAL_LIFT, P.lift[2]],
-      }
-      const scratch: GrowCollector = {
-        wood: [],
-        twigs: [],
-        anchors: new Map(),
-      }
-      const rngDiag = seedRng('grammar5', host.handle, 'diagonal')
-      grow(
-        foot,
-        phi,
-        BUSH_DIAGONAL_REACH * armLen,
-        1,
-        { handle: host.handle, register: host.register },
-        rngDiag,
-        scratch,
-        true,
-        diagP,
-      )
-      // The diagonal's stem paints at the converged branch
-      // width, like every branch above the fork.
+    const newScratch = (): GrowCollector => ({
+      wood: [],
+      twigs: [],
+      anchors: new Map(),
+    })
+    const adopt = (scratch: GrowCollector): void => {
+      // A fan stem paints at the converged branch width
+      // (BUSH_BRANCH_*_W): one thickness above the fork.
+      // Its own forks keep the grammar's widths.
       for (const w of scratch.wood) {
         if (w.gen === 1) {
           w.wRoot = BUSH_BRANCH_ROOT_W
@@ -1790,6 +1789,210 @@ export function growTree(
       }
       out.wood.push(...scratch.wood)
       out.twigs.push(...scratch.twigs)
+    }
+    /** The tip of a scratch grow's own stem (its one
+     *  generation-1 entry; its children are generation 2). */
+    const stemTip = (scratch: GrowCollector): Pt => {
+      const stem = scratch.wood.find((w) => w.gen === 1)!
+      return stem.pts[stem.pts.length - 1]
+    }
+    /** A riser grown the founding way: at its lateral's
+     *  foot (BUSH_RISER_FOOT of its run), the lateral's own
+     *  direction there pulled toward vertical, its length
+     *  dealt so its crown lands on the fountain profile.
+     *  The fan grows it to READ the tip that dealing gives
+     *  the riser — the central riser's unmoved anchor, and
+     *  the middle stems' ordering measure. */
+    const growRiserAtLateral = (facts: FanFacts): GrowCollector => {
+      const prim = primaries.get(facts.el.handle)!
+      const { point: foot, tangent: footTan } = pointAlongPath(
+        prim,
+        BUSH_RISER_FOOT,
+      )
+      const localPhi = (Math.atan2(-footTan[1], footTan[0]) * 180) / Math.PI
+      const riserPhi = 90 + (localPhi - 90) * BUSH_RISER_LEAN
+      const riserLen =
+        (facts.target - (fork[1] - foot[1])) / BUSH_RISER_CROWN_REACH
+      const scratch = newScratch()
+      grow(
+        foot,
+        riserPhi,
+        riserLen,
+        1,
+        facts.el,
+        seedRng('grammar5', facts.el.handle, 'riser'),
+        scratch,
+        true,
+        facts.elP,
+      )
+      return scratch
+    }
+    /** The central riser, re-dealt from the fork onto the
+     *  tip the founding dealing gave it: (direction,
+     *  length) solved against grow() itself — trial grows
+     *  under the riser's own seed, the chord rotated toward
+     *  the wanted tip and the length rescaled by the
+     *  chords' ratio each round — until the stem grown
+     *  from the fork ends where the riser ended. The
+     *  winning trial IS the dealing (same seed, same
+     *  grammar), so the stem that stands is ordinary grown
+     *  wood. */
+    const growCentralRiser = (
+      facts: FanFacts,
+      tipWanted: Pt,
+    ): GrowCollector => {
+      const el = facts.el
+      const angOf = (p: Pt): number =>
+        Math.atan2(-(p[1] - fork[1]), p[0] - fork[0])
+      const wanted = Math.hypot(tipWanted[0] - fork[0], tipWanted[1] - fork[1])
+      let phi = (angOf(tipWanted) * 180) / Math.PI
+      let len = wanted * 1.02
+      let best: GrowCollector | null = null
+      let bestErr = Infinity
+      for (let iter = 0; iter < 16; iter++) {
+        const scratch = newScratch()
+        grow(
+          fork,
+          phi,
+          len,
+          1,
+          el,
+          seedRng('grammar5', el.handle, 'riser'),
+          scratch,
+          true,
+          facts.elP,
+        )
+        const tip = stemTip(scratch)
+        const err = Math.hypot(tipWanted[0] - tip[0], tipWanted[1] - tip[1])
+        if (err < bestErr) {
+          bestErr = err
+          best = scratch
+        }
+        if (err < 0.05) break
+        let dDeg = ((angOf(tipWanted) - angOf(tip)) * 180) / Math.PI
+        dDeg = ((dDeg + 540) % 360) - 180
+        phi += dDeg
+        len *=
+          wanted /
+          Math.max(1e-6, Math.hypot(tip[0] - fork[0], tip[1] - fork[1]))
+      }
+      return best!
+    }
+    for (const side of [-1, 1] as const) {
+      const sideEls = elements.filter((e) => e.side === side)
+      if (!sideEls.length) continue
+      const armLine = trunk.lines[side > 0 ? 1 : 0]
+      const armEnd = armLine[armLine.length - 1]
+      const armLen = Math.hypot(armEnd[0] - fork[0], armEnd[1] - fork[1])
+      /** The side's diagonal at a station of its main: the
+       *  fork-keyed offset, the dealt reach, the grammar's
+       *  gentle lift — the founding dealing, at the
+       *  station it is given. */
+      const growDiagonalAt = (
+        host: BenchElement,
+        station: number,
+      ): GrowCollector => {
+        const { point: foot, tangent } = trunk.pointAt(station, side)
+        const mainPhi = (Math.atan2(-tangent[1], tangent[0]) * 180) / Math.PI
+        const diagP: GrowParams = {
+          ...P,
+          lift: [P.lift[0], BUSH_DIAGONAL_LIFT, P.lift[2]],
+        }
+        const scratch = newScratch()
+        grow(
+          foot,
+          mainPhi + side * BUSH_DIAGONAL_OFFSET_DEG,
+          BUSH_DIAGONAL_REACH * armLen,
+          1,
+          { handle: host.handle, register: host.register },
+          seedRng('grammar5', host.handle, 'diagonal'),
+          scratch,
+          true,
+          diagP,
+        )
+        return scratch
+      }
+      const carriers = sideEls.filter((e) => {
+        const f = fanFacts.get(e.handle)!
+        return f.target - f.own >= BUSH_RISER_CLEARANCE * f.armLen
+      })
+      const central = carriers.reduce<BenchElement | null>(
+        (a, e) => (a === null || e.tGrow < a.tGrow ? e : a),
+        null,
+      )
+      if (central) {
+        const facts = fanFacts.get(central.handle)!
+        adopt(growCentralRiser(facts, stemTip(growRiserAtLateral(facts))))
+      }
+      type Middle =
+        | { kind: 'riser'; facts: FanFacts; tipDx: number }
+        | { kind: 'diagonal'; host: BenchElement; tipDx: number }
+      const middles: Middle[] = []
+      for (const e of carriers) {
+        if (central && e.handle === central.handle) continue
+        const facts = fanFacts.get(e.handle)!
+        middles.push({
+          kind: 'riser',
+          facts,
+          tipDx: Math.abs(stemTip(growRiserAtLateral(facts))[0] - fork[0]),
+        })
+      }
+      // The diagonal's host: the side's lateral nearest the
+      // main's middle lends its handle and register, as it
+      // always has — the fan moves its foot, not its name.
+      const host = sideEls
+        .slice()
+        .sort(
+          (a, b) =>
+            Math.abs(a.tGrow - BUSH_DIAGONAL_STATION) -
+            Math.abs(b.tGrow - BUSH_DIAGONAL_STATION),
+        )[0]
+      middles.push({
+        kind: 'diagonal',
+        host,
+        tipDx: Math.abs(stemTip(growDiagonalAt(host, host.tGrow))[0] - fork[0]),
+      })
+      middles.sort(
+        (a, b) =>
+          a.tipDx - b.tipDx ||
+          (a.kind === b.kind ? 0 : a.kind === 'riser' ? -1 : 1),
+      )
+      const outerStation = Math.max(...sideEls.map((e) => e.tGrow))
+      middles.forEach((m, i) => {
+        const station = (outerStation * (i + 1)) / (middles.length + 1)
+        if (m.kind === 'diagonal') {
+          adopt(growDiagonalAt(m.host, station))
+          return
+        }
+        // A middle riser stands ON THE MAIN at the fan's
+        // station, under its lateral's handle: its
+        // direction the main's own direction there pulled
+        // toward vertical — the riser's lean, read off the
+        // main instead of the lateral — and its length
+        // dealt so its crown lands on the fountain profile
+        // read at the station it stands at.
+        const facts = m.facts
+        const { point: foot, tangent } = trunk.pointAt(station, side)
+        const mainPhi = (Math.atan2(-tangent[1], tangent[0]) * 180) / Math.PI
+        const riserPhi = 90 + (mainPhi - 90) * BUSH_RISER_LEAN
+        const target =
+          armLen * (BUSH_RISER_CROWN - BUSH_RISER_STEP * station)
+        const riserLen =
+          (target - (fork[1] - foot[1])) / BUSH_RISER_CROWN_REACH
+        const scratch = newScratch()
+        grow(
+          foot,
+          riserPhi,
+          riserLen,
+          1,
+          facts.el,
+          seedRng('grammar5', facts.el.handle, 'riser'),
+          scratch,
+          true,
+          facts.elP,
+        )
+        adopt(scratch)
+      })
     }
   }
   // apex shoot: the trunk's own continuation, no element owns it.
@@ -2096,10 +2299,15 @@ export function buildCanopyPads(wood: readonly WoodEntry[]): Pad[] {
  * foliage is neutral, so the attribution moves nothing but
  * provenance). No pad stands where the wood does not reach:
  * at the span's ends the floor and ceiling meet at the arm
- * tips and the field tapers out on its own. Centres stop a
- * breath below the floor line; a pad's own radius carries
- * the veil a little under the mains, as his outline's
- * lower edge dips under them.
+ * tips and the field tapers out on its own — with ONE
+ * bounded exception, the centre wedge (founder, 2026-12-03
+ * 23:24): between the two central risers the ceiling is
+ * the line joining their tips, so the veil fills the
+ * triangle the stems enclose with the fork — a region the
+ * wood bounds on every side, though no wood stands above
+ * its middle. Centres stop a breath below the floor line;
+ * a pad's own radius carries the veil a little under the
+ * mains, as his outline's lower edge dips under them.
  *
  * Pure rendering, like the canopy and the depth pads: a
  * deterministic function of the grown wood and the trunk,
@@ -2170,6 +2378,44 @@ export function buildBushDispersionPads(
     }
     return fork[1]
   })
+  // The CENTRE WEDGE (founder, 2026-12-03 23:24): the pale
+  // gap between the two central risers above the fork. The
+  // silhouette ceiling cannot fill it — between the stems
+  // no wood stands ABOVE the gap for a column to read, so
+  // the field stopped at the stems' own heights and the
+  // wedge read empty against the fence. The two central
+  // risers bound the wedge on either side (they are the
+  // generation-1 stems rooted at the fork itself — the
+  // centre-attach dealing, growTree's fan), so the field's
+  // ceiling across the span between their tips is the
+  // line joining those tips: the veil fills the triangle
+  // the stems and the fork enclose, at the veil's own
+  // opacity, behind the wood as always. Where either stem
+  // is absent (a record too sparse to carry a central
+  // riser on a side), no wedge is dealt — the field stands
+  // as the silhouette bounds it.
+  const rooted = wood.filter(
+    (w) =>
+      w.gen === 1 &&
+      Math.hypot(w.pts[0][0] - fork[0], w.pts[0][1] - fork[1]) <= 1,
+  )
+  const tipOf = (w: WoodEntry): Pt => w.pts[w.pts.length - 1]
+  const leftStem = rooted
+    .filter((w) => tipOf(w)[0] < fork[0])
+    .sort((a, b) => tipOf(b)[0] - tipOf(a)[0])[0]
+  const rightStem = rooted
+    .filter((w) => tipOf(w)[0] > fork[0])
+    .sort((a, b) => tipOf(a)[0] - tipOf(b)[0])[0]
+  if (leftStem && rightStem) {
+    const lt = tipOf(leftStem)
+    const rt = tipOf(rightStem)
+    for (let i = 0; i < cols.length; i++) {
+      const x = cols[i]
+      if (x <= lt[0] || x >= rt[0]) continue
+      const topEdge = lt[1] + ((rt[1] - lt[1]) * (x - lt[0])) / (rt[0] - lt[0])
+      if (topEdge < ceils[i]) ceils[i] = topEdge
+    }
+  }
   const rng = seedRng('grammar5', 'dispersion')
   const pads: Pad[] = []
   for (let ci = 0; ci < cols.length; ci++) {

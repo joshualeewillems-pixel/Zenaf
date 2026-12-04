@@ -45,7 +45,6 @@ import {
   trunkHeightScale,
   BUSH_BRANCH_ROOT_W,
   BUSH_BRANCH_TIP_W,
-  BUSH_RISER_FOOT,
   FORK_ELEVATION_DEG,
   INV_PHI,
   INV_PHI_SQ,
@@ -701,15 +700,34 @@ describe('growTree — the bush’s RISERS (founder annotation, 2026-12-03 21:36
   // clear of the lateral's own grown reach. Riser
   // PLACEMENT is growth-form, derived from the fork
   // geometry (station, arm length), not record data: the
-  // record's stations stand as dealt (its innermost, 0.16,
-  // already stand essentially at the fork the annotation
-  // draws from) and its laterals' lengths are never
-  // scaled. The riser deals no anchor foliage — the masses
-  // remain the record's own, and with them the coverage
-  // metric and the depth derivation's layers (the depth
-  // pins elsewhere in this file and in foliageDepth.test.ts
-  // hold on the riser form exactly as on the fork build);
-  // its blossom is the canopy's tip clusters at its ends.
+  // record's stations stand as dealt and its laterals'
+  // lengths are never scaled. The riser deals no anchor
+  // foliage — the masses remain the record's own, and with
+  // them the coverage metric and the depth derivation's
+  // layers (the depth pins elsewhere in this file and in
+  // foliageDepth.test.ts hold on the riser form exactly as
+  // on the fork build); its blossom is the canopy's tip
+  // clusters at its ends.
+  //
+  // THE CENTRE-ATTACH (founder, 2026-12-03 23:24 — a red V
+  // drawn on the table render, from the fork to the two
+  // central riser tips): "Have the tips of the inner main
+  // branches stay where they are but have it attach to the
+  // trunk considerably closer to the middle. Then adjust
+  // the branches between the center and outer ones to
+  // distribute accordingly by angle and attachment to the
+  // branch." The dealing is now the FAN (growTree): the
+  // central riser — the innermost carrier's, one per side —
+  // stands AT THE FORK, its stem solved onto the very tip
+  // the founding dealing gave it (the pins below hold the
+  // stem tips to their pre-build coordinates, measured on
+  // the founding form); the middle stems — the side's other
+  // risers and its diagonal — stand ON THE MAIN at
+  // graduated stations dividing the fork-to-outer span
+  // evenly (on B1: the left mid riser at 0.88/3 ≈ 0.293,
+  // the left diagonal at 2·0.88/3 ≈ 0.587, the right
+  // diagonal at 0.88/2 = 0.44), ordered centre→outer by
+  // their founding tips so no stem crosses another.
   const b1 = (
     fixture as unknown as {
       trees: Record<
@@ -767,21 +785,48 @@ describe('growTree — the bush’s RISERS (founder annotation, 2026-12-03 21:36
     ],
   ]
   type Wood = GrownTree['wood'][number]
-  /** The riser dealt for a handle: the generation-1 entry
-   *  standing at the lateral's foot (BUSH_RISER_FOOT of its
-   *  run) — the record's own generation-1 children stand at
-   *  fractions ≥0.42 of the run, ≥20 units from the foot on
-   *  this fixture. */
-  const riserOf = (grown: GrownTree, handle: string): Wood | undefined => {
-    const prim = grown.primaries.get(handle)!
-    const foot = pointAlongPath(prim, BUSH_RISER_FOOT).point
-    return grown.wood.find(
+  /** A wood entry's foot station along its side's arm:
+   *  the projection of its first point onto the fork→tip
+   *  line, as a fraction of the arm. */
+  const stationOf = (w: Wood, side: 1 | -1): number => {
+    const line = trunk.lines[side > 0 ? 1 : 0]
+    const end = line[line.length - 1]
+    return (
+      ((w.pts[0][0] - fork[0]) * (end[0] - fork[0]) +
+        (w.pts[0][1] - fork[1]) * (end[1] - fork[1])) /
+      (armLen * armLen)
+    )
+  }
+  /** The CENTRAL riser dealt for a handle: the generation-1
+   *  entry standing AT THE FORK (the centre-attach dealing).
+   *  Nothing else stands there — the record's own
+   *  generation-1 children stand on their parents, out along
+   *  the branches. */
+  const centralRiserOf = (grown: GrownTree, handle: string): Wood | undefined =>
+    grown.wood.find(
       (w) =>
         w.gen === 1 &&
         w.handle === handle &&
-        Math.hypot(w.pts[0][0] - foot[0], w.pts[0][1] - foot[1]) <= 0.6,
+        Math.hypot(w.pts[0][0] - fork[0], w.pts[0][1] - fork[1]) <= 0.6,
     )
-  }
+  /** A fan stem dealt for a handle at a station of its
+   *  main: the generation-1 entry whose foot stands on the
+   *  arm line at that station. (A middle riser and its
+   *  side's diagonal share a handle on B1's left; their
+   *  stations tell them apart.) */
+  const mainStemOf = (
+    grown: GrownTree,
+    handle: string,
+    side: 1 | -1,
+    station: number,
+  ): Wood | undefined =>
+    grown.wood.find(
+      (w) =>
+        w.gen === 1 &&
+        w.handle === handle &&
+        Math.abs(stationOf(w, side) - station) <= 0.03 &&
+        distToPath(w.pts[0], trunk.lines[side > 0 ? 1 : 0]) <= 0.6,
+    )
   /** A handle's crown: the tallest generation-1/2 tip of
    *  its subtree, as a height above the fork in arm
    *  lengths. */
@@ -792,62 +837,103 @@ describe('growTree — the bush’s RISERS (founder annotation, 2026-12-03 21:36
         .map((w) => (fork[1] - w.pts[w.pts.length - 1][1]) / armLen),
     )
 
-  it('a riser stands at the foot of each inner lateral — and at no outer lateral’s', () => {
+  it('the fan’s feet: the central risers stand at the fork, the middle stems on the mains at graduated stations — and no outer lateral carries a riser', () => {
     for (const [name, grown] of forms) {
-      for (const h of ['B1-T1', 'B1-T2', 'B1-T3']) {
-        expect(riserOf(grown, h), `${name}: ${h} carries a riser`).toBeDefined()
+      // the central pair stands AT the fork (the
+      // centre-attach): a generation-1 stem under each
+      // innermost lateral's handle, rooted at the fork
+      // point itself
+      for (const h of ['B1-T1', 'B1-T2']) {
+        expect(
+          centralRiserOf(grown, h),
+          `${name}: ${h} carries the central riser at the fork`,
+        ).toBeDefined()
       }
+      // the left middle riser stands ON its main at the
+      // fan's first graduated station — the fork-to-outer
+      // span (0.88) divided by its three stems' shares:
+      // 0.88/3 ≈ 0.293 (the diagonal, the next share out,
+      // is pinned in its own describe below)
+      expect(
+        mainStemOf(grown, 'B1-T3', -1, 0.88 / 3),
+        `${name}: B1-T3's riser stands on the main at the graduated station`,
+      ).toBeDefined()
       // the outer laterals (and B1-a, whose own reach
-      // already stands at the profile) are dealt none:
-      // every generation-1 start of theirs stands well
-      // clear of the foot a riser would rise from
+      // already stands at the profile) are dealt no riser:
+      // no stem of theirs stands at the fork, and none
+      // stands on a main — B1-a's one main-standing stem
+      // is its diagonal (pinned in the diagonal describe),
+      // told apart from a riser by its station and its
+      // shallow chord there
       for (const h of ['B1-a', 'B1-b', 'B1-c']) {
-        expect(riserOf(grown, h), `${name}: ${h} carries no riser`).toBeUndefined()
-        const prim = grown.primaries.get(h)!
-        const foot = pointAlongPath(prim, BUSH_RISER_FOOT).point
+        expect(
+          centralRiserOf(grown, h),
+          `${name}: ${h} carries no riser at the fork`,
+        ).toBeUndefined()
+      }
+      for (const h of ['B1-b', 'B1-c']) {
+        const elx = elements.find((e) => e.handle === h)!
         for (const w of grown.wood) {
           if (w.gen !== 1 || w.handle !== h) continue
           expect(
-            Math.hypot(w.pts[0][0] - foot[0], w.pts[0][1] - foot[1]),
-            `${name}: ${h} has no stem at its foot`,
-          ).toBeGreaterThanOrEqual(10)
+            distToPath(w.pts[0], trunk.lines[elx.side > 0 ? 1 : 0]),
+            `${name}: ${h} has no stem on its main`,
+          ).toBeGreaterThan(0.6)
         }
       }
     }
   })
 
-  it('the risers end near-vertical, tallest at the fork, stepping down outward — the fountain', () => {
+  it('the central tips stay where they were; the fountain steps down from them', () => {
     for (const [name, grown] of forms) {
-      // stem tips, in arm lengths above the fork, measured
-      // on this fixture: the central pair at ≈1.11–1.12
-      // (the annotation's 1.10–1.19, to its Y tips — the
-      // crowns below), the mid riser at ≈0.74; tip
-      // directions 1.5–3.5° off vertical
+      // THE CENTRE-ATTACH INVARIANT: the central stem tips
+      // stand where the founding dealing put them —
+      // measured on the pre-build form (both habits):
+      // B1-T1 (322.900, 209.105), B1-T2 (471.813, 209.533).
+      // The solved re-deal lands within a hair of them
+      // (≤0.03 measured); the pin allows 1.5.
+      const wanted: Record<string, Pt> = {
+        'B1-T1': [322.9, 209.105],
+        'B1-T2': [471.813, 209.533],
+      }
       for (const h of ['B1-T1', 'B1-T2']) {
-        const r = riserOf(grown, h)!
-        const tipH = (fork[1] - r.pts[r.pts.length - 1][1]) / armLen
+        const r = centralRiserOf(grown, h)!
+        const tip = r.pts[r.pts.length - 1]
+        expect(
+          Math.hypot(tip[0] - wanted[h][0], tip[1] - wanted[h][1]),
+          `${name}: ${h} central tip unmoved`,
+        ).toBeLessThanOrEqual(1.5)
+        // the redrawn stem is the annotation's V: its chord
+        // leaves the fork at ≈74–75° elevation (74.6 / 74.0
+        // measured), and its end still turns up toward
+        // vertical — 8.4° / 9.4° off it over the last
+        // points, inside the founding pin's ≤10°
+        const a = r.pts[0]
+        const elev =
+          (Math.atan2(-(tip[1] - a[1]), Math.abs(tip[0] - a[0])) * 180) / Math.PI
+        expect(elev, `${name}: ${h} central chord elevation`).toBeGreaterThanOrEqual(70)
+        expect(elev, `${name}: ${h} central chord elevation`).toBeLessThanOrEqual(79)
+        expect(tipAngleFromVertical(r.pts), `${name}: ${h} central end`).toBeLessThanOrEqual(10)
+        const tipH = (fork[1] - tip[1]) / armLen
         expect(tipH, `${name}: ${h} riser height`).toBeGreaterThanOrEqual(1.0)
         expect(tipH, `${name}: ${h} riser height`).toBeLessThanOrEqual(1.2)
-        expect(tipAngleFromVertical(r.pts), `${name}: ${h} riser end`).toBeLessThanOrEqual(10)
       }
-      const r3 = riserOf(grown, 'B1-T3')!
+      // the middle riser, re-stationed inward: its crown
+      // now lands on the profile read at 0.293 — stem tip
+      // ≈0.97 of an arm (measured), its end near-vertical
+      const r3 = mainStemOf(grown, 'B1-T3', -1, 0.88 / 3)!
       const t3H = (fork[1] - r3.pts[r3.pts.length - 1][1]) / armLen
-      expect(t3H, `${name}: B1-T3 riser height`).toBeGreaterThanOrEqual(0.65)
-      expect(t3H, `${name}: B1-T3 riser height`).toBeLessThanOrEqual(0.85)
+      expect(t3H, `${name}: B1-T3 riser height`).toBeGreaterThanOrEqual(0.9)
+      expect(t3H, `${name}: B1-T3 riser height`).toBeLessThanOrEqual(1.03)
       expect(tipAngleFromVertical(r3.pts), `${name}: B1-T3 riser end`).toBeLessThanOrEqual(10)
       // crowns (the risers' own forks reach a little past
-      // their stems): the centre pair ≈1.13–1.14, the mid
-      // riser ≈0.77 — and the fountain orders each side:
-      // centre above mid, mid at or above the outer mass.
-      // (Since the diagonal build, 2026-12-03 22:12,
-      // B1-T3's crown is set by the DIAGONAL it hosts — its
-      // forks stand at ≈0.90–0.92, above its riser's 0.77:
-      // crownOf reads the handle's whole subtree, and the
-      // diagonal grows under the host's handle. The band
-      // below is the honest re-measurement; the riser's
-      // own stem pin above is untouched, and the fountain
-      // ordering still holds — the centre pair stands
-      // tallest over diagonal and riser alike.)
+      // their stems): the centre pair ≈1.13–1.15, and the
+      // fountain orders each side: centre above mid, mid
+      // at or above the outer mass. (B1-T3's crown band is
+      // re-pinned: it was set by the diagonal it hosts,
+      // ≈0.90–0.92 over its riser's 0.77; under the fan its
+      // own riser — re-stationed inward, where the profile
+      // stands higher — sets it, at ≈1.01–1.02 measured.)
       const crowns = new Map(
         elements.map((e) => [e.handle, crownOf(grown, e.handle)]),
       )
@@ -855,8 +941,8 @@ describe('growTree — the bush’s RISERS (founder annotation, 2026-12-03 21:36
       expect(crowns.get('B1-T1')!, name).toBeLessThanOrEqual(1.25)
       expect(crowns.get('B1-T2')!, name).toBeGreaterThanOrEqual(1.05)
       expect(crowns.get('B1-T2')!, name).toBeLessThanOrEqual(1.25)
-      expect(crowns.get('B1-T3')!, name).toBeGreaterThanOrEqual(0.7)
-      expect(crowns.get('B1-T3')!, name).toBeLessThanOrEqual(0.95)
+      expect(crowns.get('B1-T3')!, name).toBeGreaterThanOrEqual(0.95)
+      expect(crowns.get('B1-T3')!, name).toBeLessThanOrEqual(1.1)
       expect(crowns.get('B1-T1')!, name).toBeGreaterThan(crowns.get('B1-T3')!)
       expect(crowns.get('B1-T2')!, name).toBeGreaterThan(crowns.get('B1-a')!)
       const tallest = Math.max(...crowns.values())
@@ -891,15 +977,27 @@ describe('growTree — the bush’s DIAGONALS, converged widths and dispersed ve
   // ≈0.59 of the reach. The dealing (growTree,
   // BUSH_DIAGONAL_*): the side's lateral nearest the mid
   // station hosts — on B1 the 0.52 laterals, B1-T3 (left)
-  // and B1-a (right) — and the diagonal stands ON THE MAIN
-  // at the host's station, rises 50° from the main's line
-  // toward the vertical (15° + 50° = the drawn ≈65°
-  // family), runs 0.8 of an arm, and holds its angle at
-  // the grammar's gentle generation-1 lift. Like the
-  // risers it is growth-form and deals no anchor foliage:
-  // the record's masses, the coverage metric and the
-  // depth derivation's bunches are untouched by it, and
-  // its blossom is the canopy's tip clusters at its ends.
+  // and B1-a (right) — and the diagonal stands ON THE MAIN,
+  // rises 50° from the main's line toward the vertical
+  // (15° + 50° = the drawn ≈65° family), runs 0.8 of an
+  // arm, and holds its angle at the grammar's gentle
+  // generation-1 lift. Like the risers it is growth-form
+  // and deals no anchor foliage: the record's masses, the
+  // coverage metric and the depth derivation's bunches are
+  // untouched by it, and its blossom is the canopy's tip
+  // clusters at its ends.
+  //
+  // THE CENTRE-ATTACH (founder, 2026-12-03 23:24) moved
+  // the diagonal's FOOT: it stands at the fan's graduated
+  // station for its side — on B1, 2·0.88/3 ≈ 0.587 on the
+  // left (outside the mid riser's 0.293 share) and
+  // 0.88/2 = 0.44 on the right — not at its host's own
+  // 0.52 station. The host still lends the handle and
+  // register; the angle, reach and lift are the founding
+  // dealing's, so the chord/length pins below hold as
+  // first measured, and the tip heights move only by the
+  // new feet's own heights on the mains (0.869 → 0.886
+  // left, 0.888 → 0.868 right — inside their band).
   const b1 = (
     fixture as unknown as {
       trees: Record<
@@ -952,21 +1050,40 @@ describe('growTree — the bush’s DIAGONALS, converged widths and dispersed ve
     ],
   ]
   type Wood = GrownTree['wood'][number]
+  /** A wood entry's foot station along its side's arm. */
+  const stationOf = (w: Wood, side: 1 | -1): number => {
+    const line = trunk.lines[side > 0 ? 1 : 0]
+    const end = line[line.length - 1]
+    return (
+      ((w.pts[0][0] - fork[0]) * (end[0] - fork[0]) +
+        (w.pts[0][1] - fork[1]) * (end[1] - fork[1])) /
+      (armLen * armLen)
+    )
+  }
+  /** The fan's graduated station of a side's diagonal:
+   *  the middle stems divide the fork-to-outer span
+   *  evenly — the left side's two middles (riser, then
+   *  diagonal) take shares 1/3 and 2/3 of 0.88; the right
+   *  side's one middle (the diagonal) takes 1/2. */
+  const diagonalStation = (side: 1 | -1): number =>
+    side < 0 ? (2 * 0.88) / 3 : 0.88 / 2
   /** The diagonal dealt for a side: the generation-1 entry
-   *  standing ON the side's main at the host lateral's
-   *  station. (A riser stands on its lateral; ordinary
-   *  generation-1 children stand on their parents; nothing
-   *  else stands on the main itself.) */
+   *  under the host lateral's handle standing ON the side's
+   *  main at the fan's graduated station. (The central
+   *  risers stand at the fork; ordinary generation-1
+   *  children stand on their parents; the only other
+   *  main-standing stem is the mid riser, at the inner
+   *  share and under its own handle.) */
   const diagonalOf = (grown: GrownTree, side: 1 | -1): Wood | undefined => {
     const host = elements
       .filter((e) => e.side === side)
       .sort((a, b) => Math.abs(a.tGrow - 0.5) - Math.abs(b.tGrow - 0.5))[0]
-    const foot = trunk.pointAt(host.tGrow, side).point
     return grown.wood.find(
       (w) =>
         w.gen === 1 &&
         w.handle === host.handle &&
-        Math.hypot(w.pts[0][0] - foot[0], w.pts[0][1] - foot[1]) <= 0.6,
+        Math.abs(stationOf(w, side) - diagonalStation(side)) <= 0.03 &&
+        distToPath(w.pts[0], trunk.lines[side > 0 ? 1 : 0]) <= 0.6,
     )
   }
   const pathLen = (pts: readonly Pt[]): number => {
@@ -976,7 +1093,7 @@ describe('growTree — the bush’s DIAGONALS, converged widths and dispersed ve
     return L
   }
 
-  it('one diagonal per main, standing on the main at the mid lateral’s station', () => {
+  it('one diagonal per main, standing on the main at the fan’s graduated station', () => {
     for (const [name, grown] of forms) {
       for (const side of [-1, 1] as const) {
         const host = elements
@@ -989,13 +1106,25 @@ describe('growTree — the bush’s DIAGONALS, converged widths and dispersed ve
           diagonalOf(grown, side),
           `${name}: side ${side} carries a diagonal`,
         ).toBeDefined()
-        // and exactly one: the generation-1 entries whose
-        // feet stand on this side's main line at all
+        // the fan's whole main-standing inventory beyond
+        // the fork, per side: the left main carries its
+        // two middle stems (the mid riser at the inner
+        // share, the diagonal at the outer), the right
+        // main its one (the diagonal) — the central risers
+        // stand at the fork itself (station ≈ 0) and the
+        // record's children stand on their parents, so
+        // nothing else stands on a main
         const line = trunk.lines[side > 0 ? 1 : 0]
         const onMain = grown.wood.filter(
-          (w) => w.gen === 1 && distToPath(w.pts[0], line) <= 0.6,
+          (w) =>
+            w.gen === 1 &&
+            distToPath(w.pts[0], line) <= 0.6 &&
+            stationOf(w, side) > 0.02 &&
+            Math.sign(w.pts[w.pts.length - 1][0] - fork[0]) === side,
         )
-        expect(onMain.length, `${name}: side ${side} diagonal count`).toBe(1)
+        expect(onMain.length, `${name}: side ${side} fan stems on the main`).toBe(
+          side < 0 ? 2 : 1,
+        )
       }
     }
   })
@@ -1020,8 +1149,10 @@ describe('growTree — the bush’s DIAGONALS, converged widths and dispersed ve
         expect(len, `${name}: side ${side} length`).toBeGreaterThanOrEqual(0.75)
         expect(len, `${name}: side ${side} length`).toBeLessThanOrEqual(0.85)
         // its tip stands between the laterals' reach and
-        // the riser crowns: ≈0.87–0.89 of an arm above the
-        // fork on this fixture
+        // the riser crowns: 0.886 (left) / 0.868 (right) of
+        // an arm above the fork on this fixture — 0.869 /
+        // 0.888 before the centre-attach moved the feet to
+        // the fan's stations; the band holds both
         const tipH = (fork[1] - b[1]) / armLen
         expect(tipH, `${name}: side ${side} tip height`).toBeGreaterThanOrEqual(0.8)
         expect(tipH, `${name}: side ${side} tip height`).toBeLessThanOrEqual(0.95)
@@ -1044,14 +1175,24 @@ describe('growTree — the bush’s DIAGONALS, converged widths and dispersed ve
         expect(d.wTip, `${name}: side ${side} diagonal tip width`).toBe(BUSH_BRANCH_TIP_W)
       }
       for (const h of ['B1-T1', 'B1-T2', 'B1-T3']) {
-        const prim = grown.primaries.get(h)!
-        const foot = pointAlongPath(prim, BUSH_RISER_FOOT).point
-        const riser = grown.wood.find(
-          (w) =>
-            w.gen === 1 &&
-            w.handle === h &&
-            Math.hypot(w.pts[0][0] - foot[0], w.pts[0][1] - foot[1]) <= 0.6,
-        )!
+        // the riser stems as the fan deals them (the
+        // centre-attach): T1/T2's at the fork, T3's on its
+        // main at the graduated station
+        const riser =
+          h === 'B1-T3'
+            ? grown.wood.find(
+                (w) =>
+                  w.gen === 1 &&
+                  w.handle === h &&
+                  Math.abs(stationOf(w, -1) - 0.88 / 3) <= 0.03 &&
+                  distToPath(w.pts[0], trunk.lines[0]) <= 0.6,
+              )!
+            : grown.wood.find(
+                (w) =>
+                  w.gen === 1 &&
+                  w.handle === h &&
+                  Math.hypot(w.pts[0][0] - fork[0], w.pts[0][1] - fork[1]) <= 0.6,
+              )!
         expect(riser.wRoot, `${name}: ${h} riser root width`).toBe(BUSH_BRANCH_ROOT_W)
         expect(riser.wTip, `${name}: ${h} riser tip width`).toBe(BUSH_BRANCH_TIP_W)
       }
@@ -1074,8 +1215,9 @@ describe('growTree — the bush’s DIAGONALS, converged widths and dispersed ve
     for (const [name, grown] of forms) {
       const pads = grown.dispersionPads!
       expect(pads, `${name}: the bush carries a dispersed layer`).toBeDefined()
-      // a field, not a garnish: 80 pads (wide) / 77 (bench)
-      // on this fixture
+      // a field, not a garnish: 87 pads (wide) / 88 (bench)
+      // on this fixture — 80 / 77 before the centre-attach
+      // (2026-12-03 23:24) filled the centre wedge
       expect(pads.length, `${name}: veil pad count`).toBeGreaterThanOrEqual(60)
       for (const p of pads) {
         expect(p.dispersed, `${name}: every veil pad is marked`).toBe(true)
@@ -1096,8 +1238,10 @@ describe('growTree — the bush’s DIAGONALS, converged widths and dispersed ve
       }
       // the middle his outline closes over: pads stand
       // within a hand's width of the centreline, high
-      // above the fork — 9 (wide) / 3 (bench) on this
-      // fixture; the pin is that the middle is NOT bare
+      // above the fork — 11 (both habits) on this fixture
+      // since the centre-attach filled the wedge between
+      // the central risers (9 wide / 3 bench before it);
+      // the pin is that the middle is NOT bare
       const middle = pads.filter(
         (p) => Math.abs(p.c[0] - fork[0]) < 45 && fork[1] - p.c[1] > 0.5 * armLen,
       )
@@ -1229,10 +1373,17 @@ describe('growTree — the bush’s BALANCE dealing (founder, 2026-12-03 22:42)'
     for (const [name, grown] of forms) {
       const before = asGrown(grown)
       const after = fullStrength(grown)
-      // measured on this fixture: 21.0% → 35.7% (wide),
-      // 22.8% → 38.8% (bench)
+      // measured on this fixture: 23.5% → 39.3% (wide),
+      // 26.2% → 43.8% (bench). The BEFORE share itself
+      // rose under the centre-attach build (2026-12-03
+      // 23:24 — it stood at 21.0% / 22.8% when this
+      // dealing was pinned): the fan's stems now stand
+      // over the middle, so the as-grown form starts
+      // centre-heavier, and the dealing's rise on top of
+      // it — 15.8 / 17.7 points here — is what the pins
+      // below hold (≥12 points, and ≥33% after)
       expect(centreShare(before), `${name}: before`).toBeGreaterThanOrEqual(0.19)
-      expect(centreShare(before), `${name}: before`).toBeLessThanOrEqual(0.25)
+      expect(centreShare(before), `${name}: before`).toBeLessThanOrEqual(0.27)
       expect(centreShare(after), `${name}: after`).toBeGreaterThanOrEqual(
         centreShare(before) + 0.12,
       )
@@ -1908,7 +2059,12 @@ describe('tip-cluster canopy placement (founder rule, 2026-12-03 15:50)', () => 
   // end of its own, and its forks' ends speak too — and
   // the diagonal build (2026-12-03 22:12) raised them once
   // more, 24 → 27 and 22 → 24: each diagonal is likewise
-  // a branch end, with its own forks' ends. The count is
+  // a branch end, with its own forks' ends. The
+  // centre-attach build (2026-12-03 23:24) raised them
+  // again, 27 → 28 and 24 → 27: the fan re-dealt the
+  // stems, and their forks' tips land at new merge
+  // distances — a few ends that shared a cluster now
+  // stand far enough apart to speak separately. The count is
   // a fixture measurement, not a rule; the rules are the
   // distance pins below, which hold on every form — their
   // measured maxima above are unchanged by the risers.)
@@ -1958,7 +2114,7 @@ describe('tip-cluster canopy placement (founder rule, 2026-12-03 15:50)', () => 
         habit: 'wide',
         trunk: { form: 'bush', nestedCount: elements.length },
       }),
-      27,
+      28,
     ],
     [
       'bush, bench habit',
@@ -1966,7 +2122,7 @@ describe('tip-cluster canopy placement (founder rule, 2026-12-03 15:50)', () => 
         habit: 'bench',
         trunk: { form: 'bush', nestedCount: elements.length },
       }),
-      24,
+      27,
     ],
   ]
   /** The outermost point of every generation-1/2 branch,

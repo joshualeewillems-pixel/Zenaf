@@ -286,14 +286,17 @@ describe('paintScene — bare composition (the Shelf)', () => {
   })
 })
 
-describe('paintScene — Bench scene front foliage at 25% (founder ruling, 2026-12-03)', () => {
+describe('paintScene — Bench scene front foliage at 15% (founder ruling, 2026-12-03)', () => {
   // "On this shot (on the bench) we want any foliage in front
   // of the branches to be at 25% opacity, so we can see the
-  // branches behind it." The back layer — the depth pads behind
-  // the wood — stays at full opacity, and bare compositions
-  // (the whole-form sheet, the Shelf) are not the Bench scene:
-  // their front foliage keeps full opacity too. The branch
-  // portrait's exemption is pinned in foliageDepth.test.ts.
+  // branches behind it" — and the same day's calibration
+  // (16:07) took it lighter: "we can't exactly see our
+  // branches to work with them... make them a 15% opacity."
+  // The back layer — the depth pads behind the wood — stays
+  // at full opacity, and bare compositions (the whole-form
+  // sheet, the Shelf) are not the Bench scene: their front
+  // foliage keeps full opacity too. The branch portrait's
+  // exemption is pinned in foliageDepth.test.ts.
   const element: BenchElement = {
     handle: 'A',
     register: 'ink',
@@ -370,18 +373,18 @@ describe('paintScene — Bench scene front foliage at 25% (founder ruling, 2026-
     return { before, after }
   }
 
-  it('the constant is the founder’s 25%', () => {
-    expect(BENCH_FRONT_FOLIAGE_OPACITY).toBe(0.25)
+  it('the constant is the founder’s calibrated 15%', () => {
+    expect(BENCH_FRONT_FOLIAGE_OPACITY).toBe(0.15)
   })
 
-  it('front pads emit 0.25 alpha; the back layer stays at full opacity', () => {
+  it('front pads emit 0.15 alpha; the back layer stays at full opacity', () => {
     const ctx = new RecordingContext()
     paintScene(ctx as unknown as CanvasRenderingContext2D, model({}))
     const { before, after } = blossomAlphas(ctx)
     // the depth block's blossom: full opacity, behind the wood
     expect(before.length).toBeGreaterThan(0)
     expect(before.every((a) => a === 1)).toBe(true)
-    // the front bunch's blossom: 25%, the branches read through
+    // the front bunch's blossom: 15%, the branches read through
     expect(after.length).toBeGreaterThan(0)
     expect(after.every((a) => a === BENCH_FRONT_FOLIAGE_OPACITY)).toBe(true)
   })

@@ -900,7 +900,7 @@ describe('paintBranchPortrait — depth pads behind the wood (table-side form)',
     expect(firstBark(behind.fills)).toBeGreaterThan(0)
   })
 
-  it('paints at full opacity — the Bench scene’s 25% front-foliage rule is not the portrait’s', () => {
+  it('paints at full opacity — the Bench scene’s 15% front-foliage rule is not the portrait’s', () => {
     // BENCH_FRONT_FOLIAGE_OPACITY belongs to paintScene's Bench
     // composition alone (founder ruling, 2026-12-03); the
     // portrait is a table-side form with its own painter, and

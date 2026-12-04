@@ -51,17 +51,23 @@ export const SCENE_H = 676
 
 /**
  * The Bench scene's front-foliage opacity (founder ruling,
- * 2026-12-03): on the Bench — the tree standing in its room —
- * any foliage painted IN FRONT OF the branches renders at this
- * opacity, so the wood reads through the blossom it carries.
- * The back layer (the depth pads, painted behind the wood)
- * stays at full opacity: it stands behind the branches, not in
- * front of them, and its mass is what gives the canopy depth.
+ * 2026-12-03; calibrated 2026-12-03 16:07): on the Bench —
+ * the tree standing in its room — any foliage painted IN
+ * FRONT OF the branches renders at this opacity, so the wood
+ * reads through the blossom it carries. The ruling first set
+ * 25%; the founder, on the scene render at that strength,
+ * calibrated it down: "we can't exactly see our branches to
+ * work with them... make them a 15% opacity" — the branches
+ * are the working structure, and the blossom in front of
+ * them must stay light enough to work through. The back
+ * layer (the depth pads, painted behind the wood) stays at
+ * full opacity: it stands behind the branches, not in front
+ * of them, and its mass is what gives the canopy depth.
  * Bare compositions — the whole-form sheet, the Shelf — are
  * not the Bench scene and keep full-opacity foliage, as does
  * the branch portrait (paintBranchPortrait, its own painter).
  */
-export const BENCH_FRONT_FOLIAGE_OPACITY = 0.25
+export const BENCH_FRONT_FOLIAGE_OPACITY = 0.15
 
 /**
  * The dealt tree's foliage density (founder rebalance,

@@ -34,6 +34,7 @@ import {
   buildDepthPads,
   chaikin,
   INV_PHI,
+  BAMBOO_KNUCKLE_DENSITY_MIN,
   padStyleFor,
   resample,
   sweepPolygon,
@@ -1423,15 +1424,16 @@ export function paintBranchPortrait(
   // (exploratory layer; on acceptance the record's state changes
 
 /* ------------------------------------------------------------------ */
-/* Bamboo — the task form's painter (founder, 2026-12-04 14:55)        */
+/* Bamboo — the task form's painter (founder, 2026-12-04 14:55;      */
+/* slice 2, 2026-12-04 15:30: the plant, knuckle colour)             */
 /* ------------------------------------------------------------------ */
 
 /**
  * The bamboo fit-to-frame: benchSceneFit's contract for the
- * culm — one uniform scale about the base (never above 1),
- * shrunk just enough that culm and leaf sprays together sit
- * inside the frame at SCENE_FIT_MARGIN. A culm grown under the
- * stalk law's bound already fits; the fit is the room's
+ * plant — one uniform scale about the base (never above 1),
+ * shrunk just enough that every culm and foliage branch sits
+ * inside the frame at SCENE_FIT_MARGIN. A plant grown under
+ * the stalk law's bound already fits; the fit is the room's
  * guarantee, not an expectation.
  */
 export function bambooSceneFit(bamboo: GrownBamboo): { scale: number; base: Pt } {
@@ -1445,12 +1447,15 @@ export function bambooSceneFit(bamboo: GrownBamboo): { scale: number; base: Pt }
     maxX = Math.max(maxX, x)
     maxY = Math.max(maxY, y)
   }
-  for (const n of bamboo.nodes) {
-    eat(n.c[0] - n.hw * 1.3, n.c[1])
-    eat(n.c[0] + n.hw * 1.3, n.c[1])
-  }
-  for (const s of bamboo.sprays) {
-    for (const leaf of s.leaves) for (const [x, y] of leaf.pts) eat(x, y)
+  for (const culm of bamboo.culms) {
+    for (const n of culm.nodes) {
+      eat(n.c[0] - n.hw * 1.3, n.c[1])
+      eat(n.c[0] + n.hw * 1.3, n.c[1])
+    }
+    for (const b of culm.branches) {
+      for (const [x, y] of b.branchlet) eat(x, y)
+      for (const leaf of b.leaves) for (const [x, y] of leaf.pts) eat(x, y)
+    }
   }
   const base = bamboo.base
   const m = SCENE_FIT_MARGIN
@@ -1480,9 +1485,9 @@ export interface BambooSceneModel {
 }
 
 /** The culm's green ramp (the knuckle references' watercolour:
- *  a deep green in shadow, a pale straw-green in the light) and
- *  the knuckle collar's straw. Morphology colours — the form's
- *  own, like the wood's browns; never a seat colour. */
+ *  a deep green in shadow, a pale straw-green in the light)
+ *  and the knuckle collar's straw. Morphology colours — the
+ *  form's own, like the wood's browns; never a seat colour. */
 const BAMBOO_GREENS: Array<RGB> = [
   [86, 116, 56],
   [110, 140, 72],
@@ -1493,18 +1498,50 @@ const BAMBOO_CULM_SHADE: RGB = [74, 102, 48]
 const BAMBOO_HIGHLIGHT: RGB = [196, 208, 148]
 const BAMBOO_STRAW: RGB = [209, 181, 128]
 const BAMBOO_STRAW_LINE: RGB = [150, 124, 80]
+/** The collar's deep end (founder, 2026-12-04 15:30): the
+ *  amber a knuckle darkens toward as its record's seat
+ *  conversation density rises to the full factor — bamboo's
+ *  own material at its deepest, still no seat colour. */
+export const BAMBOO_COLLAR_DEEP: RGB = [148, 102, 46]
+const BAMBOO_COLLAR_DEEP_LINE: RGB = [96, 64, 26]
+
+function mixRgb(a: RGB, b: RGB, f: number): RGB {
+  const t = Math.max(0, Math.min(1, f))
+  return [
+    Math.round(a[0] * (1 - t) + b[0] * t),
+    Math.round(a[1] * (1 - t) + b[1] * t),
+    Math.round(a[2] * (1 - t) + b[2] * t),
+  ]
+}
+
+/** A knuckle's collar colour at its density factor: pale
+ *  straw at the density floor, BAMBOO_COLLAR_DEEP at the
+ *  full 1.0 — the density made visible in the collar, the
+ *  way the foliage painters turn density into mark counts. */
+function bambooCollarColour(density: number): { fill: RGB; line: RGB } {
+  const f =
+    (density - BAMBOO_KNUCKLE_DENSITY_MIN) / (1 - BAMBOO_KNUCKLE_DENSITY_MIN)
+  return {
+    fill: mixRgb(BAMBOO_STRAW, BAMBOO_COLLAR_DEEP, f),
+    line: mixRgb(BAMBOO_STRAW_LINE, BAMBOO_COLLAR_DEEP_LINE, f),
+  }
+}
 
 /**
- * Paint one task's bamboo in the Bench's room: the same
+ * Paint one task's bamboo plant in the Bench's room: the same
  * compositions as paintScene's — bare (pot + form), underlay
  * (the shared scenery), or the paper room — and the same plant
  * presentation in the scene (the fit, and the 40% horizontal
- * narrowing about the base; the pot never scales). The culm
+ * narrowing about the base; the pot never scales). Each culm
  * paints as the references carry it: smooth shaded internodes,
- * a straw collar ring at every knuckle, the cut rim at the
- * top, then the leaf sprays in front. Leaves paint at full
- * strength in every composition: they stand beside the culm,
- * not over the wood the 15% front treatment exists to reveal.
+ * a straw collar ring at every knuckle — coloured by the
+ * density of the item that knuckle ties in (founder,
+ * 2026-12-04 15:30) — the cut rim at the top; the shoots
+ * sprout from their hosting knuckles as the culms paint in
+ * growth order; then every culm's foliage branches in front.
+ * Leaves paint at full strength in every composition: they
+ * stand beside the culms, not over the wood the 15% front
+ * treatment exists to reveal.
  */
 export function paintBambooScene(
   ctx: CanvasRenderingContext2D,
@@ -1536,98 +1573,110 @@ export function paintBambooScene(
   }
 
   const ink = register !== 'wood'
-  const nodes = bamboo.nodes
-  // The culm body: one tapered silhouette, base node to top.
-  const left: Pt[] = nodes.map((n): Pt => [n.c[0] - n.hw, n.c[1]])
-  const right: Pt[] = nodes.map((n): Pt => [n.c[0] + n.hw, n.c[1]]).reverse()
-  tracePolygon(ctx, [...left, ...right])
-  ctx.fillStyle = ink ? rgba(SUMI_INK, 0.8) : rgba(BAMBOO_CULM, 1)
-  ctx.fill()
-  if (!ink) {
-    // Watercolour banding: alternate internodes a shade deeper,
-    // and the references' glossy pale band down the culm's face.
-    for (let i = 0; i < bamboo.segments; i++) {
-      if (i % 2 === 0) continue
-      const a = nodes[i]
-      const b = nodes[i + 1]
-      tracePolygon(ctx, [
-        [a.c[0] - a.hw, a.c[1]],
-        [a.c[0] + a.hw, a.c[1]],
-        [b.c[0] + b.hw, b.c[1]],
-        [b.c[0] - b.hw, b.c[1]],
-      ])
-      ctx.fillStyle = rgba(BAMBOO_CULM_SHADE, 0.28)
+  for (const culm of bamboo.culms) {
+    const nodes = culm.nodes
+    // The culm body: one tapered silhouette, foot to top.
+    const left: Pt[] = nodes.map((n): Pt => [n.c[0] - n.hw, n.c[1]])
+    const right: Pt[] = nodes.map((n): Pt => [n.c[0] + n.hw, n.c[1]]).reverse()
+    tracePolygon(ctx, [...left, ...right])
+    ctx.fillStyle = ink ? rgba(SUMI_INK, 0.8) : rgba(BAMBOO_CULM, 1)
+    ctx.fill()
+    if (!ink) {
+      // Watercolour banding: alternate internodes a shade
+      // deeper, and the references' glossy pale band down the
+      // culm's face.
+      for (let i = 0; i < culm.segments; i++) {
+        if (i % 2 === 0) continue
+        const a = nodes[i]
+        const b = nodes[i + 1]
+        tracePolygon(ctx, [
+          [a.c[0] - a.hw, a.c[1]],
+          [a.c[0] + a.hw, a.c[1]],
+          [b.c[0] + b.hw, b.c[1]],
+          [b.c[0] - b.hw, b.c[1]],
+        ])
+        ctx.fillStyle = rgba(BAMBOO_CULM_SHADE, 0.28)
+        ctx.fill()
+      }
+      const hl: Pt[] = nodes.map((n): Pt => [n.c[0] - n.hw * 0.34, n.c[1]])
+      const hr: Pt[] = nodes.map((n): Pt => [n.c[0] + n.hw * 0.3, n.c[1]]).reverse()
+      tracePolygon(ctx, [...hl, ...hr])
+      ctx.fillStyle = rgba(BAMBOO_HIGHLIGHT, 0.32)
       ctx.fill()
     }
-    const hl: Pt[] = nodes.map((n): Pt => [n.c[0] - n.hw * 0.34, n.c[1]])
-    const hr: Pt[] = nodes.map((n): Pt => [n.c[0] + n.hw * 0.3, n.c[1]]).reverse()
-    tracePolygon(ctx, [...hl, ...hr])
-    ctx.fillStyle = rgba(BAMBOO_HIGHLIGHT, 0.32)
-    ctx.fill()
-  }
 
-  // Knuckle collars: a raised straw band at every node but the
-  // top, flared past the culm's width, edged with the double
-  // line the references draw.
-  for (let i = 0; i < nodes.length - 1; i++) {
-    const n = nodes[i]
-    const hw = n.hw * 1.24
-    tracePolygon(ctx, [
-      [n.c[0] - hw, n.c[1] + 3],
-      [n.c[0] + hw, n.c[1] + 3],
-      [n.c[0] + hw, n.c[1] - 2.6],
-      [n.c[0] - hw, n.c[1] - 2.6],
-    ])
-    ctx.fillStyle = ink ? rgba(SUMI_INK, 0.92) : rgba(BAMBOO_STRAW, 1)
+    // Knuckle collars: a raised band at every knuckle but the
+    // top, flared past the culm's width, edged with the double
+    // line the references draw — coloured by the density of
+    // the item the knuckle ties in (its own record, or the
+    // hosted child's at a hosting knuckle). A shoot's foot
+    // knuckle is its parent's hosting knuckle, already
+    // standing there: a shoot's collars start one knuckle up.
+    const firstCollar = culm.parentCulm === null ? 0 : 1
+    for (let i = firstCollar; i < nodes.length - 1; i++) {
+      const n = nodes[i]
+      const hw = n.hw * 1.24
+      const colour = bambooCollarColour(n.density)
+      tracePolygon(ctx, [
+        [n.c[0] - hw, n.c[1] + 3],
+        [n.c[0] + hw, n.c[1] + 3],
+        [n.c[0] + hw, n.c[1] - 2.6],
+        [n.c[0] - hw, n.c[1] - 2.6],
+      ])
+      ctx.fillStyle = ink ? rgba(SUMI_INK, 0.92) : rgba(colour.fill, 1)
+      ctx.fill()
+      ctx.strokeStyle = ink ? rgba(SUMI_INK, 1) : rgba(colour.line, 0.9)
+      ctx.lineWidth = 1.1
+      strokePath(ctx, [
+        [n.c[0] - hw, n.c[1] + 3],
+        [n.c[0] + hw, n.c[1] + 3],
+      ])
+      strokePath(ctx, [
+        [n.c[0] - hw, n.c[1] - 2.6],
+        [n.c[0] + hw, n.c[1] - 2.6],
+      ])
+    }
+    // The cut rim at the top: the references' open, pale lip.
+    const top = nodes[nodes.length - 1]
+    ctx.save()
+    ctx.beginPath()
+    ctx.ellipse(top.c[0], top.c[1], top.hw * 0.98, 2.8, 0, 0, Math.PI * 2)
+    ctx.fillStyle = ink ? rgba(SUMI_INK, 0.9) : rgba(BAMBOO_STRAW, 1)
     ctx.fill()
     ctx.strokeStyle = ink ? rgba(SUMI_INK, 1) : rgba(BAMBOO_STRAW_LINE, 0.9)
     ctx.lineWidth = 1.1
-    strokePath(ctx, [
-      [n.c[0] - hw, n.c[1] + 3],
-      [n.c[0] + hw, n.c[1] + 3],
-    ])
-    strokePath(ctx, [
-      [n.c[0] - hw, n.c[1] - 2.6],
-      [n.c[0] + hw, n.c[1] - 2.6],
-    ])
+    ctx.stroke()
+    ctx.restore()
   }
-  // The cut rim at the top: the references' open, pale lip.
-  const top = nodes[nodes.length - 1]
-  ctx.save()
-  ctx.beginPath()
-  ctx.ellipse(top.c[0], top.c[1], top.hw * 0.98, 2.8, 0, 0, Math.PI * 2)
-  ctx.fillStyle = ink ? rgba(SUMI_INK, 0.9) : rgba(BAMBOO_STRAW, 1)
-  ctx.fill()
-  ctx.strokeStyle = ink ? rgba(SUMI_INK, 1) : rgba(BAMBOO_STRAW_LINE, 0.9)
-  ctx.lineWidth = 1.1
-  ctx.stroke()
-  ctx.restore()
 
-  // Leaf sprays, in front: branchlet first, then its leaves,
-  // each with its midrib.
-  for (const spray of bamboo.sprays) {
-    ctx.strokeStyle = ink ? rgba(SUMI_INK, 0.85) : rgba([104, 116, 62], 1)
-    ctx.lineWidth = 2
-    strokePath(ctx, spray.branchlet)
-    for (const leaf of spray.leaves) {
-      tracePolygon(ctx, leaf.pts)
-      ctx.fillStyle = ink
-        ? rgba(SUMI_INK, 0.85)
-        : rgba(BAMBOO_GREENS[leaf.shade] ?? BAMBOO_GREENS[1], 0.96)
-      ctx.fill()
-      // The leaf's centreline: the averages of its two edges
-      // (the outline stores edge points only — base, the
-      // .3/.6 stations of each side, and the shared tip).
-      const mid = (a: Pt, b: Pt): Pt => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
-      const midrib: Pt[] = [
-        leaf.pts[0],
-        mid(leaf.pts[1], leaf.pts[7]),
-        mid(leaf.pts[2], leaf.pts[6]),
-        leaf.pts[4],
-      ]
-      ctx.strokeStyle = ink ? rgba(SUMI_INK, 0.5) : rgba(BAMBOO_CULM_SHADE, 0.45)
-      ctx.lineWidth = 0.8
-      strokePath(ctx, midrib)
+  // Foliage branches, in front: branchlet first, then its
+  // leaves, each with its midrib — every culm's branches over
+  // the whole plant.
+  for (const culm of bamboo.culms) {
+    for (const branch of culm.branches) {
+      ctx.strokeStyle = ink ? rgba(SUMI_INK, 0.85) : rgba([104, 116, 62], 1)
+      ctx.lineWidth = 2
+      strokePath(ctx, branch.branchlet)
+      for (const leaf of branch.leaves) {
+        tracePolygon(ctx, leaf.pts)
+        ctx.fillStyle = ink
+          ? rgba(SUMI_INK, 0.85)
+          : rgba(BAMBOO_GREENS[leaf.shade] ?? BAMBOO_GREENS[1], 0.96)
+        ctx.fill()
+        // The leaf's centreline: the averages of its two edges
+        // (the outline stores edge points only — base, the
+        // .3/.6 stations of each side, and the shared tip).
+        const mid = (a: Pt, b: Pt): Pt => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+        const midrib: Pt[] = [
+          leaf.pts[0],
+          mid(leaf.pts[1], leaf.pts[7]),
+          mid(leaf.pts[2], leaf.pts[6]),
+          leaf.pts[4],
+        ]
+        ctx.strokeStyle = ink ? rgba(SUMI_INK, 0.5) : rgba(BAMBOO_CULM_SHADE, 0.45)
+        ctx.lineWidth = 0.8
+        strokePath(ctx, midrib)
+      }
     }
   }
 

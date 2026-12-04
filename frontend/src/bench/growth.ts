@@ -710,6 +710,75 @@ export const BUSH_LIFT: readonly [number, number, number] = [0.1, 0.26, 0.26]
  *  toward the rest direction. */
 export const BUSH_WIRE_BEND = PARAMS.wireBend * INV_PHI_SQ
 
+/** The bush's RISERS (founder's riser annotation, 2026-12-03
+ *  21:36 — red lines drawn on the fork-corrected render):
+ *  TALL near-vertical stems rising from the fork itself and
+ *  at intervals along the mains, far above the foliage
+ *  masses into open sky, forking into Ys near their tops,
+ *  and stepping DOWN as their stations move out along the
+ *  mains — a fountain profile. The upward secondaries the
+ *  grammar already grew stayed short and drowned inside
+ *  the masses; the annotation wants them LONG and clear.
+ *
+ *  Measured on the annotation's own pixels (fork at the
+ *  stock's head; heights above the fork, in units of one
+ *  main's length): the two central risers — their feet at
+ *  stations ≈0.13–0.14 of the mains' reach — tip at
+ *  ≈1.10–1.19; the mid risers (stations ≈0.35 and ≈0.46)
+ *  tip at ≈0.69 and ≈0.80; at the outer stations he draws
+ *  no risers at all — the laterals' own masses stand
+ *  there. The profile below is the straight fountain line
+ *  through the measured centre and mid anchors:
+ *  target(t) = armLen × (CROWN − STEP × t).
+ *
+ *  Riser PLACEMENT is growth-form, not record data: which
+ *  stations carry a riser, and each riser's relative
+ *  length, derive from the fork geometry (the lateral's
+ *  station along its main, the main's length) — the
+ *  record's own dealing is untouched (its stations stand
+ *  as dealt: the innermost, at 0.16, already stand
+ *  essentially at the fork the annotation draws from,
+ *  ≈0.13, so no station moves; and the laterals' lengths,
+ *  the record's progress dimension, are never scaled).
+ *  A riser is dealt only where the profile stands CLEAR
+ *  of the lateral's own grown reach — where the record's
+ *  branches already reach higher (B1's outer laterals),
+ *  they are the form there, and no riser is dealt.
+ *
+ *  The riser itself is ordinary grammar: grow() at
+ *  generation 1 under the lateral's own handle, standing
+ *  at the lateral's foot (RISER_FOOT of its run), its
+ *  direction the lateral's own direction there pulled
+ *  toward vertical — it keeps RISER_LEAN of the lateral's
+ *  deviation, the drawing's slight outward lean — and its
+ *  length dealt so its CROWN (the tallest tip of its own
+ *  generation-2 forks, the Y the drawing crowns each
+ *  riser with) lands on the profile: a unit of riser
+ *  length buys ≈RISER_CROWN_REACH of crown height from
+ *  its foot. The riser deals no anchor foliage (see the
+ *  dealing in growTree): the foliage masses remain the
+ *  record's own, and the riser carries blossom only as
+ *  the canopy's tip clusters at its ends, as the drawing
+ *  draws it — a bare stem, crowned. */
+export const BUSH_RISER_CROWN = 1.29
+export const BUSH_RISER_STEP = 1.06
+/** How far above the lateral's own grown reach (in arm
+ *  lengths) the profile must stand before a riser is
+ *  dealt at all. */
+export const BUSH_RISER_CLEARANCE = 0.03
+/** The riser stands this far along its lateral's run —
+ *  at the lateral's foot, hard by the main it rises off. */
+export const BUSH_RISER_FOOT = 0.16
+/** The fraction of the lateral's local deviation from
+ *  vertical the riser keeps as its lean. */
+export const BUSH_RISER_LEAN = 0.22
+/** Crown height bought per unit of riser length, from
+ *  the riser's foot: the stem runs near-vertical (its
+ *  lift eases it to straight up), and its tallest fork —
+ *  dealt off-vertical near its tip — lands about at the
+ *  stem's own height, so the buy is ≈1. */
+export const BUSH_RISER_CROWN_REACH = 1.0
+
 function grow(
   start: Pt,
   phi: number,
@@ -1270,6 +1339,60 @@ export function growTree(
       handle: el.handle,
       register: el.register,
     })
+    if (trunk.form === 'bush') {
+      // The lateral's RISER (BUSH_RISER_*, above): one tall
+      // generation-1 stem dealt per lateral whose station's
+      // fountain profile stands clear of the lateral's own
+      // grown reach. The riser is growth-form — its station
+      // and length derive from the fork geometry, never the
+      // record — and it grows under the lateral's own
+      // handle, so its crown's foliage attributes to the
+      // lateral's branch.
+      const fork = trunk.fork!
+      const armTip = trunk.lines[el.side > 0 ? 1 : 0]
+      const armEnd = armTip[armTip.length - 1]
+      const armLen = Math.hypot(armEnd[0] - fork[0], armEnd[1] - fork[1])
+      // the lateral's own reach: the tallest tip its grown
+      // subtree (itself included) already stands at, as a
+      // height above the fork
+      let own = fork[1] - pts[pts.length - 1][1]
+      for (const w of out.wood) {
+        if (w.handle !== el.handle || w.gen === 0) continue
+        own = Math.max(own, fork[1] - w.pts[w.pts.length - 1][1])
+      }
+      const target =
+        armLen * (BUSH_RISER_CROWN - BUSH_RISER_STEP * el.tGrow)
+      if (target - own >= BUSH_RISER_CLEARANCE * armLen) {
+        const { point: foot, tangent: footTan } = pointAlongPath(
+          pts,
+          BUSH_RISER_FOOT,
+        )
+        const localPhi = (Math.atan2(-footTan[1], footTan[0]) * 180) / Math.PI
+        const riserPhi = 90 + (localPhi - 90) * BUSH_RISER_LEAN
+        const riserLen =
+          (target - (fork[1] - foot[1])) / BUSH_RISER_CROWN_REACH
+        const rngRiser = seedRng('grammar5', el.handle, 'riser')
+        // The riser grows into a SCRATCH collector: its
+        // wood and fan twigs join the form — they paint,
+        // their tips crown with canopy clusters like every
+        // branch end, and they stand in the lateral's
+        // branch lines for attribution — but its fan
+        // anchors are NOT collected, so it deals no anchor
+        // foliage. The masses (and with them the coverage
+        // metric and the depth derivation's layers) remain
+        // the record's own; the riser is a bare stem,
+        // blossom only at its ends — the drawing's own
+        // reading of it.
+        const scratch: GrowCollector = {
+          wood: [],
+          twigs: [],
+          anchors: new Map(),
+        }
+        grow(foot, riserPhi, riserLen, 1, el, rngRiser, scratch, true, elP)
+        out.wood.push(...scratch.wood)
+        out.twigs.push(...scratch.twigs)
+      }
+    }
   }
   // apex shoot: the trunk's own continuation, no element owns it.
   // A tree trunk has one tip to continue; a bush's Y has two arm

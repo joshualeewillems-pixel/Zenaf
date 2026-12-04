@@ -5,8 +5,9 @@
  * how many tasks nest under it. The tree keeps its S-curve, only
  * its height scales. The bush's S becomes a Y almost immediately:
  * a short stock, then LEFT and RIGHT MAINS spanning almost
- * vertically — 15° off TRUE VERTICAL each, ~150° between them
- * through the fork (founder synthesis, 2026-12-03 15:50–15:56,
+ * vertically — 150° between their lines in the founder's
+ * underside-obtuse angle measure (15° off TRUE VERTICAL
+ * each; founder synthesis, 2026-12-03 15:50–15:56,
  * the final reading of his annotated branch drawing: the mains
  * ARE the bush's main stock, and the drawing's diagonal branches
  * are LATERALS forking off them, forking again toward their ends
@@ -146,13 +147,16 @@ describe('buildTrunk — bush form (the Y)', () => {
       // vertical displacement) — never against the trunk's local
       // direction or tangent: the reference is the perpendicular
       // to the ground, so a leaning stem could not compound the
-      // split. In the founder's obtuse-joint convention the
-      // angle between a main and the DOWNWARD stem is 165° —
-      // and between the two mains, measured THROUGH the fork,
-      // 150° (the structure pins in the bush-structure describe
-      // below measure both on the B1 form). The 1e-6 slack is
-      // float dust on the resampled straight lines, nothing
-      // more.
+      // split. In the founder's angle convention (his sketch,
+      // 2026-12-03 19:14: angles at a joint are measured on
+      // the UNDERSIDE, against the straight 180° line, between
+      // the branch LINES — the obtuse angle, 180° less the
+      // acute deviation) the angle between a main's line and
+      // the stem's line is 165°, and between the two mains'
+      // lines 150° (the structure pins in the bush-structure
+      // describe below measure both on the B1 form). The 1e-6
+      // slack is float dust on the resampled straight lines,
+      // nothing more.
       for (const frac of [0.25, 0.5, 0.75, 1]) {
         const { point } = pointAlongPath(arm, frac)
         const dx = Math.abs(point[0] - fork[0])
@@ -253,22 +257,47 @@ describe('growTree — the bush’s structure: two mains, diagonal laterals (fou
   // branches that should span almost vertically"; "there
   // should be a ~150 degree angle between the left and right
   // branches." So: the stock forks almost immediately into
-  // LEFT and RIGHT MAINS at 15° off true vertical each —
-  // 150° between them through the fork, 30° opening at the
-  // crown — and the mains ARE the bush's main stock, long
-  // (reach ≈3.24× the stock below the fork on this fixture;
-  // the drawing's ≈2.3×, the ruled floor 2×). The diagonals
-  // are LATERALS forking off the mains, forking again toward
-  // their ends, the end forks turning upward; the foliage
-  // clusters at the outermost points (the tip-cluster pins
-  // in the last describe). The pins below hold the structure:
-  // the mains' span and angle, the laterals' diagonal band,
+  // LEFT and RIGHT MAINS — 150° between their lines in the
+  // founder's underside-obtuse measure (15° off true
+  // vertical each, a 30° acute opening at the crown) — and
+  // the mains ARE the bush's main stock, long (reach ≈3.24×
+  // the stock below the fork on this fixture; the drawing's
+  // ≈2.3×, the ruled floor 2×). The diagonals are LATERALS
+  // forking off the mains, forking again toward their ends,
+  // the end forks turning upward; the foliage clusters at
+  // the outermost points (the tip-cluster pins in the last
+  // describe).
+  //
+  // The evening rebuild (2026-12-03, after the founder's
+  // "there is definitely not 150° between the branches"
+  // and his angle-convention sketch of 19:14): the
+  // diagnosis found the painted bush had TWO unrelated
+  // skeletons — the mains' reference lines, painted as two
+  // thick strokes but carrying almost nothing, and the
+  // dealt branches, which carried all the foliage under an
+  // independent angle system (the record's elevations read
+  // as absolute angles above horizontal, clamped to
+  // [12°, 44°]) and never consulted the fork. The dealing
+  // is now ONE skeleton: every lateral's start and rest
+  // directions are dealt as offsets from the main that
+  // carries it (growTree), so the fork geometry is the
+  // only angle the bush's wood answers to. The pins below
+  // hold the structure ON THE PAINTED WOOD — the grown
+  // form's own polylines, the geometry paintScene paints:
+  // the mains' span and their 150° (his measure), each
+  // lateral's start direction derived from its carrying
+  // main (the regression pin against the old independent
+  // system), the laterals' chords in the drawing's family,
   // the wire lateral bowing inside it without drooping,
   // every end fork's tip more vertical than the lateral
   // carrying it, and a foliage mass wide rather than
-  // columnar. The frozen B1 record, grown as the whole forms
-  // grow it: the same six elements, the same count — tree on
-  // its S-trunk, bush on its Y with the wide habit.
+  // columnar. Angles are stated in the founder's
+  // convention FIRST — the obtuse angle between LINES,
+  // measured on the underside — with the acute deviation
+  // in parentheses. The frozen B1 record, grown as the
+  // whole forms grow it: the same six elements, the same
+  // count — tree on its S-trunk, bush on its Y with the
+  // wide habit.
   const b1 = (
     fixture as unknown as {
       trees: Record<
@@ -321,7 +350,7 @@ describe('growTree — the bush’s structure: two mains, diagonal laterals (fou
     trunk: { form: 'bush', nestedCount: elements.length },
   })
 
-  it('the MAINS are the stock: near-vertical, 150° through the fork, long', () => {
+  it('the MAINS are the stock: 150° between their lines (15° off vertical each), long', () => {
     const trunk = buildTrunk({ form: 'bush', nestedCount: elements.length })
     const fork = trunk.fork!
     const stock = BASE_Y - fork[1]
@@ -357,12 +386,19 @@ describe('growTree — the bush’s structure: two mains, diagonal laterals (fou
       expect(reach / stock).toBeGreaterThanOrEqual(2)
       expect(reach / stock).toBeCloseTo(3.24, 1)
     }
-    // the angle between the mains measured THROUGH the fork
-    // — the founder's ~150° (180° less the 30° crown opening)
-    const throughFork = 180 - (chords[0] + chords[1])
-    expect(throughFork).toBeGreaterThanOrEqual(140)
-    expect(throughFork).toBeLessThanOrEqual(160)
-    expect(throughFork).toBeCloseTo(150, 1)
+    // the angle between the two mains' LINES in the
+    // founder's convention — measured on the underside,
+    // against the straight 180° line: the obtuse angle,
+    // 180° less the two acute deviations. This is his
+    // ~150°: a property of the two lines themselves, the
+    // same measure his sketch draws — NOT an interior
+    // opening (the acute opening at the crown is the
+    // other 30°, and no pin here reports it as the angle
+    // between the branches).
+    const betweenLines = 180 - (chords[0] + chords[1])
+    expect(betweenLines).toBeGreaterThanOrEqual(140)
+    expect(betweenLines).toBeLessThanOrEqual(160)
+    expect(betweenLines).toBeCloseTo(150, 1)
     // the grown form carries the same mains: stem + left
     // main as the trunk path, the right main as its arm
     expect(bush.trunkPath[bush.trunkPath.length - 1]).toEqual(
@@ -373,30 +409,86 @@ describe('growTree — the bush’s structure: two mains, diagonal laterals (fou
     )
   })
 
-  it('every LATERAL chords in the DIAGONAL band — mean at the drawing’s ≈40–50°', () => {
+  it('every LATERAL is dealt FROM its carrying main — its start line opens off the main’s line by the record’s offset', () => {
+    // The regression pin against the two-skeletons dealing
+    // the diagnosis found: before the fork-keyed rebuild, a
+    // lateral's direction came from the record's elevation
+    // read as an ABSOLUTE angle (its first step stood
+    // 90° − elev off vertical — 56–65° on this fixture),
+    // and nothing in the branch system consulted the fork.
+    // Now the dealt start direction must equal the carrying
+    // main's own direction — measured here on the GROWN
+    // form's painted trunk strokes (stem + left main as
+    // trunkPath, the right main as trunkArm) — plus the
+    // record's offset (its clamped elevation, less the
+    // cross-pairing's 5° rise where a cross applies). The
+    // 3° tolerance covers the first step's lift toward the
+    // rest direction and the grammar's ±1.3° root jitter;
+    // a return to absolute dealing would miss by ≈17–25°
+    // on every branch of this fixture.
+    const trunk = buildTrunk({ form: 'bush', nestedCount: elements.length })
+    const fork = trunk.fork!
+    const mainDev = (side: 1 | -1): number => {
+      const arm =
+        side < 0
+          ? bush.trunkPath[bush.trunkPath.length - 1]
+          : bush.trunkArm![bush.trunkArm!.length - 1]
+      return (
+        (Math.atan2(Math.abs(arm[0] - fork[0]), Math.abs(arm[1] - fork[1])) * 180) /
+        Math.PI
+      )
+    }
+    const crossed = new Set(crosses.flat())
+    const g0 = bush.wood.filter((w) => w.gen === 0)
+    expect(g0.length).toBe(elements.length)
+    for (const w of g0) {
+      const elx = elements.find((e) => e.handle === w.handle)!
+      const firstStep = angleFromVertical([w.pts[0], w.pts[1]])
+      const offset = firstStep - mainDev(elx.side)
+      const dealt = Math.max(12.0, Math.min(44.0, elx.elev)) - (crossed.has(elx.handle) ? 5 : 0)
+      expect(Math.abs(offset - dealt), w.handle).toBeLessThanOrEqual(3)
+      // in the founder's measure the lateral leaves its
+      // main at 180° − offset between their lines — on
+      // this fixture ≈147–162° (acute offsets ≈18–33°)
+      expect(180 - offset, w.handle).toBeGreaterThanOrEqual(140)
+      expect(180 - offset, w.handle).toBeLessThanOrEqual(170)
+    }
+  })
+
+  it('every LATERAL chords in the drawing’s diagonal family — 180° − chord against the vertical line at a mean of ≈139°', () => {
     const g0 = bush.wood
       .filter((w) => w.gen === 0)
       .map((w) => angleFromVertical(w.pts))
     expect(g0.length).toBe(elements.length)
-    // measured on this fixture: 43.0 / 59.0 / 46.2 / 44.6 /
-    // 43.0 / 51.9 — mean ≈48.0°, the drawing's diagonal
-    // family, forking off mains that chord 15.0° (against
-    // the riser build's ≈7.6° primaries and the tree's
-    // ≈60.5° branches at the same record)
-    expect(mean(g0)).toBeGreaterThanOrEqual(40)
-    expect(mean(g0)).toBeLessThanOrEqual(50)
-    for (const a of g0) {
-      expect(a).toBeGreaterThanOrEqual(35)
-      expect(a).toBeLessThanOrEqual(65)
+    // measured on this fixture, as acute deviations from
+    // vertical: 37.5 / 46.2 / 33.4 / 46.6 / 45.0 / 39.1 —
+    // mean ≈41.3°, the drawing's diagonal family, eased in
+    // from start lines at the mains' 15° + the record's
+    // offsets (39.8–48.6°). In the founder's measure —
+    // the obtuse angle between each chord's line and the
+    // vertical line — that is 133.4–146.6°, mean ≈138.7°.
+    // (Against the riser build's ≈7.6° primaries — 172° in
+    // his measure — and the tree's ≈60.5° branches at the
+    // same record — ≈119.5°.)
+    const obtuse = g0.map((a) => 180 - a)
+    expect(mean(obtuse)).toBeGreaterThanOrEqual(134)
+    expect(mean(obtuse)).toBeLessThanOrEqual(144)
+    for (const a of obtuse) {
+      expect(a).toBeGreaterThanOrEqual(128)
+      expect(a).toBeLessThanOrEqual(150)
     }
   })
 
   it('the wire lateral B1-T2 bows inside the fan — it never droops past horizontal', () => {
     const t2 = bush.wood.find((w) => w.gen === 0 && w.handle === 'B1-T2')!
-    // at the full canonical bend its middle steps ran to
-    // ≈103° — past horizontal, a droop — and its chord to
-    // ≈77°; at the bush's ×1/φ² bend it chords ≈59°, the
-    // widest lateral on the form, its bow peaking at ≈68°
+    // the bend now bows the lateral away from its own rest
+    // direction (the fork-derived target), at the bush's
+    // ×1/φ² rate: it chords ≈46.2° off vertical — 133.8°
+    // against the vertical line in the founder's measure —
+    // its bow peaking at ≈56° mid-run and its tip easing
+    // back to ≈48°, never a step past horizontal. (At the
+    // full canonical bend, in the old absolute dealing, its
+    // middle steps ran to ≈103° — a droop.)
     expect(angleFromVertical(t2.pts)).toBeLessThanOrEqual(65)
     for (let i = 1; i < t2.pts.length; i++) {
       expect(angleFromVertical([t2.pts[i - 1], t2.pts[i]])).toBeLessThan(90)
@@ -412,9 +504,12 @@ describe('growTree — the bush’s structure: two mains, diagonal laterals (fou
     const g1 = bush.wood.filter((w) => w.gen === 1)
     expect(g1.length).toBeGreaterThan(0)
     // measured on this fixture: 28 of 28, the tightest margin
-    // ≈3.5° — the turn is the bush lift's generation-1 step
-    // (0.19 against the grammar's 0.028) bending each fork up
-    // through its run
+    // ≈6.6° in the wide habit (≈11.8° in the bench habit) —
+    // the turn is the bush lift's generation-1 rate (0.26
+    // against the grammar's 0.028) bending each fork up
+    // toward vertical through its run; tip directions mean
+    // ≈15.0° off vertical (≈165° against the vertical line
+    // in the founder's measure) against the carriers' ≈41.3°
     for (const w of g1) {
       expect(tipAngleFromVertical(w.pts)).toBeLessThan(carrier.get(w.handle)!)
     }
@@ -436,7 +531,7 @@ describe('growTree — the bush’s structure: two mains, diagonal laterals (fou
       minX = Math.min(minX, p.c[0] - p.rx)
       maxX = Math.max(maxX, p.c[0] + p.rx)
     }
-    // measured on this fixture: ≈391.2 wide — the fan build
+    // measured on this fixture: ≈392.3 wide — the fan build
     // measured ≈358.7 with its along-branch canopy, and the
     // tip clusters carry the mass to the branch ends; the
     // riser column measured ≈193.4 at the same record
@@ -446,16 +541,17 @@ describe('growTree — the bush’s structure: two mains, diagonal laterals (fou
   it('the lateral dealing keys on the bush FORM, not the habit — and never touches a tree grow', () => {
     // the Bench's own project tree grows with the bench habit;
     // its laterals fork the same way — the dealing is identical
-    // (the habit's spread differs; the generation-0 chords
-    // measure the same ≈48.0° mean here)
+    // (the habit's spread differs, but a generation-0 run never
+    // draws on the spread, so the chords measure the same
+    // ≈41.3° mean — ≈138.7° in the founder's measure — here)
     const bushBench = growTree(elements, crosses, [], {
       trunk: { form: 'bush', nestedCount: elements.length },
     })
     const g0Bench = bushBench.wood
       .filter((w) => w.gen === 0)
       .map((w) => angleFromVertical(w.pts))
-    expect(mean(g0Bench)).toBeGreaterThanOrEqual(40)
-    expect(mean(g0Bench)).toBeLessThanOrEqual(50)
+    expect(mean(g0Bench)).toBeGreaterThanOrEqual(38)
+    expect(mean(g0Bench)).toBeLessThanOrEqual(46)
     // a tree at the same record keeps the tree's own branch
     // behaviour — wider and unlifted, no lateral dealing
     const tree = growTree(elements, crosses, [], {
@@ -844,15 +940,15 @@ describe('foliage attribution — every pad tied to the branch that dealt it (fo
   //     tree, dealt: anchor 3.04, canopy 3.38 (tip clusters
   //     since the founder's 15:50 placement rule — the
   //     along-branch samples they replaced measured 4.21);
-  //     bush, wide habit as grown: anchor 5.52, canopy 6.68;
-  //     bush, bench habit as grown: anchor 4.51, canopy 6.77.
+  //     bush, wide habit as grown: anchor 5.18, canopy 6.60;
+  //     bush, bench habit as grown: anchor 4.85, canopy 6.74.
   //     The bound is 8. (The dealing this replaced put the
   //     worst B1 pad 221.6 units from its own branch.)
   // (2) no pad's centre sits below the lowest point of its
   //     own branch, and none sits in the pot zone (centre
   //     height under the dealing's floor, 24): the lowest
-  //     centres on B1 stand at the lowest branch's foot —
-  //     78.8 on the tree, 145.3 on the bush — against two
+  //     branch-pad centres on B1 stand at 78.8 on the tree
+  //     and ≈169 on the bush in either habit — against two
   //     pot-zone pads (centre heights 9.9 and 13.5) before
   //     the fix.
   // (3) a bridge pad interpolates between its two branches:
@@ -1014,8 +1110,8 @@ describe('tip-cluster canopy placement (founder rule, 2026-12-03 15:50)', () => 
   // (1) every canopy cluster's centre stands within the
   //     cluster's own bunch radius — max(rx, ry) — of a tip
   //     of its own handle: measured maxima of the centre →
-  //     nearest-own-tip distance are 9.10 (tree), 12.10
-  //     (bush, wide habit), 9.26 (bush, bench habit),
+  //     nearest-own-tip distance are 9.10 (tree), 12.09
+  //     (bush, wide habit), 9.41 (bush, bench habit),
   //     against bunch radii of at least 15.
   // (2) every generation-1/2 branch tip CARRIES a cluster:
   //     some pad of its own handle stands within the
@@ -1030,10 +1126,16 @@ describe('tip-cluster canopy placement (founder rule, 2026-12-03 15:50)', () => 
   //     vertical radius the only change (the composite
   //     construction pin in the coverage describe above
   //     restates the same fact over the whole dealt set).
-  // Cluster counts on B1: 17 (tree), 18 (bush, wide), 15
+  // Cluster counts on B1: 17 (tree), 16 (bush, wide), 15
   // (bush, bench) — against 10 / 9 / 9 along-branch pads:
   // the tips are more numerous than the samples were,
-  // because every branch end now speaks.
+  // because every branch end now speaks. (The wide bush
+  // counted 18 before the fork-keyed rebuild: the new
+  // dealing and the stronger end-fork turn stand two of
+  // its tip pairs close enough to merge into one cluster
+  // each — the count is a fixture measurement, not a
+  // rule; the rules are the distance pins below, which
+  // hold on every form.)
   const b1 = (
     fixture as unknown as {
       trees: Record<
@@ -1080,7 +1182,7 @@ describe('tip-cluster canopy placement (founder rule, 2026-12-03 15:50)', () => 
         habit: 'wide',
         trunk: { form: 'bush', nestedCount: elements.length },
       }),
-      18,
+      16,
     ],
     [
       'bush, bench habit',

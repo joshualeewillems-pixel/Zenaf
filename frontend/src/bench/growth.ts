@@ -429,12 +429,19 @@ const TRUNK_EXTENT_PX = TRUNK_BASE[1] - TRUNK_CTRL[TRUNK_CTRL.length - 1][1]
  *  the bush's main stock — they span almost vertically, each
  *  diverging from TRUE VERTICAL — the perpendicular to the
  *  ground, measured absolutely, never against the trunk's
- *  local direction — by 15°. In the founder's obtuse-joint
- *  convention that is ~150° between the mains measured
- *  THROUGH the fork (180° − the 30° opening at the crown),
- *  and 165° between a main and the downward stem. The
- *  diagonal branches of the drawing are LATERALS forking
- *  off these mains (BUSH_LIFT), not the structure itself:
+ *  local direction — by 15°. In the founder's angle
+ *  convention (his sketch, 2026-12-03 19:14: angles at a
+ *  joint are measured on the UNDERSIDE, against the
+ *  straight 180° line, between the branch LINES — the
+ *  obtuse angle, 180° less the acute deviation) that is
+ *  150° between the two mains' lines, and 165° between a
+ *  main's line and the stem's line. The whole branch
+ *  system keys off these mains: growTree deals every
+ *  lateral's direction as an offset from the main that
+ *  carries it, so this constant is the one angle the
+ *  bush's wood answers to. The diagonal branches of the
+ *  drawing are LATERALS forking off these mains, not the
+ *  structure itself:
  *  the f250e6b fan build inverted the two, dealing the
  *  diagonals as the primaries off a short stock under arms
  *  of 15/φ ≈ 9.3°, and the founder's synthesis restores the
@@ -594,6 +601,19 @@ type GrowParams = Omit<typeof PARAMS, 'spread' | 'lift' | 'ratio'> & {
   ratio: readonly [number, number]
   spread: readonly [number, number]
   lift: readonly [number, number, number]
+  /** The direction (in grow()'s phi measure) a generation-0
+   *  branch's lift eases toward, its wire bend bows away from,
+   *  and its child dealing's small pull aims at. 90 — straight
+   *  up — for every grow but a bush's laterals: theirs is the
+   *  REST direction growTree deals per element, an offset from
+   *  the main that carries them (see the dealing in growTree),
+   *  so the bush's whole branch system hangs off the fork
+   *  geometry. Generation-1/2 branches always ease toward 90:
+   *  the end forks turning UP to vertical is the drawing's own
+   *  behaviour, and their starts are already offsets from
+   *  their parent's run, so the fork's geometry reaches them
+   *  through the wood itself. */
+  liftTarget?: number
 }
 
 /** The wide habit (ruled form §10.8: bushes grow WIDE instead of
@@ -611,52 +631,63 @@ export const WIDE_PARAMS: GrowParams = {
   ] as const,
 }
 
-/** The bush's LATERAL lift (founder correction, 2026-12-03
- *  15:19–15:21 — the riser construction REFUTED; structure
- *  settled by the synthesis of 15:50–15:56): the bush's
- *  element branches are LATERALS forking off the two mains
- *  (the trunk arms at FORK_HALF_ANGLE_DEG — the bush's main
- *  stock, spanning almost vertically). The laterals are the
- *  drawing's diagonal family: from their stations on the
- *  mains they angle OUTWARD AND UP — roughly 40–50° from
- *  true vertical — as straight lines reaching well beyond
- *  the mains, forking again toward their ends, the end
- *  forks turning UPWARD. "This should be instead of the
- *  vertical, not alongside it": the riser apparatus (the
- *  ×1/φ² deviation remap at dealing, the 0.5 generation-0
- *  lift step, the ×1/φ⁴ wire bend) is OUT, and this lift
- *  deals the laterals in its place. growTree substitutes
- *  it whenever the trunk form is 'bush', over whichever
- *  habit's parameters the grow otherwise takes; a tree's
- *  growth never takes it — its branch behaviour is unchanged.
+/** The bush's LATERAL lift RATES (founder correction,
+ *  2026-12-03 15:19–15:21 — the riser construction REFUTED;
+ *  structure settled by the synthesis of 15:50–15:56; the
+ *  branch system keyed to the fork by the rebuild of
+ *  2026-12-03 evening, after the diagnosis found two
+ *  unrelated skeletons): the bush's element branches are
+ *  LATERALS forking off the two mains (the trunk arms at
+ *  FORK_HALF_ANGLE_DEG — the bush's main stock, spanning
+ *  almost vertically: 150° between their lines in the
+ *  founder's underside-obtuse measure, 15° off vertical
+ *  each). The laterals are the drawing's diagonal family:
+ *  from their stations on the mains they angle OUTWARD
+ *  AND UP, forking again toward their ends, the end forks
+ *  turning UPWARD.
  *
- *  The dealing: laterals keep the record's own elevations
- *  (on B1, deviations of 56–65° from vertical as dealt) and
- *  the gentle generation-0 step (0.1) draws each run in as
- *  it grows, so the B1 laterals chord 43–59° from vertical
- *  — mean ≈48°, the drawing's diagonal — each also turning
- *  upward along its own run (B1 step directions ease from
- *  ≈53–63° at the root to ≈32–42° at the tip). The
- *  generation-1 step (0.19, against the grammar's 0.028)
- *  turns the END FORKS upward: every B1 generation-1
- *  branch's tip direction is more vertical than the chord
- *  of the lateral carrying it. The bush's width comes from
- *  these laterals and from the mains' length — never from
- *  splaying the mains themselves. */
-export const BUSH_LIFT: readonly [number, number, number] = [0.1, 0.19, 0.26]
+ *  These are RATES, not angles: the fraction of the
+ *  remaining distance to the branch's target direction
+ *  that each step's lift closes. The target itself is no
+ *  longer an absolute angle universe — growTree deals each
+ *  lateral's start AND rest directions as offsets from the
+ *  main that carries it (GrowParams.liftTarget), so the
+ *  fork geometry propagates through the whole branch
+ *  system: change the mains and every lateral's dealing
+ *  moves with them. What these rates still own is the
+ *  SHAPE of the turn: the gentle generation-0 rate (0.1)
+ *  draws a lateral in toward its rest direction along its
+ *  run; the generation-1 rate (0.26, against the grammar's
+ *  0.028) turns the END FORKS upward to vertical — every
+ *  B1 generation-1 branch's tip direction is more vertical
+ *  than the chord of the lateral carrying it. (At 0.19 the
+ *  turn fell short for exactly one wide-habit fork — the
+ *  cross-pulled B1-T3's widest child ended 2.3° LESS
+ *  vertical than its carrier's chord; the fork-keyed
+ *  dealing had drawn that carrier in to 33.4° off
+ *  vertical, and the fork's tip must still out-turn it.
+ *  0.26 — the generation-2 rate — restores the margin on
+ *  every fork in both habits.) growTree
+ *  substitutes the rates whenever the trunk form is
+ *  'bush', over whichever habit's parameters the grow
+ *  otherwise takes; a tree's growth never takes them —
+ *  its branch behaviour is unchanged. The bush's width
+ *  comes from these laterals and from the mains' length —
+ *  never from splaying the mains themselves. */
+export const BUSH_LIFT: readonly [number, number, number] = [0.1, 0.26, 0.26]
 
-/** The bush's wire bend, at one golden step (×1/φ²): a
- *  wire-register lateral on a bush still bends — the wire is
- *  its character — but gently, so the branch bows inside the
- *  fan of laterals instead of drooping out of it. At full
- *  strength the bend (which pushes AWAY from vertical
- *  through the branch's middle run) took B1-T2's middle
- *  steps past horizontal (peak ≈103° from vertical) and its
- *  chord to ≈77° — a drooping bow, not the drawing's
- *  straight diagonal. At ×1/φ² the same branch peaks at
- *  ≈68° mid-run and chords ≈59°: the widest lateral on the
- *  form, the wire's bow visible, its tip turned back up to
- *  ≈53°. */
+/** The bush's wire bend RATE, at one golden step (×1/φ²):
+ *  a wire-register lateral on a bush still bends — the wire
+ *  is its character — but gently, so the branch bows inside
+ *  the fan of laterals instead of drooping out of it. The
+ *  bend pushes AWAY from the branch's own rest direction
+ *  (its fork-derived target, above) through its middle
+ *  run — never away from an absolute vertical it no longer
+ *  answers to. At the full canonical strength the bend
+ *  took a wire lateral's middle steps past horizontal —
+ *  a drooping bow, not the drawing's diagonal; at ×1/φ²
+ *  the bow stays inside the fan and the tip turns back
+ *  toward the rest direction. */
 export const BUSH_WIRE_BEND = PARAMS.wireBend * INV_PHI_SQ
 
 function grow(
@@ -679,14 +710,22 @@ function grow(
   const wired = el.register === 'wire' && gen === 0
   const bendLo = 0.42
   const bendHi = 0.64
+  // The lift's target: a generation-0 branch eases toward
+  // its dealt rest direction (P.liftTarget — for a bush's
+  // lateral, an offset from its carrying main); the end
+  // generations ease toward straight up, the drawing's
+  // tips-turning-up. Every other grow leaves liftTarget
+  // unset and eases toward 90 at every generation, exactly
+  // as the canonical grammar does.
+  const liftTarget = gen === 0 ? (P.liftTarget ?? 90.0) : 90.0
   for (let i = 0; i < n; i++) {
     const f = (i + 0.5) / n
-    phi += (90.0 - phi) * P.lift[gen] * (0.35 + 0.65 * f)
+    phi += (liftTarget - phi) * P.lift[gen] * (0.35 + 0.65 * f)
     if (wired && bendLo <= f && f <= bendHi) {
       const nwin = Math.max(1, Math.trunc(n * (bendHi - bendLo)))
       phi +=
-        phi !== 90.0
-          ? -Math.sign(90.0 - phi) * (P.wireBend / nwin)
+        phi !== liftTarget
+          ? -Math.sign(liftTarget - phi) * (P.wireBend / nwin)
           : -P.wireBend / nwin
     }
     phi += rng.uniform(-P.jitter[gen], P.jitter[gen])
@@ -756,7 +795,7 @@ function grow(
     const idx = Math.min(Math.trunc(f * n), n)
     const cstart = pts[idx]
     let cphi = phis[idx] + sign * rng.uniform(P.spread[gen] * 0.82, P.spread[gen] * 1.3)
-    cphi += (90.0 - cphi) * 0.07
+    cphi += (liftTarget - cphi) * 0.07
     const clen = length * P.ratio[gen] * (1.04 - 0.48 * f) * rng.uniform(0.85, 1.12)
     const cd = dir(cphi)
     const mid: Pt = [cstart[0] + cd[0] * clen * 0.55, cstart[1] + cd[1] * clen * 0.55]
@@ -1137,15 +1176,18 @@ export function growTree(
 ): GrownTree {
   const trunk = buildTrunk(opts.trunk)
   const habitP: GrowParams = opts.habit === 'wide' ? WIDE_PARAMS : PARAMS
-  // A bush's laterals fork diagonally off its two mains
-  // (BUSH_LIFT and BUSH_WIRE_BEND, above): the substitution
-  // keys on the trunk FORM, not the habit, so the Bench's
-  // project tree, the sheet's whole bush and a project's
-  // portrait all grow their laterals the bush's way, while
-  // every tree-form and spec-less grow keeps its parameters
-  // untouched. The fork spread is NOT substituted: the end
-  // forks turn upward under the bush's own generation-1
-  // lift, dealt at the habit's full spread.
+  // A bush's laterals answer to its fork (BUSH_LIFT and
+  // BUSH_WIRE_BEND, above, are the rates they turn at):
+  // the rate substitution keys on the trunk FORM, not the
+  // habit, so the Bench's project tree, the sheet's whole
+  // bush and a project's portrait all grow their laterals
+  // the bush's way, while every tree-form and spec-less
+  // grow keeps its parameters untouched. The fork spread
+  // is NOT substituted: the end forks turn upward under
+  // the bush's own generation-1 lift rate, dealt at the
+  // habit's full spread. The laterals' DIRECTIONS are
+  // dealt per element in the loop below, as offsets from
+  // the main that carries each one.
   const P: GrowParams =
     trunk.form === 'bush'
       ? { ...habitP, lift: BUSH_LIFT, wireBend: BUSH_WIRE_BEND }
@@ -1160,12 +1202,42 @@ export function growTree(
   for (const el of elements) {
     out.anchors.set(el.handle, [])
     const rng = seedRng('grammar5', el.handle)
-    const { point: start } = trunk.pointAt(el.tGrow, el.side)
+    const { point: start, tangent } = trunk.pointAt(el.tGrow, el.side)
     const elev = Math.max(12.0, Math.min(44.0, el.elev))
-    let phi = el.side > 0 ? elev : 180.0 - elev
+    let phi: number
+    let elP = P
+    if (trunk.form === 'bush') {
+      // A lateral's direction is an OFFSET FROM ITS MAIN
+      // (founder's branch drawing, 2026-12-03; the fork-keyed
+      // rebuild after the two-skeletons diagnosis): the main
+      // at the lateral's own station sets the base direction
+      // — the arm's tangent, in grow()'s phi measure — and
+      // the record's elevation, clamped to its dealt band as
+      // before, is now the angle the lateral OPENS AWAY from
+      // that main, outward. In the founder's underside-
+      // obtuse measure the lateral leaves its main at
+      // 180° − elev between their lines (an acute opening of
+      // elev from the main's line); with the mains at 150°
+      // between their own lines (15° off vertical each), a
+      // lateral's start stands 15° + elev off vertical —
+      // on B1, 39.8–48.6°, the drawing's diagonal family.
+      // The lateral then eases toward its REST direction —
+      // the same offset stepped in by 1/φ — which grow()
+      // takes as the generation-0 lift target, so the whole
+      // run is an interpolation between two fork-derived
+      // directions and a change to the fork geometry moves
+      // every lateral with it. Nothing in the dealing names
+      // an absolute angle any more: the elevation clamp is
+      // the offset's band, not an angle universe.
+      const mainPhi = (Math.atan2(-tangent[1], tangent[0]) * 180) / Math.PI
+      phi = mainPhi - el.side * elev
+      elP = { ...P, liftTarget: mainPhi - el.side * elev * INV_PHI }
+    } else {
+      phi = el.side > 0 ? elev : 180.0 - elev
+    }
     if (crossPartner.has(el.handle)) phi += 5.0 * (phi < 90 ? 1 : -1)
     const length = el.lenOld * PARAMS.lenScale[el.register] * PARAMS.globalLen
-    const pts = grow(start, phi, length, 0, el, rng, out, true, P)
+    const pts = grow(start, phi, length, 0, el, rng, out, true, elP)
     primaries.set(el.handle, pts)
     out.wood.push({
       pts,

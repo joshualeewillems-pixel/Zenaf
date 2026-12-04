@@ -740,6 +740,138 @@ describe('paintScene — the bush’s foliage stands behind its wood (founder, 2
   })
 })
 
+describe('paintScene — the snapshot: the captured form at full strength (founder, 2026-12-04)', () => {
+  // "Can I also see it without the transparency? For the
+  // snapshot." The snapshot is the form as the Garden would
+  // receive it: every foliage layer at FULL opacity. The
+  // Bench room's 15% treatments — the dispersed veil and
+  // the scene's front haze — are depth cues of the room and
+  // do not travel with the captured form. A bush snapshot
+  // therefore paints its veil solid, keeps its depth blocks
+  // and its masses behind the wood at full strength, and
+  // takes NO front pass at all (a full-strength front pass
+  // would bury the skeleton — the behind-the-wood ruling
+  // stands). The plant composition — the fit and the 40%
+  // horizontal narrowing — applies in bare compositions
+  // too, so the portable snapshot carries the form exactly
+  // as it stands on the Bench, pot unscaled as ever.
+  const element: BenchElement = {
+    handle: 'A',
+    register: 'ink',
+    side: 1,
+    tGrow: 0.5,
+    elev: 24,
+    lenOld: 90,
+    sprite: 1,
+  }
+  const padAt = (x: number, y: number): Pad => ({
+    c: [x, y],
+    handle: 'A',
+    rx: 34,
+    ry: 27,
+    n: 5,
+  })
+  const grownWith = (trunkArm: Pt[] | undefined): GrownTree => ({
+    primaries: new Map(),
+    wood: [
+      {
+        pts: [
+          [320, 420],
+          [330, 320],
+          [310, 220],
+        ],
+        wRoot: 3,
+        wTip: 0.7,
+        gen: 0,
+        handle: 'A',
+        register: 'ink',
+      },
+    ],
+    twigs: [],
+    recordTwigs: [],
+    anchors: new Map(),
+    padsByHandle: new Map([['A', [padAt(300, 200)]]]),
+    canopyPads: [],
+    bridges: [],
+    depthPads: [padAt(320, 330)],
+    depthPadsVertical: [padAt(320, 330)],
+    dispersionPads: [{ ...padAt(320, 250), dispersed: true }],
+    trunkPath: [
+      [400, 600],
+      [400, 450],
+      [310, 432],
+    ],
+    trunkArm,
+  })
+  const bushArm: Pt[] = [
+    [400, 450],
+    [490, 432],
+  ]
+  const model = (grown: GrownTree, extra: Partial<SceneModel>): SceneModel => ({
+    grown,
+    register: 'wood',
+    elementsByHandle: new Map([['A', element]]),
+    discussion: new Map(),
+    branches: [{ id: 'A', jin: false, widthScale: 1, wireSeatColour: null }],
+    twigs: [],
+    footing: { kind: 'assumed', proseChars: 0, proseScale: 0, rule: '' },
+    showExploratory: false,
+    selectedId: null,
+    pencil: null,
+    ...extra,
+  })
+  const PETAL = `rgba(${TINTS[1][0][0]},${TINTS[1][0][1]},${TINTS[1][0][2]},0.92)`
+  const BARK_BASE_FILL = 'rgba(115,94,76,1)'
+  const blossomAlphas = (ctx: RecordingContext) => {
+    const firstBark = ctx.fills.findIndex((f) => f === BARK_BASE_FILL)
+    const before: number[] = []
+    const after: number[] = []
+    ctx.fills.forEach((f, i) => {
+      if (f !== PETAL) return
+      ;(i < firstBark ? before : after).push(ctx.fillAlphas[i])
+    })
+    return { before, after }
+  }
+
+  it('in the scene, a bush snapshot paints every foliage layer at full strength and takes no front pass', () => {
+    const ctx = new FaithfulContext()
+    paintScene(ctx as unknown as CanvasRenderingContext2D, model(grownWith(bushArm), { snapshot: true }))
+    const { before, after } = blossomAlphas(ctx)
+    // the veil leads the back layer — solid now, not 15% —
+    // and the depth block and the masses behind the wood
+    // keep their full strength
+    expect(before.length).toBeGreaterThan(0)
+    expect(before.every((a) => a === 1)).toBe(true)
+    // no front haze over the branches: nothing after the wood
+    expect(after).toHaveLength(0)
+  })
+
+  it('the control: the same scene without the flag keeps the veil and the front haze at their ruled 15%', () => {
+    const ctx = new FaithfulContext()
+    paintScene(ctx as unknown as CanvasRenderingContext2D, model(grownWith(bushArm), {}))
+    const { before, after } = blossomAlphas(ctx)
+    expect(before[0]).toBe(BUSH_DISPERSION_OPACITY)
+    expect(after.length).toBeGreaterThan(0)
+    expect(after.every((a) => a === BENCH_FRONT_FOLIAGE_OPACITY)).toBe(true)
+  })
+
+  it('bare, a bush snapshot still carries the Bench plant composition — the narrowing included', () => {
+    const grown = grownWith(bushArm)
+    const ctx = new FaithfulContext()
+    paintScene(ctx as unknown as CanvasRenderingContext2D, model(grown, { bare: true, snapshot: true }))
+    const fit = benchSceneFit(grown)
+    expect(ctx.scales).toEqual([fit.scale * BENCH_SCENE_PLANT_SCALE_X])
+    const { before, after } = blossomAlphas(ctx)
+    expect(before.length).toBeGreaterThan(0)
+    expect(before.every((a) => a === 1)).toBe(true)
+    expect(after).toHaveLength(0)
+    // and bare without the flag takes no transform at all
+    const plain = new FaithfulContext()
+    paintScene(plain as unknown as CanvasRenderingContext2D, model(grown, { bare: true }))
+    expect(plain.scales).toEqual([])
+  })
+})
+
 describe('paintScene — the whole form fits the Bench frame (founder, 2026-12-03)', () => {
   // "Keep it contained in the frame whatever that takes —
   // shrink a curve a little or limit the top foliage." The

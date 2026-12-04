@@ -951,6 +951,21 @@ export interface SceneModel {
    *  side on one canvas. The tree is an object in the caller's
    *  world, never a picture on a filled card. */
   bare?: boolean
+  /** The SNAPSHOT treatment (founder, 2026-12-04): paint the
+   *  form as the captured snapshot the Garden would receive —
+   *  every foliage layer at FULL strength. The 15% treatments
+   *  are Bench-room depth cues and do not travel with the
+   *  captured form: a bush's dispersed veil paints at full
+   *  opacity (a solid background canopy), and a bush takes NO
+   *  front pass (the behind-the-wood ruling stands — a full
+   *  front pass would bury the skeleton). The Bench scene's
+   *  plant composition (the fit and the 40% horizontal
+   *  narrowing) still applies, in bare compositions too: the
+   *  snapshot is the form as it stands on the Bench, pot
+   *  unscaled as ever. Defined for the bush form — the form
+   *  the snapshot pipeline carries; a tree's paint order is
+   *  untouched by the flag. */
+  snapshot?: boolean
 }
 
 /** Seat colour hex (#rrggbb) -> RGB for the coil. */
@@ -999,7 +1014,10 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
   // whenever the scene composes the plant (a form whose fit
   // is 1 still takes the width), where before a fitting form
   // painted untransformed.
-  const fit = model.bare ? null : benchSceneFit(grown)
+  // A snapshot (SceneModel.snapshot) takes the scene's plant
+  // composition even in a bare composition: the captured form
+  // is the form as it stands on the Bench, narrowing included.
+  const fit = model.bare && !model.snapshot ? null : benchSceneFit(grown)
   ctx.save()
   if (fit) {
     ctx.translate(fit.base[0], fit.base[1])
@@ -1043,8 +1061,11 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
     // The bush's dispersed pads carry their own opacity
     // (BUSH_DISPERSION_OPACITY, above): the veil is 15% in
     // every composition, bare or roomed — it never takes
-    // the back layer's full strength.
-    if (pad.dispersed) alpha *= BUSH_DISPERSION_OPACITY
+    // the back layer's full strength. The SNAPSHOT is the
+    // exception (founder, 2026-12-04): the captured form
+    // carries the veil at full strength — the 15% is a
+    // Bench-room depth cue and does not travel with it.
+    if (pad.dispersed && !model.snapshot) alpha *= BUSH_DISPERSION_OPACITY
     if (dimmed(pad.handle)) alpha *= 0.38
     if (alpha !== 1) ctx.globalAlpha = alpha
     if (register === 'wood') {
@@ -1244,8 +1265,11 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
   // scene a bush carries the same light front haze as a
   // tree — while bare compositions take no bush front pass
   // at all, and nothing anywhere stands in front of a
-  // bush's branches above 15%.
-  if (!bushForm || !model.bare) {
+  // bush's branches above 15%. A SNAPSHOT takes no bush
+  // front pass even in the scene (founder, 2026-12-04):
+  // the captured form has no front haze — a full-strength
+  // front pass would bury the skeleton.
+  if (!bushForm || (!model.bare && !model.snapshot)) {
     for (const pad of allPads) paintPad(pad, true)
   }
   // and the same line paints as wood by the ordinary flow — no

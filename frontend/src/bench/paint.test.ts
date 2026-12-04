@@ -11,7 +11,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import type { Initiative, Project, Task } from '../vision-execution/types'
-import { growTree, seatTint, TINTS, type BenchElement, type GrownTree, type Pad } from './growth'
+import { growTree, seatTint, TINTS, type BenchElement, type GrownTree, type Pad, type Pt } from './growth'
 import { SEAT_COLORS, hexToRgbTuple } from '../council/colors'
 import {
   BENCH_FRONT_FOLIAGE_OPACITY,
@@ -604,6 +604,137 @@ describe('paintScene — the bush’s dispersed veil at 15%, and its fork split 
       trunk: { form: 'tree', nestedCount: elements.length },
     })
     expect(barkFills(tree)).toBe(tree.wood.length + 1)
+  })
+})
+
+describe('paintScene — the bush’s foliage stands behind its wood (founder, 2026-12-03 23:03)', () => {
+  // "I can still not see a lot of the branches, making it
+  // seem like there's 100% opacity foliage in front of the
+  // branches rather than just behind." A bush's full-strength
+  // foliage — anchor bunches, bridges, tip clusters — paints
+  // in the BACK layer, behind the wood, at full strength, so
+  // the branch structure reads cleanly: on the sheet (bare)
+  // a bush takes no front pass at all, and in the Bench
+  // scene its front pass is only the ruled 15%
+  // (BENCH_FRONT_FOLIAGE_OPACITY). The fixture pair below is
+  // one form differing only by the trunk's right arm — the
+  // bush marker — so the tree control pins that the key, not
+  // the fixture, carries the rule. (The veil describe's
+  // hand-grown form carries dispersion pads but no arm: it
+  // models the tree side of this key, and its front-foliage
+  // pin stands as written.)
+  const element: BenchElement = {
+    handle: 'A',
+    register: 'ink',
+    side: 1,
+    tGrow: 0.5,
+    elev: 24,
+    lenOld: 90,
+    sprite: 1,
+  }
+  const padAt = (x: number, y: number): Pad => ({
+    c: [x, y],
+    handle: 'A',
+    rx: 34,
+    ry: 27,
+    n: 5,
+  })
+  // one branch, one bunch on it, one depth block behind —
+  // and, for the bush, the Y trunk: stem + left main as the
+  // path, the right main as the arm, forked at [400, 450]
+  const grownWith = (trunkArm: Pt[] | undefined): GrownTree => ({
+    primaries: new Map(),
+    wood: [
+      {
+        pts: [
+          [320, 420],
+          [330, 320],
+          [310, 220],
+        ],
+        wRoot: 3,
+        wTip: 0.7,
+        gen: 0,
+        handle: 'A',
+        register: 'ink',
+      },
+    ],
+    twigs: [],
+    recordTwigs: [],
+    anchors: new Map(),
+    padsByHandle: new Map([['A', [padAt(300, 200)]]]),
+    canopyPads: [],
+    bridges: [],
+    depthPads: [padAt(320, 330)],
+    depthPadsVertical: [padAt(320, 330)],
+    trunkPath: [
+      [400, 600],
+      [400, 450],
+      [310, 432],
+    ],
+    trunkArm,
+  })
+  const bushArm: Pt[] = [
+    [400, 450],
+    [490, 432],
+  ]
+  const model = (grown: GrownTree, extra: Partial<SceneModel>): SceneModel => ({
+    grown,
+    register: 'wood',
+    elementsByHandle: new Map([['A', element]]),
+    discussion: new Map(),
+    branches: [{ id: 'A', jin: false, widthScale: 1, wireSeatColour: null }],
+    twigs: [],
+    footing: { kind: 'assumed', proseChars: 0, proseScale: 0, rule: '' },
+    showExploratory: false,
+    selectedId: null,
+    pencil: null,
+    ...extra,
+  })
+  const PETAL = `rgba(${TINTS[1][0][0]},${TINTS[1][0][1]},${TINTS[1][0][2]},0.92)`
+  const BARK_BASE_FILL = 'rgba(115,94,76,1)'
+  const blossomAlphas = (ctx: RecordingContext) => {
+    const firstBark = ctx.fills.findIndex((f) => f === BARK_BASE_FILL)
+    const before: number[] = []
+    const after: number[] = []
+    ctx.fills.forEach((f, i) => {
+      if (f !== PETAL) return
+      ;(i < firstBark ? before : after).push(ctx.fillAlphas[i])
+    })
+    return { before, after }
+  }
+
+  it('on the sheet (bare) a bush takes no front pass: every blossom stands behind the wood at full strength', () => {
+    const ctx = new FaithfulContext()
+    paintScene(ctx as unknown as CanvasRenderingContext2D, model(grownWith(bushArm), { bare: true }))
+    const { before, after } = blossomAlphas(ctx)
+    // the depth block and the bunch alike: behind, full
+    expect(before.length).toBeGreaterThan(0)
+    expect(before.every((a) => a === 1)).toBe(true)
+    // nothing in front of the branches at all
+    expect(after).toHaveLength(0)
+  })
+
+  it('in the Bench scene the bush’s masses stand behind at full strength; the front pass is only the ruled 15%', () => {
+    const ctx = new FaithfulContext()
+    paintScene(ctx as unknown as CanvasRenderingContext2D, model(grownWith(bushArm), {}))
+    const { before, after } = blossomAlphas(ctx)
+    expect(before.length).toBeGreaterThan(0)
+    expect(before.every((a) => a === 1)).toBe(true)
+    expect(after.length).toBeGreaterThan(0)
+    expect(after.every((a) => a === BENCH_FRONT_FOLIAGE_OPACITY)).toBe(true)
+  })
+
+  it('the tree control: the same form without the arm keeps its foliage in front — full on the sheet, 15% in the scene', () => {
+    const bareCtx = new FaithfulContext()
+    paintScene(bareCtx as unknown as CanvasRenderingContext2D, model(grownWith(undefined), { bare: true }))
+    const bare = blossomAlphas(bareCtx)
+    expect(bare.after.length).toBeGreaterThan(0)
+    expect(bare.after.every((a) => a === 1)).toBe(true)
+    const sceneCtx = new FaithfulContext()
+    paintScene(sceneCtx as unknown as CanvasRenderingContext2D, model(grownWith(undefined), {}))
+    const scene = blossomAlphas(sceneCtx)
+    expect(scene.after.length).toBeGreaterThan(0)
+    expect(scene.after.every((a) => a === BENCH_FRONT_FOLIAGE_OPACITY)).toBe(true)
   })
 })
 

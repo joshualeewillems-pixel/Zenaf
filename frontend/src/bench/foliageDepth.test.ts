@@ -975,6 +975,32 @@ describe('paintBranchPortrait — depth pads behind the wood (table-side form)',
     expect(rec.alphas.every((a) => a === 1)).toBe(true)
   })
 
+  it('a bush-form portrait (a loose project’s own) stands its foliage behind the wood too', () => {
+    // Bush layering (founder, 2026-12-03 23:03): the portrait
+    // painter shares the rule with paintScene — a bush-form
+    // grow (its trunk carries the right arm, as
+    // buildProjectPortrait grows a loose project) paints its
+    // bunches BEFORE the wood; a tree-form portrait keeps its
+    // accepted order, foliage after the wood. The merged
+    // bunches derive no depth block, so the wood's first bark
+    // fill is the dividing line: only the bunches can precede
+    // it. Same paint either way — the same fills, reordered.
+    const bushGrown: GrownTree = {
+      ...grownWith(merged),
+      trunkArm: [
+        [0, 110],
+        [50, 90],
+      ] as Pt[],
+    }
+    const bush = recordingCtx()
+    paintBranchPortrait(bush.ctx, bushGrown, 'A', elementsByHandle, frame)
+    const tree = recordingCtx()
+    paintBranchPortrait(tree.ctx, grownWith(merged), 'A', elementsByHandle, frame)
+    expect(bush.fills.length).toBe(tree.fills.length)
+    expect(firstBark(tree.fills)).toBe(0)
+    expect(firstBark(bush.fills)).toBeGreaterThan(0)
+  })
+
   it('never paints a block the whole tree derived for a neighbouring branch', () => {
     // grown.depthPads carries an A–B block, but the portrait of A
     // holds only A's own bunch — it derives its blocks from its

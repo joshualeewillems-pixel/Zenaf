@@ -15,6 +15,7 @@ import { growTree, seatTint, TINTS, type BenchElement, type GrownTree, type Pad 
 import { SEAT_COLORS, hexToRgbTuple } from '../council/colors'
 import {
   BENCH_FRONT_FOLIAGE_OPACITY,
+  BUSH_DISPERSION_OPACITY,
   benchSceneFit,
   paintScene,
   SCENE_FIT_MARGIN,
@@ -396,6 +397,213 @@ describe('paintScene — Bench scene front foliage at 15% (founder ruling, 2026-
     expect(before.length).toBeGreaterThan(0)
     expect(after.length).toBeGreaterThan(0)
     expect([...before, ...after].every((a) => a === 1)).toBe(true)
+  })
+})
+
+/** A recording context whose save/restore faithfully restores
+ *  globalAlpha, as a real canvas does. The shared
+ *  RecordingContext's no-op restore leaks a set alpha into
+ *  every later fill of the same paint — harmless to the
+ *  suites above (their back layer paints first, at full
+ *  opacity), but the veil paints FIRST at 15%, so its
+ *  assertions need the faithful stack. */
+class FaithfulContext extends RecordingContext {
+  private alphaStack: number[] = []
+  override save() {
+    this.alphaStack.push(this.globalAlpha)
+  }
+  override restore() {
+    this.globalAlpha = this.alphaStack.pop() ?? 1
+  }
+}
+
+describe('paintScene — the bush’s dispersed veil at 15%, and its fork split (founder, 2026-12-03 22:12)', () => {
+  // "Have the foliage dispersed more evenly behind these
+  // branches to look more bush like... the system
+  // referenced foliage the same 15% opacity." The bush's
+  // dispersed layer (growth.ts's dispersion pads) paints
+  // BEHIND everything — before the depth blocks, before
+  // the wood — at 15% in EVERY composition: the veil is a
+  // property of the layer, not of the room, so the sheet
+  // (bare) takes it too, where the front foliage keeps its
+  // full strength. The depth blocks behind the wood keep
+  // full opacity, exactly as before.
+  //
+  // The same direction converged the branches' thickness
+  // ("make them all pretty close to the same thickness"):
+  // the widths of the laterals, risers and diagonals are
+  // growth-side pins (trunkForm.test.ts); the MAINS' share
+  // is here — paintScene splits the bush's trunk stroke at
+  // the fork and paints stock, left main and right main as
+  // THREE strokes (a tree paints its trunk as one), the
+  // stock keeping its form below the fork and both mains
+  // taking the converged width above it. Each wood stroke
+  // issues exactly one bark-base fill, so the split is
+  // countable in the recording.
+  const element: BenchElement = {
+    handle: 'A',
+    register: 'ink',
+    side: 1,
+    tGrow: 0.5,
+    elev: 24,
+    lenOld: 90,
+    sprite: 1,
+  }
+  const padAt = (x: number, y: number): Pad => ({
+    c: [x, y],
+    handle: 'A',
+    rx: 34,
+    ry: 27,
+    n: 5,
+  })
+  const grown: GrownTree = {
+    primaries: new Map(),
+    wood: [
+      {
+        pts: [
+          [320, 420],
+          [330, 320],
+          [310, 220],
+        ],
+        wRoot: 3,
+        wTip: 0.7,
+        gen: 0,
+        handle: 'A',
+        register: 'ink',
+      },
+    ],
+    twigs: [],
+    recordTwigs: [],
+    anchors: new Map(),
+    padsByHandle: new Map([['A', [padAt(300, 200)]]]),
+    canopyPads: [],
+    bridges: [],
+    depthPads: [padAt(320, 330)],
+    depthPadsVertical: [padAt(320, 330)],
+    dispersionPads: [{ ...padAt(320, 250), dispersed: true }],
+    trunkPath: [
+      [400, 600],
+      [400, 300],
+    ],
+  }
+  const model = (extra: Partial<SceneModel>): SceneModel => ({
+    grown,
+    register: 'wood',
+    elementsByHandle: new Map([['A', element]]),
+    discussion: new Map(),
+    branches: [{ id: 'A', jin: false, widthScale: 1, wireSeatColour: null }],
+    twigs: [],
+    footing: { kind: 'assumed', proseChars: 0, proseScale: 0, rule: '' },
+    showExploratory: false,
+    selectedId: null,
+    pencil: null,
+    ...extra,
+  })
+  const PETAL = `rgba(${TINTS[1][0][0]},${TINTS[1][0][1]},${TINTS[1][0][2]},0.92)`
+  const BARK_BASE_FILL = 'rgba(115,94,76,1)'
+  const blossomAlphas = (ctx: RecordingContext) => {
+    const firstBark = ctx.fills.findIndex((f) => f === BARK_BASE_FILL)
+    const before: number[] = []
+    const after: number[] = []
+    ctx.fills.forEach((f, i) => {
+      if (f !== PETAL) return
+      ;(i < firstBark ? before : after).push(ctx.fillAlphas[i])
+    })
+    return { before, after }
+  }
+
+  it('the constant is the founder’s 15%', () => {
+    expect(BUSH_DISPERSION_OPACITY).toBe(0.15)
+  })
+
+  it('the veil paints first, behind the wood, at 15% — the depth block behind it stays full', () => {
+    const ctx = new FaithfulContext()
+    paintScene(ctx as unknown as CanvasRenderingContext2D, model({}))
+    const { before } = blossomAlphas(ctx)
+    // the dispersed pad's blossom leads the back layer…
+    expect(before.length).toBeGreaterThan(0)
+    expect(before[0]).toBe(BUSH_DISPERSION_OPACITY)
+    // …and the depth block behind the wood still paints
+    // at full opacity after it
+    expect(before).toContain(1)
+  })
+
+  it('on the sheet (bare) the veil is still 15% while the front foliage keeps full strength', () => {
+    const ctx = new FaithfulContext()
+    paintScene(ctx as unknown as CanvasRenderingContext2D, model({ bare: true }))
+    const { before, after } = blossomAlphas(ctx)
+    expect(before[0]).toBe(BUSH_DISPERSION_OPACITY)
+    expect(after.length).toBeGreaterThan(0)
+    expect(after.every((a) => a === 1)).toBe(true)
+  })
+
+  it('a bush’s trunk paints as three strokes split at the fork — a tree’s as one', () => {
+    const b1 = (
+      fixture as unknown as {
+        trees: Record<
+          string,
+          {
+            elements: Array<{
+              handle: string
+              register: BenchElement['register']
+              side: 1 | -1
+              t_grow: number
+              elev: number
+              len_old: number
+              sprite: number
+            }>
+            crosses: Array<[string, string]>
+          }
+        >
+      }
+    ).trees.B1
+    const elements: BenchElement[] = b1.elements.map((e) => ({
+      handle: e.handle,
+      register: e.register,
+      side: e.side,
+      tGrow: e.t_grow,
+      elev: e.elev,
+      lenOld: e.len_old,
+      sprite: e.sprite,
+    }))
+    const crosses: Array<readonly [string, string]> = b1.crosses.map(
+      (c) => [c[0], c[1]] as const,
+    )
+    const modelFor = (g: GrownTree): SceneModel => ({
+      grown: g,
+      register: 'wood',
+      elementsByHandle: new Map(elements.map((e) => [e.handle, e])),
+      discussion: new Map(),
+      branches: elements.map((e) => ({
+        id: e.handle,
+        jin: false,
+        widthScale: 1,
+        wireSeatColour: null,
+      })),
+      twigs: [],
+      footing: { kind: 'assumed', proseChars: 0, proseScale: 0, rule: '' },
+      showExploratory: false,
+      selectedId: null,
+      pencil: null,
+      bare: true,
+    })
+    const barkFills = (g: GrownTree): number => {
+      const ctx = new RecordingContext()
+      paintScene(ctx as unknown as CanvasRenderingContext2D, modelFor(g))
+      return ctx.fills.filter((f) => f === BARK_BASE_FILL).length
+    }
+    const bush = growTree(elements, crosses, [], {
+      habit: 'bench',
+      trunk: { form: 'bush', nestedCount: elements.length },
+    })
+    // one bark-base fill per wood entry, plus the trunk:
+    // stock + left main + right main, split at the fork
+    expect(barkFills(bush)).toBe(bush.wood.length + 3)
+    const tree = growTree(elements, crosses, [], {
+      habit: 'bench',
+      trunk: { form: 'tree', nestedCount: elements.length },
+    })
+    expect(barkFills(tree)).toBe(tree.wood.length + 1)
   })
 })
 

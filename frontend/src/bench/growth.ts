@@ -60,6 +60,12 @@ export interface Pad {
    *  bunches this block interpolates between — provenance for the
    *  painters' composition filters, never a style input. */
   depthFrom?: [string, string]
+  /** Dispersion pads only (buildBushDispersionPads): the bush's
+   *  even back-layer spread (founder, 2026-12-03 22:12). The
+   *  painters render a dispersed pad at the veil opacity
+   *  (BUSH_DISPERSION_OPACITY in paint.ts) wherever it stands;
+   *  every other pad paints at its layer's own opacity. */
+  dispersed?: boolean
 }
 
 export interface Twig {
@@ -137,6 +143,17 @@ export interface GrownTree {
    *  Bench paints it behind the trunk and wood, so the layers
    *  read stacked with depth between them. */
   depthPadsVertical: Pad[]
+  /** The bush's DISPERSED foliage (founder, 2026-12-03
+   *  22:12): an even spread of pads behind the branches
+   *  across the whole canopy (buildBushDispersionPads) — the
+   *  continuous fill his cloud outline draws over the form,
+   *  closing the bare middle the bunch-derived layers leave
+   *  between the end masses. Bush-form grows only; every
+   *  other grow carries none. Pure rendering, like the depth
+   *  pads: no record, no dimension, excluded from
+   *  foliageCoverage. The painters stand it behind the wood
+   *  at the veil opacity (BUSH_DISPERSION_OPACITY). */
+  dispersionPads?: Pad[]
   trunkPath: Pt[]
   /** The bush trunk's right arm (TrunkSpec form 'bush'): painted
    *  as a second trunk stroke from the fork. The main trunkPath
@@ -779,6 +796,100 @@ export const BUSH_RISER_LEAN = 0.22
  *  stem's own height, so the buy is ≈1. */
 export const BUSH_RISER_CROWN_REACH = 1.0
 
+/** The bush's DIAGONALS (founder, 2026-12-03 22:12 — two red
+ *  lines drawn on the riser render): "2 more longer branches
+ *  splitting the difference in size and angle between the
+ *  ones you just created and our original branches." ONE
+ *  diagonal per main, standing ON the main at a mid station,
+ *  between the shallow mains (15° elevation) and the
+ *  near-vertical risers in both angle and length.
+ *
+ *  Measured on the annotation's own pixels (PCA fits of the
+ *  two red strokes; the mains' reach in the same shot
+ *  ≈420px): the left line stands at 62.4° elevation, the
+ *  right at 68.9° — a ≈65° family — and the strokes run
+ *  324–365px, ≈0.8 of a main's reach. Their feet stand at
+ *  ≈0.49 and ≈0.59 of the mains' reach. The dealing below
+ *  expresses the angle the fork-keyed way, as an OFFSET
+ *  from the carrying main: 65° of elevation less the
+ *  mains' 15° is a 50° rise from the main's line toward
+ *  the vertical, so a change to the fork moves the
+ *  diagonals with everything else. The host lateral — the
+ *  element whose handle and register the diagonal grows
+ *  under — is the side's lateral nearest the mid station
+ *  (BUSH_DIAGONAL_STATION); on B1 those are the 0.52
+ *  laterals themselves, so the diagonal stands at its
+ *  host's own station, at the joint the record already
+ *  forks there. PLACEMENT is growth-form, like the
+ *  risers': which main, at what angle, how long — all
+ *  fork geometry; the record's dealing is untouched.
+ *
+ *  The diagonal HOLDS its dealt angle: its generation-1
+ *  lift runs at the grammar's own gentle rate
+ *  (BUSH_DIAGONAL_LIFT = PARAMS.lift[1]), not BUSH_LIFT's
+ *  strong pull — his lines are straight at ≈65°, where
+ *  the risers' pull would haul the chord past 75° toward
+ *  the vertical the risers themselves answer to. Its own
+ *  forks (generation 2) still turn up at the bush's rate.
+ *  Like a riser, the diagonal deals no anchor foliage: the
+ *  masses remain the record's own; its blossom is the
+ *  canopy's tip clusters at its ends. */
+export const BUSH_DIAGONAL_OFFSET_DEG = 50
+/** The diagonal's stem length, in arm lengths — between a
+ *  lateral's reach and a riser's crown, as drawn. */
+export const BUSH_DIAGONAL_REACH = 0.8
+/** The station the host lateral is chosen nearest to:
+ *  the middle of the main. */
+export const BUSH_DIAGONAL_STATION = 0.5
+/** The generation-1 lift RATE the diagonal's stem turns
+ *  at — the grammar's own, so the stem holds its angle. */
+export const BUSH_DIAGONAL_LIFT = PARAMS.lift[1]
+
+/** The bush's CONVERGED branch widths (founder, 2026-12-03
+ *  22:12: "Make them all pretty close to the same
+ *  thickness"). Above the fork, every structural branch of
+ *  the bush — the mains, the laterals, the risers, the
+ *  diagonals — paints at ONE root width tapering to ONE
+ *  tip width: the mains slim down from the trunk strokes'
+ *  12.5/φ≈7.7 (and the ≈9.3 the whole-path taper leaves at
+ *  the fork), the risers and diagonals thicken up from
+ *  grow()'s generation-1 2.3, and the laterals' register
+ *  widths (3.8–5.4) meet at the same value — 4.6, inside
+ *  the laterals' own band, is the middle they meet at.
+ *  The branch widths are WoodEntry data, set here in
+ *  growTree for the laterals and the growth-form stems;
+ *  the MAINS' share of the convergence is paint-time (the
+ *  trunk strokes' widths live in paintScene, which splits
+ *  the bush's trunk stroke at the fork and paints the arms
+ *  at these same widths — the stock below the fork keeps
+ *  its 12.5 root and tapers to meet them). The fine forks
+ *  (generation 1 children, generation 2) keep the
+ *  grammar's widths: they are twigs on the branches, not
+ *  branches. Tree-form grows never take these widths. */
+export const BUSH_BRANCH_ROOT_W = 4.6
+export const BUSH_BRANCH_TIP_W = 0.9
+
+/** The bush's DISPERSION grid (founder, 2026-12-03 22:12:
+ *  "Have the foliage dispersed more evenly behind these
+ *  branches to look more bush like" — with a cloud outline
+ *  drawn over the form: a continuous fill spanning the
+ *  full width above the mains, closing the bare middle
+ *  behind the risers and diagonals). buildBushDispersionPads
+ *  deals pads on this grid over the canopy field the grown
+ *  wood itself bounds — the arm lines for its floor, the
+ *  wood's own silhouette for its ceiling — at this pad
+ *  size, so neighbouring pads overlap into one continuous
+ *  veil. The pads paint BEHIND the wood at the veil
+ *  opacity (BUSH_DISPERSION_OPACITY in paint.ts, the
+ *  founder's "the same 15% opacity"): the even spread is a
+ *  soft backdrop the branches read through, while the
+ *  record's own masses and the tip clusters stand at full
+ *  strength in front of it, exactly as they are. */
+export const BUSH_DISPERSION_STEP_X = 40
+export const BUSH_DISPERSION_STEP_Y = 32
+export const BUSH_DISPERSION_PAD_RX = 34
+export const BUSH_DISPERSION_PAD_RY = 26
+
 function grow(
   start: Pt,
   phi: number,
@@ -1333,8 +1444,13 @@ export function growTree(
     primaries.set(el.handle, pts)
     out.wood.push({
       pts,
-      wRoot: PARAMS.woodW[el.register],
-      wTip: 0.7,
+      // A bush's laterals paint at the converged branch
+      // width (BUSH_BRANCH_*_W, above): above the fork the
+      // whole branch system shares one thickness. Every
+      // other grow keeps the register's own wood width.
+      wRoot:
+        trunk.form === 'bush' ? BUSH_BRANCH_ROOT_W : PARAMS.woodW[el.register],
+      wTip: trunk.form === 'bush' ? BUSH_BRANCH_TIP_W : 0.7,
       gen: 0,
       handle: el.handle,
       register: el.register,
@@ -1389,9 +1505,80 @@ export function growTree(
           anchors: new Map(),
         }
         grow(foot, riserPhi, riserLen, 1, el, rngRiser, scratch, true, elP)
+        // The riser's stem paints at the converged branch
+        // width (BUSH_BRANCH_*_W): one thickness above the
+        // fork. Its own forks keep the grammar's widths.
+        for (const w of scratch.wood) {
+          if (w.gen === 1) {
+            w.wRoot = BUSH_BRANCH_ROOT_W
+            w.wTip = BUSH_BRANCH_TIP_W
+          }
+        }
         out.wood.push(...scratch.wood)
         out.twigs.push(...scratch.twigs)
       }
+    }
+  }
+  if (trunk.form === 'bush') {
+    // The DIAGONALS (BUSH_DIAGONAL_*, above): ONE long
+    // branch per main, splitting the difference in size
+    // and angle between the risers and the mains. Each
+    // stands ON its main at its host lateral's station —
+    // the side's lateral nearest the main's middle lends
+    // its handle and register, as a riser's lateral does —
+    // rises from the main's line by the dealt offset, and
+    // runs BUSH_DIAGONAL_REACH of an arm. Growth-form like
+    // the risers: dealt into a scratch collector, so it
+    // deals no anchor foliage and the record's masses,
+    // coverage and depth layers stand untouched; its
+    // blossom is the canopy's tip clusters at its ends.
+    const fork = trunk.fork!
+    for (const side of [-1, 1] as const) {
+      const host = elements
+        .filter((e) => e.side === side)
+        .sort(
+          (a, b) =>
+            Math.abs(a.tGrow - BUSH_DIAGONAL_STATION) -
+            Math.abs(b.tGrow - BUSH_DIAGONAL_STATION),
+        )[0]
+      if (!host) continue
+      const armLine = trunk.lines[side > 0 ? 1 : 0]
+      const armEnd = armLine[armLine.length - 1]
+      const armLen = Math.hypot(armEnd[0] - fork[0], armEnd[1] - fork[1])
+      const { point: foot, tangent } = trunk.pointAt(host.tGrow, side)
+      const mainPhi = (Math.atan2(-tangent[1], tangent[0]) * 180) / Math.PI
+      const phi = mainPhi + side * BUSH_DIAGONAL_OFFSET_DEG
+      const diagP: GrowParams = {
+        ...P,
+        lift: [P.lift[0], BUSH_DIAGONAL_LIFT, P.lift[2]],
+      }
+      const scratch: GrowCollector = {
+        wood: [],
+        twigs: [],
+        anchors: new Map(),
+      }
+      const rngDiag = seedRng('grammar5', host.handle, 'diagonal')
+      grow(
+        foot,
+        phi,
+        BUSH_DIAGONAL_REACH * armLen,
+        1,
+        { handle: host.handle, register: host.register },
+        rngDiag,
+        scratch,
+        true,
+        diagP,
+      )
+      // The diagonal's stem paints at the converged branch
+      // width, like every branch above the fork.
+      for (const w of scratch.wood) {
+        if (w.gen === 1) {
+          w.wRoot = BUSH_BRANCH_ROOT_W
+          w.wTip = BUSH_BRANCH_TIP_W
+        }
+      }
+      out.wood.push(...scratch.wood)
+      out.twigs.push(...scratch.twigs)
     }
   }
   // apex shoot: the trunk's own continuation, no element owns it.
@@ -1514,6 +1701,19 @@ export function growTree(
   const depthPads = coverageDealt
     ? derivedDepth.map((p) => ({ ...p, ry: p.ry * TREE_FOLIAGE_VERTICAL_MASS }))
     : derivedDepth
+  // The bush's dispersed back layer (founder, 2026-12-03
+  // 22:12; buildBushDispersionPads below): an even spread
+  // behind the branches across the whole canopy, derived
+  // from the grown wood alone. It stands ALONGSIDE the
+  // trunk-anchored depth pads, which are untouched by it —
+  // the derivation above reads the same bunches as before
+  // (the growth-form stems deal no anchors), so the bush's
+  // depth blocks stand exactly as the fork and riser
+  // builds left them, and the dispersion fills the field
+  // AROUND and ABOVE them that bunch geometry never
+  // reaches: the bare middle behind the risers.
+  const dispersionPads =
+    trunk.form === 'bush' ? buildBushDispersionPads(out.wood, trunk) : undefined
   return {
     primaries,
     wood: out.wood,
@@ -1525,6 +1725,7 @@ export function growTree(
     bridges,
     depthPads,
     depthPadsVertical: depthPads,
+    dispersionPads,
     trunkPath: trunk.path,
     trunkArm: trunk.arm,
     coverageDealt,
@@ -1624,6 +1825,143 @@ export function buildCanopyPads(wood: readonly WoodEntry[]): Pad[] {
       // Canopy pads hug the wood: cap their spread so coverage reads
       // as a canopy ON the structure, not a cloud around it.
       pads.push({ ...pad, rx: Math.min(pad.rx, 30), ry: Math.min(pad.ry, 24) })
+    }
+  }
+  return pads
+}
+
+/* ------------------------------------------------------------------ */
+/* Dispersion — the bush's even back layer                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The bush's DISPERSED foliage (founder, 2026-12-03 22:12):
+ * an even spread of foliage BEHIND the branches across the
+ * whole canopy, so the form reads as a bush — a continuous
+ * fill spanning the full width above the mains — where the
+ * bunch-derived layers (anchor masses at the ends, the
+ * trunk-anchored depth blocks along the arms) leave the
+ * middle bare behind the risers and diagonals.
+ *
+ * The field is the grown wood's own: its FLOOR is the two
+ * arm lines (the mains are straight by construction, so
+ * the floor at any x is the arm's height there), and its
+ * CEILING at each grid column is the highest wood point in
+ * the column's band — the canopy's own silhouette, riser
+ * crowns and all. Pads stand on the BUSH_DISPERSION grid
+ * between floor and ceiling, each attributed to the
+ * nearest branch tip's handle (the style system's key; the
+ * foliage is neutral, so the attribution moves nothing but
+ * provenance). No pad stands where the wood does not reach:
+ * at the span's ends the floor and ceiling meet at the arm
+ * tips and the field tapers out on its own. Centres stop a
+ * breath below the floor line; a pad's own radius carries
+ * the veil a little under the mains, as his outline's
+ * lower edge dips under them.
+ *
+ * Pure rendering, like the canopy and the depth pads: a
+ * deterministic function of the grown wood and the trunk,
+ * no record input, excluded from foliageCoverage. The
+ * painters stand the layer behind the wood at the veil
+ * opacity (BUSH_DISPERSION_OPACITY in paint.ts).
+ */
+export function buildBushDispersionPads(
+  wood: readonly WoodEntry[],
+  trunk: TrunkForm,
+): Pad[] {
+  if (!trunk.fork || trunk.lines.length < 2 || !wood.length) return []
+  const fork = trunk.fork
+  const leftEnd = trunk.lines[0][trunk.lines[0].length - 1]
+  const rightEnd = trunk.lines[1][trunk.lines[1].length - 1]
+  const floorY = (x: number): number => {
+    if (x <= fork[0]) {
+      const span = Math.max(1e-6, fork[0] - leftEnd[0])
+      const t = Math.min(1, Math.max(0, (fork[0] - x) / span))
+      return fork[1] + (leftEnd[1] - fork[1]) * t
+    }
+    const span = Math.max(1e-6, rightEnd[0] - fork[0])
+    const t = Math.min(1, Math.max(0, (x - fork[0]) / span))
+    return fork[1] + (rightEnd[1] - fork[1]) * t
+  }
+  let minX = Infinity
+  let maxX = -Infinity
+  for (const w of wood) {
+    for (const p of w.pts) {
+      minX = Math.min(minX, p[0])
+      maxX = Math.max(maxX, p[0])
+    }
+  }
+  const tips: Array<{ p: Pt; handle: string }> = wood.map((w) => ({
+    p: w.pts[w.pts.length - 1],
+    handle: w.handle,
+  }))
+  const cols: number[] = []
+  for (
+    let x = minX + BUSH_DISPERSION_STEP_X / 2;
+    x < maxX;
+    x += BUSH_DISPERSION_STEP_X
+  ) {
+    cols.push(x)
+  }
+  // The ceiling at each column: the highest wood point in
+  // the column's band. A band the wood never enters (a
+  // narrow stem can thread between bands) inherits the
+  // nearest entered band's ceiling, so the field stays
+  // continuous across the span the wood bounds.
+  const rawCeil: Array<number | null> = cols.map((x) => {
+    let c: number | null = null
+    for (const w of wood) {
+      for (const p of w.pts) {
+        if (Math.abs(p[0] - x) <= BUSH_DISPERSION_STEP_X * 0.75) {
+          c = c === null ? p[1] : Math.min(c, p[1])
+        }
+      }
+    }
+    return c
+  })
+  if (rawCeil.every((c) => c === null)) return []
+  const ceils: number[] = rawCeil.map((c, i) => {
+    if (c !== null) return c
+    for (let d = 1; d < rawCeil.length; d++) {
+      if (rawCeil[i - d] != null) return rawCeil[i - d]!
+      if (rawCeil[i + d] != null) return rawCeil[i + d]!
+    }
+    return fork[1]
+  })
+  const rng = seedRng('grammar5', 'dispersion')
+  const pads: Pad[] = []
+  for (let ci = 0; ci < cols.length; ci++) {
+    const x = cols[ci]
+    const ceil = ceils[ci]
+    const floor = floorY(x)
+    // A column too thin to hold a pad — the field's ends,
+    // where floor and ceiling meet at the arm tips —
+    // deals none.
+    if (floor - ceil < BUSH_DISPERSION_STEP_Y * 0.5) continue
+    for (
+      let y = ceil + BUSH_DISPERSION_STEP_Y * 0.5;
+      y <= floor + 6;
+      y += BUSH_DISPERSION_STEP_Y
+    ) {
+      const jx = x + rng.uniform(-7, 7)
+      const jy = y + rng.uniform(-5, 5)
+      let handle = tips[0].handle
+      let bestd = Infinity
+      for (const t of tips) {
+        const d = Math.hypot(t.p[0] - jx, t.p[1] - jy)
+        if (d < bestd) {
+          bestd = d
+          handle = t.handle
+        }
+      }
+      pads.push({
+        c: [jx, jy],
+        handle,
+        rx: BUSH_DISPERSION_PAD_RX,
+        ry: BUSH_DISPERSION_PAD_RY,
+        n: 0,
+        dispersed: true,
+      })
     }
   }
   return pads

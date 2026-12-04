@@ -38,6 +38,8 @@ import {
   resample,
   sweepPolygon,
   trunkPoint,
+  BUSH_BRANCH_ROOT_W,
+  BUSH_BRANCH_TIP_W,
   PARAMS,
   type BenchElement,
   type GrownTree,
@@ -68,6 +70,23 @@ export const SCENE_H = 676
  * the branch portrait (paintBranchPortrait, its own painter).
  */
 export const BENCH_FRONT_FOLIAGE_OPACITY = 0.15
+
+/**
+ * The bush's dispersed-foliage opacity (founder, 2026-12-03
+ * 22:12): the bush's even back-layer spread (growth.ts's
+ * dispersion pads) renders at 15% — his words, "the system
+ * referenced foliage the same 15% opacity": the same
+ * treatment the Bench scene's front foliage takes, so the
+ * dispersed fill reads as a soft veil the wood reads
+ * through, in every composition the bush stands in (the
+ * sheet included — the veil is a property of the layer,
+ * not of the room). Scoped to the dispersed pads alone:
+ * the record's masses, the tip clusters and the depth
+ * blocks keep their own opacities, the tree's foliage is
+ * untouched, and the Bench scene's front-layer rule above
+ * is unchanged.
+ */
+export const BUSH_DISPERSION_OPACITY = 0.15
 
 /**
  * The dealt tree's foliage density (founder rebalance,
@@ -137,6 +156,7 @@ export function benchSceneFit(grown: GrownTree): { scale: number; base: Pt } {
     ...grown.canopyPads,
     ...grown.bridges,
     ...grown.depthPadsVertical,
+    ...(grown.dispersionPads ?? []),
   ]
   for (const p of pads) {
     eat(p.c[0] - p.rx, p.c[1] - p.ry)
@@ -986,6 +1006,11 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
     ctx.save()
     let alpha = 1
     if (front && !model.bare) alpha *= BENCH_FRONT_FOLIAGE_OPACITY
+    // The bush's dispersed pads carry their own opacity
+    // (BUSH_DISPERSION_OPACITY, above): the veil is 15% in
+    // every composition, bare or roomed — it never takes
+    // the back layer's full strength.
+    if (pad.dispersed) alpha *= BUSH_DISPERSION_OPACITY
     if (dimmed(pad.handle)) alpha *= 0.38
     if (alpha !== 1) ctx.globalAlpha = alpha
     if (register === 'wood') {
@@ -996,6 +1021,16 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
     }
     ctx.restore()
   }
+
+  // The bush's dispersed layer (founder, 2026-12-03 22:12):
+  // the even spread behind the branches across the whole
+  // canopy — painted FIRST, behind everything, at the veil
+  // opacity paintPad applies to dispersed pads, so the
+  // depth blocks, the wood and the record's own masses all
+  // stand in front of the soft fill that closes the bare
+  // middle between them. Bush-form grows only; every other
+  // form carries none.
+  for (const pad of grown.dispersionPads ?? []) paintPad(pad, false)
 
   // Depth pads (founder, 2026-12-03): the interpolated blocks
   // sit BEHIND the tree on the Bench — painted before the wood,
@@ -1044,20 +1079,49 @@ export function paintScene(ctx: CanvasRenderingContext2D, model: SceneModel): vo
   }
   // trunk over all roots
   ctx.save()
-  if (register === 'wood') {
-    drawWoodBranch(ctx, grown.trunkPath, 12.5, 1.6, seedRng('grammar5', 'trunk', 'wood'), 0.55)
-  } else {
-    paintSumiBranch(ctx, grown.trunkPath, 12.5, 1.6, A_TRUNK, seedRng('grammar5', 'trunk', 'wood'), 0.55)
-  }
-  // The bush trunk's second arm (trunk determination, 2026-12-03):
-  // the Y's right arm rises from the fork as its own stroke, a
-  // golden step slimmer than the stem it forks from. Tree trunks
-  // carry no arm.
-  if (grown.trunkArm) {
+  const paintTrunkStroke = (
+    pts: readonly Pt[],
+    wRoot: number,
+    wTip: number,
+    seed: string,
+    flare: number,
+  ) => {
     if (register === 'wood') {
-      drawWoodBranch(ctx, grown.trunkArm, 12.5 * INV_PHI, 1.6, seedRng('grammar5', 'trunk', 'arm'), 0.55)
+      drawWoodBranch(ctx, pts, wRoot, wTip, seedRng('grammar5', 'trunk', seed), flare)
     } else {
-      paintSumiBranch(ctx, grown.trunkArm, 12.5 * INV_PHI, 1.6, A_TRUNK, seedRng('grammar5', 'trunk', 'arm'), 0.55)
+      paintSumiBranch(ctx, pts, wRoot, wTip, A_TRUNK, seedRng('grammar5', 'trunk', seed), flare)
+    }
+  }
+  // The bush's fork split (founder, 2026-12-03 22:12 — the
+  // converged thickness, growth.ts's BUSH_BRANCH_*_W): a
+  // bush's trunkPath is stock + left main in ONE stroke, so
+  // the stroke is split AT THE FORK — the arm's first point
+  // is the stock's last. Below the fork the stock keeps its
+  // form (its 12.5 root, its flare), tapering to the
+  // converged branch width at the fork; both mains then
+  // paint at that one width, the thickness the laterals,
+  // risers and diagonals above the fork share. A tree trunk
+  // carries no arm and paints as one stroke, exactly as
+  // before; the fallback below it keeps the old arm stroke
+  // for any hand-built form whose path carries no fork
+  // point to split at.
+  const forkIdx = grown.trunkArm
+    ? grown.trunkPath.findIndex(
+        (p) => p[0] === grown.trunkArm![0][0] && p[1] === grown.trunkArm![0][1],
+      )
+    : -1
+  if (grown.trunkArm && forkIdx >= 1) {
+    paintTrunkStroke(grown.trunkPath.slice(0, forkIdx + 1), 12.5, BUSH_BRANCH_ROOT_W, 'wood', 0.55)
+    paintTrunkStroke(grown.trunkPath.slice(forkIdx), BUSH_BRANCH_ROOT_W, BUSH_BRANCH_TIP_W, 'left-arm', 0)
+    paintTrunkStroke(grown.trunkArm, BUSH_BRANCH_ROOT_W, BUSH_BRANCH_TIP_W, 'arm', 0)
+  } else {
+    paintTrunkStroke(grown.trunkPath, 12.5, 1.6, 'wood', 0.55)
+    // The bush trunk's second arm (trunk determination,
+    // 2026-12-03): the Y's right arm rises from the fork as
+    // its own stroke, a golden step slimmer than the stem
+    // it forks from. Tree trunks carry no arm.
+    if (grown.trunkArm) {
+      paintTrunkStroke(grown.trunkArm, 12.5 * INV_PHI, 1.6, 'arm', 0.55)
     }
   }
   ctx.restore()

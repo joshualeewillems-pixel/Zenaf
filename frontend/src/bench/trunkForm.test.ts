@@ -4,16 +4,14 @@
  * many projects nest under it; a BUSH's (project-level) follows
  * how many tasks nest under it. The tree keeps its S-curve, only
  * its height scales. The bush's S becomes a Y almost immediately:
- * a short stem, a NARROW fork (arms diverging ≤15° from TRUE
- * VERTICAL — founder refinement, 2026-12-03, its reference
- * corrected the same day: the split is measured against the
- * perpendicular to the ground, never the trunk's local
- * direction), and branches fanning DIAGONALLY off the fork
- * arms (founder correction, 2026-12-03 15:19 — the diagonal
- * replaces the near-vertical riser construction of the same
- * day's earlier rounds); the bush's width comes from arm
- * length and that fan, not from splayed arms. The count →
- * height calibration is golden-ratio, monotonic and bounded.
+ * a short stock, then LEFT and RIGHT MAINS spanning almost
+ * vertically — 15° off TRUE VERTICAL each, ~150° between them
+ * through the fork (founder synthesis, 2026-12-03 15:50–15:56,
+ * the final reading of his annotated branch drawing: the mains
+ * ARE the bush's main stock, and the drawing's diagonal branches
+ * are LATERALS forking off them, forking again toward their ends
+ * with the end forks turning upward). The count → height
+ * calibration is golden-ratio, monotonic and bounded.
  */
 import { describe, it, expect } from 'vitest'
 import {
@@ -134,8 +132,8 @@ describe('buildTrunk — bush form (the Y)', () => {
     expect(stem / total).toBeGreaterThan(0.1)
   })
 
-  it('the fork split is narrow — arms within 15° of TRUE VERTICAL, measured absolutely', () => {
-    expect(FORK_HALF_ANGLE_DEG).toBeLessThanOrEqual(15)
+  it('the mains span almost vertically — 15° off TRUE VERTICAL each, measured absolutely', () => {
+    expect(FORK_HALF_ANGLE_DEG).toBe(15)
     const trunk = bush(4)
     const fork = trunk.fork!
     const arms: Array<readonly Pt[]> = [
@@ -148,26 +146,30 @@ describe('buildTrunk — bush form (the Y)', () => {
       // vertical displacement) — never against the trunk's local
       // direction or tangent: the reference is the perpendicular
       // to the ground, so a leaning stem could not compound the
-      // split. In the founder's terms the split is 15° off the
-      // ground: the obtuse angle between the arm and the
-      // DOWNWARD stem is at least 165°.
+      // split. In the founder's obtuse-joint convention the
+      // angle between a main and the DOWNWARD stem is 165° —
+      // and between the two mains, measured THROUGH the fork,
+      // 150° (the structure pins in the bush-structure describe
+      // below measure both on the B1 form). The 1e-6 slack is
+      // float dust on the resampled straight lines, nothing
+      // more.
       for (const frac of [0.25, 0.5, 0.75, 1]) {
         const { point } = pointAlongPath(arm, frac)
         const dx = Math.abs(point[0] - fork[0])
         const dy = Math.abs(point[1] - fork[1])
         const deg = (Math.atan2(dx, dy) * 180) / Math.PI
-        expect(deg).toBeLessThanOrEqual(15)
-        expect(deg).toBeGreaterThan(0)
-        expect(180 - deg).toBeGreaterThanOrEqual(165)
+        expect(deg).toBeLessThanOrEqual(15 + 1e-6)
+        expect(deg).toBeGreaterThan(14)
+        expect(180 - deg).toBeGreaterThanOrEqual(165 - 1e-6)
       }
-      // Local tangents along the arm stay within the bound too:
-      // a bowed arm could pass every chord test while leaning
-      // out mid-reach. The arms are straight, so none does.
+      // Local tangents along the main stay at the angle too:
+      // a bowed main could pass every chord test while leaning
+      // out mid-reach. The mains are straight, so none does.
       for (let i = 1; i < arm.length; i++) {
         const dx = Math.abs(arm[i][0] - arm[i - 1][0])
         const dy = Math.abs(arm[i][1] - arm[i - 1][1])
         if (dy < 1e-9) continue
-        expect((Math.atan2(dx, dy) * 180) / Math.PI).toBeLessThanOrEqual(15)
+        expect((Math.atan2(dx, dy) * 180) / Math.PI).toBeLessThanOrEqual(15 + 1e-6)
       }
     }
   })
@@ -197,8 +199,8 @@ describe('buildTrunk — bush form (the Y)', () => {
   })
 })
 
-describe('growTree — bush branches grow up from the fork arms', () => {
-  it('every branch primary starts on its own side’s arm, above the fork', () => {
+describe('growTree — bush laterals grow off the two mains', () => {
+  it('every lateral starts on its own side’s main, above the fork', () => {
     const trunk = buildTrunk({ form: 'bush', nestedCount: 3 })
     const fork = trunk.fork!
     const leftArm = trunk.path.slice(trunk.path.findIndex((p) => p[1] <= fork[1]))
@@ -209,12 +211,12 @@ describe('growTree — bush branches grow up from the fork arms', () => {
       { trunk: { form: 'bush', nestedCount: 3 } },
     )
     const startOf = (h: string) => grown.primaries.get(h)![0]
-    // left-side branches start on the left arm; right on the right
+    // left-side laterals start on the left main; right on the right
     expect(distToPath(startOf('L'), leftArm)).toBeLessThan(1e-6)
     expect(distToPath(startOf('L2'), leftArm)).toBeLessThan(1e-6)
     expect(distToPath(startOf('R'), grown.trunkArm!)).toBeLessThan(1e-6)
-    // and every start is above the fork — growth is UP the arms,
-    // never off the stem
+    // and every start is above the fork — growth is off the
+    // MAINS, never off the stock below the fork
     for (const h of ['L', 'R', 'L2']) {
       expect(startOf(h)[1]).toBeLessThan(fork[1])
     }
@@ -233,21 +235,36 @@ describe('growTree — bush branches grow up from the fork arms', () => {
   })
 })
 
-describe('growTree — the bush’s branches FAN DIAGONALLY off the fork (founder correction, 2026-12-03)', () => {
+describe('growTree — the bush’s structure: two mains, diagonal laterals (founder synthesis, 2026-12-03)', () => {
   // The founder's path here, in full: the 10:11 addition first
   // asked for branches growing predominantly upwards off the
   // arms; two riser rounds then forced the primaries to ≈10°
   // and finally ≈8° of vertical — a narrow column — and the
   // founder rejected it on his own annotation of that render
-  // (15:19): red branch lines drawn over the column, angling
-  // OUTWARD AND UP from the low fork at roughly 40–50° from
-  // vertical, reaching well past the column on both sides,
-  // forking again toward their ends with the end forks turning
-  // upward. Confirmed 15:21: the diagonal REPLACES the
-  // vertical — "instead of the vertical, not alongside it."
-  // The pins below hold the fan: primaries in the diagonal
-  // band, the wire primary bowing inside it without drooping,
-  // every end fork's tip more vertical than the branch
+  // (15:19): red branch lines drawn over the column. The
+  // 15:19–15:21 correction dealt the drawing's DIAGONALS as
+  // the primaries (f250e6b, the fan build) — and that still
+  // missed the point, because the drawing's structure is TWO
+  // things, not one: near-vertical lines rising from the fork
+  // through the middle, AND diagonals forking off them. The
+  // synthesis (15:50–15:56, with the placement rule of 15:50
+  // and the angle named at 15:56): "the main stock of the
+  // tree should be essentially the main left and right
+  // branches that should span almost vertically"; "there
+  // should be a ~150 degree angle between the left and right
+  // branches." So: the stock forks almost immediately into
+  // LEFT and RIGHT MAINS at 15° off true vertical each —
+  // 150° between them through the fork, 30° opening at the
+  // crown — and the mains ARE the bush's main stock, long
+  // (reach ≈3.24× the stock below the fork on this fixture;
+  // the drawing's ≈2.3×, the ruled floor 2×). The diagonals
+  // are LATERALS forking off the mains, forking again toward
+  // their ends, the end forks turning upward; the foliage
+  // clusters at the outermost points (the tip-cluster pins
+  // in the last describe). The pins below hold the structure:
+  // the mains' span and angle, the laterals' diagonal band,
+  // the wire lateral bowing inside it without drooping,
+  // every end fork's tip more vertical than the lateral
   // carrying it, and a foliage mass wide rather than
   // columnar. The frozen B1 record, grown as the whole forms
   // grow it: the same six elements, the same count — tree on
@@ -304,14 +321,68 @@ describe('growTree — the bush’s branches FAN DIAGONALLY off the fork (founde
     trunk: { form: 'bush', nestedCount: elements.length },
   })
 
-  it('every primary chords in the DIAGONAL band — mean at the drawing’s ≈40–50°', () => {
+  it('the MAINS are the stock: near-vertical, 150° through the fork, long', () => {
+    const trunk = buildTrunk({ form: 'bush', nestedCount: elements.length })
+    const fork = trunk.fork!
+    const stock = BASE_Y - fork[1]
+    const chords: number[] = []
+    for (const line of trunk.lines) {
+      // the main: this line's run from the fork to its tip
+      let fi = 0
+      let bd = Infinity
+      line.forEach((p, j) => {
+        const d = Math.hypot(p[0] - fork[0], p[1] - fork[1])
+        if (d < bd) {
+          bd = d
+          fi = j
+        }
+      })
+      const main = line.slice(fi)
+      const tip = main[main.length - 1]
+      const chord =
+        (Math.atan2(Math.abs(tip[0] - fork[0]), Math.abs(tip[1] - fork[1])) * 180) /
+        Math.PI
+      chords.push(chord)
+      // each main spans almost vertically — measured exactly
+      // 15.0° on this fixture, inside the ruled ≤ ~20°
+      expect(chord).toBeLessThanOrEqual(20)
+      expect(chord).toBeCloseTo(15, 1)
+      // and it is LONG: its reach from the fork is ≈3.24×
+      // the stock's length below the fork (the drawing's
+      // ≈2.3×; the ruled floor is 2×)
+      let reach = 0
+      for (let i = 1; i < main.length; i++) {
+        reach += Math.hypot(main[i][0] - main[i - 1][0], main[i][1] - main[i - 1][1])
+      }
+      expect(reach / stock).toBeGreaterThanOrEqual(2)
+      expect(reach / stock).toBeCloseTo(3.24, 1)
+    }
+    // the angle between the mains measured THROUGH the fork
+    // — the founder's ~150° (180° less the 30° crown opening)
+    const throughFork = 180 - (chords[0] + chords[1])
+    expect(throughFork).toBeGreaterThanOrEqual(140)
+    expect(throughFork).toBeLessThanOrEqual(160)
+    expect(throughFork).toBeCloseTo(150, 1)
+    // the grown form carries the same mains: stem + left
+    // main as the trunk path, the right main as its arm
+    expect(bush.trunkPath[bush.trunkPath.length - 1]).toEqual(
+      trunk.lines[0][trunk.lines[0].length - 1],
+    )
+    expect(bush.trunkArm![bush.trunkArm!.length - 1]).toEqual(
+      trunk.lines[1][trunk.lines[1].length - 1],
+    )
+  })
+
+  it('every LATERAL chords in the DIAGONAL band — mean at the drawing’s ≈40–50°', () => {
     const g0 = bush.wood
       .filter((w) => w.gen === 0)
       .map((w) => angleFromVertical(w.pts))
     expect(g0.length).toBe(elements.length)
     // measured on this fixture: 43.0 / 59.0 / 46.2 / 44.6 /
-    // 43.0 / 51.9 — mean ≈48.0°, against the riser build's
-    // ≈7.6° and the tree's ≈60.5° at the same record
+    // 43.0 / 51.9 — mean ≈48.0°, the drawing's diagonal
+    // family, forking off mains that chord 15.0° (against
+    // the riser build's ≈7.6° primaries and the tree's
+    // ≈60.5° branches at the same record)
     expect(mean(g0)).toBeGreaterThanOrEqual(40)
     expect(mean(g0)).toBeLessThanOrEqual(50)
     for (const a of g0) {
@@ -320,19 +391,19 @@ describe('growTree — the bush’s branches FAN DIAGONALLY off the fork (founde
     }
   })
 
-  it('the wire primary B1-T2 bows inside the fan — it never droops past horizontal', () => {
+  it('the wire lateral B1-T2 bows inside the fan — it never droops past horizontal', () => {
     const t2 = bush.wood.find((w) => w.gen === 0 && w.handle === 'B1-T2')!
     // at the full canonical bend its middle steps ran to
     // ≈103° — past horizontal, a droop — and its chord to
     // ≈77°; at the bush's ×1/φ² bend it chords ≈59°, the
-    // widest primary on the form, its bow peaking at ≈68°
+    // widest lateral on the form, its bow peaking at ≈68°
     expect(angleFromVertical(t2.pts)).toBeLessThanOrEqual(65)
     for (let i = 1; i < t2.pts.length; i++) {
       expect(angleFromVertical([t2.pts[i - 1], t2.pts[i]])).toBeLessThan(90)
     }
   })
 
-  it('the end forks turn UPWARD — every generation-1 tip is more vertical than its carrying primary’s chord', () => {
+  it('the end forks turn UPWARD — every generation-1 tip is more vertical than its carrying lateral’s chord', () => {
     const carrier = new Map(
       bush.wood
         .filter((w) => w.gen === 0)
@@ -352,7 +423,7 @@ describe('growTree — the bush’s branches FAN DIAGONALLY off the fork (founde
     )
   })
 
-  it('the foliage follows the fan OUT — wide, not the outgoing column', () => {
+  it('the foliage follows the laterals OUT — wide, not the outgoing column', () => {
     const pads = [
       ...[...bush.padsByHandle.values()].flat(),
       ...bush.canopyPads,
@@ -365,14 +436,16 @@ describe('growTree — the bush’s branches FAN DIAGONALLY off the fork (founde
       minX = Math.min(minX, p.c[0] - p.rx)
       maxX = Math.max(maxX, p.c[0] + p.rx)
     }
-    // measured on this fixture: ≈358.7 wide, against the
-    // riser column's ≈193.4 at the same record
-    expect(maxX - minX).toBeGreaterThan(300)
+    // measured on this fixture: ≈391.2 wide — the fan build
+    // measured ≈358.7 with its along-branch canopy, and the
+    // tip clusters carry the mass to the branch ends; the
+    // riser column measured ≈193.4 at the same record
+    expect(maxX - minX).toBeGreaterThan(350)
   })
 
-  it('the fan keys on the bush FORM, not the habit — and never touches a tree grow', () => {
+  it('the lateral dealing keys on the bush FORM, not the habit — and never touches a tree grow', () => {
     // the Bench's own project tree grows with the bench habit;
-    // its primaries fan the same way — the dealing is identical
+    // its laterals fork the same way — the dealing is identical
     // (the habit's spread differs; the generation-0 chords
     // measure the same ≈48.0° mean here)
     const bushBench = growTree(elements, crosses, [], {
@@ -384,7 +457,7 @@ describe('growTree — the bush’s branches FAN DIAGONALLY off the fork (founde
     expect(mean(g0Bench)).toBeGreaterThanOrEqual(40)
     expect(mean(g0Bench)).toBeLessThanOrEqual(50)
     // a tree at the same record keeps the tree's own branch
-    // behaviour — wider and unlifted, no fan dealing
+    // behaviour — wider and unlifted, no lateral dealing
     const tree = growTree(elements, crosses, [], {
       trunk: { form: 'tree', nestedCount: elements.length },
     })

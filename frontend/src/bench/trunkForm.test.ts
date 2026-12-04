@@ -30,6 +30,7 @@ import {
   FORK_HALF_ANGLE_DEG,
   INV_PHI,
   INV_PHI_SQ,
+  PARAMS,
   PHI,
   TREE_FOLIAGE_VERTICAL_MASS,
   TRUNK_PATH,
@@ -524,14 +525,18 @@ describe('growTree — the TREE canopy is dealt for coverage, at the mass factor
   // the picture on the mass side" — the factor first stood at
   // ×1.5, and the 15:31 rebalance leaned it further toward
   // coverage (×1.25) with a painter-side density thinning
-  // besides. So a bench-habit tree-form grow's foliage is
-  // re-dealt along its own wood by dealCoveragePads
+  // besides. So a bench-habit tree-form grow's ANCHOR foliage
+  // is re-dealt along its own wood by dealCoveragePads
   // (coverage) with every pad at the mass factor's vertical
   // radius, and the back layer re-derives from the dealt
-  // bunches at the same factor. The before-measure is the
-  // as-grown set, reconstructed from the grown tree's own
-  // anchors and wood by the same builders growTree dealt
-  // from (buildPads / buildCanopyPads).
+  // bunches at the same factor. The canopy stands outside
+  // the dealing since the founder's tip rule (15:50, the
+  // describe after the attribution pins): its clusters
+  // anchor at their branches' outermost points and are never
+  // slid — the dealing reaches them at the mass factor only.
+  // The before-measure is the as-grown set, reconstructed from
+  // the grown tree's own anchors and wood by the same builders
+  // growTree dealt from (buildPads / buildCanopyPads).
   //
   // The attribution correction (founder, 2026-12-03 15:49,
   // on the Bench scene render): the dealing as first built
@@ -597,27 +602,33 @@ describe('growTree — the TREE canopy is dealt for coverage, at the mass factor
   it('the dealt set is exactly the composite construction over the as-grown pads', () => {
     const grown = grow()
     const baseY = grown.trunkPath[0][1]
-    // the construction, restated from its parts: anchor and
-    // canopy pads dealt along their own branches
-    // (branchLinesByHandle over the grown wood and twigs),
-    // split back by handle; bridges rebuilt from the dealt
-    // bunches by buildBridges, at the mass factor
+    // the construction, restated from its parts: ANCHOR pads
+    // dealt along their own branches (branchLinesByHandle
+    // over the grown wood and twigs); CANOPY pads NOT dealt —
+    // a tip cluster anchors at its branch's outermost point
+    // (the founder's placement rule, 2026-12-03 15:50) — they
+    // stand as buildCanopyPads dealt them, at the mass
+    // factor's vertical radius; bridges rebuilt from the
+    // dealt bunches by buildBridges, at the mass factor
     const built = buildPads(elements, grown.anchors, crosses)
     const branchLines = branchLinesByHandle(grown.wood, grown.twigs)
-    const flat = [
-      ...[...built.padsByHandle.values()].flat(),
-      ...buildCanopyPads(grown.wood),
-    ]
-    const dealt = dealCoveragePads(flat, branchLines, baseY)
+    const dealtAnchors = dealCoveragePads(
+      [...built.padsByHandle.values()].flat(),
+      branchLines,
+      baseY,
+    )
     let idx = 0
     const dealtByHandle = new Map<string, Pad[]>()
     for (const [h, pads] of built.padsByHandle) {
-      dealtByHandle.set(h, dealt.slice(idx, idx + pads.length))
+      dealtByHandle.set(h, dealtAnchors.slice(idx, idx + pads.length))
       idx += pads.length
     }
     const expected = [
       ...[...dealtByHandle.values()].flat(),
-      ...dealt.slice(idx),
+      ...buildCanopyPads(grown.wood).map((p) => ({
+        ...p,
+        ry: p.ry * TREE_FOLIAGE_VERTICAL_MASS,
+      })),
       ...buildBridges(dealtByHandle, crosses).map((p) => ({
         ...p,
         ry: p.ry * TREE_FOLIAGE_VERTICAL_MASS,
@@ -636,16 +647,19 @@ describe('growTree — the TREE canopy is dealt for coverage, at the mass factor
     const span = (pads: Pad[]) => Math.max(...heights(pads)) - Math.min(...heights(pads))
     // the crown height is the dealing's fixed point
     expect(Math.max(...heights(after))).toBeCloseTo(Math.max(...heights(before)), 9)
-    // measured on this fixture: centre-height span 474.1 →
-    // 485.0 (×1.023), and the lowest centre 89.8 → 78.8 —
+    // measured on this fixture: centre-height span 476.8 →
+    // 485.0 (×1.017), and the lowest centre 87.1 → 78.8 —
     // the lowest branch's own foot. The span the earlier,
     // network-wide dealing reported (553.9) was bought by
     // dealing pads onto the trunk at the floor — blossom over
     // the pot, the 15:49 defect — so it is not the measure
     // any more. Attributed to their branches, the dealing's
-    // reach shows instead as every branch's pads sliding down
-    // that branch toward its foot: coverage along the trunk
-    // via the branches that stand along it.
+    // reach shows instead as every branch's anchor pads
+    // sliding down that branch toward its foot: coverage
+    // along the trunk via the branches that stand along it.
+    // (The canopy's tip clusters do not slide at all — the
+    // tip rule pins them to their branches' outermost
+    // points, so they stand in both sets identically.)
     const ratio = span(after) / span(before)
     expect(ratio).toBeGreaterThanOrEqual(1.0)
     expect(ratio).toBeLessThanOrEqual(1.05)
@@ -654,7 +668,7 @@ describe('growTree — the TREE canopy is dealt for coverage, at the mass factor
     // and nothing detached — every anchor and canopy pad
     // stands on its OWN branch (the attribution pins in full
     // are the describe below; measured maxima here: 3.04
-    // anchor, 4.21 canopy)
+    // anchor, 3.38 canopy)
     const branchLines = branchLinesByHandle(grown.wood, grown.twigs)
     const ownDist = (p: Pad) =>
       Math.min(...(branchLines.get(p.handle) ?? []).map((L) => distToPath(p.c, L)))
@@ -754,11 +768,13 @@ describe('foliage attribution — every pad tied to the branch that dealt it (fo
   //     OWN_BRANCH_BOUND of its own branch's lines
   //     (branchLinesByHandle: the wood and fan twigs grown
   //     under the pad's handle). Measured maxima on B1 —
-  //     tree, dealt: anchor 3.04, canopy 4.21; bush, wide
-  //     habit as grown: anchor 5.52, canopy 6.54; bush, bench
-  //     habit as grown: anchor 4.51, canopy 4.82. The bound
-  //     is 8. (The dealing this replaced put the worst B1 pad
-  //     221.6 units from its own branch.)
+  //     tree, dealt: anchor 3.04, canopy 3.38 (tip clusters
+  //     since the founder's 15:50 placement rule — the
+  //     along-branch samples they replaced measured 4.21);
+  //     bush, wide habit as grown: anchor 5.52, canopy 6.68;
+  //     bush, bench habit as grown: anchor 4.51, canopy 6.77.
+  //     The bound is 8. (The dealing this replaced put the
+  //     worst B1 pad 221.6 units from its own branch.)
   // (2) no pad's centre sits below the lowest point of its
   //     own branch, and none sits in the pot zone (centre
   //     height under the dealing's floor, 24): the lowest
@@ -903,6 +919,163 @@ describe('foliage attribution — every pad tied to the branch that dealt it (fo
         )
         expect(h).toBeGreaterThanOrEqual(POT_FLOOR)
       }
+    }
+  })
+})
+
+describe('tip-cluster canopy placement (founder rule, 2026-12-03 15:50)', () => {
+  // The founder's placement rule, stated on the Bench scene
+  // render an hour after the attribution correction: "have
+  // the foliage spawn at the outermost point of its
+  // respective branch initially and then cluster around it."
+  // Branch foliage (the canopy) is therefore placed as a
+  // cluster anchored at its attributed branch's TIP — the
+  // outermost point of a generation-1/2 branch — replacing
+  // the along-branch sampling buildCanopyPads dealt before
+  // (samples at a fixed arc spacing along each branch,
+  // clustered where they fell: foliage spread over the
+  // branch's whole run, its centre wherever the samples
+  // landed). The pins, on the frozen B1 record in the three
+  // forms the attribution pins use:
+  //
+  // (1) every canopy cluster's centre stands within the
+  //     cluster's own bunch radius — max(rx, ry) — of a tip
+  //     of its own handle: measured maxima of the centre →
+  //     nearest-own-tip distance are 9.10 (tree), 12.10
+  //     (bush, wide habit), 9.26 (bush, bench habit),
+  //     against bunch radii of at least 15.
+  // (2) every generation-1/2 branch tip CARRIES a cluster:
+  //     some pad of its own handle stands within the
+  //     machinery's merge distance (PARAMS.padMerge, 30) of
+  //     it — the distance at which its tip dealt into a
+  //     cluster; measured worst tip → its cluster's centre
+  //     is 26.79. No branch ends bare, and no cluster stands
+  //     where no branch ends.
+  // (3) the coverage dealing never slides a canopy pad: in
+  //     the dealt tree the canopy centres are EXACTLY the
+  //     as-grown buildCanopyPads centres, the mass factor's
+  //     vertical radius the only change (the composite
+  //     construction pin in the coverage describe above
+  //     restates the same fact over the whole dealt set).
+  // Cluster counts on B1: 17 (tree), 18 (bush, wide), 15
+  // (bush, bench) — against 10 / 9 / 9 along-branch pads:
+  // the tips are more numerous than the samples were,
+  // because every branch end now speaks.
+  const b1 = (
+    fixture as unknown as {
+      trees: Record<
+        string,
+        {
+          elements: Array<{
+            handle: string
+            register: BenchElement['register']
+            side: 1 | -1
+            t_grow: number
+            elev: number
+            len_old: number
+            sprite: number
+          }>
+          crosses: Array<[string, string]>
+        }
+      >
+    }
+  ).trees.B1
+  const elements: BenchElement[] = b1.elements.map((e) => ({
+    handle: e.handle,
+    register: e.register,
+    side: e.side,
+    tGrow: e.t_grow,
+    elev: e.elev,
+    lenOld: e.len_old,
+    sprite: e.sprite,
+  }))
+  const crosses: Array<readonly [string, string]> = b1.crosses.map(
+    (c) => [c[0], c[1]] as const,
+  )
+  const forms: Array<[string, GrownTree, number]> = [
+    [
+      'tree, dealt',
+      growTree(elements, crosses, [], {
+        habit: 'bench',
+        trunk: { form: 'tree', nestedCount: elements.length },
+      }),
+      17,
+    ],
+    [
+      'bush, wide habit',
+      growTree(elements, crosses, [], {
+        habit: 'wide',
+        trunk: { form: 'bush', nestedCount: elements.length },
+      }),
+      18,
+    ],
+    [
+      'bush, bench habit',
+      growTree(elements, crosses, [], {
+        habit: 'bench',
+        trunk: { form: 'bush', nestedCount: elements.length },
+      }),
+      15,
+    ],
+  ]
+  /** The outermost point of every generation-1/2 branch,
+   *  by the handle the branch grew under. */
+  const tipsByHandle = (grown: GrownTree): Map<string, Pt[]> => {
+    const m = new Map<string, Pt[]>()
+    for (const w of grown.wood) {
+      if (w.gen === 0) continue
+      const arr = m.get(w.handle) ?? []
+      arr.push(w.pts[w.pts.length - 1])
+      m.set(w.handle, arr)
+    }
+    return m
+  }
+
+  it('every cluster’s centre stands within its bunch radius of a tip of its own branch', () => {
+    for (const [name, grown, count] of forms) {
+      expect(grown.canopyPads.length, name).toBe(count)
+      const tips = tipsByHandle(grown)
+      for (const p of grown.canopyPads) {
+        const own = tips.get(p.handle) ?? []
+        expect(own.length, `${name}: ${p.handle} has branch tips`).toBeGreaterThan(0)
+        const d = Math.min(
+          ...own.map((t) => Math.hypot(t[0] - p.c[0], t[1] - p.c[1])),
+        )
+        expect(d, `${name}: ${p.handle} cluster at its tip`).toBeLessThanOrEqual(
+          Math.max(p.rx, p.ry),
+        )
+      }
+    }
+  })
+
+  it('every branch tip carries a cluster of its own handle', () => {
+    for (const [name, grown] of forms) {
+      const tips = tipsByHandle(grown)
+      for (const [handle, ts] of tips) {
+        const pads = grown.canopyPads.filter((p) => p.handle === handle)
+        expect(pads.length, `${name}: ${handle} clusters`).toBeGreaterThan(0)
+        for (const t of ts) {
+          const d = Math.min(
+            ...pads.map((p) => Math.hypot(t[0] - p.c[0], t[1] - p.c[1])),
+          )
+          expect(d, `${name}: ${handle} tip carries its cluster`).toBeLessThanOrEqual(
+            PARAMS.padMerge,
+          )
+        }
+      }
+    }
+  })
+
+  it('the coverage dealing never slides a canopy pad — centres are the as-grown ones', () => {
+    const [, dealt] = forms[0]
+    const asGrown = buildCanopyPads(dealt.wood)
+    expect(dealt.canopyPads.map((p) => p.c)).toEqual(asGrown.map((p) => p.c))
+    for (let i = 0; i < asGrown.length; i++) {
+      expect(dealt.canopyPads[i].ry).toBeCloseTo(
+        asGrown[i].ry * TREE_FOLIAGE_VERTICAL_MASS,
+        9,
+      )
+      expect(dealt.canopyPads[i].rx).toBe(asGrown[i].rx)
     }
   })
 })

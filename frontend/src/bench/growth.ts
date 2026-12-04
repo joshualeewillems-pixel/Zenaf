@@ -902,9 +902,10 @@ export function buildBridges(
  * (founder ruling, 2026-12-03, chosen from the four-panel
  * study sheet of the same day; rebalanced 2026-12-03 15:31):
  * the TREE's foliage is RE-DEALT over twice the vertical
- * range along the wood it grew on — anchor and canopy pads
- * dealt along their own branches, bridge pads rebuilt from
- * the dealt bunches — and every pad stands at
+ * range along the wood it grew on — anchor pads dealt along
+ * their own branches, bridge pads rebuilt from the dealt
+ * bunches, canopy pads standing where their tips dealt
+ * them — and every pad stands at
  * TREE_FOLIAGE_VERTICAL_MASS (×1.25) vertical radius. The
  * ruling first took ×1.5 — "half as much as the picture on
  * the mass side", halfway between the grown ×1 and the
@@ -926,8 +927,10 @@ export function buildBridges(
  *
  * THE DEALING (the study's COVERAGE construction, with the
  * founder's attribution correction, 2026-12-03 15:49):
- * heights are measured above the trunk's base over the whole
- * coverage set at once. Each pad's height is remapped to
+ * heights are measured above the trunk's base over the
+ * whole dealt set at once — the anchor pads, the set this
+ * dealing owns (canopy and bridge pads stand outside it,
+ * below). Each pad's height is remapped to
  * DOUBLE ITS DISTANCE BELOW THE CROWN — the crown pad's height
  * is the fixed point, a pad halfway down goes to the base —
  * so the set reaches twice as far down as it grew. The pad is
@@ -970,6 +973,18 @@ export function buildBridges(
  * growTree REBUILDS them from the dealt bunches by the same
  * construction that built them (buildBridges) — the pattern
  * the depth derivation follows — at the mass factor.
+ *
+ * CANOPY pads are not dealt either (founder placement rule,
+ * 2026-12-03 15:50): a canopy pad is a cluster anchored at
+ * its branch's outermost point, and a station remap along
+ * the branch would break the anchor the rule sets. The
+ * dealing may redistribute which branches carry how much —
+ * the anchor dealing does exactly that, sliding the anchor
+ * pads down their branches — but a canopy cluster stands at
+ * its tip; the dealing reaches it only at the mass factor,
+ * like the bridges. (The dealing's first corrected build
+ * still slid the canopy's along-branch samples; the tip
+ * rule retired that placement outright — buildCanopyPads.)
  *
  * The WOOD does not move — trunk height stays the record's
  * own (trunkHeightScale) and branch geometry is the grammar's
@@ -1214,26 +1229,29 @@ export function growTree(
   let canopyPads = buildCanopyPads(out.wood)
   // The coverage dealing, at the mass factor (founder ruling,
   // 2026-12-03; dealCoveragePads above): a bench-habit
-  // TREE-form grow's foliage is re-dealt over twice the
+  // TREE-form grow's ANCHOR foliage is re-dealt over twice the
   // vertical range along the branches that dealt it, BEFORE
   // the depth derivation below reads the bunches, so the back
-  // layer is dealt against the canopy as it will stand. The
-  // dealing reads the anchor and canopy pads as ONE set — its
-  // crown is the set's own — so they are dealt flat, in that
-  // order, and split back in that order. Bridge pads are not
-  // dealt: each belongs to two branches, so it is rebuilt
-  // from the dealt bunches by buildBridges, at the mass
-  // factor. Bush, spec-less and wide-habit grows are never
-  // dealt (the ruling's gate, above).
+  // layer is dealt against the canopy as it will stand.
+  // CANOPY pads are not dealt: a tip cluster anchors at its
+  // branch's outermost point (the founder's placement rule,
+  // 2026-12-03 15:50), and sliding it along the branch would
+  // break the anchor it stands on. The dealing reaches the
+  // canopy only at the mass factor, exactly as it reaches the
+  // bridges — which are likewise not dealt: each belongs to
+  // two branches, so it is rebuilt from the dealt bunches by
+  // buildBridges, at the mass factor. Bush, spec-less and
+  // wide-habit grows are never dealt (the ruling's gate,
+  // above).
   const coverageDealt =
     opts.trunk?.form === 'tree' && (opts.habit ?? 'bench') === 'bench'
   if (coverageDealt) {
     const branchLines = branchLinesByHandle(out.wood, out.twigs)
-    const flat: Pad[] = [
-      ...[...padsByHandle.values()].flat(),
-      ...canopyPads,
-    ]
-    const dealt = dealCoveragePads(flat, branchLines, trunk.path[0][1])
+    const dealt = dealCoveragePads(
+      [...padsByHandle.values()].flat(),
+      branchLines,
+      trunk.path[0][1],
+    )
     let idx = 0
     const dealtByHandle = new Map<string, Pad[]>()
     for (const [h, pads] of padsByHandle) {
@@ -1241,7 +1259,10 @@ export function growTree(
       idx += pads.length
     }
     padsByHandle = dealtByHandle
-    canopyPads = dealt.slice(idx)
+    canopyPads = canopyPads.map((p) => ({
+      ...p,
+      ry: p.ry * TREE_FOLIAGE_VERTICAL_MASS,
+    }))
     bridges = buildBridges(padsByHandle, crosses).map((p) => ({
       ...p,
       ry: p.ry * TREE_FOLIAGE_VERTICAL_MASS,
@@ -1283,51 +1304,92 @@ export function growTree(
 /* Canopy — foliage coverage from the developed structure itself     */
 /* ------------------------------------------------------------------ */
 
-/** Arc-length samples along a polyline, `spacing` apart. */
-function sampleAlong(pts: readonly Pt[], spacing: number): Pt[] {
-  const out: Pt[] = []
-  let acc = 0
-  let next = spacing * INV_PHI // first sample lands φ-in from the root
-  for (let i = 1; i < pts.length; i++) {
-    const [x0, y0] = pts[i - 1]
-    const [x1, y1] = pts[i]
-    const seg = Math.hypot(x1 - x0, y1 - y0)
-    while (acc + seg >= next && seg > 0) {
-      const a = (next - acc) / seg
-      out.push([x0 + (x1 - x0) * a, y0 + (y1 - y0) * a])
-      next += spacing
+/**
+ * The canopy's tip clusters (founder rule, 2026-12-03 15:50):
+ * a branch's foliage SPAWNS AT THE BRANCH'S OUTERMOST POINT —
+ * its tip — and clusters around it. The tips of one handle's
+ * generation-1/2 branches are clustered by the machinery's
+ * own merge (PARAMS.padMerge, the running-centroid merge
+ * clusterPads deals from), and each cluster's pad takes the
+ * size clusterPads' formula deals a bunch of that spread.
+ * One machinery difference from clusterPads, deliberate: NO
+ * small-cluster fold. clusterPads folds a bunch of fewer
+ * than three anchors into its nearest neighbour — sound for
+ * twig anchors, which are many to a branch, but a branch tip
+ * is ONE point: folding would strip a lone branch of the
+ * cluster its own tip dealt and leave its foliage standing
+ * on a neighbour's tip instead. Every tip cluster here
+ * stands, however small.
+ */
+function clusterTipPads(handle: string, tips: readonly Pt[]): Pad[] {
+  const raw: Array<{ c: Pt; pts: Pt[] }> = []
+  for (const a of tips) {
+    let best: { c: Pt; pts: Pt[] } | null = null
+    let bestd = PARAMS.padMerge
+    for (const pd of raw) {
+      const dd = Math.hypot(a[0] - pd.c[0], a[1] - pd.c[1])
+      if (dd < bestd) {
+        best = pd
+        bestd = dd
+      }
     }
-    acc += seg
+    if (best === null) {
+      raw.push({ c: a, pts: [a] })
+    } else {
+      best.pts.push(a)
+      const n = best.pts.length
+      best.c = [best.c[0] + (a[0] - best.c[0]) / n, best.c[1] + (a[1] - best.c[1]) / n]
+    }
   }
-  return out
+  return raw.map((pd) => {
+    const xs = pd.pts.map((p) => p[0])
+    const ys = pd.pts.map((p) => p[1])
+    const sx = pd.pts.length > 1 ? (Math.max(...xs) - Math.min(...xs)) / 2 : 10.0
+    const sy = pd.pts.length > 1 ? (Math.max(...ys) - Math.min(...ys)) / 2 : 8.0
+    return {
+      c: pd.c,
+      handle,
+      rx: Math.max(15.0, Math.min(40.0, sx * 1.25 + 11)),
+      ry: Math.max(12.0, Math.min(34.0, sy * 1.25 + 9)),
+      n: pd.pts.length,
+    }
+  })
 }
 
 /**
- * The canopy path (Ruling 3): foliage pads distributed ALONG the
- * developed branch structure, not only at twig tips. Every
- * generation-1/2 wood polyline contributes samples at a fixed
- * arc spacing; the samples cluster into pads under the wood's own
- * handle (the machinery's own clusterPads). More developed
- * structure — more branches, longer wood — therefore yields more
- * canopy, monotonically; a bare sapling yields almost none. This
- * layer is a product-side derivation over the canonical geometry
- * (like the §9 paint-time widths): it is NOT part of the Python
- * harness's grammar dump, and the parity suite pins the grammar
- * geometry it derives from.
+ * The canopy (Ruling 3, placement corrected by the founder's
+ * tip rule, 2026-12-03 15:50): foliage coverage derived from
+ * the developed WOOD itself — one cluster at the OUTERMOST
+ * POINT of every generation-1/2 branch, clustered around
+ * that tip (clusterTipPads). More developed structure — more
+ * branches, each ending in a tip — therefore yields more
+ * canopy, monotonically; a bare sapling yields almost none.
+ * The clusters stand at the branches' own ends, so the
+ * canopy's coverage follows the structure's reach exactly:
+ * nothing is dealt along the wood, and nothing stands where
+ * no branch ends. This layer is a product-side derivation
+ * over the canonical geometry (like the §9 paint-time
+ * widths): it is NOT part of the Python harness's grammar
+ * dump, and the parity suite pins the grammar geometry it
+ * derives from.
+ *
+ * The placement this replaces sampled points ALONG each
+ * branch and clustered those — foliage spread over the
+ * branch's whole run. The founder's rule is the tip: "have
+ * the foliage spawn at the outermost point of its respective
+ * branch initially and then cluster around it."
  */
 export function buildCanopyPads(wood: readonly WoodEntry[]): Pad[] {
-  const samples = new Map<string, Pt[]>()
+  const tips = new Map<string, Pt[]>()
   for (const w of wood) {
     if (w.gen === 0) continue
-    const pts = sampleAlong(w.pts, 26)
-    if (!pts.length) continue
-    const arr = samples.get(w.handle) ?? []
-    arr.push(...pts)
-    samples.set(w.handle, arr)
+    const arr = tips.get(w.handle) ?? []
+    arr.push(w.pts[w.pts.length - 1])
+    tips.set(w.handle, arr)
   }
   const pads: Pad[] = []
-  for (const [handle, pts] of samples) {
-    for (const pad of clusterPads(handle, pts)) {
+  for (const [handle, pts] of tips) {
+    for (const pad of clusterTipPads(handle, pts)) {
       // Canopy pads hug the wood: cap their spread so coverage reads
       // as a canopy ON the structure, not a cloud around it.
       pads.push({ ...pad, rx: Math.min(pad.rx, 30), ry: Math.min(pad.ry, 24) })

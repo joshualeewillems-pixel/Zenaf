@@ -840,6 +840,22 @@ export function buildPads(
   if (anchors.get('apex')?.length) {
     padsByHandle.set('apex', clusterPads('apex', anchors.get('apex')!))
   }
+  return { padsByHandle, bridges: buildBridges(padsByHandle, crosses) }
+}
+
+/**
+ * Bridge pads: for each crossed pair of branches, one pad at
+ * the midpoint of the pair's nearest standing pads — foliage
+ * interpolated between the two branches it joins. Factored
+ * out of buildPads so the coverage dealing can REBUILD the
+ * bridges from the dealt bunches by this same construction
+ * (a bridge belongs to two branches, so it is never dealt
+ * along one branch's line — see dealCoveragePads).
+ */
+export function buildBridges(
+  padsByHandle: ReadonlyMap<string, Pad[]>,
+  crosses: ReadonlyArray<readonly [string, string]>,
+): Pad[] {
   const bridges: Pad[] = []
   const seen = new Set<string>()
   for (const [a, b] of crosses) {
@@ -874,7 +890,7 @@ export function buildPads(
       reach: d > 210,
     })
   }
-  return { padsByHandle, bridges }
+  return bridges
 }
 
 /* ------------------------------------------------------------------ */
@@ -885,9 +901,10 @@ export function buildPads(
  * The tree canopy's COVERAGE DEALING, with its mass factor
  * (founder ruling, 2026-12-03, chosen from the four-panel
  * study sheet of the same day; rebalanced 2026-12-03 15:31):
- * the TREE's foliage — all of it, anchor pads, canopy pads
- * and bridge pads alike — is RE-DEALT over twice the vertical
- * range along the wood it grew on, and every pad stands at
+ * the TREE's foliage is RE-DEALT over twice the vertical
+ * range along the wood it grew on — anchor and canopy pads
+ * dealt along their own branches, bridge pads rebuilt from
+ * the dealt bunches — and every pad stands at
  * TREE_FOLIAGE_VERTICAL_MASS (×1.25) vertical radius. The
  * ruling first took ×1.5 — "half as much as the picture on
  * the mass side", halfway between the grown ×1 and the
@@ -907,23 +924,52 @@ export function buildPads(
  * COVERAGE dealing below, plus the mass thickening at the
  * factor named above.
  *
- * THE DEALING (the study's COVERAGE construction, exactly):
+ * THE DEALING (the study's COVERAGE construction, with the
+ * founder's attribution correction, 2026-12-03 15:49):
  * heights are measured above the trunk's base over the whole
  * coverage set at once. Each pad's height is remapped to
  * DOUBLE ITS DISTANCE BELOW THE CROWN — the crown pad's height
  * is the fixed point, a pad halfway down goes to the base —
- * so the set reaches twice as far down the trunk as it grew.
- * The pad is then RE-ANCHORED to the wood: it keeps its offset
- * from its nearest wood point (any branch polyline, or the
- * trunk path), and its new anchor is the wood point nearest
- * the pad's OWN VERTICAL LINE at the target height — a pad
- * slides along its own branch, or to the wood crossing its
- * line at that height, instead of migrating to the trunk.
- * Nothing detaches: on the B1 fixture the dealt set's mean
- * centre-to-wood distance is 3.1 units, against 3.9 as grown.
- * A pad whose remapped height falls below the floor
- * (COVERAGE_FLOOR_HEIGHT) is dealt at the floor — the dealing
- * never puts foliage under the trunk's base.
+ * so the set reaches twice as far down as it grew. The pad is
+ * then RE-ANCHORED — but only along ITS OWN BRANCH: the
+ * branch that dealt it (branchLinesByHandle: the wood grown
+ * under the pad's handle, and the fan twigs its anchor points
+ * sit on). It keeps its offset from its nearest point on
+ * that branch, and its new anchor is that branch's point
+ * nearest the pad's own vertical line at the target height —
+ * a station remap along the branch, nothing more. The
+ * doubled range is achieved by spreading the dealing across
+ * the whole branch structure: every branch's pads slide down
+ * their own branch, so the lower branches carry foliage too.
+ * A pad is never moved off its branch, and never onto the
+ * trunk; and the slide stops at the branch's foot — the
+ * dealt centre never sits lower than the lowest point of
+ * its own branch, so the pot zone is reached only by a
+ * branch that is itself there.
+ *
+ * The correction, recorded plainly: the dealing as first
+ * built searched the WHOLE wood network (trunk included) for
+ * the new anchor. A pad remapped below its own branch's reach
+ * landed on the nearest wood at that height — the trunk, low
+ * over the pot — attributed to no branch and reading as
+ * blossom floating over the pot. On the B1 fixture the worst
+ * pad stood 221.6 units from its own branch, 18 of 28 pads
+ * sat below their branch's base point, and two stood in the
+ * pot zone at heights 9.9 and 13.5. The founder, on the
+ * Bench scene render: "the foliage should be tied to the
+ * branch that it's attributed to." Under the corrected
+ * dealing every dealt pad's distance to its own branch is at
+ * most its as-grown distance (the offset is preserved
+ * exactly; measured on B1 in trunkForm.test.ts), and no pad
+ * sits below its branch's foot. A pad whose remapped height
+ * falls below the floor (COVERAGE_FLOOR_HEIGHT) is dealt at
+ * the floor — subject always to the branch's-foot clamp.
+ *
+ * BRIDGE pads are not dealt at all: a bridge belongs to the
+ * two branches it joins, not to one branch's line, so
+ * growTree REBUILDS them from the dealt bunches by the same
+ * construction that built them (buildBridges) — the pattern
+ * the depth derivation follows — at the mass factor.
  *
  * The WOOD does not move — trunk height stays the record's
  * own (trunkHeightScale) and branch geometry is the grammar's
@@ -966,24 +1012,61 @@ function nearestPointOnLines(
 }
 
 /**
+ * The branch a handle's foliage is attributed to, as the
+ * lines it may stand on: every wood polyline grown under the
+ * handle — its primary, its generation-1/2 descendants, a
+ * record twig's own growth likewise — plus the fan twig
+ * segments dealt under it, which are the segments the anchor
+ * points themselves sit on. A pad's handle IS its branch
+ * identity (anchor pads carry their element's, canopy pads
+ * the handle of the generation-1/2 wood they were sampled
+ * along); this map makes the identity operational for the
+ * dealing and for the tests that pin it. The trunk is in no
+ * handle's lines: no foliage is attributed to the trunk.
+ */
+export function branchLinesByHandle(
+  wood: readonly WoodEntry[],
+  twigs: readonly Twig[],
+): Map<string, Pt[][]> {
+  const map = new Map<string, Pt[][]>()
+  const push = (handle: string, line: Pt[]) => {
+    const arr = map.get(handle) ?? []
+    arr.push(line)
+    map.set(handle, arr)
+  }
+  for (const w of wood) push(w.handle, w.pts)
+  for (const t of twigs) push(t.handle, [t.p0, t.p1])
+  return map
+}
+
+/**
  * Re-deal a coverage set of pads over twice the vertical range
- * along the wood, at the mass factor — the composite
- * construction in the ruling above. `lines` is the wood the
- * pads grew on (every wood polyline, the trunk path last);
- * `baseY` is the trunk base's y, the heights' origin. Pure:
- * the input pads are not mutated, and the dealt pads come
- * back in the input's order.
+ * along their OWN branches, at the mass factor — the composite
+ * construction in the ruling above. `branchLines` attributes
+ * each pad, by handle, to the branch that dealt it (see
+ * branchLinesByHandle); `baseY` is the trunk base's y, the
+ * heights' origin. Pure: the input pads are not mutated, and
+ * the dealt pads come back in the input's order.
  */
 export function dealCoveragePads(
   pads: readonly Pad[],
-  lines: readonly (readonly Pt[])[],
+  branchLines: ReadonlyMap<string, readonly (readonly Pt[])[]>,
   baseY: number,
 ): Pad[] {
-  if (!pads.length || !lines.length) return pads.map((p) => ({ ...p }))
+  if (!pads.length) return []
   const hMax = Math.max(...pads.map((p) => baseY - p.c[1]))
   return pads.map((p) => {
-    // anchor: the nearest wood point over the whole network;
-    // the pad keeps its offset from that point throughout
+    const lines = branchLines.get(p.handle)
+    if (!lines || !lines.length) {
+      // No branch of its own on record: the pad is not moved.
+      // The dealing never invents an attribution for it.
+      // (Bridge pads never reach the dealing — growTree
+      // rebuilds them from the dealt bunches.)
+      return { ...p, ry: p.ry * TREE_FOLIAGE_VERTICAL_MASS }
+    }
+    // anchor: the nearest point of the pad's OWN branch; the
+    // pad keeps its offset from that point throughout, so its
+    // dealt distance to its branch is at most its as-grown one
     const anchor = nearestPointOnLines(lines, p.c).point
     const off: Pt = [p.c[0] - anchor[0], p.c[1] - anchor[1]]
     const hPad = baseY - p.c[1]
@@ -992,14 +1075,24 @@ export function dealCoveragePads(
     let hT = hMax - (hMax - hPad) * 2
     if (hT < COVERAGE_FLOOR_HEIGHT) hT = COVERAGE_FLOOR_HEIGHT
     // the target anchor height keeps the pad's height above
-    // its anchor; the new anchor is the wood point nearest the
-    // pad's own vertical line at that height
+    // its anchor; the new anchor is the point of the pad's own
+    // branch nearest the pad's own vertical line at that
+    // height — a station remap along that branch, and no
+    // other wood is ever consulted
     const hAnchorT = hT - (hPad - (baseY - anchor[1]))
     const target: Pt = [anchor[0], baseY - hAnchorT]
     const np = nearestPointOnLines(lines, target).point
+    let c: Pt = [np[0] + off[0], np[1] + off[1]]
+    // the slide down its own branch stops at the branch's
+    // foot: the dealt centre never sits lower than the lowest
+    // point of the branch it belongs to
+    let footH = Infinity
+    for (const line of lines)
+      for (const pt of line) footH = Math.min(footH, baseY - pt[1])
+    if (baseY - c[1] < footH) c = [c[0], baseY - footH]
     return {
       ...p,
-      c: [np[0] + off[0], np[1] + off[1]] as Pt,
+      c,
       ry: p.ry * TREE_FOLIAGE_VERTICAL_MASS,
     }
   })
@@ -1122,27 +1215,25 @@ export function growTree(
   // The coverage dealing, at the mass factor (founder ruling,
   // 2026-12-03; dealCoveragePads above): a bench-habit
   // TREE-form grow's foliage is re-dealt over twice the
-  // vertical range along the wood it grew on, BEFORE the
-  // depth derivation below reads the bunches, so the back
+  // vertical range along the branches that dealt it, BEFORE
+  // the depth derivation below reads the bunches, so the back
   // layer is dealt against the canopy as it will stand. The
-  // dealing reads the coverage set as ONE set — its crown is
-  // the set's own — so the pads are dealt flat, in the
-  // coverage order (anchor pads, canopy pads, bridges), and
-  // split back in that order. Bush, spec-less and wide-habit
-  // grows are never dealt (the ruling's gate, above).
+  // dealing reads the anchor and canopy pads as ONE set — its
+  // crown is the set's own — so they are dealt flat, in that
+  // order, and split back in that order. Bridge pads are not
+  // dealt: each belongs to two branches, so it is rebuilt
+  // from the dealt bunches by buildBridges, at the mass
+  // factor. Bush, spec-less and wide-habit grows are never
+  // dealt (the ruling's gate, above).
   const coverageDealt =
     opts.trunk?.form === 'tree' && (opts.habit ?? 'bench') === 'bench'
   if (coverageDealt) {
-    const lines: readonly (readonly Pt[])[] = [
-      ...out.wood.map((w) => w.pts as readonly Pt[]),
-      trunk.path,
-    ]
+    const branchLines = branchLinesByHandle(out.wood, out.twigs)
     const flat: Pad[] = [
       ...[...padsByHandle.values()].flat(),
       ...canopyPads,
-      ...bridges,
     ]
-    const dealt = dealCoveragePads(flat, lines, trunk.path[0][1])
+    const dealt = dealCoveragePads(flat, branchLines, trunk.path[0][1])
     let idx = 0
     const dealtByHandle = new Map<string, Pad[]>()
     for (const [h, pads] of padsByHandle) {
@@ -1150,9 +1241,11 @@ export function growTree(
       idx += pads.length
     }
     padsByHandle = dealtByHandle
-    canopyPads = dealt.slice(idx, idx + canopyPads.length)
-    idx += canopyPads.length
-    bridges = dealt.slice(idx)
+    canopyPads = dealt.slice(idx)
+    bridges = buildBridges(padsByHandle, crosses).map((p) => ({
+      ...p,
+      ry: p.ry * TREE_FOLIAGE_VERTICAL_MASS,
+    }))
   }
   const bunches = [...[...padsByHandle.values()].flat(), ...bridges]
   // Depth pads anchor to the trunk the tree actually grew on

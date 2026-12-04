@@ -17,6 +17,8 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
+  branchLinesByHandle,
+  buildBridges,
   buildCanopyPads,
   buildPads,
   buildTrunk,
@@ -393,9 +395,10 @@ describe('growTree — the bush’s branches FAN DIAGONALLY off the fork (founde
   })
 })
 
-describe('dealCoveragePads — the study construction, exactly', () => {
+describe('dealCoveragePads — the coverage remap, along the pad’s own branch only', () => {
   // One straight wood line, x = 400, from the base (y = 548) to
   // the tip (y = 124); heights are measured above the base.
+  // Each pad is attributed to the line under its own handle.
   const line: Pt[] = [
     [400, 548],
     [400, 124],
@@ -408,16 +411,18 @@ describe('dealCoveragePads — the study construction, exactly', () => {
     ry,
     n: 5,
   })
+  const onLine = (pads: Pad[]): Map<string, Pt[][]> =>
+    new Map(pads.map((p) => [p.handle, [line]]))
 
   it('the crown is the fixed point; each pad’s distance below it doubles', () => {
     // heights 400 / 350 / 300 — distances below the crown 0 / 50 / 100
     const pads = [mk('A', 400, 148), mk('B', 430, 198), mk('C', 370, 248)]
-    const dealt = dealCoveragePads(pads, [line], baseY)
+    const dealt = dealCoveragePads(pads, onLine(pads), baseY)
     // the crown pad stands where it grew
     expect(dealt[0].c[0]).toBeCloseTo(400, 9)
     expect(dealt[0].c[1]).toBeCloseTo(148, 9)
-    // B: height 350 → 300, re-anchored on the wood at that
-    // height, its +30 offset from the wood preserved
+    // B: height 350 → 300, re-anchored on its branch at that
+    // height, its +30 offset from the branch preserved
     expect(dealt[1].c[0]).toBeCloseTo(430, 9)
     expect(dealt[1].c[1]).toBeCloseTo(248, 9)
     // C: height 300 → 200, its −30 offset preserved
@@ -430,7 +435,7 @@ describe('dealCoveragePads — the study construction, exactly', () => {
     // D's height is 100; doubling its distance below the crown
     // (300) would put it at −200 — under the base entirely.
     // The floor deals it at 24 above the base instead.
-    const dealt = dealCoveragePads(pads, [line], baseY)
+    const dealt = dealCoveragePads(pads, onLine(pads), baseY)
     expect(baseY - dealt[1].c[1]).toBeCloseTo(24, 9)
     expect(dealt[1].c[0]).toBeCloseTo(415, 9)
   })
@@ -438,13 +443,73 @@ describe('dealCoveragePads — the study construction, exactly', () => {
   it('the mass factor: every pad’s vertical radius ×1.25, horizontal untouched, inputs unmutated', () => {
     expect(TREE_FOLIAGE_VERTICAL_MASS).toBe(1.25)
     const pads = [mk('A', 400, 148, 30, 24), mk('B', 430, 198, 20, 16)]
-    const dealt = dealCoveragePads(pads, [line], baseY)
+    const dealt = dealCoveragePads(pads, onLine(pads), baseY)
     for (let i = 0; i < pads.length; i++) {
       expect(dealt[i].ry).toBeCloseTo(pads[i].ry * TREE_FOLIAGE_VERTICAL_MASS, 9)
       expect(dealt[i].rx).toBe(pads[i].rx)
     }
     expect(pads[0].ry).toBe(24)
     expect(pads[0].c).toEqual([400, 148])
+  })
+
+  it('a pad remapped below its branch’s reach stays on its branch — never on the trunk (founder correction, 2026-12-03 15:49)', () => {
+    // The pad's own branch is SHORT and HIGH: x = 400, heights
+    // 100..200 — it leaves the trunk at height 100. A second
+    // line at x = 430 runs the trunk's whole height; it is NOT
+    // in the pad's attribution, so the dealing must never
+    // consult it. (The network-wide dealing this replaces
+    // landed the pad on that line at height 24 — blossom over
+    // the pot, tied to no branch.)
+    const branch: Pt[] = [
+      [400, 448],
+      [400, 348],
+    ]
+    const trunkLine: Pt[] = [
+      [430, 548],
+      [430, 124],
+    ]
+    const crownLine: Pt[] = [
+      [500, 548],
+      [500, 148],
+    ]
+    const pads = [mk('CROWN', 500, 148), mk('A', 400, 398)]
+    const lines = new Map<string, Pt[][]>([
+      ['CROWN', [crownLine]],
+      ['A', [branch]],
+    ])
+    const dealt = dealCoveragePads(pads, lines, baseY)
+    // A's remapped height is the floor (24), far below its
+    // branch's foot (100): it comes to rest AT the foot, on
+    // its own branch — height 100, x still 400, distance 0
+    // to its branch and 30 to the trunk line it never touched
+    expect(dealt[1].c[0]).toBeCloseTo(400, 9)
+    expect(baseY - dealt[1].c[1]).toBeCloseTo(100, 9)
+    expect(distToPath(dealt[1].c, branch)).toBeCloseTo(0, 9)
+    expect(distToPath(dealt[1].c, trunkLine)).toBeCloseTo(30, 9)
+  })
+
+  it('the slide stops at the branch’s foot even when the pad’s own offset points past it', () => {
+    // The pad stands 22 BELOW its branch's foot as grown (its
+    // offset from the branch points down past the foot). Dealt
+    // to the floor, its anchor slides to the foot and the
+    // centre is clamped to the foot's height — the dealing
+    // never leaves a pad lower than its own branch reaches.
+    const branch: Pt[] = [
+      [400, 448],
+      [400, 348],
+    ]
+    const crownLine: Pt[] = [
+      [500, 548],
+      [500, 148],
+    ]
+    const pads = [mk('CROWN', 500, 148), mk('A', 400, 470)]
+    const lines = new Map<string, Pt[][]>([
+      ['CROWN', [crownLine]],
+      ['A', [branch]],
+    ])
+    const dealt = dealCoveragePads(pads, lines, baseY)
+    expect(dealt[1].c[0]).toBeCloseTo(400, 9)
+    expect(baseY - dealt[1].c[1]).toBeCloseTo(100, 9)
   })
 })
 
@@ -467,6 +532,19 @@ describe('growTree — the TREE canopy is dealt for coverage, at the mass factor
   // as-grown set, reconstructed from the grown tree's own
   // anchors and wood by the same builders growTree dealt
   // from (buildPads / buildCanopyPads).
+  //
+  // The attribution correction (founder, 2026-12-03 15:49,
+  // on the Bench scene render): the dealing as first built
+  // re-anchored each pad over the WHOLE wood network, trunk
+  // included — pads remapped below their branch's reach
+  // landed on the trunk low over the pot, "floating over the
+  // pot... the foliage should be tied to the branch that
+  // it's attributed to." The dealing now moves a pad only
+  // along its own branch (branchLinesByHandle), the slide
+  // stops at the branch's foot, and bridges — attributed to
+  // two branches, not one — are rebuilt from the dealt
+  // bunches. The dedicated pins are the describe after this
+  // one ('foliage attribution').
   const b1 = (
     fixture as unknown as {
       trees: Record<
@@ -518,8 +596,33 @@ describe('growTree — the TREE canopy is dealt for coverage, at the mass factor
 
   it('the dealt set is exactly the composite construction over the as-grown pads', () => {
     const grown = grow()
-    const lines = [...grown.wood.map((w) => w.pts), grown.trunkPath]
-    const expected = dealCoveragePads(asGrown(grown), lines, grown.trunkPath[0][1])
+    const baseY = grown.trunkPath[0][1]
+    // the construction, restated from its parts: anchor and
+    // canopy pads dealt along their own branches
+    // (branchLinesByHandle over the grown wood and twigs),
+    // split back by handle; bridges rebuilt from the dealt
+    // bunches by buildBridges, at the mass factor
+    const built = buildPads(elements, grown.anchors, crosses)
+    const branchLines = branchLinesByHandle(grown.wood, grown.twigs)
+    const flat = [
+      ...[...built.padsByHandle.values()].flat(),
+      ...buildCanopyPads(grown.wood),
+    ]
+    const dealt = dealCoveragePads(flat, branchLines, baseY)
+    let idx = 0
+    const dealtByHandle = new Map<string, Pad[]>()
+    for (const [h, pads] of built.padsByHandle) {
+      dealtByHandle.set(h, dealt.slice(idx, idx + pads.length))
+      idx += pads.length
+    }
+    const expected = [
+      ...[...dealtByHandle.values()].flat(),
+      ...dealt.slice(idx),
+      ...buildBridges(dealtByHandle, crosses).map((p) => ({
+        ...p,
+        ry: p.ry * TREE_FOLIAGE_VERTICAL_MASS,
+      })),
+    ]
     expect(foliageOf(grown)).toHaveLength(expected.length)
     expect(JSON.stringify(foliageOf(grown))).toBe(JSON.stringify(expected))
   })
@@ -534,34 +637,43 @@ describe('growTree — the TREE canopy is dealt for coverage, at the mass factor
     // the crown height is the dealing's fixed point
     expect(Math.max(...heights(after))).toBeCloseTo(Math.max(...heights(before)), 9)
     // measured on this fixture: centre-height span 474.1 →
-    // 553.9 (×1.168) — the dealing reaches twice as far down
-    // from the crown; the span grows by less than the factor
-    // because the lowest pads meet the floor and the crown
-    // end does not move
+    // 485.0 (×1.023), and the lowest centre 89.8 → 78.8 —
+    // the lowest branch's own foot. The span the earlier,
+    // network-wide dealing reported (553.9) was bought by
+    // dealing pads onto the trunk at the floor — blossom over
+    // the pot, the 15:49 defect — so it is not the measure
+    // any more. Attributed to their branches, the dealing's
+    // reach shows instead as every branch's pads sliding down
+    // that branch toward its foot: coverage along the trunk
+    // via the branches that stand along it.
     const ratio = span(after) / span(before)
-    expect(ratio).toBeGreaterThanOrEqual(1.14)
-    expect(ratio).toBeLessThanOrEqual(1.2)
-    // and nothing detached: measured mean centre-to-wood
-    // distance 3.90 as grown → 3.13 dealt
-    const lines = [...grown.wood.map((w) => w.pts), grown.trunkPath]
-    const meanDist = (pads: Pad[]) =>
-      pads.reduce(
-        (s, p) => s + Math.min(...lines.map((L) => distToPath(p.c, L))),
-        0,
-      ) / pads.length
-    expect(meanDist(before)).toBeGreaterThan(3.5)
-    expect(meanDist(after)).toBeLessThan(meanDist(before))
-    expect(meanDist(after)).toBeLessThan(3.5)
+    expect(ratio).toBeGreaterThanOrEqual(1.0)
+    expect(ratio).toBeLessThanOrEqual(1.05)
+    expect(Math.min(...heights(after))).toBeLessThan(Math.min(...heights(before)))
+    expect(Math.min(...heights(after))).toBeGreaterThan(75)
+    // and nothing detached — every anchor and canopy pad
+    // stands on its OWN branch (the attribution pins in full
+    // are the describe below; measured maxima here: 3.04
+    // anchor, 4.21 canopy)
+    const branchLines = branchLinesByHandle(grown.wood, grown.twigs)
+    const ownDist = (p: Pad) =>
+      Math.min(...(branchLines.get(p.handle) ?? []).map((L) => distToPath(p.c, L)))
+    const dealtBranches = [
+      ...[...grown.padsByHandle.values()].flat(),
+      ...grown.canopyPads,
+    ]
+    for (const p of dealtBranches) expect(ownDist(p)).toBeLessThanOrEqual(8)
   })
 
   it('the back layer re-derives from the dealt bunches, at the mass factor', () => {
     const grown = grow()
     expect(grown.coverageDealt).toBe(true)
-    // the composite deals three blocks on this fixture (two
-    // at the factor's first strength, ×1.5: the thicker
-    // bunches merged one more layer pair past bridging; at
-    // ×1.25 the pair stands apart again and bridges)
-    expect(grown.depthPads.length).toBe(3)
+    // the composite deals five blocks on this fixture (three
+    // under the network-wide dealing this replaced: with the
+    // bunches standing on their own branches again, two more
+    // layer pairs along the trunk stand apart far enough to
+    // bridge)
+    expect(grown.depthPads.length).toBe(5)
     const bunches = [...[...grown.padsByHandle.values()].flat(), ...grown.bridges]
     const raw = buildTrunkDepthPads(bunches, [grown.trunkPath])
     expect(grown.depthPads.map((p) => p.c)).toEqual(raw.map((p) => p.c))
@@ -628,5 +740,169 @@ describe('growTree — the TREE canopy is dealt for coverage, at the mass factor
     expect(JSON.stringify(plain.depthPads)).toBe(
       JSON.stringify(buildTrunkDepthPads(bunches, [plain.trunkPath])),
     )
+  })
+})
+
+describe('foliage attribution — every pad tied to the branch that dealt it (founder correction, 2026-12-03 15:49)', () => {
+  // The founder, on the Bench scene render of the network-wide
+  // dealing: blossom stood over the pot tied to no branch —
+  // "the foliage should be tied to the branch that it's
+  // attributed to." These pins state the tie on the B1 record,
+  // for the dealt tree and the (undealt) bush in both habits:
+  //
+  // (1) every anchor and canopy pad's centre stands within
+  //     OWN_BRANCH_BOUND of its own branch's lines
+  //     (branchLinesByHandle: the wood and fan twigs grown
+  //     under the pad's handle). Measured maxima on B1 —
+  //     tree, dealt: anchor 3.04, canopy 4.21; bush, wide
+  //     habit as grown: anchor 5.52, canopy 6.54; bush, bench
+  //     habit as grown: anchor 4.51, canopy 4.82. The bound
+  //     is 8. (The dealing this replaced put the worst B1 pad
+  //     221.6 units from its own branch.)
+  // (2) no pad's centre sits below the lowest point of its
+  //     own branch, and none sits in the pot zone (centre
+  //     height under the dealing's floor, 24): the lowest
+  //     centres on B1 stand at the lowest branch's foot —
+  //     78.8 on the tree, 145.3 on the bush — against two
+  //     pot-zone pads (centre heights 9.9 and 13.5) before
+  //     the fix.
+  // (3) a bridge pad interpolates between its two branches:
+  //     its centre is the midpoint of the pair's nearest
+  //     standing pads, so it stands between them in height —
+  //     never below both, never in the pot zone on its own.
+  const OWN_BRANCH_BOUND = 8
+  const POT_FLOOR = 24
+  const b1 = (
+    fixture as unknown as {
+      trees: Record<
+        string,
+        {
+          elements: Array<{
+            handle: string
+            register: BenchElement['register']
+            side: 1 | -1
+            t_grow: number
+            elev: number
+            len_old: number
+            sprite: number
+          }>
+          crosses: Array<[string, string]>
+        }
+      >
+    }
+  ).trees.B1
+  const elements: BenchElement[] = b1.elements.map((e) => ({
+    handle: e.handle,
+    register: e.register,
+    side: e.side,
+    tGrow: e.t_grow,
+    elev: e.elev,
+    lenOld: e.len_old,
+    sprite: e.sprite,
+  }))
+  const crosses: Array<readonly [string, string]> = b1.crosses.map(
+    (c) => [c[0], c[1]] as const,
+  )
+  const forms: Array<[string, GrownTree]> = [
+    [
+      'tree, dealt',
+      growTree(elements, crosses, [], {
+        habit: 'bench',
+        trunk: { form: 'tree', nestedCount: elements.length },
+      }),
+    ],
+    [
+      'bush, wide habit',
+      growTree(elements, crosses, [], {
+        habit: 'wide',
+        trunk: { form: 'bush', nestedCount: elements.length },
+      }),
+    ],
+    [
+      'bush, bench habit',
+      growTree(elements, crosses, [], {
+        habit: 'bench',
+        trunk: { form: 'bush', nestedCount: elements.length },
+      }),
+    ],
+  ]
+  const branchPads = (grown: GrownTree): Pad[] => [
+    ...[...grown.padsByHandle.values()].flat(),
+    ...grown.canopyPads,
+  ]
+  const allPads = (grown: GrownTree): Pad[] => [
+    ...branchPads(grown),
+    ...grown.bridges,
+  ]
+  const ownLines = (grown: GrownTree, p: Pad): Pt[][] => {
+    const lines = branchLinesByHandle(grown.wood, grown.twigs)
+    return (p.pair ?? [p.handle]).flatMap((h) => lines.get(h) ?? [])
+  }
+
+  it('every anchor and canopy pad stands within the bound of its own branch', () => {
+    for (const [name, grown] of forms) {
+      const lines = branchLinesByHandle(grown.wood, grown.twigs)
+      const pads = branchPads(grown)
+      expect(pads.length, name).toBeGreaterThan(0)
+      for (const p of pads) {
+        const own = lines.get(p.handle) ?? []
+        expect(own.length, `${name}: ${p.handle} has a branch`).toBeGreaterThan(0)
+        const d = Math.min(...own.map((L) => distToPath(p.c, L)))
+        expect(d, `${name}: ${p.handle}`).toBeLessThanOrEqual(OWN_BRANCH_BOUND)
+      }
+    }
+  })
+
+  it('no pad sits below its own branch’s foot, and none in the pot zone', () => {
+    for (const [name, grown] of forms) {
+      const baseY = grown.trunkPath[0][1]
+      for (const p of allPads(grown)) {
+        const own = ownLines(grown, p)
+        expect(own.length, `${name}: ${p.handle} has a branch`).toBeGreaterThan(0)
+        const foot = Math.min(...own.flat().map((pt) => baseY - pt[1]))
+        const h = baseY - p.c[1]
+        expect(h, `${name}: ${p.handle} at its branch’s foot`).toBeGreaterThanOrEqual(
+          foot - 1e-9,
+        )
+        expect(h, `${name}: ${p.handle} clear of the pot`).toBeGreaterThanOrEqual(
+          POT_FLOOR,
+        )
+      }
+    }
+  })
+
+  it('a bridge interpolates between its two branches’ standing pads', () => {
+    for (const [name, grown] of forms) {
+      const baseY = grown.trunkPath[0][1]
+      expect(grown.bridges.length, name).toBeGreaterThan(0)
+      for (const b of grown.bridges) {
+        const [a, other] = b.pair!
+        const pa = grown.padsByHandle.get(a) ?? []
+        const pb = grown.padsByHandle.get(other) ?? []
+        let src: [Pad, Pad] | null = null
+        let best = Infinity
+        for (const x of pa) {
+          for (const y of pb) {
+            const d = Math.hypot(x.c[0] - y.c[0], x.c[1] - y.c[1])
+            if (d < best) {
+              best = d
+              src = [x, y]
+            }
+          }
+        }
+        expect(src, `${name}: ${b.handle} sources`).not.toBeNull()
+        const [x, y] = src!
+        // the midpoint construction, exactly (buildBridges)
+        expect(b.c[0]).toBeCloseTo((x.c[0] + y.c[0]) / 2, 9)
+        expect(b.c[1]).toBeCloseTo((x.c[1] + y.c[1]) / 2 - 6, 9)
+        // so it stands between them in height — never below
+        // both, never in the pot zone on its own
+        const h = baseY - b.c[1]
+        expect(h).toBeGreaterThanOrEqual(
+          Math.min(baseY - x.c[1], baseY - y.c[1]),
+        )
+        expect(h).toBeGreaterThanOrEqual(POT_FLOOR)
+      }
+    }
   })
 })

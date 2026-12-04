@@ -3341,3 +3341,309 @@ export function neutralTints(sprite: number): Array<[RGB, RGB]> {
   const b = TINTS[(sprite + 2) % 5] ?? TINTS[1]
   return [a, b]
 }
+
+/* ------------------------------------------------------------------ */
+/* Bamboo — the TASK form (founder, 2026-12-04 14:55: "we need       */
+/* bamboo procedures for tasks also")                                  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The bamboo procedure: one TASK grown as one bamboo culm — the
+ * third procedural form of the Bench line, beside the tree
+ * (initiative) and the bush (project). A PROTOTYPE for the
+ * founder's eye: nothing in the Garden or the live Bench
+ * consumes it yet; promotion is a separate step.
+ *
+ * The dimension mapping, each leg named RULED or PROPOSED:
+ *
+ * - HEIGHT ← discussion evidence (RULED). The Garden's stalk law
+ *   (founder refinement, 2026-11-30; gardenLogic.ts's
+ *   stalkHeightScale): a bounded scale over the count of
+ *   DISTINCT SEATS whose steward readings touch the task — the
+ *   bench_foliage.py derivation, the same evidence that foliates
+ *   the Bench's trees. The law is MIRRORED below, not imported:
+ *   growth.ts is a pure geometry module (rng + council colours
+ *   only) and gardenLogic sits above the chat/vision-map layer.
+ *   The mirror carries a cross-reference, and bamboo.test.ts
+ *   pins the two implementations EQUAL at the clamp points, so
+ *   a divergence fails the suite rather than drifting silently.
+ *
+ * - SEGMENTS / KNUCKLES ← the task's own structure (PROPOSED
+ *   dealing over a RULED family): the nested-count family the
+ *   trunk law already speaks — a tree trunk's height by its
+ *   nested PROJECTS, a bush's by its nested TASKS (founder,
+ *   2026-12-03). A task's nested records are its SUBTASKS
+ *   (VE Task.parent_task_id; benchLogic counts them exactly
+ *   this way for the twig drafts). The dealing itself — a
+ *   baseline culm plus one internode per subtask, capped — is
+ *   this slice's proposal, not a ruling.
+ *
+ * - LEAVES ← the same discussion evidence (RULED source,
+ *   PROPOSED carriage). The seats whose readings touch the
+ *   task foliate its culm: spray-bearing nodes and leaf counts
+ *   rise with the distinct-seat count, sprayed at the culm's
+ *   UPPER nodes as the knuckle references carry them. The
+ *   carriage is structural, never colour: under Rulings 3+6
+ *   (2026-12-02, padStyleFor above) Bench foliage encodes no
+ *   seat colour and discussion moves no foliage tint, so the
+ *   leaves wear bamboo's own green — the culm's morphology,
+ *   like its brown wood neighbours — and the evidence shows in
+ *   how much leaf there is, not in whose colour it wears.
+ *   Severine's exclusion is preserved (§7): the skeptic's
+ *   archetype id never foliates, and neither do the
+ *   non-seat authors (steward, user) — the endpoint's own
+ *   semantics, enforced again here so the procedure is honest
+ *   over any caller-supplied list.
+ *
+ * - UNASSIGNED, deliberately: standing (the task's VE status)
+ *   and progress/effort (estimated_hours) exist as fields, but
+ *   no ruled encoding for them exists in the growth grammar,
+ *   and attention beyond the discussion evidence has no field
+ *   at all. They move nothing in this form — the house honesty
+ *   of Step 2B, where attention stood unassigned rather than
+ *   invented.
+ */
+
+/** The stalk law, mirrored from gardenLogic.ts (STALK_MIN_SCALE):
+ *  an untouched task's culm stands at this scale — short. */
+export const BAMBOO_STALK_MIN_SCALE = 0.62
+/** Mirrored (STALK_MAX_SCALE): the tallest a culm stands,
+ *  reached at BAMBOO_STALK_FULL_VOLUME. */
+export const BAMBOO_STALK_MAX_SCALE = 1.75
+/** Mirrored (STALK_FULL_VOLUME): distinct discussing seats at
+ *  which a culm reaches full height; past it, clamped. */
+export const BAMBOO_STALK_FULL_VOLUME = 4
+
+/**
+ * Volume → culm height scale: the Garden's stalk law, mirrored
+ * line for line from gardenLogic.ts's stalkHeightScale. Bounded,
+ * deterministic, monotonic non-decreasing, clamped. Pinned equal
+ * to the Garden's own function in bamboo.test.ts.
+ */
+export function bambooStalkHeightScale(volume: number): number {
+  const v = Math.max(0, Math.floor(Number.isFinite(volume) ? volume : 0))
+  const step = (BAMBOO_STALK_MAX_SCALE - BAMBOO_STALK_MIN_SCALE) / BAMBOO_STALK_FULL_VOLUME
+  return BAMBOO_STALK_MIN_SCALE + step * Math.min(v, BAMBOO_STALK_FULL_VOLUME)
+}
+
+/** PROPOSED Bench-unit calibration: the culm's height at scale
+ *  1.0, in the scene's units — so the law's range stands
+ *  ≈146 (untouched) to ≈411 (fully discussed) against the tree
+ *  trunk's canonical 424-unit extent: the tallest bamboo stands
+ *  about a young tree's height, never over the room. */
+export const BAMBOO_BASE_HEIGHT = 235
+/** PROPOSED dealing: a subtask-less task still grows a viable
+ *  culm — the trunk law's own principle (n = 0 → a young form,
+ *  never nothing) applied to segments. */
+export const BAMBOO_BASE_SEGMENTS = 3
+/** PROPOSED dealing: the segment cap — past it a task's culm
+ *  is fully articulated and further subtasks add no rings. */
+export const BAMBOO_MAX_SEGMENTS = 9
+/** PROPOSED dealing: at most this many upper nodes carry leaf
+ *  sprays, however many seats discussed the task. */
+export const BAMBOO_MAX_SPRAY_NODES = 3
+
+/** The seat archetype ids that foliate (§7): the six
+ *  non-skeptic seats. The skeptic ('skeptic'), the Steward and
+ *  the visitor are absent on purpose — bench_foliage.py's own
+ *  semantics, mirrored so the procedure enforces them itself. */
+const BAMBOO_FOLIATING_SEATS: ReadonlySet<string> = new Set([
+  'mentor',
+  'champion',
+  'guardian',
+  'maverick',
+  'ambassador',
+  'conductor',
+])
+
+/** The culm's base: the trunk base's own station — the pot's
+ *  centreline (x = 400) at the trunk's soil line (y = 548, the
+ *  TRUNK_PATH's first point), so a bamboo stands in the same
+ *  pot soil as every other Bench form. */
+export const BAMBOO_BASE: Pt = [400, 548]
+
+export interface BambooSpec {
+  /** The task's handle (its record id in product use). */
+  handle: string
+  /** The task's nested subtask count (VE parent_task_id
+   *  children — benchLogic's subtaskCount derivation). */
+  subtaskCount: number
+  /** The discussion evidence for this task: the seat
+   *  archetype ids whose steward readings touch it — the
+   *  bench-foliage endpoint's per-task list, verbatim. */
+  discussionSeats: readonly string[]
+}
+
+export interface BambooNode {
+  /** Centreline point at this node (base first, top last). */
+  c: Pt
+  /** Culm half-width at this node. */
+  hw: number
+}
+
+export interface BambooLeaf {
+  /** The leaf's closed outline (a pointed lanceolate polygon,
+   *  base first, tip midway). */
+  pts: Pt[]
+  /** Shade step into the painter's green ramp (0 deepest). */
+  shade: number
+}
+
+export interface BambooSpray {
+  /** Index into GrownBamboo.nodes of the knuckle it sprouts from. */
+  node: number
+  side: 1 | -1
+  /** The branchlet's line, knuckle to tip. */
+  branchlet: Pt[]
+  leaves: BambooLeaf[]
+}
+
+export interface GrownBamboo {
+  handle: string
+  base: Pt
+  /** Total culm height in scene units (base to top node). */
+  height: number
+  /** The stalk-law scale the height was grown at. */
+  heightScale: number
+  /** Distinct foliating seats — the height law's volume and
+   *  the leaves' evidence mass, after the §7 exclusion. */
+  volume: number
+  subtaskCount: number
+  /** Internode count (knuckle-bounded segments). */
+  segments: number
+  /** Centreline nodes, base → top: segments + 1 of them. A
+   *  knuckle ring stands at every node but the top, which
+   *  takes the cut rim. */
+  nodes: BambooNode[]
+  sprays: BambooSpray[]
+}
+
+/**
+ * Grow one task as one bamboo culm. Pure and deterministic:
+ * the same spec always grows the same culm (the leaf dealing
+ * draws on the module's seeded rng, keyed on the handle).
+ *
+ * Morphology from the founder's knuckle references
+ * (garden-composition-study-2026-12-02/assets/bamboo-knuckle-*):
+ * smooth internodes of near-even length, shortening gently
+ * upward; a raised collar knuckle at each segment's foot; a
+ * slight bow to the culm, never a pole-straight line; leaf
+ * sprays on short branchlets at the upper knuckles, sides
+ * alternating down the culm.
+ */
+export function growBamboo(spec: BambooSpec): GrownBamboo {
+  const seats = new Set(
+    spec.discussionSeats.filter((s) => BAMBOO_FOLIATING_SEATS.has(s)),
+  )
+  const volume = seats.size
+  const heightScale = bambooStalkHeightScale(volume)
+  const height = BAMBOO_BASE_HEIGHT * heightScale
+  const subtaskCount = Math.max(0, Math.floor(spec.subtaskCount))
+  const segments = Math.min(
+    BAMBOO_BASE_SEGMENTS + subtaskCount,
+    BAMBOO_MAX_SEGMENTS,
+  )
+  const [bx, by] = BAMBOO_BASE
+
+  // Internode lengths: near-even, each higher one a shade
+  // shorter (weight 1 − 0.05·i), normalised to the height.
+  const weights: number[] = []
+  let wSum = 0
+  for (let i = 0; i < segments; i++) {
+    const w = 1 - 0.05 * i
+    weights.push(w)
+    wSum += w
+  }
+  // The centreline: a gentle bow — a few units of drift and
+  // sway over the whole height, closed-form (no rng), so the
+  // culm reads grown rather than ruled.
+  const centreAt = (h: number): Pt => {
+    const t = height === 0 ? 0 : h / height
+    return [bx + 3.5 * t + 4 * Math.sin(Math.PI * t), by - h]
+  }
+  const nodes: BambooNode[] = []
+  let acc = 0
+  for (let i = 0; i <= segments; i++) {
+    const t = height === 0 ? 0 : acc / height
+    nodes.push({ c: centreAt(acc), hw: 12 + (6.5 - 12) * t })
+    if (i < segments) acc += (height * weights[i]) / wSum
+  }
+
+  // Leaf sprays at the upper knuckles: the top
+  // min(volume, BAMBOO_MAX_SPRAY_NODES, segments) interior
+  // nodes foliate — the evidence mass made visible — sides
+  // alternating from the top down, as the references carry
+  // them. No discussion → a bare culm: honest, not decorated.
+  const sprays: BambooSpray[] = []
+  const sprayCount = Math.min(volume, BAMBOO_MAX_SPRAY_NODES, segments)
+  const leavesPerSpray = 3 + Math.min(volume, BAMBOO_STALK_FULL_VOLUME)
+  for (let k = 0; k < sprayCount; k++) {
+    const nodeIdx = segments - k
+    const side: 1 | -1 = k % 2 === 0 ? 1 : -1
+    const origin = nodes[nodeIdx].c
+    const rng = seedRng('bamboo', spec.handle, 'spray', nodeIdx)
+    const elev = (38 + rng.uniform(-5, 5)) * (Math.PI / 180)
+    const blen = 34 + rng.uniform(0, 10)
+    const tip: Pt = [
+      origin[0] + side * Math.cos(elev) * blen,
+      origin[1] - Math.sin(elev) * blen,
+    ]
+    const mid: Pt = [
+      (origin[0] + tip[0]) / 2,
+      (origin[1] + tip[1]) / 2 - 2.5,
+    ]
+    const branchlet: Pt[] = [origin, mid, tip]
+    const leaves: BambooLeaf[] = []
+    for (let j = 0; j < leavesPerSpray; j++) {
+      // Leaves stand along the branchlet's outer reach and at
+      // its tip, fanning around its direction with a droop —
+      // the reference sprays' loose handful of blades.
+      const f = leavesPerSpray === 1 ? 1 : 0.45 + 0.55 * (j / (leavesPerSpray - 1))
+      // On the branchlet's own bowed line (the quadratic
+      // through origin, mid, tip: the mid's −2.5 bow enters
+      // with weight 2f(1−f)).
+      const bp: Pt = [
+        origin[0] + (tip[0] - origin[0]) * f,
+        origin[1] + (tip[1] - origin[1]) * f - 5 * f * (1 - f),
+      ]
+      const fan = rng.uniform(-0.5, 0.62)
+      const ang = Math.atan2(tip[1] - origin[1], tip[0] - origin[0]) + fan
+      const len = rng.uniform(36, 56)
+      const hw = rng.uniform(4.2, 5.6)
+      const ux = Math.cos(ang)
+      const uy = Math.sin(ang)
+      const nx = -uy
+      const ny = ux
+      const profile: Array<[number, number]> = [
+        [0, 0],
+        [0.3, 0.62],
+        [0.6, 1],
+        [0.85, 0.45],
+        [1, 0],
+      ]
+      const edge = (s: 1 | -1): Pt[] =>
+        profile.map(([pf, pw]) => {
+          const cxp = bp[0] + ux * len * pf
+          const cyp = bp[1] + uy * len * pf + 4.5 * pf * pf
+          return [cxp + s * nx * hw * pw, cyp + s * ny * hw * pw]
+        })
+      leaves.push({
+        pts: [...edge(1), ...edge(-1).slice(1, -1).reverse()],
+        shade: Math.floor(rng.uniform(0, 3)) % 3,
+      })
+    }
+    sprays.push({ node: nodeIdx, side, branchlet, leaves })
+  }
+
+  return {
+    handle: spec.handle,
+    base: [...BAMBOO_BASE] as Pt,
+    height,
+    heightScale,
+    volume,
+    subtaskCount,
+    segments,
+    nodes,
+    sprays,
+  }
+}

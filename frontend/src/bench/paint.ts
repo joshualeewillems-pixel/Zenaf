@@ -821,48 +821,69 @@ function drawWoodSurface(ctx: CanvasRenderingContext2D): void {
   ])
 }
 
+/** The pot's rim half-width about the station x = 400, as
+ *  POT_BOUNDS has it — the standard pot every Bench form
+ *  stands in, and the default below. Only the bamboo family
+ *  ever passes a wider one (founder, 2026-12-04 16:07). */
+const POT_RIM_HALF = POT_BOUNDS.rimRight - 400
+
 /** The pot's contact shadow: a soft pool of shade where the pot
  *  meets the surface it stands on — Severine's table slab on the
  *  bench, a shelf board on the shelf. Painted with the pot, over
  *  whatever surface the scene composes beneath it, so the tree
- *  stands IN its room in either register. */
-function drawPotShadow(ctx: CanvasRenderingContext2D): void {
+ *  stands IN its room in either register. The pool widens with
+ *  a grown pot (the bamboo family's, 2026-12-04 16:07); at the
+ *  standard width the ellipses are the room's own, unchanged. */
+function drawPotShadow(
+  ctx: CanvasRenderingContext2D,
+  rimHalf: number = POT_RIM_HALF,
+): void {
   ctx.save()
   ctx.beginPath()
   ctx.fillStyle = rgba([58, 40, 22], 0.16)
-  ctx.ellipse(400, 587, 76, 8, 0, 0, Math.PI * 2)
+  ctx.ellipse(400, 587, rimHalf + 32, 8, 0, 0, Math.PI * 2)
   ctx.fill()
   ctx.beginPath()
   ctx.fillStyle = rgba([58, 40, 22], 0.22)
-  ctx.ellipse(400, 586, 58, 6, 0, 0, Math.PI * 2)
+  ctx.ellipse(400, 586, rimHalf + 14, 6, 0, 0, Math.PI * 2)
   ctx.fill()
   ctx.restore()
 }
 
 /** The pot + rim + soil — the tree's own furniture, painted over
  *  whatever surface the scene stands on (the procedural bench, or
- *  Severine's table when the scenery underlay is present). */
-function drawPot(ctx: CanvasRenderingContext2D, register: BenchRegister): void {
+ *  Severine's table when the scenery underlay is present). The
+ *  geometry is dealt from the rim half-width: at the standard
+ *  44 every point is POT_BOUNDS exactly; a wider rimHalf is the
+ *  bamboo family's grown pot (founder, 2026-12-04 16:07 — the
+ *  family's own dealing in growth.ts, never the tree's or the
+ *  bush's). */
+function drawPot(
+  ctx: CanvasRenderingContext2D,
+  register: BenchRegister,
+  rimHalf: number = POT_RIM_HALF,
+): void {
+  const body: Pt[] = [
+    [400 - (rimHalf - 6), 548],
+    [400 + (rimHalf - 6), 548],
+    [400 + (rimHalf - 16), 584],
+    [400 - (rimHalf - 16), 584],
+  ]
   if (register === 'wood') {
-    tracePolygon(ctx, [
-      [362, 548],
-      [438, 548],
-      [428, 584],
-      [372, 584],
-    ])
+    tracePolygon(ctx, body)
     ctx.fillStyle = rgba([162, 103, 74], 1)
     ctx.fill()
     ctx.strokeStyle = rgba([124, 76, 51], 1)
     ctx.lineWidth = 1
     ctx.stroke()
     ctx.fillStyle = rgba([138, 86, 56], 1)
-    ctx.fillRect(356, 540, 88, 10)
+    ctx.fillRect(400 - rimHalf, 540, rimHalf * 2, 10)
     ctx.fillStyle = rgba([76, 58, 40], 1)
-    ctx.fillRect(359, 543, 82, 7)
+    ctx.fillRect(400 - rimHalf + 3, 543, rimHalf * 2 - 6, 7)
     // moss speckles in the soil (scene seed)
     const rng = seedRng('scene1', 'moss')
     for (let i = 0; i < 42; i++) {
-      const x = 361 + rng.uniform(0, 78)
+      const x = 400 - rimHalf + 5 + rng.uniform(0, rimHalf * 2 - 10)
       const y = 543.5 + rng.uniform(0, 5.5)
       const r = rng.uniform(0.7, 1.9)
       ctx.beginPath()
@@ -871,32 +892,31 @@ function drawPot(ctx: CanvasRenderingContext2D, register: BenchRegister): void {
       ctx.fill()
     }
   } else {
-    tracePolygon(ctx, [
-      [362, 548],
-      [438, 548],
-      [428, 584],
-      [372, 584],
-    ])
+    tracePolygon(ctx, body)
     ctx.fillStyle = rgba(SUMI_INK, A_TRUNK)
     ctx.fill()
     ctx.fillStyle = rgba(SUMI_INK, A_TRUNK)
-    ctx.fillRect(356, 540, 88, 10)
+    ctx.fillRect(400 - rimHalf, 540, rimHalf * 2, 10)
     ctx.fillStyle = rgba(SUMI_INK, 0.75)
-    ctx.fillRect(359, 543, 82, 7)
+    ctx.fillRect(400 - rimHalf + 3, 543, rimHalf * 2 - 6, 7)
   }
 }
 
-function drawEnvironment(ctx: CanvasRenderingContext2D, register: BenchRegister): void {
+function drawEnvironment(
+  ctx: CanvasRenderingContext2D,
+  register: BenchRegister,
+  potHalf: number = POT_RIM_HALF,
+): void {
   if (register === 'wood') {
     drawWoodSurface(ctx)
-    drawPot(ctx, register)
+    drawPot(ctx, register, potHalf)
   } else {
     // Sumi register: the environment in ink, as study 2 paints it.
     ctx.beginPath()
     ctx.fillStyle = rgba(SUMI_INK, A_TWIG * 0.6)
     ctx.ellipse(400, 591, 105, 9, 0, 0, Math.PI * 2)
     ctx.fill()
-    drawPot(ctx, register)
+    drawPot(ctx, register, potHalf)
     ctx.strokeStyle = rgba(SUMI_INK, A_BRANCH)
     ctx.lineWidth = 1.4
     strokePath(ctx, [
@@ -1425,16 +1445,21 @@ export function paintBranchPortrait(
 
 /* ------------------------------------------------------------------ */
 /* Bamboo — the task form's painter (founder, 2026-12-04 14:55;      */
-/* slice 2, 2026-12-04 15:30: the plant, knuckle colour)             */
+/* slice 2, 2026-12-04 15:30: the plant, knuckle colour;             */
+/* slice 3, 2026-12-04 16:07: ground-grown shoots, the grown pot)     */
 /* ------------------------------------------------------------------ */
 
 /**
  * The bamboo fit-to-frame: benchSceneFit's contract for the
  * plant — one uniform scale about the base (never above 1),
  * shrunk just enough that every culm and foliage branch sits
- * inside the frame at SCENE_FIT_MARGIN. A plant grown under
- * the stalk law's bound already fits; the fit is the room's
- * guarantee, not an expectation.
+ * inside the frame at SCENE_FIT_MARGIN. The WHOLE composition
+ * is the fit's charge (founder, 2026-12-04 16:07): the grown
+ * pot and its contact shadow stand in the bounds beside the
+ * plant, though the pot itself never scales — the fit only
+ * guarantees the frame can hold them both. A plant grown
+ * under the stalk law's bound already fits; the fit is the
+ * room's guarantee, not an expectation.
  */
 export function bambooSceneFit(bamboo: GrownBamboo): { scale: number; base: Pt } {
   let minX = Infinity
@@ -1457,6 +1482,14 @@ export function bambooSceneFit(bamboo: GrownBamboo): { scale: number; base: Pt }
       for (const leaf of b.leaves) for (const [x, y] of leaf.pts) eat(x, y)
     }
   }
+  // The grown pot and its shadow (drawPot / drawPotShadow at
+  // bamboo.potHalfWidth): rim corners at the rim line, the
+  // shadow's pool at the surface.
+  const potHalf = bamboo.potHalfWidth
+  eat(400 - potHalf, POT_BOUNDS.rimY)
+  eat(400 + potHalf, POT_BOUNDS.rimY)
+  eat(400 - (potHalf + 32), 587)
+  eat(400 + (potHalf + 32), 587)
   const base = bamboo.base
   const m = SCENE_FIT_MARGIN
   let scale = 1
@@ -1532,13 +1565,17 @@ function bambooCollarColour(density: number): { fill: RGB; line: RGB } {
  * compositions as paintScene's — bare (pot + form), underlay
  * (the shared scenery), or the paper room — and the same plant
  * presentation in the scene (the fit, and the 40% horizontal
- * narrowing about the base; the pot never scales). Each culm
- * paints as the references carry it: smooth shaded internodes,
- * a straw collar ring at every knuckle — coloured by the
- * density of the item that knuckle ties in (founder,
- * 2026-12-04 15:30) — the cut rim at the top; the shoots
- * sprout from their hosting knuckles as the culms paint in
- * growth order; then every culm's foliage branches in front.
+ * narrowing about the base; the pot never scales). The pot is
+ * the family's own (founder, 2026-12-04 16:07): grown in
+ * growth.ts to hold the family's ground spread, painted here
+ * at bamboo.potHalfWidth in every composition — the standard
+ * pot for a lone culm, wider for a family. The tree and the
+ * bush never take this pot: theirs is the standard one.
+ * Each culm paints as the references carry it: smooth shaded
+ * internodes rising from its own ground position, a straw
+ * collar ring at every knuckle — coloured by its own record's
+ * conversation density (founder, 2026-12-04 15:30) — the cut
+ * rim at the top; then every culm's foliage branches in front.
  * Leaves paint at full strength in every composition: they
  * stand beside the culms, not over the wood the 15% front
  * treatment exists to reveal.
@@ -1548,20 +1585,21 @@ export function paintBambooScene(
   model: BambooSceneModel,
 ): void {
   const { bamboo, register } = model
+  const potHalf = bamboo.potHalfWidth
   ctx.save()
   if (model.bare) {
-    drawPotShadow(ctx)
-    drawPot(ctx, register)
+    drawPotShadow(ctx, potHalf)
+    drawPot(ctx, register, potHalf)
   } else if (model.underlay) {
     ctx.clearRect(0, 0, SCENE_W, SCENE_H)
     model.underlay(ctx)
-    drawPotShadow(ctx)
-    drawPot(ctx, register)
+    drawPotShadow(ctx, potHalf)
+    drawPot(ctx, register, potHalf)
   } else {
     ctx.clearRect(0, 0, SCENE_W, SCENE_H)
     ctx.fillStyle = rgba(register === 'wood' ? PAPER : SUMI_GROUND, 1)
     ctx.fillRect(0, 0, SCENE_W, SCENE_H)
-    drawEnvironment(ctx, register)
+    drawEnvironment(ctx, register, potHalf)
   }
 
   const fit = model.bare && !model.snapshot ? null : bambooSceneFit(bamboo)
@@ -1608,12 +1646,11 @@ export function paintBambooScene(
     // Knuckle collars: a raised band at every knuckle but the
     // top, flared past the culm's width, edged with the double
     // line the references draw — coloured by the density of
-    // the item the knuckle ties in (its own record, or the
-    // hosted child's at a hosting knuckle). A shoot's foot
-    // knuckle is its parent's hosting knuckle, already
-    // standing there: a shoot's collars start one knuckle up.
-    const firstCollar = culm.parentCulm === null ? 0 : 1
-    for (let i = firstCollar; i < nodes.length - 1; i++) {
+    // the culm's own record. Every culm paints from its foot
+    // knuckle up: since 2026-12-04 16:07 a shoot's foot stands
+    // on the ground in the shared pot, not on a parent's
+    // knuckle, so no collar is ever another culm's to paint.
+    for (let i = 0; i < nodes.length - 1; i++) {
       const n = nodes[i]
       const hw = n.hw * 1.24
       const colour = bambooCollarColour(n.density)

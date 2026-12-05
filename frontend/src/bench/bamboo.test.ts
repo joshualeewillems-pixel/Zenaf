@@ -2,21 +2,24 @@
  * The bamboo procedure — the TASK form (founder, 2026-12-04
  * 14:55: "we need bamboo procedures for tasks also"; slice 2,
  * 2026-12-04 15:30: nesting, knuckle tie-ins, foliage
- * branches, knuckle colour).
+ * branches, knuckle colour; slice 3, 2026-12-04 16:07:
+ * shoots from the ground, the growing pot).
  *
  * Pins, by leg of the dimension mapping (growth.ts's bamboo
  * section names each): HEIGHT follows the Garden's stalk law
  * exactly — the mirror is pinned EQUAL to gardenLogic's own
  * stalkHeightScale, so the two can never drift apart silently;
  * NESTING grows every child tier as its own shoot in the same
- * plant, sized by its own record; KNUCKLES tie in like
- * branches — a hosting knuckle carries the child's handle and
- * the child's density; FOLIAGE BRANCHES derive only from the
- * foliage evidence, with the skeptic's §7 exclusion enforced;
- * KNUCKLE DENSITY spans the foliage density range over the
- * stalk law's volume axis; and the plant paints in the
- * Bench's compositions. Geometry claims are proven here;
- * on-device painting is the founder's eye.
+ * plant, sized by its own record, SPROUTING FROM THE GROUND
+ * (2026-12-04 16:07 — slice 2's hosting-knuckle origin is
+ * superseded and its pins restated below); THE POT GROWS to
+ * contain the family's ground spread; KNUCKLES each carry
+ * their own culm's handle and density; FOLIAGE BRANCHES
+ * derive only from the foliage evidence, with the skeptic's
+ * §7 exclusion enforced; KNUCKLE DENSITY spans the foliage
+ * density range over the stalk law's volume axis; and the
+ * plant paints in the Bench's compositions. Geometry claims
+ * are proven here; on-device painting is the founder's eye.
  */
 import { describe, it, expect } from 'vitest'
 import {
@@ -26,9 +29,12 @@ import {
   BAMBOO_BASE,
   BAMBOO_BASE_HEIGHT,
   BAMBOO_BASE_SEGMENTS,
+  BAMBOO_GROUND_STEP,
   BAMBOO_KNUCKLE_DENSITY_MIN,
   BAMBOO_MAX_BRANCH_NODES,
   BAMBOO_MAX_SEGMENTS,
+  BAMBOO_POT_MARGIN,
+  BAMBOO_POT_MIN_HALF,
   BAMBOO_STALK_FULL_VOLUME,
   BAMBOO_STALK_MAX_SCALE,
   BAMBOO_STALK_MIN_SCALE,
@@ -137,35 +143,20 @@ describe('growBamboo — nesting: tiers sprout as shoots in the same plant (RULE
     expect(g.base).toEqual(BAMBOO_BASE)
     expect(g.culms.map((c) => c.handle)).toEqual(['F1', 'F1A', 'F1A1', 'F1B', 'F1C'])
     expect(g.culms.map((c) => c.depth)).toEqual([0, 1, 2, 1, 1])
+    // The parent link is the record's, kept in the model.
+    expect(culmOf(g, 'F1A').parentCulm).toBe(0)
+    expect(culmOf(g, 'F1A1').parentCulm).toBe(g.culms.indexOf(culmOf(g, 'F1A')))
+    expect(culmOf(g, 'F1B').parentCulm).toBe(0)
+    expect(culmOf(g, 'F1C').parentCulm).toBe(0)
     // A childless task is a plant of one culm, as before.
     expect(plant('T2').culms.length).toBe(1)
     expect(plant('T1').culms.length).toBe(5)
   })
 
-  it('a shoot sprouts from its hosting knuckle: its foot IS the knuckle’s point', () => {
-    const g = plant('F1')
-    const parent = g.culms[0]
-    const f1a = culmOf(g, 'F1A')
-    expect(f1a.parentCulm).toBe(0)
-    expect(f1a.parentNode).toBe(1)
-    expect(f1a.base).toEqual(parent.nodes[1].c)
-    const f1a1 = culmOf(g, 'F1A1')
-    expect(f1a1.parentCulm).toBe(g.culms.indexOf(f1a))
-    expect(f1a1.parentNode).toBe(1)
-    expect(f1a1.base).toEqual(f1a.nodes[1].c)
-    // Children take successive knuckles up the parent.
-    expect(culmOf(g, 'F1B').parentNode).toBe(2)
-    expect(culmOf(g, 'F1C').parentNode).toBe(3)
-    // And the parent grew enough knuckles to host them all.
-    expect(parent.segments).toBe(BAMBOO_BASE_SEGMENTS + 3)
-    expect(culmOf(g, 'F1A').segments).toBe(BAMBOO_BASE_SEGMENTS + 1)
-  })
-
   it('a shoot is sized by its OWN record, never a fraction of its parent’s', () => {
     const g = plant('F1')
     // F1C is saturated (volume 4): it stands at the law's
-    // bound — TALLER than its parent (volume 3), though it
-    // sprouts from the parent's third knuckle.
+    // bound — TALLER than its parent (volume 3).
     expect(culmOf(g, 'F1C').height).toBeCloseTo(BAMBOO_BASE_HEIGHT * BAMBOO_STALK_MAX_SCALE, 9)
     expect(culmOf(g, 'F1C').height).toBeGreaterThan(g.culms[0].height)
     // F1B is untouched: the law's floor, from its own record.
@@ -176,32 +167,115 @@ describe('growBamboo — nesting: tiers sprout as shoots in the same plant (RULE
   })
 })
 
-describe('growBamboo — knuckles tie in like branches (RULED, 2026-12-04 15:30)', () => {
-  it('a hosting knuckle carries the child’s handle and the child’s density; plain knuckles carry the culm’s own', () => {
+describe('growBamboo — shoots sprout from the GROUND, not the bamboo (RULED, 2026-12-04 16:07)', () => {
+  it('every culm’s foot stands on the soil line — no culm sprouts from another’s stalk', () => {
+    for (const s of specs) {
+      const g = growBamboo(s)
+      for (const culm of g.culms) {
+        // The foot is ON the ground: the shared soil line.
+        expect(culm.base[1]).toBe(BAMBOO_BASE[1])
+        expect(culm.nodes[0].c).toEqual(culm.base)
+        // And it is no other culm's knuckle: the only point
+        // a foot shares with another culm is the ground
+        // itself — above the soil line, no foot appears.
+        for (const other of g.culms) {
+          if (other === culm) continue
+          for (const n of other.nodes.slice(1)) {
+            expect(culm.base).not.toEqual(n.c)
+          }
+        }
+      }
+    }
+  })
+
+  it('the family is dealt by ground position: in-order slots about the parent, one step apart', () => {
     const g = plant('F1')
-    const parent = g.culms[0]
-    // The foot knuckle and every unhosted knuckle are the
-    // culm's own (volume 3).
-    expect(parent.nodes[0].handle).toBe('F1')
-    expect(parent.nodes[4].handle).toBe('F1')
-    expect(parent.nodes[5].handle).toBe('F1')
-    expect(parent.nodes[0].volume).toBe(3)
-    // Hosting knuckles: the children's handles, the
-    // children's volumes (F1A 2, F1B 0, F1C 4).
-    expect(parent.nodes[1].handle).toBe('F1A')
-    expect(parent.nodes[1].volume).toBe(2)
-    expect(parent.nodes[2].handle).toBe('F1B')
-    expect(parent.nodes[2].volume).toBe(0)
-    expect(parent.nodes[3].handle).toBe('F1C')
-    expect(parent.nodes[3].volume).toBe(4)
-    // The tie-in is recursive: F1A's first knuckle hosts F1A1.
-    const f1a = culmOf(g, 'F1A')
-    expect(f1a.nodes[1].handle).toBe('F1A1')
-    expect(f1a.nodes[1].volume).toBe(1)
-    expect(f1a.nodes[0].handle).toBe('F1A')
-    // Every knuckle's density is the density of what it ties in.
+    // The in-order spread: F1A leftmost with its own child
+    // beside it, the parent at the station, then F1B, F1C.
+    const byX = [...g.culms].sort((a, b) => a.base[0] - b.base[0])
+    expect(byX.map((c) => c.handle)).toEqual(['F1A', 'F1A1', 'F1', 'F1B', 'F1C'])
+    expect(g.culms[0].base).toEqual(BAMBOO_BASE)
+    // Neighbours stand exactly one ground step apart, and
+    // no two culms share a slot.
+    for (let i = 1; i < byX.length; i++) {
+      expect(byX[i].base[0] - byX[i - 1].base[0]).toBeCloseTo(BAMBOO_GROUND_STEP, 9)
+    }
+    expect(new Set(g.culms.map((c) => c.base[0])).size).toBe(g.culms.length)
+    // Sides record where a shoot stands relative to its parent.
+    expect(culmOf(g, 'F1A').side).toBe(-1)
+    expect(culmOf(g, 'F1A1').side).toBe(1)
+    expect(culmOf(g, 'F1B').side).toBe(1)
+    expect(culmOf(g, 'F1').side).toBe(0)
+    // The clump widens by generations: a deeper, wider
+    // family spreads further from the station.
+    const spread = (h: string) =>
+      Math.max(...plant(h).culms.map((c) => Math.abs(c.base[0] - BAMBOO_BASE[0])))
+    expect(spread('T3')).toBeGreaterThan(spread('F1'))
+    expect(spread('F1')).toBeGreaterThan(spread('T2'))
+  })
+
+  it('a culm rises upright from its own ground position, leaning only gently', () => {
+    for (const s of specs) {
+      for (const culm of growBamboo(s).culms) {
+        for (const n of culm.nodes) {
+          expect(Math.abs(n.c[0] - culm.base[0])).toBeLessThan(9)
+        }
+      }
+    }
+  })
+})
+
+describe('growBamboo — the pot grows as necessary (RULED, 2026-12-04 16:07)', () => {
+  it('a lone culm keeps the standard pot exactly', () => {
+    expect(plant('T2').potHalfWidth).toBe(BAMBOO_POT_MIN_HALF)
+    expect(BAMBOO_POT_MIN_HALF).toBe(44)
+  })
+
+  it('the pot contains the family’s ground spread, the margin past the outermost culm', () => {
+    for (const s of specs) {
+      const g = growBamboo(s)
+      const need = Math.max(
+        ...g.culms.map(
+          (c) => Math.abs(c.base[0] - BAMBOO_BASE[0]) + c.nodes[0].hw,
+        ),
+      )
+      expect(g.potHalfWidth).toBeCloseTo(
+        Math.max(BAMBOO_POT_MIN_HALF, need + BAMBOO_POT_MARGIN),
+        9,
+      )
+      // Every culm stands IN the pot: its base, with the
+      // margin to spare, inside the rim.
+      for (const culm of g.culms) {
+        expect(
+          Math.abs(culm.base[0] - BAMBOO_BASE[0]) + culm.nodes[0].hw,
+        ).toBeLessThanOrEqual(g.potHalfWidth - BAMBOO_POT_MARGIN + 1e-9)
+      }
+    }
+    // A wider family grows a wider pot.
+    expect(plant('F1').potHalfWidth).toBeGreaterThan(BAMBOO_POT_MIN_HALF)
+    expect(plant('T3').potHalfWidth).toBeGreaterThan(plant('F1').potHalfWidth)
+  })
+})
+
+describe('growBamboo — knuckles carry their own culm’s record (RULED in kind, 2026-12-04 15:30; restated 16:07)', () => {
+  it('every knuckle carries its own culm’s handle, volume and density — no knuckle carries another culm’s', () => {
+    const g = plant('F1')
+    // Slice 2 stamped the parent's knuckles with its
+    // children's handles (the hosting joint); the 16:07
+    // ruling removes the mechanism — a child's tie to the
+    // family is its ground position, and every knuckle is
+    // its own culm's throughout.
+    const volumes: Record<string, number> = {
+      F1: 3,
+      F1A: 2,
+      F1A1: 1,
+      F1B: 0,
+      F1C: 4,
+    }
     for (const culm of g.culms) {
       for (const n of culm.nodes) {
+        expect(n.handle).toBe(culm.handle)
+        expect(n.volume).toBe(volumes[culm.handle])
         expect(n.density).toBeCloseTo(bambooKnuckleDensity(n.volume), 12)
       }
     }
@@ -283,6 +357,7 @@ describe('growBamboo — foliage branches derive only from the foliage evidence 
 class RecordingContext {
   fills: string[] = []
   strokes: string[] = []
+  rects: Array<[number, number, number, number]> = []
   fillStyle: string | CanvasGradient | CanvasPattern = ''
   strokeStyle: string | CanvasGradient | CanvasPattern = ''
   lineWidth = 1
@@ -298,8 +373,9 @@ class RecordingContext {
   closePath() {}
   clip() {}
   clearRect() {}
-  fillRect() {
+  fillRect(x: number, y: number, w: number, h: number) {
     this.fills.push(String(this.fillStyle))
+    this.rects.push([x, y, w, h])
   }
   fill() {
     this.fills.push(String(this.fillStyle))
@@ -334,11 +410,7 @@ describe('paintBambooScene — the plant paints in the Bench’s compositions', 
     const g = plant('T1')
     const ctx = paint('T1', { bare: true })
     expect(ctx.fills).toContain(CULM_FILL)
-    // T1's primary culm is undiscussed at its own knuckles
-    // only in part — but its children are shoots now; the
-    // pure-straw fills are the five rims plus the barest
-    // hosting knuckles. The pin that carries slice 1's
-    // meaning stands on T2 below; here: every culm paints.
+    // Every culm of the plant paints its own body.
     expect(ctx.fills.filter((f) => f === CULM_FILL).length).toBe(g.culms.length)
     const totalLeaves = g.culms.reduce(
       (n, c) => n + c.branches.reduce((m, b) => m + b.leaves.length, 0),
@@ -357,16 +429,17 @@ describe('paintBambooScene — the plant paints in the Bench’s compositions', 
     expect(leafFillCount(ctx)).toBe(0)
   })
 
-  it('knuckle colour deepens with the tied item’s density (founder, 2026-12-04 15:30)', () => {
+  it('knuckle colour deepens with its own culm’s density (founder, 2026-12-04 15:30)', () => {
     const ctx = paint('F1', { bare: true })
     // The full-density colour appears exactly at the
-    // volume-4 knuckles: F1's hosting knuckle for F1C, and
-    // F1C's own two painted collars (its foot knuckle is
-    // the hosting one, already counted on the parent).
+    // volume-4 knuckles — F1C's own three collars, foot
+    // knuckle included: since 2026-12-04 16:07 every culm
+    // paints from its own ground knuckle, and no knuckle
+    // wears a hosted child's density.
     expect(ctx.fills.filter((f) => f === DEEP_FILL).length).toBe(3)
-    // And the floor's pure straw still stands at F1B's
-    // hosting knuckle (with the five culms' rims).
-    expect(ctx.fills.filter((f) => f === STRAW_FILL).length).toBeGreaterThanOrEqual(6)
+    // The floor's pure straw stands at F1B's three collars
+    // (volume 0), plus the five culms' top rims.
+    expect(ctx.fills.filter((f) => f === STRAW_FILL).length).toBe(8)
     // Between the ends, the parent's own volume-3 collars
     // take an intermediate colour: the collar fills are not
     // all one colour.
@@ -376,6 +449,22 @@ describe('paintBambooScene — the plant paints in the Bench’s compositions', 
       ),
     )
     expect(collarish.size).toBeGreaterThanOrEqual(4)
+  })
+
+  it('the pot paints at the family’s grown width — the standard pot for a lone culm (founder, 2026-12-04 16:07)', () => {
+    // The rim is the fillRect at the rim line (y = 540,
+    // height 10): its width is twice the pot's half-width.
+    const rimWidth = (ctx: RecordingContext) =>
+      ctx.rects.find(([, y, , h]) => y === 540 && h === 10)?.[2]
+    const lone = paint('T2', { bare: true })
+    expect(rimWidth(lone)).toBe(2 * BAMBOO_POT_MIN_HALF)
+    const family = paint('F1', { bare: true })
+    expect(rimWidth(family)).toBeCloseTo(2 * plant('F1').potHalfWidth, 9)
+    expect(rimWidth(family)!).toBeGreaterThan(rimWidth(lone)!)
+    // And on the table alike: the underlay composition
+    // takes the same grown pot.
+    const roomed = paint('F1', {})
+    expect(rimWidth(roomed)).toBeCloseTo(2 * plant('F1').potHalfWidth, 9)
   })
 
   it('roomed and snapshot compositions paint the same plant', () => {

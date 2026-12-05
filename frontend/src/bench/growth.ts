@@ -3345,7 +3345,8 @@ export function neutralTints(sprite: number): Array<[RGB, RGB]> {
 /* ------------------------------------------------------------------ */
 /* Bamboo — the TASK form (founder, 2026-12-04 14:55: "we need       */
 /* bamboo procedures for tasks also"; slice 2, 2026-12-04 15:30:     */
-/* nesting, knuckle tie-ins, foliage branches, knuckle colour)       */
+/* nesting, knuckle tie-ins, foliage branches, knuckle colour;       */
+/* slice 3, 2026-12-04 16:07: shoots from the ground, growing pot)    */
 /* ------------------------------------------------------------------ */
 
 /**
@@ -3364,6 +3365,12 @@ export function neutralTints(sprite: number): Array<[RGB, RGB]> {
  * density same as foliage of other things." ("Chutes" =
  * shoots.)
  *
+ * Slice 3 (founder, 2026-12-04 16:07): "Sprout from the
+ * ground not the bamboo the pot can grow as necessary."
+ * Slice 2 grew each shoot out of a knuckle up its parent's
+ * stalk; that origin is SUPERSEDED — every culm now rises
+ * from the soil, and the pot widens to hold the family.
+ *
  * The dimension mapping, each leg named RULED or PROPOSED:
  *
  * - HEIGHT ← discussion evidence (RULED). The Garden's stalk
@@ -3379,38 +3386,73 @@ export function neutralTints(sprite: number): Array<[RGB, RGB]> {
  *   implementations EQUAL at the clamp points, so a
  *   divergence fails the suite rather than drifting silently.
  *
- * - NESTING ← the task's children (RULED, 2026-12-04 15:30).
- *   A task's nested tiers (VE Task.parent_task_id,
- *   recursively — benchLogic already counts a task's
- *   children exactly this way) sprout as SHOOTS in the same
- *   plant: each child grows as its own culm by this same
- *   procedure from its own record — its own height under the
- *   stalk law, its own foliage branches — standing beside
- *   the parent culm. A shoot is slimmer in presentation, as
+ * - NESTING ← the task's children (RULED, 2026-12-04 15:30;
+ *   origin RULED, 2026-12-04 16:07). A task's nested tiers
+ *   (VE Task.parent_task_id, recursively — benchLogic
+ *   already counts a task's children exactly this way)
+ *   sprout as SHOOTS in the same plant: each child grows as
+ *   its own culm by this same procedure from its own record
+ *   — its own height under the stalk law, its own foliage
+ *   branches. Slice 2 sprouted each shoot from a knuckle of
+ *   its parent culm; the founder's 16:07 correction
+ *   supersedes that origin: "Sprout from the ground not the
+ *   bamboo." Every culm now emerges from the SOIL inside
+ *   the pot, at ground level beside its parent, and grows
+ *   upright from its own ground position (a slight natural
+ *   lean aside). A shoot is slimmer in presentation, as
  *   befits a younger culm, but its size is its own record's,
- *   never a fixed fraction of the parent's. This SUPERSEDES
- *   slice 1's dealing, under which a task's subtasks dealt
- *   extra internodes onto the parent culm and grew nothing
- *   themselves.
+ *   never a fixed fraction of the parent's. This in turn
+ *   SUPERSEDES slice 1's dealing, under which a task's
+ *   subtasks dealt extra internodes onto the parent culm
+ *   and grew nothing themselves.
+ *
+ * - GROUND LAYOUT (PROPOSED dealing): the family's spread is
+ *   dealt by ground position. Culms take successive slots
+ *   along the soil in the family's in-order — the first
+ *   half of a culm's children to its left, the culm itself,
+ *   then the rest — so a parent stands among its children,
+ *   generations stay adjacent, no two culms share a slot,
+ *   and none crosses another at the base. Slots step by
+ *   BAMBOO_GROUND_STEP and the whole span centres on the
+ *   pot's station, so the clump widens by generations as
+ *   the family grows. A child's tie to the family is this
+ *   ground position in the shared pot (2026-12-04 16:07) —
+ *   together with its parent link in the grown model, as a
+ *   branch's record keeps its trunk.
+ *
+ * - THE POT GROWS (RULED, 2026-12-04 16:07): "the pot can
+ *   grow as necessary." The pot — and its soil line — widens
+ *   to contain the family's ground spread with a comfortable
+ *   margin (BAMBOO_POT_MARGIN past the outermost culm's
+ *   base): GrownBamboo.potHalfWidth is the family's own
+ *   dealing, computed here and consumed by the painter. A
+ *   single-culm plant keeps the standard pot exactly. The
+ *   tree and the bush are untouched by this: their pot is
+ *   the standard one, as ever.
  *
  * - SEGMENTS / KNUCKLES ← the culm's own articulation
  *   (PROPOSED dealing): a baseline culm plus one internode
- *   per child, capped — so a parent always grows enough
- *   knuckles to host its children (the tie-in below), the
- *   same nested-count family the trunk law speaks (a tree
- *   trunk's height by its nested projects, a bush's by its
- *   nested tasks; founder, 2026-12-03).
+ *   per child, capped — the same nested-count family the
+ *   trunk law speaks (a tree trunk's height by its nested
+ *   projects, a bush's by its nested tasks; founder,
+ *   2026-12-03). Slice 2 dealt the extra internodes so a
+ *   parent grew enough knuckles to host its children; with
+ *   shoots on the ground (16:07) the hosting rationale is
+ *   gone, but the articulation dealing stands as the
+ *   culm's own growth.
  *
- * - KNUCKLE TIE-INS (RULED, 2026-12-04 15:30): knuckles tie
- *   in like branches do. A grown branch carries its record
- *   handle, and its foot ties it to the trunk; likewise each
- *   shoot sprouts FROM a knuckle of its parent culm, and
- *   that knuckle carries the CHILD's handle in the grown
- *   model — the joint where the tier ties in — together
- *   with the child's conversation density (below). A
- *   knuckle hosting no child carries the culm's own handle.
- *   Foliage branches likewise carry their culm's handle, as
- *   a pad carries its branch's.
+ * - KNUCKLES (RULED in kind, 2026-12-04 15:30; restated
+ *   16:07): knuckles tie in like branches do in the sense
+ *   that stands — every knuckle carries its own culm's
+ *   record handle and that record's conversation density
+ *   (below), the way a branch carries its handle for the
+ *   systems that key off it; foliage branches likewise
+ *   carry their culm's handle, as a pad carries its
+ *   branch's. Slice 2's hosting knuckle — a knuckle on the
+ *   parent carrying the child's handle as the sprouting
+ *   joint — is GONE under the 16:07 ruling: no knuckle
+ *   carries another culm's handle, and no culm sprouts from
+ *   one.
  *
  * - FOLIAGE BRANCHES ← the same discussion evidence (RULED
  *   source, PROPOSED carriage): conversations grow foliage
@@ -3440,11 +3482,11 @@ export function neutralTints(sprite: number): Array<[RGB, RGB]> {
  *   range the painters work in — 0.65 at no conversation,
  *   rising to the full 1.0 at the stalk law's full volume —
  *   and the painter walks the collar from pale straw toward
- *   a deep amber across it, in bamboo's own material. A
- *   knuckle wears the density of the item it ties in: the
- *   culm's own at its plain knuckles, the hosted CHILD's at
- *   a hosting knuckle. Never a seat colour (Rulings 3+6
- *   stand).
+ *   a deep amber across it, in bamboo's own material. Every
+ *   knuckle wears its own culm's density — since 16:07 no
+ *   knuckle ties in another culm, so there is no hosted
+ *   child's density to wear. Never a seat colour (Rulings
+ *   3+6 stand).
  *
  * - UNASSIGNED, deliberately: standing (the task's VE
  *   status) and progress/effort (estimated_hours) exist as
@@ -3489,9 +3531,8 @@ export const BAMBOO_BASE_HEIGHT = 235
  *  culm — the trunk law's own principle (n = 0 → a young form,
  *  never nothing) applied to segments. */
 export const BAMBOO_BASE_SEGMENTS = 3
-/** PROPOSED dealing: the segment cap — past it a culm is fully
- *  articulated and further children share its topmost hosting
- *  knuckle rather than adding rings. */
+/** PROPOSED dealing: the segment cap — past it a culm is
+ *  fully articulated and further children add no more rings. */
 export const BAMBOO_MAX_SEGMENTS = 9
 /** PROPOSED dealing: at most this many upper knuckles carry
  *  foliage branches, however many seats discussed the task. */
@@ -3500,6 +3541,22 @@ export const BAMBOO_MAX_BRANCH_NODES = 3
  *  per nesting depth — younger culms read younger. Presentation
  *  only: heights and counts stay the record's own. */
 export const BAMBOO_SHOOT_SLIM = 0.85
+/** PROPOSED dealing (founder, 2026-12-04 16:07 — shoots from
+ *  the ground): the ground step between neighbouring culms'
+ *  slots along the soil — a primary culm's base is 24 wide, a
+ *  shoot's ~20, so a step of 30 stands the family as a clump:
+ *  close at the base, never crossing, never merged. */
+export const BAMBOO_GROUND_STEP = 30
+/** The standard pot's rim half-width (paint.ts's POT_BOUNDS:
+ *  rim 356..444 about the station x = 400) — the pot a
+ *  single-culm bamboo keeps, and the floor the family's pot
+ *  grows from. */
+export const BAMBOO_POT_MIN_HALF = 44
+/** PROPOSED margin (founder, 2026-12-04 16:07 — "the pot can
+ *  grow as necessary"): the grown pot's soil extends at
+ *  least this far past the outermost culm's base, so the
+ *  family stands IN its pot with room to spare. */
+export const BAMBOO_POT_MARGIN = 16
 
 /** The knuckle density range (founder, 2026-12-04 15:30;
  *  PROPOSED calibration of a RULED kind): the floor of the
@@ -3566,14 +3623,14 @@ export interface BambooNode {
   c: Pt
   /** Culm half-width at this knuckle. */
   hw: number
-  /** The handle this knuckle ties in (RULED, 2026-12-04
-   *  15:30): the culm's own handle — or, at a hosting
-   *  knuckle, the CHILD's handle, the way a branch's foot
-   *  ties the branch to the trunk. */
+  /** The handle this knuckle carries: its own culm's,
+   *  always (RULED in kind, 2026-12-04 15:30; restated
+   *  2026-12-04 16:07 — slice 2's hosting knuckle carried a
+   *  child's handle here; with shoots on the ground, no
+   *  knuckle carries another culm's). */
   handle: string
-  /** The discussion volume of the item this knuckle ties in
-   *  (the culm's own, or the hosted child's) — the knuckle
-   *  colour's evidence. */
+  /** The discussion volume of the culm this knuckle belongs
+   *  to — the knuckle colour's evidence. */
   volume: number
   /** bambooKnuckleDensity(volume): the collar's density
    *  factor, which the painter turns into colour. */
@@ -3606,8 +3663,10 @@ export interface BambooBranch {
 export interface GrownCulm {
   /** The task's handle this culm grows from. */
   handle: string
-  /** The culm's foot: the plant base for the primary culm;
-   *  for a shoot, the hosting knuckle's point on its parent. */
+  /** The culm's foot: its own GROUND position in the plant's
+   *  pot — every culm, primary and shoot alike, rises from
+   *  the soil at the shared soil line (founder, 2026-12-04
+   *  16:07: "Sprout from the ground not the bamboo"). */
   base: Pt
   /** Total culm height in scene units (foot to top node). */
   height: number
@@ -3627,15 +3686,15 @@ export interface GrownCulm {
   /** The culm's foliage branches, top knuckle downward. */
   branches: BambooBranch[]
   /** Index into GrownBamboo.culms of the parent culm this
-   *  shoot sprouts from; null for the primary culm. */
+   *  shoot's task nests under; null for the primary culm.
+   *  The tie is the record's (and the shared pot's) — since
+   *  2026-12-04 16:07 the shoot's foot is on the ground, not
+   *  on this culm, so there is no parent-node index. */
   parentCulm: number | null
-  /** Index into the parent culm's nodes of the hosting
-   *  knuckle this shoot sprouts from; null for the primary. */
-  parentNode: number | null
   /** Nesting depth: 0 for the task itself, +1 per tier down. */
   depth: number
-  /** The side of the parent this shoot leans toward
-   *  (0 for the primary culm). */
+  /** The side of its parent's ground position this shoot
+   *  stands on (0 for the primary culm). */
   side: 1 | -1 | 0
 }
 
@@ -3647,31 +3706,34 @@ export interface GrownBamboo {
   /** Every culm in the plant, growth order: the primary culm
    *  first, then each shoot and its own shoots, pre-order. */
   culms: GrownCulm[]
-}
-
-/** The knuckle a child is dealt (PROPOSED dealing): children
- *  take successive knuckles upward from the culm's second
- *  knuckle (the foot knuckle stays the culm's own); past the
- *  topmost collared knuckle they share it. */
-function bambooHostingNode(childIndex: number, segments: number): number {
-  return Math.min(1 + childIndex, segments - 1)
+  /** The pot this plant stands in: its rim half-width about
+   *  the station (founder, 2026-12-04 16:07 — "the pot can
+   *  grow as necessary"). BAMBOO_POT_MIN_HALF (the standard
+   *  pot) for a lone culm; wider as the family's ground
+   *  spread demands, BAMBOO_POT_MARGIN past the outermost
+   *  culm's base. The painter consumes it; the tree's and
+   *  the bush's pots are never this — theirs is the standard
+   *  pot, ungrown. */
+  potHalfWidth: number
 }
 
 /**
  * Grow one culm's geometry (no children grown — growBamboo
- * recurses). The centreline is closed-form (no rng), so a
- * culm reads grown rather than ruled: the primary culm bows
- * gently from the pot; a shoot leans out of its hosting
- * knuckle and straightens as it rises.
+ * recurses). The culm rises from its own ground position in
+ * the pot (founder, 2026-12-04 16:07): the centreline is
+ * closed-form, so a culm reads grown rather than ruled — a
+ * slight natural lean, keyed on the culm's handle, and the
+ * family's gentle sway over the whole height. Every culm
+ * takes this same carriage, primary and shoot alike: what
+ * differs between them is the record they grow from, never
+ * an origin up another culm.
  */
 function growCulm(
   spec: BambooSpec,
-  origin: Pt,
+  ground: Pt,
   side: 1 | -1 | 0,
   depth: number,
   parentCulm: number | null,
-  parentNode: number | null,
-  siblingIndex: number,
 ): GrownCulm {
   const volume = bambooVolume(spec.discussionSeats)
   const heightScale = bambooStalkHeightScale(volume)
@@ -3693,24 +3755,13 @@ function growCulm(
     weights.push(w)
     wSum += w
   }
+  // The lean: a few units of drift over the whole height,
+  // seeded on the culm's own handle so each culm in the
+  // clump leans its own way, gently.
+  const lean = seedRng('bamboo', spec.handle, 'lean').uniform(-3, 3)
   const centreAt = (h: number): Pt => {
     const t = height === 0 ? 0 : h / height
-    if (depth === 0) {
-      // The primary culm: slice 1's gentle bow — a few units
-      // of drift and sway over the whole height.
-      return [origin[0] + 3.5 * t + 4 * Math.sin(Math.PI * t), origin[1] - h]
-    }
-    // A shoot: out of the hosting knuckle with a decisive
-    // early bow (an ease-out drift) that straightens as it
-    // climbs, so a shoot clears its parent and stands
-    // beside it rather than tangling with it. The drift
-    // grows with the shoot's dealing order — a shoot dealt
-    // to a higher knuckle bows out further, so same-side
-    // shoots fan instead of stacking — with the family's
-    // ambient sway throughout.
-    const reach = 70 + 24 * siblingIndex
-    const drift = side * reach * (1 - (1 - t) * (1 - t)) + 3 * Math.sin(Math.PI * t)
-    return [origin[0] + drift, origin[1] - h]
+    return [ground[0] + lean * t + 2.5 * Math.sin(Math.PI * t), ground[1] - h]
   }
   const nodes: BambooNode[] = []
   let acc = 0
@@ -3725,20 +3776,6 @@ function growCulm(
     })
     if (i < segments) acc += (height * weights[i]) / wSum
   }
-  // The tie-ins: each hosting knuckle takes its child's
-  // handle and the child's density — the joint where the
-  // tier ties in. Where children share a knuckle (past the
-  // cap), the first child's stamp stands.
-  const stamped = new Set<number>()
-  children.forEach((child, i) => {
-    const nodeIdx = bambooHostingNode(i, segments)
-    if (stamped.has(nodeIdx)) return
-    stamped.add(nodeIdx)
-    const childVolume = bambooVolume(child.discussionSeats)
-    nodes[nodeIdx].handle = child.handle
-    nodes[nodeIdx].volume = childVolume
-    nodes[nodeIdx].density = bambooKnuckleDensity(childVolume)
-  })
 
   // Foliage branches at the upper knuckles: the top
   // min(volume, BAMBOO_MAX_BRANCH_NODES, segments) interior
@@ -3818,7 +3855,7 @@ function growCulm(
 
   return {
     handle: spec.handle,
-    base: [...origin] as Pt,
+    base: [...ground] as Pt,
     height,
     heightScale,
     volume,
@@ -3827,7 +3864,6 @@ function growCulm(
     nodes,
     branches,
     parentCulm,
-    parentNode,
     depth,
     side,
   }
@@ -3835,11 +3871,12 @@ function growCulm(
 
 /**
  * Grow a task as a bamboo plant: the task's own culm from
- * the pot, and every nested tier sprouting as a shoot from
- * a knuckle of its parent culm, recursively — one plant in
- * one pot. Pure and deterministic: the same spec always
- * grows the same plant (the branch dealing draws on the
- * module's seeded rng, keyed on the handle).
+ * the ground, and every nested tier sprouting as a shoot
+ * from the ground beside its parent, recursively — one
+ * plant in one pot, the pot grown to hold it (founder,
+ * 2026-12-04 16:07). Pure and deterministic: the same spec
+ * always grows the same plant (the lean and branch dealings
+ * draw on the module's seeded rng, keyed on the handle).
  *
  * Morphology from the founder's knuckle references
  * (garden-composition-study-2026-12-02/assets/bamboo-knuckle-*):
@@ -3848,27 +3885,53 @@ function growCulm(
  * leafy branchlets at the upper knuckles, sides alternating.
  */
 export function growBamboo(spec: BambooSpec): GrownBamboo {
+  // The ground layout (PROPOSED dealing): every culm in the
+  // family takes a slot along the soil, dealt in-order —
+  // the first half of a culm's children to its left, the
+  // culm itself, then the rest — and the span of slots
+  // centres on the pot's station. A parent stands among its
+  // children, a child's own children cluster beside it (the
+  // clump widens by generations), and no two culms share a
+  // slot, so none crosses another at the base.
+  const slots = new Map<BambooSpec, number>()
+  let slotCount = 0
+  const assignSlots = (s: BambooSpec): void => {
+    const kids = s.children ?? []
+    const leftCount = Math.floor(kids.length / 2)
+    kids.slice(0, leftCount).forEach(assignSlots)
+    slots.set(s, slotCount++)
+    kids.slice(leftCount).forEach(assignSlots)
+  }
+  assignSlots(spec)
+  const groundX = (s: BambooSpec): number =>
+    BAMBOO_BASE[0] + (slots.get(s)! - (slotCount - 1) / 2) * BAMBOO_GROUND_STEP
+
   const culms: GrownCulm[] = []
   const growInto = (
     s: BambooSpec,
-    origin: Pt,
-    side: 1 | -1 | 0,
     depth: number,
     parentCulm: number | null,
-    parentNode: number | null,
-    siblingIndex: number,
+    parentGroundX: number,
   ): void => {
+    const gx = groundX(s)
+    const side: 1 | -1 | 0 =
+      parentCulm === null ? 0 : gx < parentGroundX ? -1 : 1
     const idx = culms.length
-    const culm = growCulm(s, origin, side, depth, parentCulm, parentNode, siblingIndex)
-    culms.push(culm)
-    ;(s.children ?? []).forEach((child, i) => {
-      const nodeIdx = bambooHostingNode(i, culm.segments)
-      // Shoots alternate sides up the parent, the first to
-      // the left — the clump's balance (PROPOSED dealing).
-      const childSide: 1 | -1 = i % 2 === 0 ? -1 : 1
-      growInto(child, culm.nodes[nodeIdx].c, childSide, depth + 1, idx, nodeIdx, i)
-    })
+    culms.push(growCulm(s, [gx, BAMBOO_BASE[1]], side, depth, parentCulm))
+    ;(s.children ?? []).forEach((child) => growInto(child, depth + 1, idx, gx))
   }
-  growInto(spec, BAMBOO_BASE, 0, 0, null, null, 0)
-  return { handle: spec.handle, base: [...BAMBOO_BASE] as Pt, culms }
+  growInto(spec, 0, null, BAMBOO_BASE[0])
+
+  // The pot grows as necessary (founder, 2026-12-04 16:07):
+  // its rim half-width covers the family's ground spread —
+  // the outermost culm's base plus the margin — and never
+  // shrinks below the standard pot a lone culm keeps.
+  let potHalfWidth = BAMBOO_POT_MIN_HALF
+  for (const culm of culms) {
+    potHalfWidth = Math.max(
+      potHalfWidth,
+      Math.abs(culm.base[0] - BAMBOO_BASE[0]) + culm.nodes[0].hw + BAMBOO_POT_MARGIN,
+    )
+  }
+  return { handle: spec.handle, base: [...culms[0].base] as Pt, culms, potHalfWidth }
 }

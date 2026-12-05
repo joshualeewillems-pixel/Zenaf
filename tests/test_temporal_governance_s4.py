@@ -252,8 +252,10 @@ def test_registration_erasure_claim_matches_reality():
     durable transport extended it again (coverage/3, six-store,
     founder's ruling 2026-11-29) and the character-development
     join extended it once more (coverage/4, seven-store,
-    founder's ruling 2026-11-29), the registration updated in
-    the same stroke each time, and this test now pins the
+    founder's ruling 2026-11-29) and Foundation A composed it
+    again (coverage/5, eight-store, Gate B 2026-11-29), the
+    registration updated in the same stroke each time, and this
+    test now pins the
     covered truth — it fails again if the store set, the
     coverage id, or the VE table classification drifts without
     the registration following."""
@@ -265,10 +267,11 @@ def test_registration_erasure_claim_matches_reality():
         "vision_execution",
         "activity",
         "development",
+        "provenance",
         "identity",
     }
-    assert erasure.COVERAGE_ID == "coverage/4"
-    assert "coverage/4" in reg["erasure_coverage"]
+    assert erasure.COVERAGE_ID == "coverage/5"
+    assert "coverage/5" in reg["erasure_coverage"]
     assert "not covered" not in reg["erasure_coverage"]
     # The diagnosis table is a covered table of the VE store in
     # the store's own classification — the registration's claim

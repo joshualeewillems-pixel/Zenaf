@@ -583,7 +583,97 @@ class FollowthroughService:
                 continue
             if invitation is not None:
                 out.append(invitation)
+        # Closing the loop (subordination): a nudge that has left
+        # the live feed — acked, snoozed, or auto-resolved because
+        # its condition cleared — must not leave its invitation
+        # standing. Reconcile against this same feed so a closed
+        # matter stops inviting, through the store's existing
+        # evidence-addressed expiry hook. Failure-isolated like the
+        # ripening above: reconciliation never breaks the feed.
+        try:
+            self._expire_stale_nudge_invitations(
+                user_id, conversation_store, conversation_id, feed
+            )
+        except Exception:  # noqa: BLE001 — reconciliation is guarded
+            logger.exception(
+                "nudge→invitation: reconciliation failed for user %s",
+                user_id,
+            )
         return out
+
+    def reconcile_nudge_invitations(
+        self,
+        user_id: str,
+        conversation_store: Any,
+        conversation_id: str = NUDGE_INVITATION_CONVERSATION_ID,
+        nudges: list[dict[str, Any]] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Expire nudge-sourced invitations whose seat has no live
+        nudge left (the closing half of the nudge→invitation joint).
+
+        The joint's invitations are keyed by (conversation, seat),
+        one pending row per seat, refreshed from the live feed. When
+        every nudge implicating a seat leaves the feed — the visitor
+        acked or snoozed it, or the engine auto-resolved it because
+        its condition cleared — the invitation that nudge ripened
+        has nothing left to invite into: leaving it pending would
+        keep presenting a closed matter as an open one for up to
+        its TTL. This expires exactly those rows, through the
+        conversation store's existing ``invalidate_invitation``
+        (the evidence-addressed expiry hook: a pending invitation
+        whose evidence is demonstrably addressed expires early).
+
+        Only invitations whose evidence names this joint as their
+        source (``followthrough_nudge``) are eligible — invitations
+        from any other flow (e.g. upload interpretation) are never
+        touched, and a seat with any live nudge keeps its invitation
+        (the next ripen refresh re-grounds its reason in the
+        surviving nudge). Per-invitation failures are isolated and
+        logged. Returns the invitation rows expired, in pending
+        order. ``nudges`` may carry a feed the caller already
+        computed; otherwise the feed is computed here.
+        """
+        feed = self.compute_nudges(user_id) if nudges is None else nudges
+        return self._expire_stale_nudge_invitations(
+            user_id, conversation_store, conversation_id, feed
+        )
+
+    def _expire_stale_nudge_invitations(
+        self,
+        user_id: str,
+        conversation_store: Any,
+        conversation_id: str,
+        feed: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        live_seats = {
+            seat
+            for seat in (seat_role_for_kind(n.get("kind")) for n in feed)
+            if seat is not None
+        }
+        expired: list[dict[str, Any]] = []
+        pending = conversation_store.list_pending_invitations(
+            user_id, conversation_id
+        )
+        for invitation in pending:
+            evidence = invitation.get("evidence") or {}
+            if evidence.get("source") != "followthrough_nudge":
+                continue
+            if invitation.get("seat") in live_seats:
+                continue
+            try:
+                row = conversation_store.invalidate_invitation(
+                    user_id, invitation["id"]
+                )
+            except Exception:  # noqa: BLE001 — per-invitation isolation
+                logger.exception(
+                    "nudge→invitation: expiring stale invitation %s "
+                    "failed",
+                    invitation.get("id"),
+                )
+                continue
+            if row is not None:
+                expired.append(row)
+        return expired
 
     def link_commitment(
         self, user_id: str, commitment_id: str, task_id: str

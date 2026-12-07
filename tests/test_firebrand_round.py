@@ -785,6 +785,29 @@ def test_offer_accept_starts_round_and_decline_lapses(ve_conn, conv_store):
     assert plan.item is not None and plan.marker["round_state"] == "item"
 
 
+def test_offer_bar_survives_the_round_it_led_into(ve_conn, conv_store):
+    # The one-offer-per-conversation bar is not lifted by the round
+    # ending: an offer made, accepted, and completed still bars any
+    # second offer in this conversation (design §1.4 / OQ2 — the
+    # recorded "offered" marker is conversation-scoped, not
+    # round-scoped).
+    _make_n_proposals(conv_store, FR.OFFER_THRESHOLD)
+    conv_store.ensure_conversation("u1", "talk-1")
+    conv_store.append_message(
+        "u1", "talk-1", "champion", "voice", "seed offer",
+        context={"round_kind": "firebrand", "round_state": "offered"},
+    )
+    plan = FR.plan_round_turn(conv_store, "u1", "talk-1", "yes")
+    assert plan.item is not None
+    round_id = plan.marker["round_id"]
+    _seed_marker(conv_store, "u1", "talk-1", round_id, "item", plan.item["proposal_id"])
+    _seed_marker(conv_store, "u1", "talk-1", round_id, "ended", None)
+    state = FR.derive_round_state(conv_store, "u1", "talk-1")
+    assert state.active is False and state.offered is True
+    plan = FR.plan_round_turn(conv_store, "u1", "talk-1", "hello again")
+    assert plan.offer_invited is False and plan.block is None
+
+
 def test_service_offer_recorded_only_when_valen_offers(ve_conn, conv_store, round_on):
     _make_n_proposals(conv_store, FR.OFFER_THRESHOLD)
 

@@ -60,6 +60,19 @@ def _ripen_invitations(svc: FollowthroughService, user_id: str, nudges) -> None:
         logger.exception("nudge→invitation: ripening failed for feed fetch")
 
 
+def _reconcile_invitations(svc: FollowthroughService, user_id: str) -> None:
+    """Closing half of the nudge→invitation joint: after a nudge is
+    acked or snoozed, expire any ripened invitation whose seat has
+    no live nudge left, so closing the matter in the feed also
+    closes its invitation. Failure-isolated exactly like ripening —
+    a reconciliation failure is logged and never breaks the ack or
+    snooze response."""
+    try:
+        svc.reconcile_nudge_invitations(user_id, _conversation_store())
+    except Exception:  # noqa: BLE001 — joint failure never breaks the route
+        logger.exception("nudge→invitation: reconciliation failed")
+
+
 def _uid(user: dict) -> str:
     return user["id"]
 
@@ -134,9 +147,14 @@ def get_nudges(user: dict = Depends(get_current_user)):
 @router.post("/nudges/{nudge_id}/ack")
 def ack_nudge(nudge_id: str, user: dict = Depends(get_current_user)):
     try:
-        return _svc().ack_nudge(_uid(user), nudge_id)
+        svc = _svc()
+        out = svc.ack_nudge(_uid(user), nudge_id)
     except Exception as exc:  # noqa: BLE001
         raise _http(exc)
+    # The ack closes the matter: a ripened invitation for it must
+    # not stay standing (see _reconcile_invitations).
+    _reconcile_invitations(svc, _uid(user))
+    return out
 
 
 @router.post("/nudges/{nudge_id}/snooze")
@@ -144,9 +162,14 @@ def snooze_nudge(
     nudge_id: str, body: SnoozeBody, user: dict = Depends(get_current_user)
 ):
     try:
-        return _svc().snooze_nudge(_uid(user), nudge_id, body.until)
+        svc = _svc()
+        out = svc.snooze_nudge(_uid(user), nudge_id, body.until)
     except Exception as exc:  # noqa: BLE001
         raise _http(exc)
+    # A snooze suppresses the nudge for its window; its invitation
+    # is suppressed with it and re-ripens only if the nudge returns.
+    _reconcile_invitations(svc, _uid(user))
+    return out
 
 
 # -- commitments ---------------------------------------------------------------

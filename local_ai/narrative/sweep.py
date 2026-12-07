@@ -312,6 +312,7 @@ def run_sweep_for_user(
     operation_reader: Callable[[str], Any] | None = None,
     observation_store: Any = None,
     conversation_span_provider: Callable[[str], Any] | None = None,
+    discovery_context_provider: Callable[[str], Any] | None = None,
 ) -> SweepResult:
     """Sweep the activity log for one user (increment A §3.2/§4).
 
@@ -334,6 +335,13 @@ def run_sweep_for_user(
     pass's meeting and claim rows for the user (callables taking
     user_id); when absent, O1/O2 have no source rows and only
     O3/O4 derive — the app assembly wires the real stores.
+    ``discovery_context_provider`` supplies the discovery pass's
+    conversational context for the user (a callable taking user_id
+    and returning ``(conversation_store, activity_events)`` — the
+    §2 resolver inputs); it is invoked only inside the discovery
+    pass's consent gate, so no exchange reads occur for a user
+    whose gate is closed. When absent, discovery runs on the
+    event layer alone, exactly as before.
     """
     result = SweepResult(user_id=user_id)
     path = Path(log_path) if log_path is not None else _activity_log_path()
@@ -546,8 +554,27 @@ def run_sweep_for_user(
             # above: discovery can never break the sweep.
             if _gate_open(user_id, consent_reader):
                 try:
+                    # Conversational context (§2): when the
+                    # assembly supplied a context provider, the
+                    # discovery pass resolves retained exchanges
+                    # behind the threads' cited events — read in
+                    # place from the conversation store, typed as
+                    # conversational_context prescribes. The
+                    # provider is invoked here, inside the gate,
+                    # so a closed gate means no exchange reads at
+                    # all; a provider failure lands in the same
+                    # isolation as a pass failure below.
+                    conversation_store = None
+                    activity_events = None
+                    if discovery_context_provider is not None:
+                        conversation_store, activity_events = (
+                            discovery_context_provider(user_id)
+                        )
                     result.discovery = run_discovery_pass(
-                        store, user_id
+                        store,
+                        user_id,
+                        conversation_store=conversation_store,
+                        activity_events=activity_events,
                     ).to_dict()
                 except Exception:
                     logger.exception(
@@ -796,6 +823,7 @@ def run_sweep(
     operation_reader: Callable[[str], Any] | None = None,
     observation_store: Any = None,
     conversation_span_provider: Callable[[str], Any] | None = None,
+    discovery_context_provider: Callable[[str], Any] | None = None,
 ) -> dict[str, SweepResult]:
     """One sweep pass over users (shared store instance, §3.3)."""
     if user_ids is None:
@@ -814,6 +842,7 @@ def run_sweep(
             operation_reader=operation_reader,
             observation_store=observation_store,
             conversation_span_provider=conversation_span_provider,
+            discovery_context_provider=discovery_context_provider,
         )
     return results
 
@@ -831,6 +860,7 @@ def start_sweep_loop(
     operation_reader: Callable[[str], Any] | None = None,
     observation_store: Any = None,
     conversation_span_provider: Callable[[str], Any] | None = None,
+    discovery_context_provider: Callable[[str], Any] | None = None,
 ) -> tuple[threading.Thread, threading.Event]:
     """Start the daemon sweep loop (app assembly, guarded).
 
@@ -855,6 +885,7 @@ def start_sweep_loop(
                     operation_reader=operation_reader,
                     observation_store=observation_store,
                     conversation_span_provider=conversation_span_provider,
+                    discovery_context_provider=discovery_context_provider,
                 )
             except Exception:
                 logger.exception("steward sweep: pass failed")

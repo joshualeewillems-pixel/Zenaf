@@ -2,7 +2,7 @@
 
 **Status:** Draft for discussion, not implementation spec
 **Date:** 2026-10-12
-**Context:** Zenaf re-centered on an economy of personally trained AI agents. The doppelgänger trains on the owner's lived use first; rental is the graduation ceremony, not the goal. Training must come before rental mechanics.
+**Context:** Zenaf re-centered on outsourced, personalized executive function. The doppelgänger trains on the owner's lived use first; rental is the graduation ceremony, not the goal. Training must come before rental mechanics.
 
 ---
 

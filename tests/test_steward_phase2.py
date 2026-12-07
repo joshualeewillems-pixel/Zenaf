@@ -5,8 +5,11 @@ discipline, with no model calls anywhere (all generation is faked):
 
 - P2-A: ``narrative_context_for`` prepares bounded, facts-only
   context for a branch only after Phase 1 consent + relevance
-  re-validation at preparation time; unconsented, irrelevant,
-  nascent, retired, and archived threads never appear.
+  re-validation at preparation time; unconsented and irrelevant
+  threads never appear, and retired and archived threads never
+  appear. Nascent threads appear only in their provisional
+  register (founder ruling 2026-12-07, PR-2 — see
+  test_provisional_context_pr2.py).
 - P2-B: one thread rendered for Weaver and Raven shows identical
   fact lines, per-registry framing only, no cross-seat lexicon
   leakage, and no interpretation (reading) text.
@@ -253,9 +256,12 @@ def test_attended_refs_for_text_matching_rules():
 
 
 def test_non_standing_threads_excluded(store):
-    # Nascent (unaccepted proposal), retired, and archived threads
-    # with matching refs must never condition a seat.
-    for status in ("nascent", "retired", "archived"):
+    # Retired and archived threads with matching refs must never
+    # condition a seat. (Nascent threads are no longer in this
+    # set: since the founder ruling 2026-12-07, PR-2, they serve
+    # in their provisional register — pinned in
+    # test_provisional_context_pr2.py.)
+    for status in ("retired", "archived"):
         thread = store.create_thread(
             USER, origin="user_declared", title=f"{status} thread",
             evidence_refs=(EVENT_REF,),
@@ -263,13 +269,12 @@ def test_non_standing_threads_excluded(store):
         store.annotate_evidence_entities(
             USER, thread.id, {("event", "evt-8"): "person:quinlin"}
         )
-        if status != "nascent":
-            if status == "retired":
-                store.set_thread_status(
-                    USER, thread.id, status, retirement_reason="completed"
-                )
-            else:
-                store.set_thread_status(USER, thread.id, status)
+        if status == "retired":
+            store.set_thread_status(
+                USER, thread.id, status, retirement_reason="completed"
+            )
+        else:
+            store.set_thread_status(USER, thread.id, status)
     conn = _perm_conn({USER: FLAGS_ON})
     prepared = narrative_context_for(
         store, USER, WEAVER_BRANCH_ID,

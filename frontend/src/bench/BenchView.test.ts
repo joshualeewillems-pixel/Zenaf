@@ -361,5 +361,14 @@ describe("Severine's Bench — render verification", () => {
     const chat = container!.querySelector('[data-testid="severine-chat"]')
     expect(chat?.getAttribute('data-conversation-id')).toBe('bench:task:t-timber')
     expect(consumed).toBe(1)
+    // an opened task root stands as bamboo, not as a tree — and
+    // the opened-task view around it is unchanged: the tree's
+    // list still stands below the scene
+    const bamboo = container!.querySelector('[data-testid="bench-bamboo"]')
+    expect(bamboo).not.toBeNull()
+    expect(bamboo!.querySelector('canvas')?.getAttribute('aria-label')).toBe(
+      "The bamboo on Severine's bench",
+    )
+    expect(container!.querySelector('[data-branch-row="t-timber"]')).not.toBeNull()
   })
 })

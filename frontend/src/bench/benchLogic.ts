@@ -14,10 +14,13 @@
 import type { Idea, Initiative, Project, Task } from '../vision-execution/types'
 import { SEAT_COLORS } from '../council/colors'
 import {
+  growBamboo,
   growTree,
+  type BambooSpec,
   type BenchElement,
   type BenchTwigSpec,
   type GeometryRegister,
+  type GrownBamboo,
   type GrownTree,
   type TrunkSpec,
 } from './growth'
@@ -1078,6 +1081,59 @@ export function buildLooseTaskTree(
     hasVerbatim: discussionForTask(task) !== null,
     notebook,
   })
+}
+
+/* ------------------------------------------------------------------ */
+/* Bamboo — the task form                                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The product derivation of a BambooSpec (documented in
+ * __fixtures__/bamboo-fixture.json): children from VE
+ * parent_task_id tiers (recursively), discussionSeats from the
+ * bench-foliage endpoint's per-task seat list (archetype ids,
+ * verbatim). A record cycle must not hang the surface: a task
+ * already visited on this derivation is not descended into again.
+ */
+export function buildBambooSpec(
+  task: Task,
+  entities: BenchEntities,
+  foliage: FoliageByTask,
+): BambooSpec {
+  const build = (current: Task, visited: Set<string>): BambooSpec => {
+    const children: BambooSpec[] = []
+    for (const child of entities.tasks) {
+      if (child.parent_task_id !== current.id) continue
+      if (visited.has(child.id)) continue
+      visited.add(child.id)
+      children.push(build(child, visited))
+    }
+    return {
+      handle: current.id,
+      discussionSeats: foliage.get(current.id) ?? [],
+      children,
+    }
+  }
+  return build(task, new Set([task.id]))
+}
+
+/**
+ * Grow a task as bamboo: the spec above through growBamboo, with
+ * the register buildLooseTaskTree determines for a task root —
+ * treeRegisterFor('task', false), the sumi register (§0b), since a
+ * loose task carries no Vision Execution structure of its own.
+ */
+export function buildTaskBamboo(
+  task: Task,
+  entities: BenchEntities,
+  foliage: FoliageByTask = NO_FOLIAGE,
+): { bamboo: GrownBamboo; register: BenchRegister; registerRule: string } {
+  const { register, rule: registerRule } = treeRegisterFor('task', false)
+  return {
+    bamboo: growBamboo(buildBambooSpec(task, entities, foliage)),
+    register,
+    registerRule,
+  }
 }
 
 /* ------------------------------------------------------------------ */

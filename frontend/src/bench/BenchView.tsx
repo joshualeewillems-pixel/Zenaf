@@ -44,7 +44,7 @@ import { stagedSubjectContext, type CarriedSubject } from '../chat/stagedSubject
 import SplitShell from '../components/SplitShell'
 import { PARAMS, type Pt } from './growth'
 import { hexToRgb, type SceneModel } from './paint'
-import BenchCanvas, { ShelfScene } from './BenchCanvas'
+import BenchCanvas, { BambooCanvas, ShelfScene, type ShelfSceneTree } from './BenchCanvas'
 import { approveProposal, declineProposal, fetchBenchEntities, fetchBenchFoliage, fetchPendingProposals } from './benchApi'
 import {
   buildIdeaTree,
@@ -52,6 +52,7 @@ import {
   buildLooseTaskTree,
   buildProjectTree,
   buildShelf,
+  buildTaskBamboo,
   NO_FOLIAGE,
   SEAT_COLOUR_BY_ARCHETYPE,
   SEAT_NAME_BY_ARCHETYPE,
@@ -68,6 +69,13 @@ import {
 } from './benchLogic'
 
 const NO_PROPOSALS = new Map<string, BenchProposal[]>()
+
+/** A shelf entry: a tree model for non-task roots, or the task's
+ *  bamboo for a loose task (the shelf fetches no foliage, exactly
+ *  as shelf trees use NO_PROPOSALS/NO_FOLIAGE). */
+type ShelfEntry =
+  | { item: ShelfItem; model: BenchTreeModel }
+  | { item: ShelfItem; bamboo: ReturnType<typeof buildTaskBamboo> }
 
 function buildModelFor(
   kind: RootKind,
@@ -209,11 +217,19 @@ export default function BenchView({
   }, [load])
 
   const shelf = useMemo(() => (entities ? buildShelf(entities) : []), [entities])
-  const shelfTrees = useMemo(() => {
+  const shelfTrees = useMemo<ShelfEntry[]>(() => {
     if (!entities) return []
-    return shelf
-      .map((item) => ({ item, model: buildModelFor(item.kind, item.id, entities, NO_PROPOSALS) }))
-      .filter((x): x is { item: ShelfItem; model: BenchTreeModel } => x.model !== null)
+    const out: ShelfEntry[] = []
+    for (const item of shelf) {
+      if (item.kind === 'task') {
+        const task = entities.tasks.find((x) => x.id === item.id)
+        if (task) out.push({ item, bamboo: buildTaskBamboo(task, entities, NO_FOLIAGE) })
+        continue
+      }
+      const model = buildModelFor(item.kind, item.id, entities, NO_PROPOSALS)
+      if (model) out.push({ item, model })
+    }
+    return out
   }, [entities, shelf])
 
   const tree = useMemo(() => {
@@ -238,6 +254,25 @@ export default function BenchView({
     }))
     return { ...model, branches: filteredBranches, twigs: filteredTwigs }
   }, [entities, openRoot, proposalsByParent, decidedWireIds, foliageByRoot])
+
+  /* An opened task root stands as bamboo instead of a tree: its
+   * family (parent_task_id tiers) grown by buildTaskBamboo, with
+   * the foliage fetched for this root. If it cannot be built, the
+   * render falls back to the tree's BenchCanvas. */
+  const bambooModel = useMemo(() => {
+    if (!entities || !openRoot || openRoot.kind !== 'task') return null
+    const task = entities.tasks.find((x) => x.id === openRoot.id)
+    if (!task) return null
+    try {
+      return buildTaskBamboo(
+        task,
+        entities,
+        foliageByRoot.get(`${openRoot.kind}:${openRoot.id}`) ?? NO_FOLIAGE,
+      )
+    } catch {
+      return null
+    }
+  }, [entities, openRoot, foliageByRoot])
 
   const openTree = useCallback(
     async (kind: RootKind, id: string) => {
@@ -426,6 +461,9 @@ export default function BenchView({
             </span>
           </div>
           <div className="rounded-2xl overflow-hidden border border-[#9a7b24]/50 shadow-lg bg-[#f3ecd9] p-2">
+            {openRoot.kind === 'task' && bambooModel ? (
+              <BambooCanvas bamboo={bambooModel.bamboo} register={bambooModel.register} />
+            ) : (
             <BenchCanvas
               model={benchScene}
               branchNames={branchNames}
@@ -454,6 +492,7 @@ export default function BenchView({
                 if (considered) setSelectedBranchId(considered.id)
               }}
             />
+            )}
             <div className="flex gap-2 flex-wrap px-1 py-2">
               <button
                 type="button"
@@ -631,13 +670,24 @@ function Shelf({
   trees,
   onOpen,
 }: {
-  trees: Array<{ item: ShelfItem; model: BenchTreeModel }>
+  trees: ShelfEntry[]
   onOpen: (kind: RootKind, id: string) => void
 }) {
-  const sceneTrees = trees.map(({ item, model }) => ({
-    item,
-    model: sceneModelFor(model, { showExploratory: false, selectedId: null, shelf: true }),
-  }))
+  const sceneTrees: ShelfSceneTree[] = trees.map((entry) =>
+    'bamboo' in entry
+      ? {
+          item: entry.item,
+          bamboo: { bamboo: entry.bamboo.bamboo, register: entry.bamboo.register },
+        }
+      : {
+          item: entry.item,
+          model: sceneModelFor(entry.model, {
+            showExploratory: false,
+            selectedId: null,
+            shelf: true,
+          }),
+        },
+  )
   return (
     <section aria-label="The Shelf">
       <div className="flex items-baseline justify-between gap-3 flex-wrap px-1 mb-1.5">

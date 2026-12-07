@@ -624,6 +624,44 @@ def correspondence_signature_from_fields(
     return f"correspondence:{threads}:{digest}:" + "|".join(sorted(keys))
 
 
+def note_signature_from_fields(
+    thread_id: str,
+    note_kind: str,
+    statement: str,
+    keys: Iterable[str],
+) -> str:
+    """The noting-proposal signature (founder ruling 2026-12-07):
+    one note's interpretation over the evidence it cites, on its
+    encounter thread.
+
+    The commitment is the note itself — its kind and its
+    statement text — because a noting proposal IS an
+    interpretation: the same evidence under a different statement
+    is a different interpretation and remains proposable, while
+    the same statement on the same evidence is the dismissed
+    interpretation and is not reproposed. The statement enters as
+    a digest of its canonical form (whitespace-collapsed), so
+    citation-order and evidence-row churn cannot make the same
+    commitment look new; the grounds are the cited evidence keys,
+    content-addressed exactly as births/extensions. New evidence
+    produces a new signature and re-opens eligibility — the
+    dismissal binds the grounds, not the topic.
+    """
+    commitment = {
+        "kind": note_kind or "",
+        "statement": " ".join((statement or "").split()),
+    }
+    digest = hashlib.sha256(
+        json.dumps(
+            commitment,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        ).encode("utf-8")
+    ).hexdigest()[:16]
+    return f"note:{thread_id}:{digest}:" + "|".join(sorted(keys))
+
+
 # ---------------------------------------------------------------------------
 # Offer identities + decline consultation (increment B, proposal §§4–7)
 # ---------------------------------------------------------------------------

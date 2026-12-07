@@ -46,6 +46,15 @@ What a capture turn writes, in order:
 - **Objections.** The cited visitor message's conversation-turn
   event is attached to the thread as Tier E evidence, able to
   ground changes per the existing rules.
+- **Dismissal memory (founder ruling 2026-12-07).** Before a
+  note lands, the writer consults dismissal memory: a note whose
+  kind + statement over the evidence it would cite matches a
+  dismissal the visitor recorded on this encounter thread is
+  suppressed (counted in the summary's ``suppressed_notes``) —
+  the equivalent interpretation is not reproposed on unchanged
+  grounds. New evidence, or a different statement, lands
+  normally. The consultation never manufactures a note and
+  never blocks capture on failure.
 
 Fail-closed throughout: an unresolvable event citation drops that
 note's evidence attach (the held record still names the cited
@@ -63,6 +72,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
+from local_ai.narrative.derivation import note_signature_from_fields
 from local_ai.narrative.refs import SourceRef
 from local_ai.narrative.store import NarrativeStore
 
@@ -164,6 +174,7 @@ class NotingCaptureWriter:
             "reading_ids": [],
             "change_ids": [],
             "evidence_attached": 0,
+            "suppressed_notes": 0,
         }
         turn_ref = (
             SourceRef(kind="event", ref_id=turn_event_id, evidence_kind="quote")
@@ -216,6 +227,39 @@ class NotingCaptureWriter:
                 evidence_kind=row.evidence_kind or "quote",
             )
 
+        def note_dismissed(
+            kind: str, statement: str, ref: SourceRef | None
+        ) -> bool:
+            """Dismissal-memory consultation (founder ruling
+            2026-12-07): the equivalent interpretation — same
+            kind + statement over the same cited evidence, on
+            this encounter thread — was dismissed by the visitor
+            and is not reproposed on unchanged grounds. New
+            evidence produces a new signature and re-opens
+            eligibility. No evidence ref, no fingerprint: nothing
+            was ever recordable against the note, so it lands. A
+            failed consultation never blocks capture — the note
+            lands and the failure is logged (capture is the
+            conservative side: a note is only a proposal)."""
+            if ref is None:
+                return False
+            try:
+                return store.is_dismissed(
+                    user_id,
+                    kind="note",
+                    signature=note_signature_from_fields(
+                        thread_id,
+                        kind,
+                        statement,
+                        [f"{ref.kind}:{ref.ref_id}"],
+                    ),
+                )
+            except Exception:
+                logger.exception(
+                    "noting: dismissal consultation failed; note lands"
+                )
+                return False
+
         expires_at = (
             datetime.now(timezone.utc) + timedelta(days=HELD_NOTE_BOUND_DAYS)
         ).isoformat()
@@ -234,6 +278,12 @@ class NotingCaptureWriter:
                     if event_id
                     else None
                 )
+                if note_dismissed("objection", "", ref):
+                    # The visitor dismissed this objection (this
+                    # cited message, on this thread): it is not
+                    # re-noted on unchanged grounds.
+                    summary["suppressed_notes"] += 1
+                    continue
                 if ref is not None:
                     attach(ref)
                 held = store.add_held_note(
@@ -256,16 +306,29 @@ class NotingCaptureWriter:
                 prior = self._latest_recognition_reading(
                     store, user_id, thread_id, archetype_id
                 )
+                will_extend = (
+                    prior is not None
+                    and turn_ref is not None
+                    and (turn_ref.kind, turn_ref.ref_id) not in attached
+                )
+                # Dismissal-memory consultation BEFORE any side
+                # effect (founder ruling 2026-12-07): the note's
+                # grounds are the evidence it will cite — the new
+                # turn ref when this note would extend the prior
+                # recognition, else the evidence it would carry.
+                # The equivalent dismissed interpretation is not
+                # reproposed; a different statement, or the same
+                # statement on new evidence, lands normally.
+                note_evidence = turn_ref if will_extend else evidence
+                if note_dismissed("recognition", statement, note_evidence):
+                    summary["suppressed_notes"] += 1
+                    continue
                 # Supersession through the change machinery, in the
                 # derivation-canonical order: the change lands first
                 # because its anti-manufacture invariant requires a
                 # ref newly attached by the change itself — this
                 # turn's visitor-turn event, when it is new here.
-                if (
-                    prior is not None
-                    and turn_ref is not None
-                    and (turn_ref.kind, turn_ref.ref_id) not in attached
-                ):
+                if will_extend:
                     change = store.record_change(
                         user_id,
                         thread_id,

@@ -163,6 +163,53 @@ def unresolve_review_item(
         store.close()
 
 
+# -- Note correction (noting disposition semantics, ruling 2026-12-07) -------
+#
+# Correcting a held note establishes its successor through the
+# same verdict machinery (verdict "corrected", notes only): the
+# successor note — and, for a recognition, a successor reading
+# over the same evidence — carries the trajectory forward and the
+# original stands superseded in the record, never edited. The
+# corrected statement is the visitor's own replacement text; an
+# empty statement is refused without writing anything, exactly
+# like an empty reconsideration cause.
+
+
+class NoteCorrectionBody(BaseModel):
+    statement: str
+
+
+@router.post("/note/{row_id}/correct", status_code=200)
+def correct_review_note(
+    row_id: str,
+    body: NoteCorrectionBody,
+    current_user: dict = Depends(get_current_user),
+) -> dict:
+    """Correct one held note — returns the successor's review item."""
+    store = get_narrative_store()
+    try:
+        try:
+            item = steward_review.apply_verdict(
+                store,
+                current_user["id"],
+                f"note:{row_id}",
+                "corrected",
+                correction=body.statement,
+            )
+        except ValueError as exc:
+            message = str(exc)
+            if message.startswith("no pending review item"):
+                # Missing, foreign, decided and expired ids are
+                # indistinguishable: identical 404, no id echoed.
+                raise HTTPException(
+                    status_code=404, detail="unknown review item"
+                ) from exc
+            raise HTTPException(status_code=400, detail=message) from exc
+        return _item_to_dict(item)
+    finally:
+        store.close()
+
+
 # -- Card endorsement annotations (Story-First Phase 1A) ---------------------
 #
 # NOT a verdict endpoint. An endorsement annotation records the

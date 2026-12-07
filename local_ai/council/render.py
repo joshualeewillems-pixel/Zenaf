@@ -52,7 +52,9 @@ failure, never silent truncation). Essential units (identity,
 personality, worldview) missing through ineligibility also raise.
 
 Raven ordinary-conversation renderer (:func:`render_raven_ordinary`).
-Same machinery, same ceiling, same ladder — one deliberate
+Same machinery, same ladder; the ceiling is Raven's own
+(_RAVEN_CHARACTER_CEILING, see the constant — the Firebrand
+precedent) — plus one deliberate
 difference, from the adopted Raven plan §4: the renderer receives
 the ALREADY-AUTHORIZED name from the call site (resolved through
 the existing naming lookup), never raw visitor state. A name being
@@ -73,7 +75,10 @@ their own record field and drop whole when the fuller degrades.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 CHARACTER_CEILING = 1500
 
@@ -102,6 +107,39 @@ CHARACTER_CEILING = 1500
 # instead of dropping as pinned on main. The correction restores the
 # shared ceiling to 1500; Firebrand keeps 1758 via its own constant.
 _FIREBRAND_CHARACTER_CEILING = 1758
+
+# Raven-only threshold (founder direction 2026-12-07: correct the
+# silent fuller fallback through the existing rendering/budget
+# mechanisms; do NOT shorten her established characterization).
+# Raven's fuller block — identity + fuller personality (incl. the
+# development block) + worldview + fuller voice close — measures
+# 1,788 chars from the canonical record. It fit the shared 1,500
+# ceiling at the renderer's introduction (PR #302, fuller = 1,490),
+# but PR #316 (2026-11-04, seven-seat characterization
+# reconciliation) expanded her ADOPTED warmth (165 -> 365) and
+# voice_and_humor (105 -> 203) texts, taking the fuller block to
+# 1,788. From then on every fuller render silently degraded to
+# 1,316 (compact personality + fuller voice close): the 471-char
+# development block dropped whole, with no signal anywhere — the
+# residual the 2026-11-04 budget-separation fix explicitly left
+# out of scope and the canonical test deliberately left un-blessed.
+# 1,872 = 1,788 + 84: the address clause for the longest authorized
+# name the store permits (MAX_PERSONAL_NAME_LEN = 60 in
+# local_ai/you_profile/store.py; " The visitor calls you " is 24
+# chars, + 60 = 84), so a NAMED fuller also renders in full.
+# The shared ceiling is deliberately NOT raised: a shared raise to
+# 1,872 would un-degrade Bear's fuller (1,648), which Bear's own
+# test pins as falling back to compact by design, and would move
+# every other seat's budget — the Firebrand precedent (seat-scoped
+# threshold, shared ceiling untouched) is the established
+# mechanism. Only render_raven_ordinary reads this threshold.
+# These numbers are design budgets, not technical limits (the
+# whole assembled Talk prompt sits against an 8,000 whole-prompt
+# budget). If the record grows past this threshold in future, the
+# ladder still degrades — but the renderer now logs a warning
+# naming the sizes whenever it emits a lesser candidate than the
+# one requested, so the fallback is visible, never silent.
+_RAVEN_CHARACTER_CEILING = 1872
 
 _ELIGIBLE_CATEGORIES = frozenset({"conviction", "characterization"})
 
@@ -511,21 +549,38 @@ def render_raven_ordinary(
         return units
 
     def over_budget(units: list[str]) -> bool:
-        return len("\n".join(units)) > CHARACTER_CEILING
+        return len("\n".join(units)) > _RAVEN_CHARACTER_CEILING
 
     units = assemble(personality_text, voice_close is not None)
+    requested_units = units
+    requested_size = len("\n".join(requested_units))
     # Drop whole optional units only, lowest priority first: fuller
     # personality extras (degrade to compact), then voice guidance.
     # A fuller request that degrades to compact is valid operation of
-    # this ladder, not a failure (adopted fuller-headroom rule).
+    # this ladder, not a failure (adopted fuller-headroom rule) —
+    # but it is never silent: emitting a lesser candidate than the
+    # requested one logs a warning naming the sizes (founder
+    # direction 2026-12-07 — the 2026-11-04 residual, in which the
+    # fuller block degraded with no signal anywhere, is the defect
+    # this closes).
     if over_budget(units) and detail == "fuller":
         units = assemble(personality_compact, voice_close is not None)
     if over_budget(units) and voice_close is not None:
         units = [u for u in units if u != voice_close]
     if over_budget(units):
         raise AssemblyError(
-            f"Raven character block still over the {CHARACTER_CEILING}-char "
+            f"Raven character block still over the {_RAVEN_CHARACTER_CEILING}-char "
             "ceiling after dropping all optional units; refusing to truncate"
+        )
+    if units != requested_units:
+        logger.warning(
+            "Raven character block degraded: detail=%s requested=%d "
+            "ceiling=%d emitted=%d — the requested characterization "
+            "did not fit; emitting the lesser candidate set",
+            detail,
+            requested_size,
+            _RAVEN_CHARACTER_CEILING,
+            len("\n".join(units)),
         )
     if capability is not None:
         units = units[:3] + [capability] + units[3:]

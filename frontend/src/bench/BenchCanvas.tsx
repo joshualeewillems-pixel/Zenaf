@@ -23,7 +23,16 @@
  * background at parallax.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { footingTriangle, paintScene, pencilStrokeLine, SCENE_H, SCENE_W, type SceneModel } from './paint'
+import {
+  footingTriangle,
+  paintBambooScene,
+  paintScene,
+  pencilStrokeLine,
+  SCENE_H,
+  SCENE_W,
+  type BambooSceneModel,
+  type SceneModel,
+} from './paint'
 import {
   clampPan,
   drawScenery,
@@ -38,8 +47,8 @@ import {
   SHELF_TREE_SCALE,
   type BenchSceneryImages,
 } from './scenery'
-import type { Pt } from './growth'
-import type { RootKind, ShelfItem } from './benchLogic'
+import type { GrownBamboo, Pt } from './growth'
+import type { BenchRegister, RootKind, ShelfItem } from './benchLogic'
 
 export interface TapTargets {
   branches: Array<{ id: string; name: string; tip: Pt; p75: Pt; coil: Pt | null }>
@@ -294,6 +303,71 @@ export default function BenchCanvas({
   )
 }
 
+/** The bamboo on the Bench: a task root grown as bamboo (growth.ts's
+ *  growBamboo, painted by paint.ts's paintBambooScene) in the same
+ *  still room as BenchCanvas — scenery loaded once, painted at pan 0
+ *  as the underlay, the same ×2 transform. No tap targets: selection
+ *  for a task root happens in the list below the scene. */
+export function BambooCanvas({
+  bamboo,
+  register,
+}: {
+  bamboo: GrownBamboo
+  register: BenchRegister
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const [scenery, setScenery] = useState<BenchSceneryImages | null>(null)
+
+  useEffect(() => {
+    let live = true
+    loadScenery()
+      .then((images) => {
+        if (live) setScenery(images)
+      })
+      .catch(() => {
+        // the plain ground remains; a later mount retries
+      })
+    return () => {
+      live = false
+    }
+  }, [])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return // jsdom / no-2d: the wrapper still carries the surface
+    ctx.setTransform(2, 0, 0, 2, 0, 0)
+    const underlay = scenery
+      ? (c: CanvasRenderingContext2D) => drawScenery(c, scenery, 0, SCENE_W, SCENE_H)
+      : null
+    paintBambooScene(ctx, { bamboo, register, underlay })
+  }, [bamboo, register, scenery])
+
+  return (
+    <div
+      data-testid="bench-bamboo"
+      className="relative w-full"
+      style={{ aspectRatio: `${SCENE_W}/${SCENE_H}` }}
+    >
+      <canvas
+        ref={canvasRef}
+        width={SCENE_W * 2}
+        height={SCENE_H * 2}
+        className="absolute inset-0 w-full h-full block rounded-lg"
+        role="img"
+        aria-label="The bamboo on Severine's bench"
+      />
+    </div>
+  )
+}
+
+/** One shelf entry's paint model: a tree (SceneModel) or, for a
+ *  task, its bamboo (BambooSceneModel). */
+export type ShelfSceneTree =
+  | { item: ShelfItem; model: SceneModel; bamboo?: never }
+  | { item: ShelfItem; bamboo: BambooSceneModel; model?: never }
+
 /** The Shelf (scene 1): one canvas, the shared room — wide
  *  background, long fence, gravel ground — with two shelf boards
  *  mounted on the fence, and the record's trees STANDING on the
@@ -311,7 +385,7 @@ export function ShelfScene({
   trees,
   onOpen,
 }: {
-  trees: Array<{ item: ShelfItem; model: SceneModel }>
+  trees: ShelfSceneTree[]
   onOpen: (kind: RootKind, id: string) => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -352,7 +426,7 @@ export function ShelfScene({
       drawShelfBoard(ctx, boardX0, boardX1, SHELF_BOARD_TOPS[board])
       for (const p of layout.placements) {
         if (p.board !== board) continue
-        const { model } = trees[p.index]
+        const entry = trees[p.index]
         ctx.save()
         // Stand the tree on its board: pot base (grown y 584,
         // centre x 400) onto the board's top edge at its place
@@ -360,7 +434,11 @@ export function ShelfScene({
         ctx.translate(p.worldX - pan, p.boardTopY)
         ctx.scale(SHELF_TREE_SCALE, SHELF_TREE_SCALE)
         ctx.translate(-400, -584)
-        paintScene(ctx, { ...model, bare: true })
+        if (entry.bamboo) {
+          paintBambooScene(ctx, { ...entry.bamboo, bare: true })
+        } else {
+          paintScene(ctx, { ...entry.model, bare: true })
+        }
         ctx.restore()
       }
     }

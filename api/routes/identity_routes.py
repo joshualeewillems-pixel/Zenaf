@@ -77,6 +77,10 @@ class DeleteBody(BaseModel):
     confirmation: str = ""
 
 
+class CloseAccountBody(BaseModel):
+    confirmation: str = ""
+
+
 @router.post("/license/issue", response_model=IdentityLicense)
 def issue_license(
     body: IssueBody,
@@ -260,3 +264,57 @@ def delete_everything(
             detail=f"{exc} Grant it via POST /identity/scopes.",
         )
     return receipt
+
+
+@router.post(
+    "/close-account",
+    summary=(
+        "Close the account: run the governed erasure, then tear "
+        "down the account infrastructure (account row, sessions, "
+        "LLM profile and provider credentials, notification "
+        "settings) that selective erasure leaves until closure"
+    ),
+    description=(
+        "Account closure (Governance Completion Step 6, DEC-5): "
+        "the selective-erasure flow run to completion, followed "
+        "by account teardown, session invalidation, and "
+        "credential destruction. A single content-free closure "
+        "receipt (user id, date, operation id) survives; "
+        "historical receipts and consent history are destroyed. "
+        "Account termination is reported distinctly from erasure "
+        "completeness: material held jointly with another user "
+        "(the 2026-11-15 held cells) is never deleted by closure, "
+        "and a closure that leaves it standing reports "
+        "erasure_complete=false with the incomplete-by-hold "
+        "disposition — it is not a comprehensive deletion of "
+        "that material. Backups, snapshots, and provider-side "
+        "records are outside this action's reach."
+    ),
+)
+def close_account(
+    body: CloseAccountBody,
+    current_user: dict = Depends(require_installation_owner),
+):
+    """Close the installation owner's account.
+
+    Requires confirmation == "CLOSE ACCOUNT" (exactly) and the
+    installation-owner session (§9.1). This is the one route
+    that stays reachable while the account is 'closing' (the
+    write freeze's resume path). A repeat invocation after
+    completion reports the standing outcome.
+    """
+    try:
+        outcome = identity_service.close_account(
+            body.confirmation,
+            requesting_user_id=current_user.get("id"),
+        )
+    except ErasureRefused as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except ScopeDenied as exc:
+        raise HTTPException(
+            status_code=403,
+            detail=f"{exc} Grant it via POST /identity/scopes.",
+        )
+    return outcome

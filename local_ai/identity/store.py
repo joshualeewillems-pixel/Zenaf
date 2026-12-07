@@ -55,6 +55,23 @@ CREATE TABLE IF NOT EXISTS erasure_operation_work (
     created_at TEXT NOT NULL DEFAULT '',
     sealed_at TEXT
 );
+CREATE TABLE IF NOT EXISTS account_closure_operations (
+    operation_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT '',
+    phase TEXT NOT NULL DEFAULT '',
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    signature TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS closure_receipts (
+    receipt_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL DEFAULT '',
+    closed_at TEXT NOT NULL DEFAULT '',
+    operation_id TEXT NOT NULL DEFAULT '',
+    signature TEXT NOT NULL DEFAULT ''
+);
 """
 
 
@@ -421,3 +438,180 @@ class IdentityStore:
             )
             self.boundary_state.commit(self._conn)
             return cur.rowcount == 1
+
+    # -- account closure operations (Governance Completion Step 6) --
+    #
+    # Closure is a DISTINCT operation kind from Scope S erasure
+    # (DEC-5 (i-a)): it runs the erasure flow under its standing
+    # /1.5 binding and then tears the account down. Its operation
+    # records live in their own table, in the same signed-row style
+    # as the erasure operation records (payload inside the HMAC,
+    # latest row per operation is its current state — here one row
+    # per operation, updated in place under the store lock, each
+    # update re-signed). The closure receipt table holds the ONE
+    # record that survives a completed closure (DEC-5 (ii-b)).
+
+    def save_closure_operation(
+        self, operation_id: str, payload: dict[str, Any], signature: str
+    ) -> None:
+        """Persist (or replace) the closure operation's signed row."""
+        now = _iso(datetime.now(timezone.utc)) or ""
+        with self._lock:
+            existing = self._conn.execute(
+                "SELECT created_at FROM account_closure_operations "
+                "WHERE operation_id = ?",
+                (operation_id,),
+            ).fetchone()
+            created_at = (
+                existing["created_at"] if existing else str(payload.get("created_at", now))
+            )
+            self._conn.execute(
+                "INSERT OR REPLACE INTO account_closure_operations "
+                "(operation_id, user_id, status, phase, payload_json, "
+                " signature, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    operation_id,
+                    str(payload.get("user_id", "")),
+                    str(payload.get("status", "")),
+                    str(payload.get("phase", "")),
+                    json.dumps(payload, sort_keys=True),
+                    signature,
+                    created_at,
+                    now,
+                ),
+            )
+            self.boundary_state.commit(self._conn)
+
+    def load_closure_operation(
+        self, operation_id: str
+    ) -> tuple[dict[str, Any] | None, bool]:
+        """Load a closure operation row and verify its signature.
+
+        ``(None, False)`` when no row stands; ``(payload, False)``
+        when the row exists but its HMAC fails or it binds a
+        different operation — a conflict to the caller, never a
+        recompute invitation (the erasure work-row discipline)."""
+        from .signing import verify_mapping
+
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM account_closure_operations "
+                "WHERE operation_id = ?",
+                (operation_id,),
+            ).fetchone()
+        if row is None:
+            return None, False
+        payload = _json_loads(row["payload_json"], {})
+        if not isinstance(payload, dict):
+            return None, False
+        verified = (
+            payload.get("operation_id") == operation_id
+            and verify_mapping(payload, row["signature"])
+        )
+        return payload, verified
+
+    def latest_closure_operation(
+        self, user_id: str
+    ) -> tuple[dict[str, Any] | None, bool]:
+        """The most recent closure operation payload for a user,
+        with its verification flag (same contract as
+        load_closure_operation)."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT operation_id FROM account_closure_operations "
+                "WHERE user_id = ? ORDER BY rowid DESC LIMIT 1",
+                (user_id,),
+            ).fetchone()
+        if row is None:
+            return None, False
+        return self.load_closure_operation(row["operation_id"])
+
+    # -- closure receipt + residue destruction (DEC-5 (ii-b)) ------
+    #
+    # THE RESIDUE DEFINITION. After a completed closure, the
+    # identity store retains exactly:
+    #   * this closure receipt — the minimum content-free record
+    #     proving closure happened: user id, closure date,
+    #     operation id, signed in the existing receipt style.
+    #     Nothing else: no counts, no coverage text, no content,
+    #     no consent history.
+    #   * the tombstoned license row (status='terminated') — the
+    #     anti-restoration safeguard's anchor: combined with the
+    #     closure receipt check in service.issue_license, the
+    #     closed identity cannot be silently re-issued a license;
+    #     re-provisioning requires deliberately destroying the
+    #     closure receipt first, a visible act.
+    #   * the closure operation rows above (the operation's own
+    #     recovery/verification record — counts and phase state,
+    #     no erased content).
+    # DESTROYED at closure: every historical DeletionReceipt
+    # (user receipts AND erasure operation rows in
+    # deletion_receipts), the whole consent/scope ledger, and any
+    # standing erasure work rows. No independent retention
+    # obligation preserving them was found in the governance
+    # packet, the coverage statements, or the code (searched
+    # 2026-12-07, Step 6 build).
+
+    def save_closure_receipt(
+        self,
+        *,
+        receipt_id: str,
+        user_id: str,
+        closed_at: str,
+        operation_id: str,
+        signature: str,
+    ) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO closure_receipts "
+                "(receipt_id, user_id, closed_at, operation_id, signature) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (receipt_id, user_id, closed_at, operation_id, signature),
+            )
+            self.boundary_state.commit(self._conn)
+
+    def get_closure_receipt(self, user_id: str) -> dict[str, Any] | None:
+        """The surviving content-free closure receipt for a user,
+        or None. The signature is verified on read; a receipt whose
+        signature fails is reported as absent AND the failure is
+        the caller's conflict to surface (see closure flow)."""
+        from .signing import verify_mapping
+
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM closure_receipts WHERE user_id = ? "
+                "ORDER BY rowid DESC LIMIT 1",
+                (user_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        payload = {
+            "receipt_id": row["receipt_id"],
+            "user_id": row["user_id"],
+            "closed_at": row["closed_at"],
+            "operation_id": row["operation_id"],
+        }
+        if not verify_mapping(payload, row["signature"]):
+            return None
+        return payload
+
+    def destroy_history_for_closure(self) -> dict[str, int]:
+        """Destroy the historical receipts, the consent ledger,
+        and any standing erasure work rows (DEC-5 (ii-b): the
+        consent-preservation amendment is NOT adopted and does NOT
+        apply to closure). Returns per-table destroyed counts.
+        The closure operation rows and the closure receipt are
+        NOT touched — they are the surviving residue defined
+        above."""
+        counts: dict[str, int] = {}
+        with self._lock:
+            for table, key in (
+                ("deletion_receipts", "deletion_receipts"),
+                ("scope_events", "scope_events"),
+                ("erasure_operation_work", "erasure_operation_work"),
+            ):
+                cur = self._conn.execute(f"DELETE FROM {table}")
+                counts[key] = int(cur.rowcount or 0)
+            self.boundary_state.commit(self._conn)
+        return counts

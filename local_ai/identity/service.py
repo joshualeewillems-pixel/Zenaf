@@ -252,7 +252,9 @@ def legacy_scope_inventory(
 def _empty_ve_takeout_section(owner_id: str | None) -> dict[str, Any]:
     """The takeout v2 vision_execution section with no VE material:
     the shape is stable whether or not a VE database exists."""
-    return {
+    from local_ai.vision_execution.storage import VE_TAKEOUT_EXPORT_TABLES
+
+    section: dict[str, Any] = {
         "owner_id": owner_id,
         "initiatives": [],
         "initiative_seats": [],
@@ -273,6 +275,9 @@ def _empty_ve_takeout_section(owner_id: str | None) -> dict[str, Any]:
         "council_stream_runs": [],
         "user_council_workspace": [],
     }
+    for _table in VE_TAKEOUT_EXPORT_TABLES:
+        section[_table] = []
+    return section
 
 
 def _ve_takeout_section(owner_id: str) -> dict[str, Any]:
@@ -432,6 +437,14 @@ def _ve_takeout_section(owner_id: str) -> dict[str, Any]:
         "SELECT * FROM user_council_workspace WHERE user_id = ?",
         (owner_id,),
     )
+    # Completion (Governance Completion Plan Step 1): the covered
+    # families the v2 section above does not reach, from the VE
+    # store's own export primitive — scoped by the erasure closure,
+    # so another user's rows never appear. The held-out
+    # ``user_permissions_settings`` family (DEC-1) is not in
+    # VE_TAKEOUT_EXPORT_TABLES and stays out; the excluded
+    # account/global families are likewise never exported.
+    section.update(ve_storage.export_user_material(owner_id, conn))
     return section
 
 
@@ -482,6 +495,434 @@ def _development_takeout_section(
     return section
 
 
+# -- takeout completion sections (Governance Completion Plan Step 1) --
+#
+# Every section below follows the development section's discipline
+# exactly: the section is composed for the resolved owner only, from
+# the store's own ``export_user_material``; a store is resolved only
+# when its database file already exists (constructing a store
+# creates its file, so resolution is gated on existence — an export
+# must NEVER create a database); a missing store yields the stable
+# empty shape via the section's ``_empty_<name>_takeout_section``
+# helper.
+
+
+def _resolve_takeout_store(
+    store: Any,
+    db_path: Path | None,
+    default_db_path: Path,
+    factory: Any,
+) -> tuple[Any, bool]:
+    """Resolve one takeout store under the no-create discipline.
+
+    Returns ``(store, constructed)``: an explicit store wins; an
+    explicit path opens only when its file exists; otherwise the
+    store's own default path, again only when its file already
+    exists. ``(None, False)`` means the empty store.
+    """
+    if store is not None:
+        return store, False
+    path = Path(db_path) if db_path is not None else Path(default_db_path)
+    if not path.exists():
+        return None, False
+    return factory(path), True
+
+
+def _store_takeout_section(
+    owner_id: str,
+    empty: dict[str, Any],
+    *,
+    store: Any = None,
+    db_path: Path | None = None,
+    default_db_path: Path,
+    factory: Any,
+) -> dict[str, Any]:
+    """One store-backed takeout section: ``{"owner_id", **export}``
+    for the owner, or the stable empty shape when no database
+    exists. A store resolved here is closed here; an explicit
+    caller's store is left open (the caller's to close)."""
+    resolved, constructed = _resolve_takeout_store(
+        store, db_path, default_db_path, factory
+    )
+    if resolved is None:
+        return {"owner_id": owner_id, **empty}
+    try:
+        section: dict[str, Any] = {"owner_id": owner_id}
+        section.update(resolved.export_user_material(owner_id))
+        return section
+    finally:
+        if constructed:
+            close = getattr(resolved, "close", None)
+            if callable(close):
+                close()
+
+
+def _empty_narrative_takeout_section(
+    owner_id: str | None,
+) -> dict[str, Any]:
+    from local_ai.narrative.store import NARRATIVE_EXPORT_TABLES
+
+    section: dict[str, Any] = {"owner_id": owner_id}
+    for table in NARRATIVE_EXPORT_TABLES:
+        section[table] = []
+    return section
+
+
+def _narrative_takeout_section(
+    owner_id: str, *, store: Any = None, db_path: Path | None = None
+) -> dict[str, Any]:
+    from local_ai.narrative.store import DEFAULT_DB_PATH, NarrativeStore
+
+    empty = _empty_narrative_takeout_section(owner_id)
+    del empty["owner_id"]
+    return _store_takeout_section(
+        owner_id, empty, store=store, db_path=db_path,
+        default_db_path=DEFAULT_DB_PATH, factory=NarrativeStore,
+    )
+
+
+def _empty_observations_takeout_section(
+    owner_id: str | None,
+) -> dict[str, Any]:
+    return {"owner_id": owner_id, "observations": []}
+
+
+def _observations_takeout_section(
+    owner_id: str, *, store: Any = None, db_path: Path | None = None
+) -> dict[str, Any]:
+    from local_ai.fellowship.observations import (
+        DEFAULT_DB_PATH,
+        ObservationStore,
+    )
+
+    return _store_takeout_section(
+        owner_id, {"observations": []}, store=store, db_path=db_path,
+        default_db_path=DEFAULT_DB_PATH, factory=ObservationStore,
+    )
+
+
+def _empty_provenance_takeout_section(
+    owner_id: str | None,
+) -> dict[str, Any]:
+    return {
+        "owner_id": owner_id,
+        "artifacts": [],
+        "links": [],
+        "events": [],
+        "disputes": [],
+        "reputation": [],
+        "held_counts": {
+            "artifacts": 0,
+            "disputes": 0,
+            "events": 0,
+            "links": 0,
+        },
+    }
+
+
+def _provenance_takeout_section(
+    owner_id: str, *, store: Any = None, db_path: Path | None = None
+) -> dict[str, Any]:
+    """The owner's provenance record: determinate rows in the
+    store's shaped form; held rows as counts only under
+    ``held_counts`` (the export method itself enforces this)."""
+    from .erasure import _resolve_provenance_store
+
+    resolved = _resolve_provenance_store(store, db_path)
+    if resolved is None:
+        return _empty_provenance_takeout_section(owner_id)
+    try:
+        section: dict[str, Any] = {"owner_id": owner_id}
+        section.update(resolved.export_user_material(owner_id))
+        return section
+    finally:
+        if store is None:
+            close = getattr(resolved, "close", None)
+            if callable(close):
+                close()
+
+
+def _empty_followthrough_takeout_section(
+    owner_id: str | None,
+) -> dict[str, Any]:
+    return {
+        "owner_id": owner_id,
+        "commitments": [],
+        "followthrough_nudges": [],
+        "entity_growth": [],
+        "engine_events": [],
+    }
+
+
+def _followthrough_takeout_section(
+    owner_id: str, *, store: Any = None, db_path: Path | None = None
+) -> dict[str, Any]:
+    from local_ai.followthrough.store import (
+        DEFAULT_DB_PATH,
+        FollowthroughStore,
+    )
+
+    empty = _empty_followthrough_takeout_section(owner_id)
+    del empty["owner_id"]
+    return _store_takeout_section(
+        owner_id, empty, store=store, db_path=db_path,
+        default_db_path=DEFAULT_DB_PATH, factory=FollowthroughStore,
+    )
+
+
+def _empty_feedback_takeout_section(
+    owner_id: str | None,
+) -> dict[str, Any]:
+    return {"owner_id": owner_id, "response_feedback": []}
+
+
+def _feedback_takeout_section(
+    owner_id: str, *, store: Any = None, db_path: Path | None = None
+) -> dict[str, Any]:
+    from local_ai.feedback.store import DEFAULT_DB_PATH, FeedbackStore
+
+    return _store_takeout_section(
+        owner_id, {"response_feedback": []}, store=store,
+        db_path=db_path, default_db_path=DEFAULT_DB_PATH,
+        factory=FeedbackStore,
+    )
+
+
+def _empty_you_profile_takeout_section(
+    owner_id: str | None,
+) -> dict[str, Any]:
+    return {"owner_id": owner_id, "you_profiles": []}
+
+
+def _you_profile_takeout_section(
+    owner_id: str, *, store: Any = None, db_path: Path | None = None
+) -> dict[str, Any]:
+    from local_ai.you_profile.store import (
+        DEFAULT_DB_PATH,
+        YouProfileStore,
+    )
+
+    return _store_takeout_section(
+        owner_id, {"you_profiles": []}, store=store, db_path=db_path,
+        default_db_path=DEFAULT_DB_PATH, factory=YouProfileStore,
+    )
+
+
+def _empty_chalk_takeout_section(owner_id: str | None) -> dict[str, Any]:
+    return {"owner_id": owner_id, "chalk_drawings": []}
+
+
+def _chalk_takeout_section(
+    owner_id: str, *, store: Any = None, db_path: Path | None = None
+) -> dict[str, Any]:
+    from local_ai.conversation.chalk_store import (
+        DEFAULT_DB_PATH,
+        ChalkStore,
+    )
+
+    return _store_takeout_section(
+        owner_id, {"chalk_drawings": []}, store=store, db_path=db_path,
+        default_db_path=DEFAULT_DB_PATH, factory=ChalkStore,
+    )
+
+
+def _empty_palace_layout_takeout_section(
+    owner_id: str | None,
+) -> dict[str, Any]:
+    return {"owner_id": owner_id, "palace_layouts": []}
+
+
+def _palace_layout_takeout_section(
+    owner_id: str, *, store: Any = None, db_path: Path | None = None
+) -> dict[str, Any]:
+    from local_ai.conversation.palace_layout_store import (
+        DEFAULT_DB_PATH,
+        PalaceLayoutStore,
+    )
+
+    return _store_takeout_section(
+        owner_id, {"palace_layouts": []}, store=store,
+        db_path=db_path, default_db_path=DEFAULT_DB_PATH,
+        factory=PalaceLayoutStore,
+    )
+
+
+def _empty_twigs_takeout_section(owner_id: str | None) -> dict[str, Any]:
+    return {"owner_id": owner_id, "twigs": []}
+
+
+def _twigs_takeout_section(
+    owner_id: str, *, store: Any = None, db_path: Path | None = None
+) -> dict[str, Any]:
+    from local_ai.council.twigs import DEFAULT_DB_PATH, TwigStore
+
+    return _store_takeout_section(
+        owner_id, {"twigs": []}, store=store, db_path=db_path,
+        default_db_path=DEFAULT_DB_PATH, factory=TwigStore,
+    )
+
+
+def _empty_personality_takeout_section(
+    owner_id: str | None,
+) -> dict[str, Any]:
+    from local_ai.personality.store import PERSONALITY_ERASURE_TABLES
+
+    section: dict[str, Any] = {"owner_id": owner_id}
+    for table in PERSONALITY_ERASURE_TABLES:
+        section[table] = []
+    return section
+
+
+def _personality_takeout_section(
+    owner_id: str, *, store: Any = None, db_path: Path | None = None
+) -> dict[str, Any]:
+    from local_ai.personality.store import (
+        DEFAULT_DB_PATH,
+        PersonalityStore,
+    )
+
+    empty = _empty_personality_takeout_section(owner_id)
+    del empty["owner_id"]
+    return _store_takeout_section(
+        owner_id, empty, store=store, db_path=db_path,
+        default_db_path=DEFAULT_DB_PATH, factory=PersonalityStore,
+    )
+
+
+def _empty_conversations_takeout_section(
+    owner_id: str | None,
+) -> dict[str, Any]:
+    from local_ai.conversation.store import CONV_ERASURE_USER_TABLES
+
+    section: dict[str, Any] = {"owner_id": owner_id}
+    for table in CONV_ERASURE_USER_TABLES:
+        section[table] = []
+    return section
+
+
+def _conversations_takeout_section(
+    owner_id: str, *, store: Any = None, db_path: Path | None = None
+) -> dict[str, Any]:
+    from local_ai.conversation.store import (
+        DEFAULT_DB_PATH,
+        ConversationStore,
+    )
+
+    empty = _empty_conversations_takeout_section(owner_id)
+    del empty["owner_id"]
+    return _store_takeout_section(
+        owner_id, empty, store=store, db_path=db_path,
+        default_db_path=DEFAULT_DB_PATH, factory=ConversationStore,
+    )
+
+
+def _empty_meetings_takeout_section(
+    owner_id: str | None,
+) -> dict[str, Any]:
+    from local_ai.conversation.meeting import MEETING_ERASURE_USER_TABLES
+
+    section: dict[str, Any] = {"owner_id": owner_id}
+    for table in MEETING_ERASURE_USER_TABLES:
+        section[table] = []
+    return section
+
+
+def _meetings_takeout_section(
+    owner_id: str, *, store: Any = None, db_path: Path | None = None
+) -> dict[str, Any]:
+    from local_ai.conversation.meeting import (
+        DEFAULT_DB_PATH,
+        MeetingStore,
+    )
+
+    empty = _empty_meetings_takeout_section(owner_id)
+    del empty["owner_id"]
+    return _store_takeout_section(
+        owner_id, empty, store=store, db_path=db_path,
+        default_db_path=DEFAULT_DB_PATH, factory=MeetingStore,
+    )
+
+
+def _empty_build_room_takeout_section(
+    owner_id: str | None, store_dir: Path | str | None = None
+) -> dict[str, Any]:
+    from local_ai.build_room.export import DEFAULT_STORE_DIR
+
+    resolved = Path(store_dir) if store_dir is not None else DEFAULT_STORE_DIR
+    return {
+        "owner_id": owner_id,
+        "store_dir": str(resolved),
+        "meetings": [],
+        "usage": [],
+        "files": [],
+    }
+
+
+def _build_room_takeout_section(
+    owner_id: str, *, store_dir: Path | str | None = None
+) -> dict[str, Any]:
+    """The owner's build-room material. The store is a directory
+    of files, not a database; its export is a pure read that
+    returns the stable empty shape for a missing directory and
+    never creates it. The default store dir resolves exactly as
+    ``api.routes.build_room_routes.get_build_room_store_dir``
+    does (repo ``data/build_room``), which the export module's
+    ``DEFAULT_STORE_DIR`` mirrors."""
+    from local_ai.build_room.export import export_user_material
+
+    section: dict[str, Any] = {"owner_id": owner_id}
+    section.update(export_user_material(store_dir))
+    return section
+
+
+def _empty_agent_intake_takeout_section(
+    owner_id: str | None,
+) -> dict[str, Any]:
+    return {
+        "owner_id": owner_id,
+        "connected_agents": [],
+        "review_claims": [],
+        "render_jobs": [],
+        "corrections": [],
+        "usage": [],
+    }
+
+
+def _agent_intake_takeout_section(
+    owner_id: str,
+    *,
+    agents_db_path: Path | None = None,
+    zenaf_root: Path | None = None,
+) -> dict[str, Any]:
+    """The owner's agent-intake material. The intake export reads
+    through its own path resolution (``default_agents_db_path`` /
+    ``default_zenaf_root`` when no explicit path is given — the
+    defaults the existing intake code resolves) and is read-only
+    on missing files: a missing database or log yields that
+    family's empty list, and nothing is created."""
+    from local_ai.agent_intake.erasure import export_user_material
+
+    kwargs: dict[str, Any] = {}
+    if agents_db_path is not None:
+        kwargs["agents_db_path"] = agents_db_path
+    if zenaf_root is not None:
+        kwargs["zenaf_root"] = zenaf_root
+    section: dict[str, Any] = {"owner_id": owner_id}
+    section.update(export_user_material(owner_id, **kwargs))
+    return section
+
+
+def _section_counts(section: dict[str, Any]) -> dict[str, Any]:
+    """Per-family counts for one takeout section: the length of
+    every list-valued family (the development section's counts
+    convention)."""
+    return {
+        key: len(value)
+        for key, value in section.items()
+        if isinstance(value, list)
+    }
+
+
 def build_takeout(
     *,
     store: IdentityStore | None = None,
@@ -491,6 +932,33 @@ def build_takeout(
     log_path: Path | str | None = None,
     development_store: Any = None,
     development_db_path: Path | None = None,
+    narrative_store: Any = None,
+    narrative_db_path: Path | None = None,
+    observation_store: Any = None,
+    observation_db_path: Path | None = None,
+    provenance_store: Any = None,
+    provenance_db_path: Path | None = None,
+    followthrough_store: Any = None,
+    followthrough_db_path: Path | None = None,
+    feedback_store: Any = None,
+    feedback_db_path: Path | None = None,
+    you_profile_store: Any = None,
+    you_profile_db_path: Path | None = None,
+    chalk_store: Any = None,
+    chalk_db_path: Path | None = None,
+    palace_layout_store: Any = None,
+    palace_layout_db_path: Path | None = None,
+    twig_store: Any = None,
+    twig_db_path: Path | None = None,
+    personality_store: Any = None,
+    personality_db_path: Path | None = None,
+    conversation_store: Any = None,
+    conversation_db_path: Path | None = None,
+    meeting_store: Any = None,
+    meeting_db_path: Path | None = None,
+    build_room_store_dir: Path | str | None = None,
+    agent_intake_agents_db_path: Path | None = None,
+    agent_intake_zenaf_root: Path | None = None,
 ) -> dict[str, Any]:
     """Export everything Zenaf holds about the owner.
 
@@ -518,6 +986,22 @@ def build_takeout(
     v3 bundle — every record family in the store's erasure
     enumeration, for the owner only, in the store's shaped forms;
     the v3 sections are unchanged and ``takeout_version`` stays 3.
+
+    The takeout completion wiring (Governance Completion Plan
+    Step 1) adds, in the same v3 bundle and under the same
+    discipline, the owner's ``narrative``, ``observations``,
+    ``provenance`` (held rows as counts only), ``followthrough``,
+    ``feedback``, ``you_profile``, ``chalk``, ``palace_layout``,
+    ``twigs``, ``personality``, ``conversations``, ``meetings``,
+    ``build_room``, and ``agent_intake`` sections; completes the
+    presence material with flat ``presence_events`` /
+    ``contribution_claims`` keys alongside the v1 keys; and
+    completes the ``vision_execution`` section with the 27
+    covered families its v2 form did not reach (the held-out
+    ``user_permissions_settings`` family, DEC-1, stays out).
+    Every new section is composed for the resolved owner only
+    from its store's own export, an export never creates a
+    database, and every new section carries a ``counts`` entry.
 
     When ``requesting_user_id`` is given (the wired route path), it
     must resolve to the installation owner (§9.1, security
@@ -570,9 +1054,27 @@ def build_takeout(
     try:
         signals = presence_store.list_signals(status="approved")
         sessions = presence_store.list_sessions()
+        # Presence completion (Governance Completion Plan Step 1):
+        # the store's own export adds the presence events and
+        # contribution claims alongside the v1 signals/sessions
+        # above, as flat keys in the v1 presence style. A presence
+        # seam without the export primitive (the hermetic fakes in
+        # older tests) yields the stable empty lists.
+        _presence_export = getattr(
+            presence_store, "export_user_material", None
+        )
+        if callable(_presence_export):
+            presence_extra = _presence_export(owner_id or lic.owner_id)
+        else:
+            presence_extra = {
+                "presence_events": [],
+                "contribution_claims": [],
+            }
     finally:
         if _close_pstore:
             presence_store.close()
+    presence_events = presence_extra.get("presence_events", [])
+    contribution_claims = presence_extra.get("contribution_claims", [])
 
     ve_section = (
         _ve_takeout_section(owner_id)
@@ -609,6 +1111,88 @@ def build_takeout(
         if isinstance(value, list)
     }
 
+    # Takeout completion sections (Governance Completion Plan
+    # Step 1): every remaining store's owner material, composed
+    # for the resolved owner only, each from its store's own
+    # export primitive under the no-create discipline — a missing
+    # store yields its stable empty shape. ``takeout_version``
+    # stays 3 (additive, the development section's precedent).
+    if owner_id:
+        narrative_section = _narrative_takeout_section(
+            owner_id, store=narrative_store, db_path=narrative_db_path
+        )
+        observations_section = _observations_takeout_section(
+            owner_id, store=observation_store,
+            db_path=observation_db_path,
+        )
+        provenance_section = _provenance_takeout_section(
+            owner_id, store=provenance_store,
+            db_path=provenance_db_path,
+        )
+        followthrough_section = _followthrough_takeout_section(
+            owner_id, store=followthrough_store,
+            db_path=followthrough_db_path,
+        )
+        feedback_section = _feedback_takeout_section(
+            owner_id, store=feedback_store, db_path=feedback_db_path
+        )
+        you_profile_section = _you_profile_takeout_section(
+            owner_id, store=you_profile_store,
+            db_path=you_profile_db_path,
+        )
+        chalk_section = _chalk_takeout_section(
+            owner_id, store=chalk_store, db_path=chalk_db_path
+        )
+        palace_layout_section = _palace_layout_takeout_section(
+            owner_id, store=palace_layout_store,
+            db_path=palace_layout_db_path,
+        )
+        twigs_section = _twigs_takeout_section(
+            owner_id, store=twig_store, db_path=twig_db_path
+        )
+        personality_section = _personality_takeout_section(
+            owner_id, store=personality_store,
+            db_path=personality_db_path,
+        )
+        conversations_section = _conversations_takeout_section(
+            owner_id, store=conversation_store,
+            db_path=conversation_db_path,
+        )
+        meetings_section = _meetings_takeout_section(
+            owner_id, store=meeting_store, db_path=meeting_db_path
+        )
+        build_room_section = _build_room_takeout_section(
+            owner_id, store_dir=build_room_store_dir
+        )
+        agent_intake_section = _agent_intake_takeout_section(
+            owner_id,
+            agents_db_path=agent_intake_agents_db_path,
+            zenaf_root=agent_intake_zenaf_root,
+        )
+    else:
+        narrative_section = _empty_narrative_takeout_section(None)
+        observations_section = _empty_observations_takeout_section(None)
+        provenance_section = _empty_provenance_takeout_section(None)
+        followthrough_section = _empty_followthrough_takeout_section(None)
+        feedback_section = _empty_feedback_takeout_section(None)
+        you_profile_section = _empty_you_profile_takeout_section(None)
+        chalk_section = _empty_chalk_takeout_section(None)
+        palace_layout_section = _empty_palace_layout_takeout_section(None)
+        twigs_section = _empty_twigs_takeout_section(None)
+        personality_section = _empty_personality_takeout_section(None)
+        conversations_section = _empty_conversations_takeout_section(None)
+        meetings_section = _empty_meetings_takeout_section(None)
+        build_room_section = _empty_build_room_takeout_section(
+            None, build_room_store_dir
+        )
+        agent_intake_section = _empty_agent_intake_takeout_section(None)
+
+    provenance_counts = _section_counts(provenance_section)
+    provenance_counts["held_counts"] = provenance_section.get(
+        "held_counts",
+        {"artifacts": 0, "disputes": 0, "events": 0, "links": 0},
+    )
+
     return {
         "takeout_version": 3,
         "exported_at": datetime.now(timezone.utc).isoformat(),
@@ -620,6 +1204,22 @@ def build_takeout(
         "vision_execution": ve_section,
         "activity": activity_events,
         "development": development_section,
+        "presence_events": presence_events,
+        "contribution_claims": contribution_claims,
+        "narrative": narrative_section,
+        "observations": observations_section,
+        "provenance": provenance_section,
+        "followthrough": followthrough_section,
+        "feedback": feedback_section,
+        "you_profile": you_profile_section,
+        "chalk": chalk_section,
+        "palace_layout": palace_layout_section,
+        "twigs": twigs_section,
+        "personality": personality_section,
+        "conversations": conversations_section,
+        "meetings": meetings_section,
+        "build_room": build_room_section,
+        "agent_intake": agent_intake_section,
         "counts": {
             "scope_events": len(store.list_scope_events()),
             "approved_signals": len(signals),
@@ -627,6 +1227,22 @@ def build_takeout(
             "vision_execution": ve_counts,
             "activity_events": len(activity_events),
             "development": development_counts,
+            "presence_events": len(presence_events),
+            "contribution_claims": len(contribution_claims),
+            "narrative": _section_counts(narrative_section),
+            "observations": _section_counts(observations_section),
+            "provenance": provenance_counts,
+            "followthrough": _section_counts(followthrough_section),
+            "feedback": _section_counts(feedback_section),
+            "you_profile": _section_counts(you_profile_section),
+            "chalk": _section_counts(chalk_section),
+            "palace_layout": _section_counts(palace_layout_section),
+            "twigs": _section_counts(twigs_section),
+            "personality": _section_counts(personality_section),
+            "conversations": _section_counts(conversations_section),
+            "meetings": _section_counts(meetings_section),
+            "build_room": _section_counts(build_room_section),
+            "agent_intake": _section_counts(agent_intake_section),
         },
     }
 

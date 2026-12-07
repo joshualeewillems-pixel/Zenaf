@@ -56,6 +56,17 @@ discovery failure can never break the sweep that produced its
 evidence. There is no separate switch: discovery is
 deterministic and generation-free, and runs under exactly the
 discipline derivation already runs under.
+
+:func:`discover` is also the pair assessment recognition's
+correspondence outlet consumes (reconciliation, 2026-12-07):
+one assessment — pair enumeration, rarity scoring, coverage
+dedupe — read by both consumers. The discovery pass proposes
+births from it, over this module's widened pairable set; Outlet
+C reads it over the established thread set §1 preserved for
+that outlet (the ``threads`` parameter) and adds only its
+opposition test on top. Neither re-runs the other's half, and
+the coverage dedupe is what keeps a pair this module already
+proposed from being re-proposed as a correspondence.
 """
 
 from __future__ import annotations
@@ -227,6 +238,7 @@ def discover(
     user_id: str,
     *,
     min_score: float = DEFAULT_MIN_SCORE,
+    threads: list[NarrativeThread] | None = None,
 ) -> DiscoveryResult:
     """Find candidate cross-thread relationships. Writes nothing.
 
@@ -236,19 +248,37 @@ def discover(
     skipped when an existing thread's evidence already covers all
     their shared refs (any status — a settled story is not
     re-proposed as a discovery).
+
+    ``threads`` optionally supplies the pairing universe — the
+    threads to pair, and the rarity denominator's population.
+    The default (None) is discovery's own widened pairable set
+    (:func:`_pairable_threads`). Recognition's correspondence
+    outlet passes the established set (:func:`_live_threads`):
+    §1 preserved that width for correspondence, and §3's
+    reconciliation has correspondence consume THIS assessment
+    rather than re-run a parallel one — one assessment machinery,
+    with the universe each ruling prescribed for its consumer.
+    Coverage dedupe and dismissal memory are universe-independent:
+    they consult every thread and the dismissal store regardless
+    of the pairing universe, so a pair a discovery proposal
+    already covers never surfaces for any consumer.
     """
-    threads = _pairable_threads(store, user_id)
+    if threads is None:
+        threads = _pairable_threads(store, user_id)
     ref_maps = {
         thread.id: _thread_ref_map(store, user_id, thread.id)
         for thread in threads
     }
-    # Rarity denominator: ref_thread_count counts the WIDENED
-    # pairable set (nascent material included, discovery's own
-    # proposals excluded). A ref shared with provisional material
-    # therefore counts more carriers and scores LOWER than it did
+    # Rarity denominator: ref_thread_count counts the pairing
+    # universe in play — by default the WIDENED pairable set
+    # (nascent material included, discovery's own proposals
+    # excluded), under which a ref shared with provisional
+    # material counts more carriers and scores LOWER than it did
     # when only established threads counted — the widened
     # denominator makes scores stricter, never looser. That is
-    # the conservative direction, and it is intended.
+    # the conservative direction, and it is intended. A supplied
+    # universe (correspondence's established set) counts its own
+    # population, exactly as that consumer's arithmetic always did.
     ref_thread_count: dict[str, int] = {}
     for mapping in ref_maps.values():
         for ref in mapping:

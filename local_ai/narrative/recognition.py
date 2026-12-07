@@ -1,13 +1,14 @@
 """Narrative Steward — recognition: the missing caller (Gate B).
 
 The Steward's interpretive machinery was built and never invoked:
-``discovery`` finds thread pairs and is called nowhere; the lens
-canon (``lenses.py``) carries observable fit signals and cautions
-and nothing proposes a fitting; ``correspondence`` accepts explicit
-evidence refs from a caller that did not exist. This module is that
-caller — one recognition pass with four outlets, all writing
-proposals through the store's existing transitions and nothing
-else:
+the lens canon (``lenses.py``) carries observable fit signals and
+cautions and nothing proposes a fitting; ``correspondence`` accepts
+explicit evidence refs from a caller that did not exist. This
+module is that caller — one recognition pass with four outlets, all
+writing proposals through the store's existing transitions and
+nothing else. Pair assessment is not among its machinery: Outlet C
+consumes ``discovery``'s candidate set (see its bullet below), so
+emergent discovery remains the single assessor of thread pairs.
 
 - **Outlet A — progressions.** One thread's evidence, ordered, is
   tested by deterministic gates (G1–G4 below) and, only when every
@@ -28,15 +29,21 @@ else:
   ``reopen_of``; a refused fitting surfaces here as abstention
   (F2).
 - **Outlet C — correspondences.** Deterministic tension detection
-  (C1: two threads sharing an entity ref whose change records
-  stand in opposition, paired with discovery's rarity arithmetic).
-  Generation for this outlet has its OWN switch
-  (``ZENAF_RECOGNITION_CORRESPONDENCE_GEN``, default off): with it
-  off, detection runs and records its result in the result object
-  — and generates nothing, proposes nothing. With it on, at most
-  one generation per pass proposes the structure, and recognition
-  validates substantive limitations before the call (C2);
-  ``propose_correspondence`` re-enforces its own abstentions.
+  (C1) over DISCOVERY's pair assessment, consumed not re-run:
+  ``discovery.discover`` supplies the candidate pairs, their
+  shared refs, rarity scores, and coverage dedupe (so a pair a
+  discovery proposal already covers never surfaces here) — read
+  over the established thread set §1 preserved for this outlet —
+  and this outlet adds only what discovery lacks — the opposition
+  test (two threads sharing an entity ref whose change records
+  stand in opposition). Generation for this outlet has its OWN
+  switch (``ZENAF_RECOGNITION_CORRESPONDENCE_GEN``, default off):
+  with it off, detection runs and records its result in the
+  result object — and generates nothing, proposes nothing. With
+  it on, at most one generation per pass proposes the structure,
+  and recognition validates substantive limitations before the
+  call (C2); ``propose_correspondence`` re-enforces its own
+  abstentions.
 - **Outlet D — card sections (Story-First Phase 1B).** A thread's
   structural abstraction: a reading whose payload carries the
   personal card's sections — ``structure`` (roles, relationships,
@@ -80,7 +87,11 @@ Boundaries, inherited and re-stated so they are checkable here:
   injected; when it is None, generation-dependent steps abstain.
   This module imports no generation machinery, no conversation
   path (reply/service/encounter/meeting), no signals store, and
-  no review/intake filing path — derivation's separation.
+  no review/intake filing path — derivation's separation. The
+  production hand-off lives with the caller: the sweep resolves
+  the backend the way derivation resolves its own (derivation's
+  ``_resolve_generate_fn``) and injects the result at its
+  recognition call site, inside the same consent gate.
 - Evidence text is prompt context, never stored (derivation's
   rule); the store's rows carry a note, an entity ref, and a
   timestamp, and the generation input is assembled from exactly
@@ -118,7 +129,7 @@ from .derivation import (
     correspondence_signature_from_fields,
     fitting_signature_from_keys,
 )
-from .discovery import _live_threads, _thread_ref_map
+from .discovery import _live_threads, _thread_ref_map, discover
 from .lenses import LENSES, NarrativeLens, get_lens
 from .models import ThreadChange, ThreadEvidence
 from .store import NarrativeStore
@@ -1114,70 +1125,96 @@ def assess_pairs(
 ) -> RecognitionResult:
     """Assess thread pairs for correspondences (Outlet C).
 
-    Deterministic detection always runs (C1); detections are
-    reported on the result. Generation happens only when the
-    outlet's own switch is on and a ``generate_fn`` is injected,
-    and only for the single strongest detection (rarity score,
-    discovery's arithmetic). Writes nothing.
+    Pair assessment is DISCOVERY's, consumed — never re-run here
+    (reconciliation, founder ruling 2026-12-07). The emergent-
+    discovery mechanism owns pair enumeration, shared-ref
+    computation, rarity scoring, its precision gate, and coverage
+    dedupe; this outlet calls :func:`discovery.discover` and reads
+    its candidate set, so a pair carries ONE assessment however
+    many consumers read it. Coverage dedupe is the dedupe against
+    duplicate proposals: a pair whose shared refs are already
+    covered by a standing thread — a discovery birth proposal
+    included — never surfaces here, so a relationship already
+    proposed by discovery is not re-proposed as a correspondence.
+
+    The pairing UNIVERSE is the established set
+    (:func:`discovery._live_threads`, active/dormant): §1 widened
+    discovery's own pairing to provisional material and expressly
+    preserved the established width for this outlet, so the
+    assessment is consumed over the universe §1 prescribed —
+    the machinery is discovery's; the width is correspondence's
+    standing rule. Coverage dedupe and dismissal memory inside
+    the assessment are universe-independent and bind in full.
+
+    What remains correspondence's own — the residue discovery
+    genuinely lacks — is: the C1 opposition test (discovery scores
+    shared pattern; it knows nothing of opposed movements), the
+    row-id evidence assembly ``propose_correspondence`` speaks,
+    the existing-correspondence idempotency check, C2 validation,
+    and the generation itself, behind this outlet's own switch.
+
+    Deterministic detection always runs (C1 over discovery's
+    candidates); detections are reported on the result. Generation
+    happens only when the outlet's own switch is on and a
+    ``generate_fn`` is injected, and only for the single strongest
+    detection (discovery's rarity score). Writes nothing.
     """
     result = RecognitionResult()
     threads = _live_threads(store, user_id)
     result.threads_examined = len(threads)
-    ref_maps = {
-        thread.id: _thread_ref_map(store, user_id, thread.id)
-        for thread in threads
-    }
-    ref_thread_count: dict[str, int] = {}
-    for mapping in ref_maps.values():
-        for ref in mapping:
-            ref_thread_count[ref] = ref_thread_count.get(ref, 0) + 1
-    kinds_by_thread = {
-        thread.id: _live_change_kinds(store, user_id, thread.id)
-        for thread in threads
-    }
+    assessment = discover(store, user_id, threads=threads)
+    result.pairs_examined = assessment.pairs_examined
     existing = store.correspondences_for(user_id)
     detections: list[CorrespondenceDetection] = []
-    for i, thread_a in enumerate(threads):
-        for thread_b in threads[i + 1 :]:
-            result.pairs_examined += 1
-            shared = sorted(
-                set(ref_maps[thread_a.id]) & set(ref_maps[thread_b.id])
+    for candidate in assessment.candidates:
+        opposed = _opposed_kinds(
+            _live_change_kinds(store, user_id, candidate.thread_a_id),
+            _live_change_kinds(store, user_id, candidate.thread_b_id),
+        )
+        if opposed is None:
+            continue
+        # Evidence assembly is correspondence's own: discovery's
+        # candidates cite source refs, while a correspondence
+        # cites thread-evidence ROW ids from both threads (the
+        # only thing readings and correspondences may cite).
+        ref_maps = {
+            thread_id: _thread_ref_map(store, user_id, thread_id)
+            for thread_id in (
+                candidate.thread_a_id,
+                candidate.thread_b_id,
             )
-            if not shared:
-                continue
-            opposed = _opposed_kinds(
-                kinds_by_thread[thread_a.id], kinds_by_thread[thread_b.id]
+        }
+        evidence_refs: list[str] = []
+        for ref in candidate.shared_entity_refs:
+            for thread_id in (
+                candidate.thread_a_id,
+                candidate.thread_b_id,
+            ):
+                row = ref_maps[thread_id][ref][0]
+                if row.id not in evidence_refs:
+                    evidence_refs.append(row.id)
+        # Idempotency / durable rejection: the same pair on the
+        # same evidence already has its correspondence, in
+        # whatever decided or pending form; identical content
+        # is not proposed twice.
+        already = any(
+            set(corr.thread_ids or [])
+            == {candidate.thread_a_id, candidate.thread_b_id}
+            and set(corr.evidence_refs or []) == set(evidence_refs)
+            for corr in existing
+        )
+        if already:
+            continue
+        detections.append(
+            CorrespondenceDetection(
+                thread_a_id=candidate.thread_a_id,
+                thread_b_id=candidate.thread_b_id,
+                shared_entity_refs=candidate.shared_entity_refs,
+                opposed_kinds=opposed,
+                score=candidate.score,
+                evidence_refs=tuple(evidence_refs),
             )
-            if opposed is None:
-                continue
-            evidence_refs: list[str] = []
-            for ref in shared:
-                for thread in (thread_a, thread_b):
-                    row = ref_maps[thread.id][ref][0]
-                    if row.id not in evidence_refs:
-                        evidence_refs.append(row.id)
-            # Idempotency / durable rejection: the same pair on the
-            # same evidence already has its correspondence, in
-            # whatever decided or pending form; identical content
-            # is not proposed twice.
-            already = any(
-                set(corr.thread_ids or []) == {thread_a.id, thread_b.id}
-                and set(corr.evidence_refs or []) == set(evidence_refs)
-                for corr in existing
-            )
-            if already:
-                continue
-            score = sum(2.0 / ref_thread_count[ref] for ref in shared)
-            detections.append(
-                CorrespondenceDetection(
-                    thread_a_id=thread_a.id,
-                    thread_b_id=thread_b.id,
-                    shared_entity_refs=tuple(shared),
-                    opposed_kinds=opposed,
-                    score=score,
-                    evidence_refs=tuple(evidence_refs),
-                )
-            )
+        )
     detections.sort(key=lambda d: (-d.score, d.thread_a_id, d.thread_b_id))
     result.detections = detections
     if not detections:

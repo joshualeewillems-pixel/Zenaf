@@ -174,23 +174,54 @@ class FeedbackStore:
                 ).fetchall()
         out: list[dict[str, Any]] = []
         for r in rows:
-            try:
-                checks = json.loads(r["checks_json"] or "[]")
-            except Exception:
-                checks = []
-            out.append(
-                {
-                    "id": r["id"],
-                    "user_id": r["user_id"],
-                    "response_ref": r["response_ref"],
-                    "conversation_id": r["conversation_id"],
-                    "seat": r["seat"],
-                    "slider": r["slider"],
-                    "checks": checks,
-                    "note": r["note"],
-                    "review_status": r["review_status"],
-                    "created_at": r["created_at"],
-                    "reach": r["reach"],
-                }
-            )
+            out.append(self._row_to_feedback(r))
+        return out
+
+    @staticmethod
+    def _row_to_feedback(r: sqlite3.Row) -> dict[str, Any]:
+        try:
+            checks = json.loads(r["checks_json"] or "[]")
+        except Exception:
+            checks = []
+        return {
+            "id": r["id"],
+            "user_id": r["user_id"],
+            "response_ref": r["response_ref"],
+            "conversation_id": r["conversation_id"],
+            "seat": r["seat"],
+            "slider": r["slider"],
+            "checks": checks,
+            "note": r["note"],
+            "review_status": r["review_status"],
+            "created_at": r["created_at"],
+            "reach": r["reach"],
+        }
+
+    # -- takeout export -------------------------------------------------------
+
+    def export_user_material(
+        self, user_id: str
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Every feedback record this store holds for one user, in
+        the store's own shaped form (a takeout section's source,
+        mirroring ``DevelopmentStore.export_user_material``):
+        per-response feedback with checks parsed and free-text
+        notes verbatim, oldest first, with NO row cap (unlike the
+        review-facing ``list_feedback``). Scoped to ``user_id``;
+        another user's rows are never read. An export never
+        creates a database: when no database file exists the
+        stable empty shape is returned without touching SQLite.
+        """
+        out: dict[str, list[dict[str, Any]]] = {"response_feedback": []}
+        if not self.db_path.exists():
+            return out
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, user_id, response_ref, conversation_id, seat, "
+                "slider, checks_json, note, review_status, created_at, reach "
+                "FROM response_feedback WHERE user_id = ? "
+                "ORDER BY created_at, id",
+                (user_id,),
+            ).fetchall()
+        out["response_feedback"] = [self._row_to_feedback(r) for r in rows]
         return out

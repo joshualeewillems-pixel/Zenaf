@@ -10992,6 +10992,108 @@ def ve_erasure_recount(
     return ve_erasure_census(conn, user_id)
 
 
+# ======================================================================
+# Takeout export primitives — the covered record families the
+# takeout v2 VE section (identity/service.py ``_ve_takeout_section``)
+# does not already export. Store-side only: the identity service's
+# later integration phase composes these into the bundle.
+#
+# Eligibility follows the erasure classification above, by
+# construction: only ERASURE_COVERED_TABLES families appear here;
+# the excluded_account tables (sessions, credentials, users, …)
+# and excluded_global tables (migration_pause, studio settings)
+# are never read. Row scoping is the erasure closure itself
+# (``ve_erasure_targets``): a row joins the export exactly when it
+# would join an erasure target set for this user — owner-scoped
+# rows plus the owner's unscoped constituents, never another
+# user's rows. ONE deliberate hold-out: ``user_permissions_settings``
+# is classified covered, but its disposition is a separate open
+# workstream (DEC-1); export routes around it and does not read it
+# here, exactly as this module's classification is left untouched.
+# ======================================================================
+
+#: Families the takeout v2 VE section already exports (named here
+#: so this primitive covers only the missing ones).
+TAKEOUT_SECTION_EXPORTED_TABLES: tuple[str, ...] = (
+    "initiatives",
+    "initiative_seats",
+    "projects",
+    "tasks",
+    "checklist_items",
+    "checklist_item_dependencies",
+    "persons",
+    "capacity_profiles",
+    "assets",
+    "ideas",
+    "decisions",
+    "diagnosis_proposals",
+    "node_vitality",
+    "node_judgment_history",
+    "arc_detection_candidates",
+    "council_stream_runs",
+    "user_council_workspace",
+)
+
+#: Covered families deliberately held out of this export pending
+#: their own disposition ruling (DEC-1) — routed around, not
+#: reclassified.
+TAKEOUT_HELD_OUT_TABLES: tuple[str, ...] = (
+    "user_permissions_settings",
+)
+
+#: The families :func:`export_user_material` returns, in
+#: ERASURE_COVERED_TABLES order.
+VE_TAKEOUT_EXPORT_TABLES: tuple[str, ...] = tuple(
+    t
+    for t in ERASURE_COVERED_TABLES
+    if t not in TAKEOUT_SECTION_EXPORTED_TABLES
+    and t not in TAKEOUT_HELD_OUT_TABLES
+)
+
+
+def export_user_material(
+    user_id: str, conn: sqlite3.Connection | None = None
+) -> dict[str, list[dict[str, Any]]]:
+    """The owner's VE material for the covered families the
+    takeout section misses — signals, execution steps, workspace
+    messages (scoped by authorship, the erasure rule), task
+    proposals, the offers/requests families, the aspiration
+    families, and every other covered family not already exported
+    by the takeout section — as raw rows in this store's shaped
+    form (dict rows, in stored order).
+
+    Scoped by the erasure closure (``ve_erasure_targets``), so the
+    export's coverage and the erasure enumeration can never drift
+    apart, and a row scoped to another user never appears. With
+    ``conn=None`` the store's own connection is used — but an
+    export never creates a database: when no VE database file
+    exists the stable empty shape is returned instead.
+    """
+    out: dict[str, list[dict[str, Any]]] = {
+        t: [] for t in VE_TAKEOUT_EXPORT_TABLES
+    }
+    if conn is None:
+        if not resolved_vision_execution_db_path().exists():
+            return out
+        conn = get_connection()
+    targets = ve_erasure_targets(conn, user_id)
+    present = _erasure_columns_present(conn)
+    for table in VE_TAKEOUT_EXPORT_TABLES:
+        if table not in present:
+            continue
+        keys = set(targets.get(table, []))
+        if not keys:
+            continue
+        pk = _erasure_pk_columns(conn, table)
+        rows = conn.execute(
+            f"SELECT * FROM {table} ORDER BY rowid"
+        ).fetchall()
+        out[table] = [
+            dict(r) for r in rows if _erasure_row_key(r, pk) in keys
+        ]
+    return out
+
+
 def ve_erasure_wipe(
     conn: sqlite3.Connection, user_id: str
 ) -> dict[str, int]:

@@ -182,6 +182,42 @@ class TwigStore:
             self._conn.commit()
             return cur.rowcount > 0
 
+    # -- takeout export -------------------------------------------------------
+
+    def export_user_material(
+        self, user_id: str
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Every twig this store holds for one user, in the
+        store's own shaped form (a takeout section's source,
+        mirroring ``DevelopmentStore.export_user_material``):
+        the ``TwigRecord`` fields with strand weights parsed —
+        domain, domain label, display name, prompt frame, status,
+        and signal count. Scoped to ``user_id``; another user's
+        twigs are never read. An export never creates a database:
+        when no database file exists the stable empty shape is
+        returned without touching SQLite.
+        """
+        out: dict[str, list[dict[str, Any]]] = {"twigs": []}
+        if not self._path.exists():
+            return out
+        out["twigs"] = [
+            {
+                "twig_id": t.twig_id,
+                "user_id": t.user_id,
+                "parent_id": t.parent_id,
+                "domain": t.domain,
+                "domain_label": t.domain_label,
+                "display_name": t.display_name,
+                "strand_weights": dict(t.strand_weights),
+                "prompt_frame": t.prompt_frame,
+                "status": t.status,
+                "signal_count": t.signal_count,
+                "created_at": t.created_at,
+            }
+            for t in self.list(user_id)
+        ]
+        return out
+
     def has_domain(self, user_id: str, domain: str) -> bool:
         """True if the user already has a twig (any status) for this domain."""
         with self._lock:

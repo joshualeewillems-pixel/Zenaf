@@ -200,6 +200,40 @@ class PalaceLayoutStore:
 
     # -- reads (owner-scoped, always) --------------------------------
 
+    # -- takeout export -------------------------------------------------------
+
+    def export_user_material(
+        self, user_id: str
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Every layout record this store holds for one visitor,
+        in the store's own shaped form (a takeout section's
+        source, mirroring ``DevelopmentStore.export_user_material``):
+        one entry per (visitor, project) with the layout geometry
+        parsed back into its record shape. Scoped to ``user_id``;
+        another visitor's layouts are never read. An export never
+        creates a database: when no database file exists the
+        stable empty shape is returned without touching SQLite.
+        """
+        out: dict[str, list[dict[str, Any]]] = {"palace_layouts": []}
+        if not self.db_path.exists():
+            return out
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT user_id, project_id, record_json, updated_at "
+                "FROM palace_layouts WHERE user_id = ? ORDER BY project_id",
+                (user_id,),
+            ).fetchall()
+        out["palace_layouts"] = [
+            {
+                "user_id": r["user_id"],
+                "project_id": r["project_id"],
+                "record": json.loads(r["record_json"]),
+                "updated_at": r["updated_at"],
+            }
+            for r in rows
+        ]
+        return out
+
     def get_layout(self, user_id: str, project_id: str) -> dict[str, Any] | None:
         """One project's layout record, for its owner only. A
         foreign or nonexistent key returns None — the two are

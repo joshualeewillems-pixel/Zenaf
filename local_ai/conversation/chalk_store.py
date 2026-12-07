@@ -180,6 +180,41 @@ class ChalkStore:
                 ).fetchall()
         return [self._row_to_drawing(r) for r in rows]
 
+    # -- takeout export -------------------------------------------------------
+
+    def export_user_material(
+        self, user_id: str
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Every drawing this store holds for one visitor, in the
+        store's own shaped form (a takeout section's source,
+        mirroring ``DevelopmentStore.export_user_material``):
+        titles and marks parsed, in the order made, with NO feed
+        cap (unlike ``list_drawings``), each row carrying its
+        owner's id. Scoped to ``user_id``; another visitor's
+        drawings are never read. An export never creates a
+        database: when no database file exists the stable empty
+        shape is returned without touching SQLite.
+        """
+        out: dict[str, list[dict[str, Any]]] = {"chalk_drawings": []}
+        if not self.db_path.exists():
+            return out
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT * FROM chalk_drawings
+                WHERE user_id = ?
+                ORDER BY created_at, rowid
+                """,
+                (user_id,),
+            ).fetchall()
+        drawings: list[dict[str, Any]] = []
+        for r in rows:
+            drawing = self._row_to_drawing(r)
+            drawing["user_id"] = r["user_id"]
+            drawings.append(drawing)
+        out["chalk_drawings"] = drawings
+        return out
+
     # -- shape --------------------------------------------------------
 
     @staticmethod

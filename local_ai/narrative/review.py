@@ -64,16 +64,43 @@ Verdict mapping (existing store transitions only, nothing new):
   queue, never auto-kept, with the seat's interpretation
   (``statement``) and the visitor's verbatim words
   (``evidence_quote``, resolved live from the note's evidence
-  ref) as SEPARATE payload fields. STRICT VERDICT BOUNDARY: a
-  verdict records the visitor's decision ON THE NOTE ITSELF
-  only — accept → the note's status becomes ``kept``; reject →
-  ``dismissed``; unresolved → back to ``held`` (recorded,
-  no other transition). A note verdict does NOT accept or
-  reject the note's linked reading, does NOT promote or
-  dissolve its encounter thread, and writes no rejection
-  dismissal: what else a note verdict should do is
-  founder-reserved (consensus sitting Q2) and is deliberately
-  not wired here.
+  ref) as SEPARATE payload fields. DISPOSITION SEMANTICS
+  (founder ruling 2026-12-07, answering consensus sitting Q2 —
+  a verdict must have a functional consequence for subsequent
+  intelligence, not merely change the note's label):
+
+  * accepted → the note becomes ``kept`` and stays ELIGIBLE for
+    the existing expression paths that consume comparable
+    material (the pencil reads held+kept notes; the obligation
+    gate gathers held+kept note subjects), gated by the same
+    consent/provenance/standing checks those paths already
+    apply. Acceptance does NOT accept the linked reading: the
+    reading stays a seat-authored PROPOSAL, because acceptance
+    preserves the material's nature — a kept recognition is
+    still the seat's own words, a kept question still a
+    question, an acknowledged objection still an objection,
+    never an established conclusion.
+  * rejected → the note becomes ``dismissed`` AND the dismissal
+    has consequences: the note's linked reading, if still
+    proposed, is rejected through the existing transition (so
+    every currency-based expression path — pencil, facts layer,
+    obligation gate — withdraws the interpretation from
+    affirmative conversational use), and a ``note`` dismissal is
+    recorded in dismissal memory over the note's kind +
+    statement on its cited evidence, so the equivalent
+    interpretation is not reproposed on unchanged grounds
+    (capture consults it). Dismissal erases nothing: the
+    verbatim evidence rows stay, and unrelated readings/notes
+    on other grounds are untouched.
+  * unresolved → back to ``held`` (recorded, no other
+    transition); the material remains unresolved and
+    reconsideration stays available — a verdicted-held note is
+    exempt from the expiry bound (see the store).
+  * corrected (notes only, via ``correct_note``): a successor
+    note (and, for a recognition, a successor reading) is
+    established over the same evidence; the original becomes
+    ``superseded`` and stays in the trajectory; the verdict log
+    records ``corrected`` against the original.
 
 Durability note, stated honestly: a decided proposal never
 reappears as pending — rejected/accepted statuses are terminal in
@@ -96,7 +123,12 @@ over the relation it proposed between its threads on its cited
 evidence, and a rejected fitting records a ``fitting`` dismissal
 over its lens placement on its cited evidence — the signatures
 recognition consults at its proposal-write path (``is_dismissed``
-in propose_all). Readings (deferred — interpretation-equivalence
+in propose_all). Notes gained a dismissal kind under the
+founder's noting disposition ruling (2026-12-07): a rejected
+note records a ``note`` dismissal over the note's kind +
+statement on its cited evidence, consulted by the noting
+capture writer before a note lands (see ``_apply_note_verdict``
+and ``note_signature_from_fields``). Readings (deferred — interpretation-equivalence
 is not reliable in the current representation), revisions,
 oversight proposals (no interpretive dismissal kind — a system
 condition, not an interpretation), and reconsiderations have no
@@ -152,6 +184,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 
 from .currency import derive_currency
 from .derivation import (
@@ -160,7 +193,9 @@ from .derivation import (
     dismiss_proposal,
     extension_signature_from_keys,
     fitting_signature_from_keys,
+    note_signature_from_fields,
 )
+from .noting import HELD_NOTE_BOUND_DAYS
 from .store import NarrativeStore
 
 logger = logging.getLogger(__name__)
@@ -881,6 +916,46 @@ def _apply_diagnosis_verdict(
     )
 
 
+def _record_note_dismissal(
+    store: NarrativeStore, user_id: str, item: ReviewItem, note: dict
+) -> None:
+    """Dismissal memory for a rejected note (ruling 2026-12-07).
+
+    The dismissal is content-addressed over the note's own
+    commitment — its kind and statement on the evidence it cites,
+    on its encounter thread (``note_signature_from_fields``) — and
+    the noting capture writer consults it before landing a note,
+    so the equivalent interpretation is not reproposed on
+    unchanged grounds while new evidence re-opens eligibility.
+    A note with no evidence ref has no fingerprint: no row is
+    written (mirroring the birth/extension rule — no fingerprint
+    exists, none is invented). Failure-isolated like every
+    dismissal write: it runs after the transition and the verdict
+    log, and a failure is logged, never raised.
+    """
+    try:
+        ref_kind = note.get("evidence_ref_kind")
+        ref_id = note.get("evidence_ref_id")
+        if not ref_kind or not ref_id:
+            return
+        dismiss_proposal(
+            store,
+            user_id,
+            kind="note",
+            signature=note_signature_from_fields(
+                item.thread_id,
+                str(note.get("kind") or ""),
+                str(note.get("statement") or ""),
+                [f"{ref_kind}:{ref_id}"],
+            ),
+        )
+    except Exception:
+        logger.exception(
+            "narrative: note dismissal write failed for %s",
+            note.get("id"),
+        )
+
+
 def _apply_note_verdict(
     store: NarrativeStore,
     user_id: str,
@@ -891,20 +966,32 @@ def _apply_note_verdict(
 ) -> ReviewItem:
     """Apply one verdict to one held note (noting -> inbox).
 
-    STRICT BOUNDARY (see the module docstring): the verdict is a
-    decision ON THE NOTE ITSELF, recorded through the generic
-    verdict log plus the one new held-note status transition:
+    DISPOSITION SEMANTICS (founder ruling 2026-12-07 — see the
+    module docstring): the verdict is recorded through the
+    generic verdict log plus the held-note status transition,
+    and it carries functional consequences for subsequent
+    intelligence:
 
-    - accepted → the note's status becomes ``kept``.
-    - rejected → the note's status becomes ``dismissed``.
+    - accepted → the note's status becomes ``kept``. Kept
+      material stays eligible for the existing expression paths
+      (pencil, obligation gate) through their ``statuses``
+      reads. The linked reading is deliberately NOT accepted:
+      acceptance preserves the material's nature — the reading
+      remains the seat's proposal, rendered as the seat's own
+      words, its questions still questions.
+    - rejected → the note's status becomes ``dismissed``; then,
+      failure-isolated (the verdict has landed): the note's
+      linked reading, if still proposed, is rejected through
+      the existing transition — withdrawing the interpretation
+      from every currency-based expression path — and a
+      ``note`` dismissal is recorded so the equivalent
+      interpretation is not reproposed on unchanged grounds.
+      The verbatim evidence rows and unrelated understandings
+      are untouched.
     - unresolved → the note is (returned) to ``held``; explicit
-      not-deciding, recorded like every other kind.
-
-    Nothing downstream is wired: the linked reading is NOT
-    accepted or rejected, the encounter thread is NOT promoted
-    or dissolved, and no rejection dismissal is written — what
-    else a note verdict should do is founder-reserved
-    (consensus sitting Q2).
+      not-deciding, recorded like every other kind. A
+      verdicted-held note is exempt from the expiry bound, so
+      reconsideration remains available.
 
     Error mapping follows the narrative path's signals: a
     missing/foreign/expired note is the same ``no pending review
@@ -912,6 +999,14 @@ def _apply_note_verdict(
     because ``_find_pending`` only enumerates live held notes.
     """
     item = _find_pending(store, user_id, "note", held_note_id)
+    note = next(
+        (
+            row
+            for row in store.held_notes_for(user_id, item.thread_id)
+            if row["id"] == held_note_id
+        ),
+        None,
+    )
     if verdict == "accepted":
         store.set_held_note_status(user_id, held_note_id, "kept")
         status = "kept"
@@ -924,6 +1019,30 @@ def _apply_note_verdict(
     store.record_review_verdict(
         user_id, "note", held_note_id, verdict, provenance=provenance
     )
+    if verdict == "rejected" and note is not None:
+        # Downstream consequences of the dismissal, failure-
+        # isolated like the dismissal writes above: the verdict
+        # has landed either way.
+        reading_id = note.get("reading_id")
+        if reading_id:
+            try:
+                reading = next(
+                    (
+                        r
+                        for r in store.readings_for(user_id, item.thread_id)
+                        if r.id == reading_id
+                    ),
+                    None,
+                )
+                if reading is not None and reading.status == "proposed":
+                    store.reject_reading(user_id, reading_id)
+            except Exception:
+                logger.exception(
+                    "narrative: linked-reading rejection failed "
+                    "for dismissed note %s",
+                    held_note_id,
+                )
+        _record_note_dismissal(store, user_id, item, note)
     return ReviewItem(
         item_id=item.item_id,
         item_kind="note",
@@ -935,12 +1054,68 @@ def _apply_note_verdict(
     )
 
 
+def correct_note(
+    store: NarrativeStore,
+    user_id: str,
+    held_note_id: str,
+    *,
+    corrected_statement: str,
+    provenance: dict | None = None,
+) -> ReviewItem:
+    """Correct one held note (founder ruling 2026-12-07).
+
+    Correction is the notes' form of the successor machinery the
+    review lifecycle already gives readings: the store
+    establishes a successor note (and, for a recognition, a
+    successor reading over the same evidence) and marks the
+    original ``superseded`` — the developmental trajectory is
+    preserved in the record, never edited away. The verdict log
+    records ``corrected`` against the ORIGINAL note; the
+    successor lands as a fresh pending proposal (status
+    ``held``) with a fresh bound, and subsequent expression uses
+    the successor.
+
+    Returns the successor's review item. A missing / foreign /
+    expired note is the same ``no pending review item``
+    ValueError as every other verdict path (the route's
+    indistinguishable 404); an empty corrected statement is a
+    plain ValueError (the route's 400).
+    """
+    item = _find_pending(store, user_id, "note", held_note_id)
+    statement = (corrected_statement or "").strip()
+    if not statement:
+        raise ValueError("a correction needs a corrected statement")
+    expires_at = (
+        datetime.now(timezone.utc) + timedelta(days=HELD_NOTE_BOUND_DAYS)
+    ).isoformat()
+    successor = store.correct_held_note(
+        user_id,
+        held_note_id,
+        corrected_statement=statement,
+        expires_at=expires_at,
+    )
+    store.record_review_verdict(
+        user_id, "note", held_note_id, "corrected", provenance=provenance
+    )
+    successor_item = _find_pending(store, user_id, "note", successor["id"])
+    return ReviewItem(
+        item_id=successor_item.item_id,
+        item_kind="note",
+        thread_id=successor_item.thread_id,
+        surface=successor_item.surface,
+        status="held",
+        title=successor_item.title,
+        payload=successor_item.payload,
+    )
+
+
 def apply_verdict(
     store: NarrativeStore,
     user_id: str,
     item_id: str,
     verdict: str,
     *,
+    correction: str | None = None,
     provenance: dict | None = None,
 ) -> ReviewItem:
     """Apply one verdict to one pending steward proposal.
@@ -957,22 +1132,38 @@ def apply_verdict(
     pass nothing; the conversational verdict path passes its
     conversation + turn so a spoken verdict audits identically
     to a clicked one, plus where it was spoken.
+
+    ``corrected`` is a notes-only verdict (founder ruling
+    2026-12-07): it requires ``correction`` — the corrected
+    statement the successor note carries — and dispatches to
+    :func:`correct_note`. Every other kind keeps the
+    accepted / rejected / unresolved vocabulary.
     """
-    if verdict not in VERDICTS:
+    if verdict not in VERDICTS and verdict != "corrected":
         raise ValueError(f"unknown review verdict: {verdict!r}")
     kind, row_id = _parse_item_id(item_id)
+    if kind == "note":
+        # Held notes dispatch to their own disposition machinery
+        # before the narrative transition machinery (see
+        # _apply_note_verdict and correct_note).
+        if verdict == "corrected":
+            return correct_note(
+                store,
+                user_id,
+                row_id,
+                corrected_statement=correction or "",
+                provenance=provenance,
+            )
+        return _apply_note_verdict(
+            store, user_id, row_id, verdict, provenance=provenance
+        )
+    if verdict == "corrected":
+        raise ValueError(f"unknown review verdict: {verdict!r}")
     if kind == "diagnosis":
         # Diagnosis proposals dispatch to the VE lifecycle
         # library before the narrative transition machinery
         # (see _apply_diagnosis_verdict).
         return _apply_diagnosis_verdict(
-            store, user_id, row_id, verdict, provenance=provenance
-        )
-    if kind == "note":
-        # Held notes dispatch to their own status transition
-        # before the narrative transition machinery (see
-        # _apply_note_verdict and its strict boundary).
-        return _apply_note_verdict(
             store, user_id, row_id, verdict, provenance=provenance
         )
     item = _find_pending(store, user_id, kind, row_id)

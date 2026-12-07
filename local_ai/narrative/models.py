@@ -526,6 +526,12 @@ class InvolvementMeasure:
 #: kind (deferred: interpretation-equivalence is not reliable in
 #: the current representation) and oversight items get no
 #: interpretive kind (a system condition, not an interpretation).
+#: The note kind (founder ruling 2026-12-07) extends the
+#: content-addressed regime to noting proposals: the signature
+#: captures the dismissed note's kind + statement over its cited
+#: evidence, scoped to its encounter thread — a seat-authored
+#: noting reading is reachable through its note, so the reading
+#: line needs no kind of its own.
 DISMISSAL_KINDS: tuple[str, ...] = (
     "thread_birth",
     "extension",
@@ -540,6 +546,18 @@ DISMISSAL_KINDS: tuple[str, ...] = (
     "candidate_mention",
     "correspondence",
     "fitting",
+    # Founder ruling 2026-12-07 (noting disposition semantics): a
+    # dismissed noting proposal is remembered so the equivalent
+    # interpretation is not reproposed on unchanged grounds. The
+    # commitment is content-addressed — the note's kind and
+    # statement text over its cited evidence, scoped to its
+    # encounter thread (see ``note_signature_from_fields`` in
+    # derivation.py). The statement is part of the signature
+    # because, exactly as with readings, interpretation-equivalence
+    # is not decidable from a coarser key: the same evidence under
+    # a different statement is a different interpretation and
+    # remains proposable.
+    "note",
 )
 
 

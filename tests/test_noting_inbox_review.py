@@ -10,10 +10,15 @@ kind, ``note``, following the diagnosis kind precedent (PR #553):
 - verdicts record through the generic verdict log plus the one
   new held-note status transition: accept = kept, reject =
   dismissed, unresolve = back to held.
-- STRICT BOUNDARY: a note verdict decides the note itself only.
-  It does NOT accept/reject the linked reading and does NOT
-  promote/dissolve the encounter thread — that downstream
-  meaning is founder-reserved (consensus sitting Q2).
+- DISPOSITION SEMANTICS (founder ruling 2026-12-07, answering
+  consensus sitting Q2 — originally the verdict decided the
+  note itself only): acceptance keeps the note eligible for
+  expression but does NOT accept the linked reading (modality
+  preservation); rejection withdraws the linked reading
+  (rejected through the existing transition) and records
+  dismissal memory; neither verdict promotes/dissolves the
+  encounter thread. The full per-clause pins live in
+  tests/test_noting_disposition_semantics.py.
 
 Seeding follows tests/test_noting_store.py (the capture writer
 against a temp NarrativeStore with a stub event resolver); the
@@ -203,9 +208,10 @@ def test_accept_keeps_note_only(store, writer):
     assert _held_row(store, held_id)["status"] == "kept"
     # Decided notes leave the pending queue.
     assert _note_items(store) == []
-    # STRICT BOUNDARY: the linked reading is untouched (still
-    # proposed, not accepted) and the encounter thread is
-    # untouched (not promoted).
+    # MODALITY PRESERVATION (ruling 2026-12-07): acceptance does
+    # NOT accept the linked reading — it stays the seat's
+    # proposal — and the encounter thread is untouched (not
+    # promoted).
     readings = store.readings_for(USER, thread_id)
     assert [r.status for r in readings if r.id == reading_id] == ["proposed"]
     thread_after = store.get_thread(USER, thread_id)
@@ -217,7 +223,15 @@ def test_accept_keeps_note_only(store, writer):
     ]
 
 
-def test_reject_dismisses_note_only(store, writer):
+def test_reject_dismisses_note_and_withdraws_reading(store, writer):
+    """Updated to the founder's noting disposition ruling
+    (2026-12-07), which superseded this test's original
+    strict-boundary pin: dismissal now withdraws the dismissed
+    interpretation from affirmative conversational use — the
+    linked reading is rejected through the existing transition —
+    and records dismissal memory. The thread itself is still NOT
+    dissolved/archived by the note verdict, and the verbatim
+    evidence stays."""
     summary = capture(
         writer,
         notes=[{"kind": "recognition", "statement": "Dismiss this one"}],
@@ -232,11 +246,27 @@ def test_reject_dismisses_note_only(store, writer):
     assert result.status == "dismissed"
     assert _held_row(store, held_id)["status"] == "dismissed"
     assert _note_items(store) == []
-    # STRICT BOUNDARY: the linked reading is NOT rejected and the
-    # thread is NOT dissolved/archived by the note verdict.
+    # WITHDRAWAL: the linked reading is rejected, so every
+    # currency-based expression path drops the interpretation.
     readings = store.readings_for(USER, thread_id)
-    assert [r.status for r in readings if r.id == reading_id] == ["proposed"]
+    assert [r.status for r in readings if r.id == reading_id] == ["rejected"]
+    # The thread is NOT dissolved/archived by the note verdict,
+    # and the verbatim evidence rows stay (dismissal erases
+    # nothing).
     assert store.get_thread(USER, thread_id).status != "archived"
+    assert store.evidence_for(USER, thread_id)
+    # DISMISSAL MEMORY: the equivalent interpretation is on
+    # record as dismissed over its cited evidence.
+    from local_ai.narrative.derivation import note_signature_from_fields
+
+    assert store.is_dismissed(
+        USER,
+        kind="note",
+        signature=note_signature_from_fields(
+            thread_id, "recognition", "Dismiss this one",
+            ["event:evt-m-user-1"],
+        ),
+    )
     verdicts = store.verdicts_for(USER, item_kind="note")
     assert [(v.item_id, v.verdict) for v in verdicts] == [
         (held_id, "rejected")
@@ -298,7 +328,8 @@ def test_set_held_note_status_rejects_unknown_status_and_note(store):
     assert updated["status"] == "kept"
 
 
-# -- routes (kind-generic; no new routes) --------------------------------------
+# -- routes (kind-generic verdicts; correction has its own route,
+#    pinned in test_noting_disposition_semantics.py) ---------------------------
 
 
 def _route_client(tmp_path, monkeypatch, user=USER):

@@ -2732,6 +2732,49 @@ class NarrativeStore:
             ).fetchone()
         return _row_to_reading(row)
 
+    def supersede_reading(self, user_id: str, reading_id: str) -> ThreadReading:
+        """Move a proposed reading to ``superseded`` (correction).
+
+        The reading-side half of a note correction (founder ruling
+        2026-12-07): the successor reading is proposed first, then
+        the original is marked superseded — the same end state
+        :meth:`accept_reading` produces for a prior standing
+        reading, reached here without a change record (a review
+        correction cites no NEW evidence, so Invariant 2's change
+        machinery does not apply; the trajectory is preserved by
+        the rows themselves plus the correction's verdict-log
+        entry). Currency derives the original as history from the
+        stored status. Only a proposed reading can be superseded
+        this way; an already-superseded reading returns as-is.
+        """
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT r.* FROM thread_readings r JOIN "
+                "narrative_threads t ON t.id = r.thread_id "
+                "WHERE r.id = ? AND t.user_id = ?",
+                (reading_id, user_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"unknown reading: {reading_id!r}")
+            if row["status"] == "superseded":
+                return _row_to_reading(row)
+            if row["status"] != "proposed":
+                raise ValueError(
+                    f"only a proposed reading can be superseded "
+                    f"(this one is {row['status']})"
+                )
+            self._conn.execute(
+                "UPDATE thread_readings SET status = 'superseded' "
+                "WHERE id = ?",
+                (reading_id,),
+            )
+            self._conn.commit()
+            row = self._conn.execute(
+                "SELECT * FROM thread_readings WHERE id = ?",
+                (reading_id,),
+            ).fetchone()
+        return _row_to_reading(row)
+
     def readings_for(
         self,
         user_id: str,
@@ -3223,18 +3266,62 @@ class NarrativeStore:
                 (reading_id, held_note_id, user_id),
             )
 
+    #: Every status a held note row can carry. ``held`` is the
+    #: born / undecided state; review verdicts move a note to
+    #: ``kept`` (accepted), ``dismissed`` (rejected) or back to
+    #: ``held`` (unresolved); a correction moves the original to
+    #: ``superseded`` (its successor carries the trajectory
+    #: forward); the expiry sweep moves unexamined material to
+    #: ``expired``.
+    HELD_NOTE_STATUSES = (
+        "held", "kept", "dismissed", "superseded", "expired",
+    )
+
+    #: SQL fragment: this held-notes row has been EXAMINED — a
+    #: review verdict row exists for it. The §6 bound governs
+    #: material that reaches it UNEXAMINED; a note the visitor has
+    #: already verdicted (in practice: returned to ``held`` as
+    #: unresolved) has been examined, so the bound no longer
+    #: extinguishes it and reconsideration stays available
+    #: (founder ruling 2026-12-07: "unresolved material remains
+    #: unresolved; reconsideration remains available").
+    _HELD_NOTE_EXAMINED_SQL = (
+        "EXISTS (SELECT 1 FROM steward_review_verdicts v "
+        "WHERE v.user_id = held_notes.user_id "
+        "AND v.item_kind = 'note' AND v.item_id = held_notes.id)"
+    )
+
     def held_notes_for(
         self,
         user_id: str,
         thread_id: str | None = None,
         *,
         include_expired: bool = False,
+        statuses: tuple[str, ...] | None = None,
     ) -> list[dict[str, Any]]:
         """Held material for a user (optionally one encounter).
 
-        The bound is in the read path: past-bound rows are excluded
-        whether or not the expiry sweep has flipped them yet, unless
-        ``include_expired`` is set (erasure/audit reads only).
+        The bound is in the read path: past-bound rows still in
+        ``held`` are excluded whether or not the expiry sweep has
+        flipped them yet, unless ``include_expired`` is set
+        (erasure/audit reads only). Two refinements ride the read
+        path (founder ruling 2026-12-07, noting disposition
+        semantics):
+
+        * ``statuses`` widens the read beyond the default live
+          ``held`` set — expression readers pass
+          ``("held", "kept")`` so KEPT material stays eligible for
+          the paths that consume comparable material, while
+          dismissed / superseded / expired rows stay excluded.
+          The bound applies only to rows still ``held``: a decided
+          note (kept, dismissed, superseded) is not extinguished
+          by its born bound.
+        * A ``held`` row that has been EXAMINED — any review
+          verdict row exists for it (an unresolved verdict is the
+          live case) — is exempt from the bound: the §6 expiry
+          clause is conditioned on material reaching the bound
+          unexamined, and an explicit verdict is an examination.
+          Unexamined held material expires exactly as before.
         """
         user_id = _require_user_id(user_id)
         clauses = ["user_id = ?"]
@@ -3243,8 +3330,25 @@ class NarrativeStore:
             clauses.append("thread_id = ?")
             args.append(thread_id)
         if not include_expired:
-            clauses.append("status = 'held'")
-            clauses.append("expires_at > ?")
+            if statuses is None:
+                wanted = ("held",)
+            else:
+                wanted = tuple(statuses)
+                unknown = [
+                    s for s in wanted if s not in self.HELD_NOTE_STATUSES
+                ]
+                if unknown:
+                    raise ValueError(
+                        f"unknown held note status(es): {unknown!r}"
+                    )
+            placeholders = ", ".join("?" for _ in wanted)
+            clauses.append(f"status IN ({placeholders})")
+            args.extend(wanted)
+            clauses.append(
+                "(status != 'held' OR expires_at > ? OR "
+                + self._HELD_NOTE_EXAMINED_SQL
+                + ")"
+            )
             args.append(_utcnow())
         with self._lock:
             rows = self._conn.execute(
@@ -3255,28 +3359,35 @@ class NarrativeStore:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    #: Status values a review verdict on a held note may set.
+    #: Status values a review act on a held note may set.
     #: ``held`` is the born / undecided state; a verdict on the
     #: note itself moves it to ``kept`` (accepted) or
-    #: ``dismissed`` (rejected), and unresolving returns it to
-    #: ``held``. Expiry is NOT a verdict status — it stays with
+    #: ``dismissed`` (rejected), unresolving returns it to
+    #: ``held``, and a correction moves the original to
+    #: ``superseded`` (the successor note carries the trajectory).
+    #: Expiry is NOT a verdict status — it stays with
     #: :meth:`expire_held_notes` and the read-path bound.
-    HELD_NOTE_VERDICT_STATUSES = ("held", "kept", "dismissed")
+    HELD_NOTE_VERDICT_STATUSES = ("held", "kept", "dismissed", "superseded")
 
     def set_held_note_status(
         self, user_id: str, held_note_id: str, status: str
     ) -> dict[str, Any]:
-        """Transition one held note's status (review verdicts only).
+        """Transition one held note's status (review acts only).
 
-        This is the one new writer the noting -> inbox delivery
-        adds: it records the visitor's decision ON THE NOTE ITSELF
-        and nothing else. It deliberately does NOT touch the
-        note's linked reading, its encounter thread, or any other
-        record — what else a note verdict should do downstream is
-        founder-reserved. Decided notes (``kept`` / ``dismissed``)
-        leave :meth:`held_notes_for`'s default live set, so they
-        leave the pending review queue and stop feeding the
-        pre-verdict readers that consume held notes.
+        This writer records the visitor's decision ON THE NOTE
+        ITSELF. The downstream consequences of a note verdict —
+        withdrawing a dismissed note's linked reading, recording
+        dismissal memory, keeping a kept note eligible for
+        expression — are orchestrated by the review lifecycle
+        (``local_ai.narrative.review``) under the founder's noting
+        disposition ruling (2026-12-07); this method stays the
+        single low-level transition so every path lands the same
+        row state. Decided notes (``kept`` / ``dismissed`` /
+        ``superseded``) leave :meth:`held_notes_for`'s default
+        live set, so they leave the pending review queue; kept
+        notes remain readable through the ``statuses`` parameter
+        for the expression paths the ruling makes them eligible
+        for.
         """
         user_id = _require_user_id(user_id)
         if status not in self.HELD_NOTE_VERDICT_STATUSES:
@@ -3299,27 +3410,149 @@ class NarrativeStore:
             ).fetchone()
         return dict(row)
 
+    def correct_held_note(
+        self,
+        user_id: str,
+        held_note_id: str,
+        *,
+        corrected_statement: str,
+        expires_at: str,
+    ) -> dict[str, Any]:
+        """Correct a held note: establish its successor (ruling
+        2026-12-07 — "correction establishes a successor while
+        preserving the developmental trajectory").
+
+        The successor is a NEW held note on the same encounter
+        thread, with the corrected statement, carrying the
+        original's cited message and evidence ref, born with a
+        fresh bound (``expires_at``, computed by the caller from
+        the noting bound). For a recognition note with a linked
+        reading, a successor reading is proposed over the SAME
+        evidence the original cited and the original reading is
+        marked superseded — subsequent expression uses the
+        successor, and currency derives the original as history.
+        The original note is then marked ``superseded`` — never
+        deleted, never edited: the chain (original note, the
+        correction's verdict-log entry, successor note, successor
+        reading) stays inspectable. Objection notes correct the
+        same way minus the reading (objections carry no reading;
+        the successor carries the corrected statement over the
+        same cited evidence).
+
+        Only a note still ``held`` (pending) can be corrected —
+        the review lifecycle is the caller and enforces the same.
+        """
+        user_id = _require_user_id(user_id)
+        statement = (corrected_statement or "").strip()
+        if not statement:
+            raise ValueError("a correction needs a corrected statement")
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM held_notes WHERE id = ? AND user_id = ?",
+                (held_note_id, user_id),
+            ).fetchone()
+        if row is None:
+            raise ValueError(f"unknown held note: {held_note_id!r}")
+        note = dict(row)
+        if note["status"] != "held":
+            raise ValueError(
+                f"only a held note can be corrected "
+                f"(this one is {note['status']})"
+            )
+        successor_reading_id: str | None = None
+        if note["kind"] == "recognition" and note.get("reading_id"):
+            original = next(
+                (
+                    r
+                    for r in self.readings_for(user_id, note["thread_id"])
+                    if r.id == note["reading_id"]
+                ),
+                None,
+            )
+            if original is None:
+                raise ValueError(
+                    "the note's linked reading is missing; "
+                    "correction cannot establish a successor"
+                )
+            rows_by_id = {
+                r.id: r for r in self.evidence_for(user_id, note["thread_id"])
+            }
+            refs = [
+                SourceRef(
+                    kind=rows_by_id[row_id].ref_kind,
+                    ref_id=rows_by_id[row_id].ref_id,
+                    evidence_kind=rows_by_id[row_id].evidence_kind,
+                )
+                for row_id in (original.evidence_refs or [])
+                if row_id in rows_by_id
+            ]
+            if not refs:
+                raise ValueError(
+                    "the note's linked reading cites no resolvable "
+                    "evidence; correction cannot establish a successor"
+                )
+            successor = self.propose_reading(
+                user_id,
+                note["thread_id"],
+                author=original.author,
+                reading={"recognition": statement},
+                evidence_refs=refs,
+            )
+            self.supersede_reading(user_id, original.id)
+            successor_reading_id = successor.id
+        evidence_ref = None
+        if note.get("evidence_ref_kind") and note.get("evidence_ref_id"):
+            evidence_ref = SourceRef(
+                kind=note["evidence_ref_kind"],
+                ref_id=note["evidence_ref_id"],
+            )
+        successor_note = self.add_held_note(
+            user_id,
+            note["thread_id"],
+            conversation_id=note["conversation_id"],
+            archetype_id=note["archetype_id"],
+            kind=note["kind"],
+            statement=statement,
+            author=note["author"],
+            cited_message_id=note.get("cited_message_id"),
+            source_user_message_id=note.get("source_user_message_id"),
+            source_reply_message_id=note.get("source_reply_message_id"),
+            evidence_ref=evidence_ref,
+            reading_id=successor_reading_id,
+            expires_at=expires_at,
+        )
+        self.set_held_note_status(user_id, held_note_id, "superseded")
+        return successor_note
+
     def expire_held_notes(self, user_id: str | None = None) -> int:
         """Expire held material past its hard bound (fail-closed).
 
         Material that reaches the bound unexamined expires
         unexamined — it is never promoted, compared, or rendered by
-        expiring. Returns how many rows flipped. Not behind a flag:
-        any caller (a sweep, a test, the harness) may run it at any
-        time and it only ever closes material down.
+        expiring. Material that HAS been examined (a review verdict
+        row exists for the note — the unresolved case) is exempt:
+        the §6 bound is conditioned on reaching it unexamined, and
+        expiry must not silently extinguish a pending proposal's
+        reconsideration path (founder ruling 2026-12-07). Returns
+        how many rows flipped. Not behind a flag: any caller (a
+        sweep, a test, the harness) may run it at any time and it
+        only ever closes material down.
         """
         now = _utcnow()
+        examined = "NOT " + self._HELD_NOTE_EXAMINED_SQL
         with self._lock, _atomic(self._conn):
             if user_id is not None:
                 cursor = self._conn.execute(
                     "UPDATE held_notes SET status = 'expired' WHERE "
-                    "user_id = ? AND status = 'held' AND expires_at <= ?",
+                    "user_id = ? AND status = 'held' AND expires_at <= ? "
+                    f"AND {examined}",
                     (_require_user_id(user_id), now),
                 )
             else:
                 cursor = self._conn.execute(
                     "UPDATE held_notes SET status = 'expired' WHERE "
-                    "status = 'held' AND expires_at <= ?",
+                    "status = 'held' AND expires_at <= ? "
+                    f"AND {examined}",
                     (now,),
                 )
         return cursor.rowcount
@@ -6428,7 +6661,8 @@ class NarrativeStore:
         """Append one review verdict to the log.
 
         ``verdict`` follows the claim-verdict vocabulary: accepted,
-        rejected, or unresolved (explicit not-deciding, recorded
+        rejected, unresolved (explicit not-deciding, recorded), or
+        corrected (notes only — the successor mechanism), recorded
         rather than silently skipped). Unresolved never transitions
         proposal state — review.py records it and stops there.
 
@@ -6453,8 +6687,16 @@ class NarrativeStore:
             "note",
         ):
             raise ValueError(f"unknown review item kind: {item_kind!r}")
-        if verdict not in ("accepted", "rejected", "unresolved"):
+        if verdict not in ("accepted", "rejected", "unresolved", "corrected"):
             raise ValueError(f"unknown review verdict: {verdict!r}")
+        if verdict == "corrected" and item_kind != "note":
+            # "corrected" is in the wider claim-verdict vocabulary,
+            # but the only review path that writes it is the noting
+            # correction (founder ruling 2026-12-07): a corrected
+            # note's successor carries the trajectory forward.
+            raise ValueError(
+                "only a note verdict can be 'corrected'"
+            )
         now = _utcnow()
         record = ReviewVerdict(
             id=_new_id("vrd"),

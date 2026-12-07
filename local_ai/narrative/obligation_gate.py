@@ -51,6 +51,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .context import attended_refs_for_text
+from .currency import derive_currency
 from .relevance import assess_relevance
 
 #: The gate toggle (V4's independent switch; V1's capture switch and
@@ -242,6 +243,34 @@ def _reading_subjects(reading: dict | None) -> list[str]:
     return subjects
 
 
+def _current_readings(store: Any, user_id: str, thread_id: str) -> list:
+    """A thread's currency-CURRENT readings (founder ruling
+    2026-12-07): the gate gathers subjects from what is current,
+    never from history — a rejected or superseded reading (the
+    stored-status cases) and a reading currency derives as
+    history through the change lineage are both withdrawn from
+    the gate's affirmative subject set. Currency is derived
+    fresh, exactly as the context paths derive it; if derivation
+    is unavailable (a partial store double in a test), the
+    stored-status filter is the conservative fallback — it still
+    excludes rejected and superseded readings.
+    """
+    readings = store.readings_for(user_id, thread_id)
+    if not readings:
+        return []
+    try:
+        thread = store.get_thread(user_id, thread_id)
+        changes = store.changes_for(user_id, thread_id)
+        currency = derive_currency(thread, readings, changes)
+        return [
+            r for r in readings if currency[r.id].placement == "current"
+        ]
+    except Exception:
+        return [
+            r for r in readings if r.status not in ("rejected", "superseded")
+        ]
+
+
 def gather_candidates(
     store: Any,
     user_id: str,
@@ -270,12 +299,18 @@ def gather_candidates(
         arc_thread_id = scope.get("thread_id")
     if arc_thread_id:
         try:
-            for reading in store.readings_for(user_id, arc_thread_id):
+            for reading in _current_readings(store, user_id, arc_thread_id):
                 arc_subjects.extend(_reading_subjects(reading.reading or {}))
         except Exception:
             pass
         try:
-            for note in store.held_notes_for(user_id, arc_thread_id):
+            # Held AND kept note statements (founder ruling
+            # 2026-12-07): kept material stays eligible for the
+            # gate; dismissed / superseded statements are
+            # withdrawn (neither status is read here).
+            for note in store.held_notes_for(
+                user_id, arc_thread_id, statuses=("held", "kept")
+            ):
                 statement = note.get("statement")
                 if statement:
                     arc_subjects.append(str(statement))
@@ -300,7 +335,7 @@ def gather_candidates(
         text_parts = [thread.title or "", thread.scope or ""]
         awaiting = False
         try:
-            for reading in store.readings_for(user_id, thread.id):
+            for reading in _current_readings(store, user_id, thread.id):
                 text_parts.extend(_reading_subjects(reading.reading or {}))
                 if reading.status == "proposed":
                     awaiting = True

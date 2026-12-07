@@ -1035,9 +1035,17 @@ def _pencil_item_for_thread(
         }
         if reading_refs:
             resolver = evidence_text_resolver or _resolve_event_evidence_text
+            # Held AND kept objections (founder ruling
+            # 2026-12-07): a kept objection stays eligible for
+            # expression — as an objection, verbatim, never as
+            # its conclusion — while a dismissed objection is
+            # withdrawn (it is in neither status, so it never
+            # reaches this list).
             objections = [
                 note
-                for note in store.held_notes_for(user_id, thread.id)
+                for note in store.held_notes_for(
+                    user_id, thread.id, statuses=("held", "kept")
+                )
                 if note.get("kind") == "objection"
                 and (
                     note.get("evidence_ref_kind"),

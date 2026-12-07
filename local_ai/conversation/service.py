@@ -532,6 +532,12 @@ class TurnResult:
     # (non-skeptic seat, flag off, or no tail present). The server
     # retains no copy.
     sketch_instructions: dict[str, Any] | None = None
+    # A6 conversational verdicts (founder ruling 2026-12-07): the
+    # verdict this turn's message executed through the governed
+    # review mechanism ({"item_id", "item_kind", "verdict",
+    # "via"}), or None when the message executed nothing — which
+    # is nearly every turn, by design.
+    verdict_execution: dict[str, Any] | None = None
 
 
 class ConversationService:
@@ -549,6 +555,7 @@ class ConversationService:
         obligation_gate: Any | None = None,
         palace_verdict_executor: Any | None = None,
         palace_weighing_executor: Any | None = None,
+        conversational_verdict_executor: Any | None = None,
     ) -> None:
         self.store = store
         self._generate_fn = generate_fn
@@ -588,6 +595,16 @@ class ConversationService:
         # with the tails (the strip still happens — hygiene first).
         self._palace_verdict_executor = palace_verdict_executor
         self._palace_weighing_executor = palace_weighing_executor
+        # A6 conversational verdicts (founder ruling 2026-12-07):
+        # an optional executor (local_ai/conversation/
+        # conversational_verdicts.py), wired by the routes like
+        # the Palace executors — the service never imports the
+        # narrative package. Consulted at the request tail of
+        # every Talk turn; it executes only when the visitor's
+        # own message carries an explicit verdict on an
+        # identifiable pending proposal, and with no executor
+        # wired no verdict code runs on the turn at all.
+        self._conversational_verdict_executor = conversational_verdict_executor
         # V4 obligation-block gate (governing §10): an optional gate
         # object (local_ai/narrative/obligation_gate.py, wired by the
         # routes like V1's noting writer — the service never imports
@@ -2584,6 +2601,46 @@ class ConversationService:
         except Exception:
             logger.exception("invitations: accept-on-turn failed")
 
+        # A6 conversational verdicts (founder ruling 2026-12-07):
+        # the visitor's own message may carry an explicit verdict
+        # on an identifiable pending proposal — executed here, at
+        # the request tail, through the governed review mechanism
+        # itself (the executor's apply_verdict call), never a
+        # parallel path. The detector is conservative by design:
+        # ambiguous assent executes nothing, a message with no
+        # resolvable referent executes nothing, and the seat's
+        # reply above was generated without any administrative
+        # demand on the visitor. Fully guarded like every other
+        # bookkeeping write in this loop: a verdict failure never
+        # breaks the turn, and with no executor wired nothing
+        # here runs at all.
+        verdict_execution: dict[str, Any] | None = None
+        if self._conversational_verdict_executor is not None:
+            try:
+                previous_voice = next(
+                    (
+                        t["content"]
+                        for t in reversed(history_turns)
+                        if t["role"] == "voice"
+                    ),
+                    None,
+                )
+                verdict_execution = (
+                    self._conversational_verdict_executor.process_turn(
+                        user_id=user_id,
+                        conversation_id=conversation_id,
+                        archetype_id=arch_id,
+                        message=message,
+                        user_message_id=user_msg["id"],
+                        previous_assistant_message=previous_voice,
+                    )
+                )
+            except Exception:
+                logger.exception(
+                    "conversational verdicts: execution failed; turn unaffected"
+                )
+                verdict_execution = None
+
         # Bonsai Bench Stage 1B — response carriage (Shape A §2.4,
         # §3.3; scope §3): assembled only now, after the assistant
         # message is persisted, because the turn-pair provenance
@@ -2613,6 +2670,7 @@ class ConversationService:
             assistant_message=assistant_msg,
             reply=voice_reply,
             conversation_id=conversation_id,
+            verdict_execution=verdict_execution,
             sketch_instructions=sketch_carriage,
             round_item=(
                 upload_plan.item

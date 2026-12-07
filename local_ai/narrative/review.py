@@ -814,7 +814,12 @@ def _record_rejection_dismissal(
 
 
 def _apply_diagnosis_verdict(
-    store: NarrativeStore, user_id: str, proposal_id: str, verdict: str
+    store: NarrativeStore,
+    user_id: str,
+    proposal_id: str,
+    verdict: str,
+    *,
+    provenance: dict | None = None,
 ) -> ReviewItem:
     """Apply one verdict to one temporal diagnosis proposal.
 
@@ -858,7 +863,9 @@ def _apply_diagnosis_verdict(
         ) from exc
     except td.DiagnosisConflict as exc:
         raise ValueError(str(exc)) from exc
-    store.record_review_verdict(user_id, "diagnosis", proposal_id, verdict)
+    store.record_review_verdict(
+        user_id, "diagnosis", proposal_id, verdict, provenance=provenance
+    )
     if verdict == "unresolved":
         return item
     proposal = td.get_diagnosis_proposal(user_id, proposal_id)
@@ -875,7 +882,12 @@ def _apply_diagnosis_verdict(
 
 
 def _apply_note_verdict(
-    store: NarrativeStore, user_id: str, held_note_id: str, verdict: str
+    store: NarrativeStore,
+    user_id: str,
+    held_note_id: str,
+    verdict: str,
+    *,
+    provenance: dict | None = None,
 ) -> ReviewItem:
     """Apply one verdict to one held note (noting -> inbox).
 
@@ -909,7 +921,9 @@ def _apply_note_verdict(
     else:  # unresolved — back to held, no other transition
         store.set_held_note_status(user_id, held_note_id, "held")
         status = "held"
-    store.record_review_verdict(user_id, "note", held_note_id, verdict)
+    store.record_review_verdict(
+        user_id, "note", held_note_id, verdict, provenance=provenance
+    )
     return ReviewItem(
         item_id=item.item_id,
         item_kind="note",
@@ -922,7 +936,12 @@ def _apply_note_verdict(
 
 
 def apply_verdict(
-    store: NarrativeStore, user_id: str, item_id: str, verdict: str
+    store: NarrativeStore,
+    user_id: str,
+    item_id: str,
+    verdict: str,
+    *,
+    provenance: dict | None = None,
 ) -> ReviewItem:
     """Apply one verdict to one pending steward proposal.
 
@@ -932,6 +951,12 @@ def apply_verdict(
     to see the new state. Unresolved validates the item is pending
     and records the verdict without transitioning anything —
     explicit not-deciding, first-class.
+
+    ``provenance`` (A6, 2026-12-07) is carried into the verdict
+    log row only — it changes no transition. The review routes
+    pass nothing; the conversational verdict path passes its
+    conversation + turn so a spoken verdict audits identically
+    to a clicked one, plus where it was spoken.
     """
     if verdict not in VERDICTS:
         raise ValueError(f"unknown review verdict: {verdict!r}")
@@ -940,12 +965,16 @@ def apply_verdict(
         # Diagnosis proposals dispatch to the VE lifecycle
         # library before the narrative transition machinery
         # (see _apply_diagnosis_verdict).
-        return _apply_diagnosis_verdict(store, user_id, row_id, verdict)
+        return _apply_diagnosis_verdict(
+            store, user_id, row_id, verdict, provenance=provenance
+        )
     if kind == "note":
         # Held notes dispatch to their own status transition
         # before the narrative transition machinery (see
         # _apply_note_verdict and its strict boundary).
-        return _apply_note_verdict(store, user_id, row_id, verdict)
+        return _apply_note_verdict(
+            store, user_id, row_id, verdict, provenance=provenance
+        )
     item = _find_pending(store, user_id, kind, row_id)
     if verdict == "accepted":
         if kind == "birth":
@@ -1026,7 +1055,9 @@ def apply_verdict(
             store.set_reconsideration_status(
                 user_id, row_id, "dismissed"
             )
-    store.record_review_verdict(user_id, kind, row_id, verdict)
+    store.record_review_verdict(
+        user_id, kind, row_id, verdict, provenance=provenance
+    )
     if verdict == "rejected":
         _record_rejection_dismissal(store, user_id, item, kind, row_id)
     if verdict == "unresolved":

@@ -28,6 +28,7 @@ import { CAIRN_NARROW_THRESHOLD } from '../vision-map/cairn'
 import type { CairnModeResult } from '../vision-map/cairn'
 import type { VisionMapEntityBundle } from '../vision-map/blockersFromVe'
 import { buildGardenLayout, type GardenLayout } from './gardenLogic'
+import { attachGardenSnapshots } from './gardenSnapshots'
 
 export interface GardenData {
   bundle: VisionMapEntityBundle
@@ -68,5 +69,15 @@ export async function fetchGardenData(): Promise<GardenData | null> {
   }
   await Promise.all(calls)
 
-  return { bundle, graph, foliage, layout: buildGardenLayout(bundle, graph, foliage) }
+  const layout = buildGardenLayout(bundle, graph, foliage)
+  // The grown forms, captured by the Bench's snapshot treatment
+  // and attached to the plantings (gardenSnapshots.ts). Any
+  // failure leaves the layout exactly as built — every planting
+  // falls back to its shipped sprite.
+  try {
+    attachGardenSnapshots(bundle, foliage, layout)
+  } catch {
+    // Snapshots are an enrichment, never a dependency.
+  }
+  return { bundle, graph, foliage, layout }
 }

@@ -31,9 +31,11 @@
  * evidence, under the pencil layer's gates; the footing triangle
  * is sized by the record's prose and opens the notebook.
  *
- * Verdicts take the existing governed path — the same approve /
- * decline proposal endpoints the chat proposal cards use. The Bench
- * invents no store: what it cannot reach, it does not draw.
+ * The proposal card only DISPLAYS a proposal (A6, founder ruling
+ * 2026-12-07): chat is the work, so verdicts are spoken in the
+ * conversation beside the tree, never taken by buttons on the
+ * Bench — the same position as the Palace. The Bench invents no
+ * store: what it cannot reach, it does not draw.
  *
  * Governing definitions:
  * zenaf-bench-feature-visual-language-definitions-2026-11-21.md.
@@ -45,7 +47,7 @@ import SplitShell from '../components/SplitShell'
 import { PARAMS, type Pt } from './growth'
 import { hexToRgb, type SceneModel } from './paint'
 import BenchCanvas, { BambooCanvas, ShelfScene, type ShelfSceneTree } from './BenchCanvas'
-import { approveProposal, declineProposal, fetchBenchEntities, fetchBenchFoliage, fetchPendingProposals } from './benchApi'
+import { fetchBenchEntities, fetchBenchFoliage, fetchPendingProposals } from './benchApi'
 import {
   buildIdeaTree,
   buildInitiativeTree,
@@ -56,7 +58,6 @@ import {
   NO_FOLIAGE,
   SEAT_COLOUR_BY_ARCHETYPE,
   SEAT_NAME_BY_ARCHETYPE,
-  verdictLogEntry,
   type BenchBranch,
   type BenchEntities,
   type BenchProposal,
@@ -65,7 +66,6 @@ import {
   type FoliageByTask,
   type RootKind,
   type ShelfItem,
-  type VerdictLogEntry,
 } from './benchLogic'
 
 const NO_PROPOSALS = new Map<string, BenchProposal[]>()
@@ -192,11 +192,6 @@ export default function BenchView({
   const [showExploratory, setShowExploratory] = useState(true)
   const [notebookOpen, setNotebookOpen] = useState(false)
   const [openedWire, setOpenedWire] = useState<{ branchId: string; proposal: BenchProposal } | null>(null)
-  const [verdictLog, setVerdictLog] = useState<VerdictLogEntry[]>([])
-  const [logOpen, setLogOpen] = useState(false)
-  const [verdictBusy, setVerdictBusy] = useState(false)
-  const [verdictError, setVerdictError] = useState<string | null>(null)
-  const [decidedWireIds, setDecidedWireIds] = useState<ReadonlySet<string>>(new Set())
   const loadSeq = useRef(0)
 
   const load = useCallback(async () => {
@@ -241,19 +236,8 @@ export default function BenchView({
       proposalsByParent,
       foliageByRoot.get(`${openRoot.kind}:${openRoot.id}`) ?? NO_FOLIAGE,
     )
-    if (!model) return null
-    // Wires decided this session stay off the tree even before the
-    // refetch lands (the durable record is the proposal row itself).
-    const filteredBranches = model.branches.map((b) => ({
-      ...b,
-      proposals: b.proposals.filter((p) => !decidedWireIds.has(p.id)),
-    }))
-    const filteredTwigs = model.twigs.map((t) => ({
-      ...t,
-      proposals: t.proposals.filter((p) => !decidedWireIds.has(p.id)),
-    }))
-    return { ...model, branches: filteredBranches, twigs: filteredTwigs }
-  }, [entities, openRoot, proposalsByParent, decidedWireIds, foliageByRoot])
+    return model
+  }, [entities, openRoot, proposalsByParent, foliageByRoot])
 
   /* An opened task root stands as bamboo instead of a tree: its
    * family (parent_task_id tiers) grown by buildTaskBamboo, with
@@ -349,43 +333,6 @@ export default function BenchView({
 
   const selectedBranch = tree?.branches.find((b) => b.id === selectedBranchId) ?? null
   const selectedTwig = tree?.twigs.find((t) => t.id === selectedBranchId) ?? null
-
-  const applyVerdict = useCallback(
-    async (kind: 'stand' | 'cut') => {
-      if (!openedWire || !tree || verdictBusy) return
-      const { branchId, proposal } = openedWire
-      const branch =
-        tree.branches.find((b) => b.id === branchId) ??
-        tree.twigs.find((t) => t.id === branchId)
-      setVerdictBusy(true)
-      setVerdictError(null)
-      try {
-        if (kind === 'stand') await approveProposal(proposal.id)
-        else await declineProposal(proposal.id)
-        setDecidedWireIds((prev) => new Set(prev).add(proposal.id))
-        setVerdictLog((prev) => [
-          ...prev,
-          verdictLogEntry({
-            proposal,
-            branchName: branch?.name ?? branchId,
-            rootTitle: tree.title,
-            kind,
-            when: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ', this session',
-          }),
-        ])
-        setOpenedWire(null)
-        // The record changed (stand creates the task): re-read it.
-        await load()
-        const fresh = await fetchPendingProposals(branchId)
-        setProposalsByParent((prev) => new Map(prev).set(branchId, fresh))
-      } catch {
-        setVerdictError('The verdict did not reach the record. The coil stays where it was.')
-      } finally {
-        setVerdictBusy(false)
-      }
-    },
-    [openedWire, tree, verdictBusy, load, openRoot],
-  )
 
   /* ------------------------------ chat ------------------------------ */
 
@@ -502,30 +449,7 @@ export default function BenchView({
               >
                 Show what's being considered
               </button>
-              <button
-                type="button"
-                onClick={() => setLogOpen((v) => !v)}
-                className="min-h-[36px] px-3.5 rounded-full border border-stone-400/50 bg-[#fffaf0] text-stone-800 text-sm"
-              >
-                Verdict log
-              </button>
             </div>
-            {logOpen && (
-              <div className="border-t border-dashed border-stone-400/50 px-2 py-2 text-stone-800">
-                <h3 className="text-xs uppercase tracking-widest text-stone-500 m-0 mb-1.5">Verdict log</h3>
-                {verdictLog.length === 0 ? (
-                  <p className="text-sm text-stone-500 m-0">No verdicts yet this session.</p>
-                ) : (
-                  <ul className="m-0 pl-4 text-sm space-y-1">
-                    {verdictLog.map((v, i) => (
-                      <li key={i}>
-                        {v.text} <span className="text-stone-500">· {v.when}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
             <div className="border-t border-dashed border-stone-400/50 px-1 pt-2">
               <h3 className="text-xs uppercase tracking-widest text-stone-500 m-0 mb-1 px-1">On this tree</h3>
               {(() => {
@@ -633,10 +557,6 @@ export default function BenchView({
             tree.twigs.find((t) => t.id === openedWire.branchId)?.name ??
             ''
           }
-          busy={verdictBusy}
-          error={verdictError}
-          onStand={() => void applyVerdict('stand')}
-          onCut={() => void applyVerdict('cut')}
           onClose={() => setOpenedWire(null)}
         />
       )}
@@ -848,18 +768,10 @@ function TwigDetail({
 function ProposalCard({
   proposal,
   branchName,
-  busy,
-  error,
-  onStand,
-  onCut,
   onClose,
 }: {
   proposal: BenchProposal
   branchName: string
-  busy: boolean
-  error: string | null
-  onStand: () => void
-  onCut: () => void
   onClose: () => void
 }) {
   const seatName = SEAT_NAME_BY_ARCHETYPE[proposal.seat] ?? proposal.seat
@@ -881,27 +793,9 @@ function ProposalCard({
       )}
       {proposal.notes && <p className="m-0 mt-1.5 text-sm text-stone-300">{proposal.notes}</p>}
       <p className="m-0 mt-2 text-xs text-stone-500">
-        The wire only holds the branch; it is not part of it. Rule on it when you are ready.
+        The wire only holds the branch; it is not part of it. Rule on it in the conversation
+        beside the tree when you are ready — the Bench takes no verdicts itself.
       </p>
-      {error && <p className="m-0 mt-2 text-sm text-red-300">{error}</p>}
-      <div className="flex gap-2 mt-3">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onStand}
-          className="min-h-[40px] px-4 rounded-full bg-amber-600 text-amber-50 text-sm font-semibold disabled:opacity-50"
-        >
-          Let this stand
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onCut}
-          className="min-h-[40px] px-4 rounded-full border border-stone-500 text-stone-200 text-sm bg-transparent disabled:opacity-50"
-        >
-          Cut this back
-        </button>
-      </div>
     </div>
   )
 }

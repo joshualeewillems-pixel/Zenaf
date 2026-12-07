@@ -10,10 +10,11 @@
  * conversation with Maeve), one carrying a pending recorded
  * proposal from Valen (wire), and one dropped (jin). The
  * suite asserts: the shelf captions true kinds; foliage is marked
- * ONLY on the evidenced twig; the wire tap opens the proposal;
- * "Let this stand" takes the governed approve endpoint and lands in
- * the verdict log; the footing opens the notebook quoting the
- * record. CouncilChat is stubbed — the chat seam is covered by its
+ * ONLY on the evidenced twig; the wire tap opens the proposal
+ * card, which DISPLAYS the proposal and offers no verdict act
+ * (A6: verdicts are spoken in the conversation — the Bench takes
+ * none itself, and no approve/decline call is made); the footing
+ * opens the notebook quoting the record. CouncilChat is stubbed — the chat seam is covered by its
  * own suite; canvas painting is covered by paint.test.ts (jsdom has
  * no 2D rasteriser, so BenchCanvas paints nothing here and its tap
  * targets carry the surface).
@@ -132,6 +133,16 @@ function findButton(textOrLabel: string, attr?: [string, string]): HTMLButtonEle
   return found as HTMLButtonElement
 }
 
+function findButtonOrNull(textOrLabel: string): HTMLButtonElement | null {
+  const buttons = [...container!.querySelectorAll('button')]
+  const found = buttons.find(
+    (b) =>
+      (b.textContent ?? '').includes(textOrLabel) ||
+      b.getAttribute('aria-label') === textOrLabel,
+  )
+  return (found as HTMLButtonElement | undefined) ?? null
+}
+
 async function click(el: HTMLElement) {
   await act(async () => {
     el.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -209,7 +220,7 @@ describe("Severine's Bench — render verification", () => {
     expect(bare?.textContent).toContain('carries no discussion yet')
   })
 
-  it('the wire tap opens the proposal and "Let this stand" takes the governed approve path', async () => {
+  it('the wire tap opens the proposal card — display only, no verdict act on the Bench', async () => {
     await renderBench()
     await click(findButton('', ['data-shelf-item', 'p1']))
     const wire = container!.querySelector('[data-tap="wire"][data-twig="t-bookings"]')
@@ -220,31 +231,25 @@ describe("Severine's Bench — render verification", () => {
     expect(card!.textContent).toContain('Book the scaffolding early')
     expect(card!.textContent).toContain('Valen')
     expect(card!.textContent).toContain('the yard gets busy in November')
-    await click(findButton('Let this stand'))
+    // A6 (founder ruling 2026-12-07): chat is the work — the card
+    // offers no in-surface verdict buttons and points at the
+    // conversation instead; no verdict log hangs off the Bench.
+    expect(findButtonOrNull('Let this stand')).toBeNull()
+    expect(findButtonOrNull('Cut this back')).toBeNull()
+    expect(findButtonOrNull('Verdict log')).toBeNull()
+    expect(card!.textContent).toContain('the Bench takes no verdicts itself')
+    // and no approve/decline call was made at any point
     expect(
       calls.some(
-        (c) => c.method === 'POST' && c.url.includes('/task-proposals/prop-1/approve'),
+        (c) =>
+          c.method === 'POST' &&
+          (c.url.includes('/task-proposals/prop-1/approve') ||
+            c.url.includes('/task-proposals/prop-1/decline')),
       ),
-    ).toBe(true)
-    // the card closes and the ruling lands in the verdict log
+    ).toBe(false)
+    // the close control still dismisses the card
+    await click(findButton('Close the proposal'))
     expect(container!.querySelector('[data-proposal-card="prop-1"]')).toBeNull()
-    await click(findButton('Verdict log'))
-    expect(container!.textContent).toContain('Let stand — “Book the scaffolding early”')
-  })
-
-  it('"Cut this back" takes the governed decline path', async () => {
-    await renderBench()
-    await click(findButton('', ['data-shelf-item', 'p1']))
-    const wire = container!.querySelector('[data-tap="wire"][data-twig="t-bookings"]')
-    await click(wire as HTMLElement)
-    await click(findButton('Cut this back'))
-    expect(
-      calls.some(
-        (c) => c.method === 'POST' && c.url.includes('/task-proposals/prop-1/decline'),
-      ),
-    ).toBe(true)
-    await click(findButton('Verdict log'))
-    expect(container!.textContent).toContain('Cut back — “Book the scaffolding early”')
   })
 
   it('the footing opens the notebook quoting the record', async () => {

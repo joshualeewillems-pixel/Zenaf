@@ -576,6 +576,43 @@ class PresenceStore:
             self._conn.commit()
             return cur.rowcount > 0
 
+    # -- takeout export (Governance Completion Plan Step 1) -----------
+
+    def export_user_material(
+        self, user_id: str
+    ) -> dict[str, list[dict[str, Any]]]:
+        """The owner's presence EVENTS and contribution CLAIMS in
+        shaped form (the models' own JSON form; events carry their
+        session_id), for takeout.
+
+        Ownership rule — the same rule the erasure census uses:
+        this store is NOT user-keyed. It holds one installation
+        owner's imported material, and the erasure census counts
+        (and the wipe removes) every session, event and signal in
+        it for the covered owner. ``user_id`` is therefore accepted
+        for the shared export interface and not used as a filter:
+        every event and claim in the store is the owner's by that
+        rule, so the export is the store's whole event and claim
+        families. (Training signals and import sessions already
+        reach takeout through service-level calls; this export
+        adds the two families that did not.)
+        """
+        events: list[dict[str, Any]] = []
+        claims: list[dict[str, Any]] = []
+        for session in self.list_sessions():
+            for event in self.list_events(session.session_id):
+                row = event.model_dump(mode="json")
+                row["session_id"] = session.session_id
+                events.append(row)
+            claims.extend(
+                claim.model_dump(mode="json")
+                for claim in self.list_claims(session.session_id)
+            )
+        return {
+            "presence_events": events,
+            "contribution_claims": claims,
+        }
+
 
 _SHARED_STORES: dict[str, PresenceStore] = {}
 _SHARED_STORES_LOCK = threading.Lock()

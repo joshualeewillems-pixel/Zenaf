@@ -1246,6 +1246,122 @@ class ProvenanceStore:
         counts["dangling_variation_of"] = dangling_variation
         return counts
 
+    # -- takeout export (Governance Completion Plan Step 1) -----------
+
+    def export_user_material(self, user_id: str) -> dict[str, Any]:
+        """The owner's provenance record for takeout, under the
+        same §1.1 ownership matrix the erasure classification uses
+        (:meth:`classify_for_erasure`).
+
+        Determinate rows — disposition ``erase``: the owner's alone
+        — export in the store's shaped form: artifacts through
+        ``_row_to_artifact`` (the C2PA manifest itself never
+        leaves; its presence is the ``has_c2pa_manifest`` flag),
+        links and disputes as their stored dicts, events with
+        parsed context, and the owner's reputation row.
+
+        HELD rows (A3/A4 artifacts, P2 disputes, and the events and
+        links that are part of a held record) export as COUNTS
+        ONLY under ``held_counts`` — no content and no identifiers
+        of the other party leave the store for a held row (the
+        receipt discipline, applied to export). A determinate
+        artifact whose ``variation_of`` names a held artifact has
+        that pointer withheld (None) for the same reason. Another
+        user's determinate rows are never read.
+        """
+        plan = self.classify_for_erasure(user_id)
+        own_ids = sorted(plan["erased_ids"])
+        held_ids = {
+            e["id"]
+            for e in plan["entries"]
+            if e["kind"] == "artifact" and e["disposition"] == "held"
+        }
+        e2_event_ids = sorted(plan["e2_event_ids"])
+
+        def _marks(ids: list[str]) -> str:
+            return ", ".join("?" for _ in ids)
+
+        out: dict[str, Any] = {
+            "artifacts": [],
+            "links": [],
+            "events": [],
+            "disputes": [],
+            "reputation": [],
+            "held_counts": {
+                "artifacts": int(plan["counts"]["artifacts_held"]),
+                "disputes": int(plan["counts"]["disputes_held"]),
+                "events": int(plan["counts"]["events_held_with_subject"]),
+                "links": 0,
+            },
+        }
+        with self._lock:
+            if own_ids:
+                marks = _marks(own_ids)
+                art_rows = self._conn.execute(
+                    "SELECT * FROM provenance_artifacts WHERE "
+                    f"artifact_id IN ({marks}) "
+                    "ORDER BY created_at, artifact_id",
+                    own_ids,
+                ).fetchall()
+                artifacts = [_row_to_artifact(r) for r in art_rows]
+                for art in artifacts:
+                    if art.get("variation_of") in held_ids:
+                        art["variation_of"] = None
+                out["artifacts"] = artifacts
+                link_rows = self._conn.execute(
+                    "SELECT * FROM provenance_links WHERE "
+                    f"child_id IN ({marks}) AND parent_id IN ({marks}) "
+                    "ORDER BY created_at, child_id, parent_id",
+                    own_ids + own_ids,
+                ).fetchall()
+                out["links"] = [dict(r) for r in link_rows]
+                event_clauses = f"artifact_id IN ({marks})"
+                event_args: list[Any] = list(own_ids)
+                if e2_event_ids:
+                    event_clauses += (
+                        f" OR event_id IN ({_marks(e2_event_ids)})"
+                    )
+                    event_args += e2_event_ids
+                event_rows = self._conn.execute(
+                    "SELECT * FROM provenance_events WHERE "
+                    f"({event_clauses}) ORDER BY at, event_id",
+                    event_args,
+                ).fetchall()
+                out["events"] = [
+                    {
+                        "event_id": r["event_id"],
+                        "artifact_id": r["artifact_id"],
+                        "type": r["type"],
+                        "actor_user_id": r["actor_user_id"],
+                        "at": r["at"],
+                        "context": json.loads(r["context"] or "{}"),
+                    }
+                    for r in event_rows
+                ]
+                dispute_rows = self._conn.execute(
+                    "SELECT * FROM provenance_disputes WHERE "
+                    f"artifact_id IN ({marks}) "
+                    "ORDER BY created_at, dispute_id",
+                    own_ids,
+                ).fetchall()
+                out["disputes"] = [dict(r) for r in dispute_rows]
+            rep_row = self._conn.execute(
+                "SELECT * FROM provenance_reputation WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            if rep_row is not None:
+                out["reputation"] = [dict(rep_row)]
+            if held_ids:
+                held_marks = _marks(sorted(held_ids))
+                row = self._conn.execute(
+                    "SELECT COUNT(*) AS n FROM provenance_links WHERE "
+                    f"child_id IN ({held_marks}) "
+                    f"OR parent_id IN ({held_marks})",
+                    sorted(held_ids) + sorted(held_ids),
+                ).fetchone()
+                out["held_counts"]["links"] = int(row["n"])
+        return out
+
 
 # -- §1.4 sweep helpers ---------------------------------------------------
 

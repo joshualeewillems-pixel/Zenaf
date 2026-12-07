@@ -369,7 +369,12 @@ def test_packet_prefers_reasoning_literals_over_surface(tmp_path: Path) -> None:
         "Zeta Filename Delta",
     ]
     snap["buffers"]["surface_shallow"]["pathSketches"] = ["courses/spirit"]
-    p = build_workspace_packet_from_snapshot(snap)
+    # Isolate from the ambient workspace translation template: with no
+    # base dir given, the builder reads the repo's tracked
+    # .zenaf/workspace-identity template, whose preferred phrases are
+    # prepended to domainHints and swamp the reasoning literals this
+    # test asserts on (Workstream B baseline, 2026-12-07).
+    p = build_workspace_packet_from_snapshot(snap, translation_base_dir=tmp_path)
     assert p is not None
     hints = p["domainHints"]
     assert hints[0] in ("workspace-identity", "onboarding", "extraction", "signals")

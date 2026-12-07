@@ -27,8 +27,19 @@ SessionStatus = Literal["uploaded", "parsed", "distilled", "reviewed", "deleted"
 #:   placement_correction — user corrected an intake sort placement
 #:   claim_feedback       — per-claim review verdict (accept/correct/...)
 #:   taste_observation    — tasteCompass preference observation
+#:   native_development   — prepared from the visitor's own native
+#:                          material (live conversations' narrative
+#:                          record: readings, verdicts, held notes) by
+#:                          local_ai/presence_ingest/native_signals.py
+#:                          (founder ruling 2026-12-07 §5). Session-less
+#:                          and first-party, like the intake channels:
+#:                          the signal's actor is its owner.
 SignalKind = Literal[
-    "distilled", "placement_correction", "claim_feedback", "taste_observation"
+    "distilled",
+    "placement_correction",
+    "claim_feedback",
+    "taste_observation",
+    "native_development",
 ]
 
 

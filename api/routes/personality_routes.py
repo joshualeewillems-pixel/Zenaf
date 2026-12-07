@@ -4,8 +4,9 @@ Pipeline: POST /personality/candidates -> GET /personality/candidates ->
 POST /personality/publish (or reject). Nothing becomes a profile version
 without an explicit publish — propose() never writes versions.
 
-Writes (propose/publish/reject/seed) need the user's explicit train:self
-consent scope (default-deny). Reads need session auth only.
+Writes (propose/publish/reject/seed, and native signal preparation)
+need the user's explicit train:self consent scope (default-deny).
+Reads need session auth only.
 
 The aspirational defaults (BUILT_IN_PERSONA_DEFINITIONS) are never read,
 written, or referenced here.
@@ -153,6 +154,44 @@ def list_versions(current_user: dict = Depends(get_current_user)):
 def get_version(version: int, current_user: dict = Depends(get_current_user)):
     uid = _uid(current_user)
     return _store(uid).get_version(version)
+
+
+@router.post("/native-signals/prepare")
+def prepare_native_signals_route(current_user: dict = Depends(get_current_user)):
+    """Prepare training signals from the user's own native material.
+
+    Founder ruling 2026-12-07 §5: native conversational and
+    developmental material (the narrative record — readings,
+    verdicts, held notes) connects to the same governed
+    signal-preparation mechanism the import path feeds. Preparation
+    lands PENDING signals in the canonical store; it approves
+    nothing, proposes no candidates, trains nothing, publishes
+    nothing. Both consent gates fail closed: the train:self scope
+    (403, as every write here) and the steward_derivation flag the
+    narrative material was derived under (403, nothing read).
+    """
+    uid = _uid(current_user)
+    from local_ai.identity import ScopeDenied
+    from local_ai.presence_ingest.native_signals import (
+        NativePreparationRefused,
+        prepare_native_signals,
+    )
+
+    try:
+        result = prepare_native_signals(uid)
+    except ScopeDenied:
+        raise HTTPException(
+            status_code=403,
+            detail="Native signal preparation needs your 'train:self' consent scope. Grant it in Settings → Identity.",
+        )
+    except NativePreparationRefused as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    return {
+        "prepared": len(result.prepared),
+        "signal_ids": result.prepared,
+        "already_prepared": result.already_prepared,
+        "gates": result.gates,
+    }
 
 
 @router.post("/seed")

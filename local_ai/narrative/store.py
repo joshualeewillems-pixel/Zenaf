@@ -185,6 +185,18 @@ _ERASURE_USER_TABLES: tuple[str, ...] = (
     "held_notes",
 )
 
+#: Takeout export families (Governance Completion Plan Step 1):
+#: the erasure enumeration itself — narrative_threads plus every
+#: thread-keyed and user-keyed family above, in enumeration order.
+#: export_user_material serves exactly this list, so the export's
+#: coverage and the erasure enumeration are the same list by
+#: construction.
+NARRATIVE_EXPORT_TABLES: tuple[str, ...] = (
+    ("narrative_threads",)
+    + _ERASURE_THREAD_KEYED_TABLES
+    + _ERASURE_USER_TABLES
+)
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS narrative_threads (
   id TEXT PRIMARY KEY,
@@ -1508,6 +1520,27 @@ def _row_to_artifact_version(row: sqlite3.Row) -> ArtifactVersion:
         created_by=row["created_by"],
         created_at=row["created_at"],
     )
+
+
+def _export_row(row: sqlite3.Row) -> dict[str, Any]:
+    """One stored row in takeout shape: a plain dict with every
+    ``*_json`` column parsed and renamed to its bare field name.
+    An unparseable payload is carried as the raw stored text —
+    visible as text in the export, never silently dropped."""
+    out: dict[str, Any] = {}
+    for key in row.keys():
+        value = row[key]
+        if key.endswith("_json"):
+            if value is None or value == "":
+                out[key[:-5]] = None
+            else:
+                try:
+                    out[key[:-5]] = json.loads(value)
+                except (json.JSONDecodeError, TypeError):
+                    out[key[:-5]] = value
+        else:
+            out[key] = value
+    return out
 
 
 #: Increment D delivery lifecycle (proposal §3.7). Verdict state
@@ -5592,6 +5625,50 @@ class NarrativeStore:
                 ).fetchone()[0]
         counts["total"] = sum(counts.values())
         return counts
+
+    # -- takeout export (Governance Completion Plan Step 1) -----------
+
+    def export_user_material(
+        self, user_id: str
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Every record family this store holds for one user, in
+        the store's shaped form (the takeout source): each row as a
+        dict with its ``*_json`` columns parsed and renamed to the
+        bare field name (``reading_json`` → ``reading``), mirroring
+        the developmental store's export shaping.
+
+        Families follow ``NARRATIVE_EXPORT_TABLES`` — the erasure
+        enumeration itself (``narrative_threads``, the thread-keyed
+        families, the user-keyed families) — so export coverage and
+        erasure coverage are the same list by construction.
+        Thread-keyed families are scoped through the user's own
+        threads, exactly as :meth:`erasure_recount` counts them;
+        another user's rows are never read.
+        """
+        out: dict[str, list[dict[str, Any]]] = {}
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM narrative_threads WHERE user_id = ? "
+                "ORDER BY rowid",
+                (user_id,),
+            ).fetchall()
+            out["narrative_threads"] = [_export_row(r) for r in rows]
+            for table in _ERASURE_THREAD_KEYED_TABLES:
+                rows = self._conn.execute(
+                    f"SELECT * FROM {table} WHERE thread_id IN "
+                    "(SELECT id FROM narrative_threads "
+                    "WHERE user_id = ?) ORDER BY rowid",
+                    (user_id,),
+                ).fetchall()
+                out[table] = [_export_row(r) for r in rows]
+            for table in _ERASURE_USER_TABLES:
+                rows = self._conn.execute(
+                    f"SELECT * FROM {table} WHERE user_id = ? "
+                    "ORDER BY rowid",
+                    (user_id,),
+                ).fetchall()
+                out[table] = [_export_row(r) for r in rows]
+        return out
 
     def delete_rows_for_audit(
         self,

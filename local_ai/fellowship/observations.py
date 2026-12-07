@@ -493,3 +493,31 @@ class ObservationStore:
                 args,
             ).fetchall()
         return [_row_to_observation(r) for r in rows]
+
+    # -- takeout export (Governance Completion Plan Step 1) -----------
+
+    def export_user_material(
+        self, user_id: str
+    ) -> dict[str, list[dict[str, Any]]]:
+        """The user's observations in the store's shaped form
+        (``Observation.to_dict()`` — derivation parsed), the
+        takeout source.
+
+        This store's erasure enumeration is the one family:
+        :meth:`delete_for_user` and :meth:`count_for_user` cover
+        ``observations`` alone (the tombstone and manifest tables
+        are content-free erasure residue, never user material), so
+        the export is that family, whole — no page limit, scoped
+        to ``user_id``; another user's rows are never read.
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM observations WHERE user_id = ? "
+                "ORDER BY created_at, id",
+                (user_id,),
+            ).fetchall()
+        return {
+            "observations": [
+                _row_to_observation(r).to_dict() for r in rows
+            ]
+        }

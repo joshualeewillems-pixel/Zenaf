@@ -142,9 +142,24 @@ def _svc_with_agents(tmp_path, gen=None):
     return svc, agents_db
 
 
+def _open_entry_gate(uid):
+    """Mark the ENTRY seat's keystone-1 task Done so another seat's first
+    meeting may begin (entry-seat correction, PR #520, 2026-11-29: the
+    Guardian is the entry seat — a suite driving the Conductor as its
+    vehicle opens the gate first, the same record a completed entry
+    meeting leaves). Mirrors tests/test_meetings.py."""
+    from local_ai.conversation.meeting import _seat_keystone_tasks
+    from local_ai.vision_execution import models as _M
+
+    entry = keystone_seeding.ENTRY_SEAT_REF
+    tasks = _seat_keystone_tasks(uid, entry)
+    ve.update_task(tasks[0]["id"], _M.TaskUpdate(status="Done"), uid)
+
+
 def _seeded_user(email="adaptive@example.com"):
     user = ve.create_user_account(email, "pw", "Adaptive")
     keystone_seeding.seed_meet_your_council(user["id"])
+    _open_entry_gate(user["id"])
     return user["id"]
 
 
@@ -169,9 +184,22 @@ class Run:
     def turn(self, message, seat="conductor"):
         before_msgs = len(self.svc.state(self.uid, seat)["messages"])
         before_prompts = len(self.gen.prompts)
+        try:
+            intro_before = _enc_state(self.svc, self.uid).introduction_delivered
+        except Exception:
+            intro_before = True
         state = self.svc.turn(self.uid, seat, message)
         spent = len(self.gen.prompts) - before_prompts
-        assert spent <= 1, f"turn spent {spent} generations: {message!r}"
+        # Latency invariant: at most ONE generation per user turn — with
+        # one ruled exception. The decoupled-recognition introduction
+        # (no-scripting build, PR #265, 2026-10-29) is a second,
+        # one-time generation on the turn the impression is answered,
+        # when the Weaver introduces herself live. That turn may spend
+        # 2; every other turn still spends at most 1.
+        allowance = 1
+        if not intro_before and _enc_state(self.svc, self.uid).introduction_delivered:
+            allowance = 2
+        assert spent <= allowance, f"turn spent {spent} generations: {message!r}"
         new_voice = [
             m["body"] for m in state["messages"][before_msgs:]
             if m["role"] == "voice"

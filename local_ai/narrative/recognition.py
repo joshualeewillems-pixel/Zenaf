@@ -92,8 +92,11 @@ Boundaries, inherited and re-stated so they are checkable here:
 
 Switches (read per call, so tests flip them with ``setenv``):
 
-- ``ZENAF_RECOGNITION`` — master switch for the pass, default OFF.
-  Off ⇒ the sweep behaves exactly as it did before this module.
+- ``ZENAF_RECOGNITION`` — master switch for the pass, default ON
+  since the 2026-12-07 reconciliation (established functionality;
+  the sweep's per-visitor consent gate governs the pass itself).
+  Explicitly off ⇒ the sweep behaves exactly as it did before this
+  module.
 - ``ZENAF_RECOGNITION_CORRESPONDENCE_GEN`` — Outlet C generation
   only, default OFF, independent of the progression path.
 - ``ZENAF_RECOGNITION_CARD_SECTIONS_GEN`` — Outlet D generation
@@ -227,13 +230,24 @@ def _switch_enabled(name: str) -> bool:
 
 
 def recognition_enabled() -> bool:
-    """Master switch for the recognition pass (default OFF).
+    """Master switch for the recognition pass (default ON).
 
     The Slice A switch idiom (``candidates.py``), with the default
-    inverted per the Gate B brief: unset means off, so the sweep
-    behaves exactly as today until the switch is deliberately set.
+    originally inverted per the Gate B brief: unset meant off, so
+    the sweep behaved as before until the switch was deliberately
+    set. It was set on staging in November 2026 and the pass has
+    run in ordinary use since; the deployment-configuration
+    reconciliation (2026-12-07) classifies it as established
+    functionality, so the default is now ON and an explicit env
+    value still wins. The flip cannot bypass visitor consent: the
+    sweep re-checks the visitor's steward-derivation consent
+    before every recognition pass, so the pass runs only for
+    consenting visitors regardless of this switch.
     """
-    return _switch_enabled("ZENAF_RECOGNITION")
+    raw = os.environ.get("ZENAF_RECOGNITION")
+    if raw is None:
+        return True
+    return raw.strip().lower() in ("1", "true", "yes", "on")
 
 
 def correspondence_generation_enabled() -> bool:
@@ -242,7 +256,14 @@ def correspondence_generation_enabled() -> bool:
     Independent of the progression path by design: enabling
     progression generation never enables correspondence
     generation. Live enablement is a separate founder decision
-    with its own spending boundary.
+    with its own spending boundary. The 2026-12-07 reconciliation
+    classifies the generation outlets as consent-gated mechanisms:
+    they generate over a visitor's derived narrative material and
+    can only ever run inside the consent-gated recognition pass,
+    and their defaults stay OFF so generation (and its spend) is
+    never a fresh deployment's default behaviour — enablement
+    remains a deliberate operator decision layered over visitor
+    consent.
     """
     return _switch_enabled("ZENAF_RECOGNITION_CORRESPONDENCE_GEN")
 
@@ -254,7 +275,10 @@ def card_sections_generation_enabled() -> bool:
     correspondence precedent: enabling progression or
     correspondence generation never enables card-section
     generation, and live enablement is a separate founder
-    decision with its own spending boundary.
+    decision with its own spending boundary. Classified a
+    consent-gated mechanism by the 2026-12-07 reconciliation, on
+    the same terms as Outlet C: default OFF, deliberate enablement
+    only, and runnable only inside the consent-gated pass.
     """
     return _switch_enabled("ZENAF_RECOGNITION_CARD_SECTIONS_GEN")
 

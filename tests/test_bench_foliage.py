@@ -146,10 +146,13 @@ def _foliage(store, user, parent_type, parent_id, conn=None):
 # ---------------------------------------------------------------------------
 
 
-def test_gate_off_by_default(ve_conn, narrative_store):
+def test_gate_explicitly_off(ve_conn, narrative_store, monkeypatch):
     task = _make_task(ALICE, "Order timber", status="Todo")
     _thread_naming_task(narrative_store, ALICE, task["id"])
-    # No ZENAF_STEWARD_PENCIL: even with consent open, nothing.
+    # ZENAF_STEWARD_PENCIL explicitly off (it defaults ON since
+    # the 2026-12-07 reconciliation): even with consent open,
+    # nothing.
+    monkeypatch.setenv("ZENAF_STEWARD_PENCIL", "0")
     assert _foliage(narrative_store, ALICE, "task", task["id"]) == {}
 
 

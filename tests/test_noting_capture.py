@@ -207,8 +207,17 @@ def make_writer(narrative_store, sink):
 
 
 def make_service(conv_store, gen, sink, writer):
+    # Capture is consent-gated (2026-12-07 reconciliation): the
+    # harness's visitor holds steward-derivation consent, so the
+    # capture-on tests exercise the consented path. The unconsented
+    # path is pinned by
+    # test_capture_on_without_consent_is_byte_identical below.
     return ConversationService(
-        conv_store, generate_fn=gen, event_sink=sink, noting_writer=writer
+        conv_store,
+        generate_fn=gen,
+        event_sink=sink,
+        noting_writer=writer,
+        noting_consent_reader=lambda uid: uid == USER,
     )
 
 
@@ -300,6 +309,34 @@ def test_capture_on_strips_trailer_everywhere(
     assert bodies == ["The real answer."]
     held = narrative_store.held_notes_for(USER)
     assert [h["statement"] for h in held] == ["A recognition formed"]
+
+
+def test_capture_on_without_consent_is_byte_identical(
+    conv_store, narrative_store, sink, capture_on
+):
+    """Consent gate (2026-12-07 reconciliation): with the env switch
+    naming the seat but the visitor's steward-derivation consent
+    closed, capture does not exist on the turn — no instruction in
+    the prompt, the parser never runs (a trailer-shaped tail is the
+    model's own text and passes through untouched), and the writer
+    is never called: zero store writes, no encounter opened."""
+    gen = RecordedGen(
+        ["An answer with a trailer.\n\n[[note:recognition|Noted]]"]
+    )
+    svc = ConversationService(
+        conv_store,
+        generate_fn=gen,
+        event_sink=sink,
+        noting_writer=make_writer(narrative_store, sink),
+        noting_consent_reader=lambda uid: False,
+    )
+    result = svc.turn(USER, CHAMPION, "Hello.", conversation_id=CONVO)
+    assert NOTING_INSTRUCTION not in gen.prompts[0]
+    assert result.reply.reply == (
+        "An answer with a trailer.\n\n[[note:recognition|Noted]]"
+    )
+    assert narrative_store.held_notes_for(USER, include_expired=True) == []
+    assert narrative_store.open_encounter_for(USER, CONVO, CHAMPION) is None
 
 
 def test_capture_on_malformed_trailer_stripped_no_note(

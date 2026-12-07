@@ -55,9 +55,14 @@ from .relevance import assess_relevance
 
 #: The gate toggle (V4's independent switch; V1's capture switch and
 #: V3's carriage switch are separate flags and neither lives here).
-#: Default OFF everywhere, read per call, in the house flag idiom
-#: (cf. ``pencil_context_enabled``): with the toggle off the
-#: apparatus renders unconditionally, exactly as before the gate.
+#: Read per call, in the house flag idiom (cf.
+#: ``pencil_context_enabled``). The gate shipped dark and was
+#: enabled on staging by founder directive (2026-11-25); the
+#: deployment-configuration reconciliation (2026-12-07) classifies
+#: it as established functionality, so the default is now ON — the
+#: gate live, the ruled §10 behaviour — and an explicit env value
+#: still wins: with the toggle explicitly off the apparatus renders
+#: unconditionally, exactly as before the gate.
 GATE_ENV = "ZENAF_OBLIGATION_GATE"
 
 #: The branch the determination is recorded under.
@@ -69,11 +74,16 @@ RECENCY_TURNS = 3
 
 
 def obligation_gate_enabled() -> bool:
-    """Is the obligation-block gate live right now? Default OFF."""
+    """Is the obligation-block gate live right now?
+
+    Default ON (established functionality, 2026-12-07
+    reconciliation); an explicit env value wins, so operators keep
+    an off switch.
+    """
     raw = os.environ.get(GATE_ENV)
     if raw is not None:
         return raw.strip().lower() in ("1", "true", "yes", "on")
-    return False
+    return True
 
 
 @dataclass(frozen=True)

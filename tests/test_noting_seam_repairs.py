@@ -97,7 +97,13 @@ def make_service(conv_store, gen, sink, narrative_store):
         event_resolver=lambda u, c, m: sink.event_ids.get(m),
     )
     return ConversationService(
-        conv_store, generate_fn=gen, event_sink=sink, noting_writer=writer
+        conv_store,
+        generate_fn=gen,
+        event_sink=sink,
+        noting_writer=writer,
+        # Consent-gated capture (2026-12-07): the harness visitor
+        # holds steward-derivation consent.
+        noting_consent_reader=lambda uid: uid == USER,
     )
 
 

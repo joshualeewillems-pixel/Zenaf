@@ -194,7 +194,12 @@ def test_flag_off_tier_absent(seat, arch, script, builder):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("arch", ARCHES)
-def test_talk_end_to_end_byte_identical(tmp_path, arch):
+def test_talk_end_to_end_byte_identical(tmp_path, arch, monkeypatch):
+    # The goldens predate the OPS-7 chalk carriage; the carriage is
+    # established functionality and defaults ON since the 2026-12-07
+    # reconciliation, so pin it off here — this test's subject is
+    # that the canonical tier L1 left Talk assembly untouched.
+    monkeypatch.setenv("ZENAF_CHALK_CARRIAGE", "0")
     goldens = _goldens()["talk"]
     prompts = []
 

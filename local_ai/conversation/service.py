@@ -154,19 +154,24 @@ def sketch_shaping_enabled() -> bool:
 def chalk_carriage_enabled() -> bool:
     """Rollout flag for the OPS-7 [[chalk]] drawing carriage (Jynx).
 
-    Follows the ``sketch_shaping_enabled`` pattern exactly — an
-    explicit ``ZENAF_CHALK_CARRIAGE`` value wins ("1"/"true"/"yes"/
-    "on" = on; anything else = off), read per call — with the same
-    reversed default the chalk design record proposes (§5.4): OFF in
-    every environment until a founder authorisation enables it
-    somewhere. The flag gates only sending the chalk instruction
-    block and persisting parsed drawings; the seam's strip-always
-    hygiene on maverick turns is not flag-gated.
+    Follows the ``sketch_shaping_enabled`` pattern — an explicit
+    ``ZENAF_CHALK_CARRIAGE`` value wins ("1"/"true"/"yes"/"on" = on;
+    anything else = off), read per call. The default proposed by the
+    chalk design record (§5.4) was OFF everywhere until a founder
+    authorisation enabled it somewhere; that authorisation was given
+    (staging secret set 2026-11-23, carriage live and in ordinary use
+    since), and the deployment-configuration reconciliation
+    (2026-12-07) classifies the carriage as established functionality:
+    the default is now ON, so a fresh deployment does not silently
+    lose Jynx's drawing. An explicit env value still wins, so the
+    flag remains an operator kill switch. The flag gates only sending
+    the chalk instruction block and persisting parsed drawings; the
+    seam's strip-always hygiene on maverick turns is not flag-gated.
     """
     raw = os.environ.get("ZENAF_CHALK_CARRIAGE")
     if raw is not None:
         return raw.strip().lower() in ("1", "true", "yes", "on")
-    return False
+    return True
 
 
 #: The skeptic shaping instruction block (design §3.4, scope §2.1 S3):
@@ -540,6 +545,7 @@ class ConversationService:
         pencil_context_provider: Callable[..., Any] | None = None,
         champion_pencil_context_provider: Callable[..., Any] | None = None,
         noting_writer: Any | None = None,
+        noting_consent_reader: Callable[[str], bool] | None = None,
         obligation_gate: Any | None = None,
         palace_verdict_executor: Any | None = None,
         palace_weighing_executor: Any | None = None,
@@ -559,9 +565,19 @@ class ConversationService:
         # parsed from a capture-enabled seat's reply, at the request
         # tail. It is consulted ONLY when capture is enabled for the
         # replying seat (ZENAF_NOTING_CAPTURE_SEATS, default off
-        # everywhere); with capture off it is never called and no
-        # noting code runs on the turn at all.
+        # everywhere) AND the turn's visitor holds steward-derivation
+        # consent (the consent whose wording covers notes kept in the
+        # narrative record; deployment-configuration reconciliation,
+        # 2026-12-07 — capture is a consent-gated mechanism, so the
+        # env switch alone never turns it on for a visitor). With
+        # capture off it is never called and no noting code runs on
+        # the turn at all. The consent reader is wired by the routes
+        # like the writer (the service never imports the narrative
+        # package); when no reader is wired, the seam falls back to
+        # the narrative consent leaf, read locally at the seam in the
+        # same pattern as the subject-carriage gate below.
         self._noting_writer = noting_writer
+        self._noting_consent_reader = noting_consent_reader
         # Palace pass (chat-is-the-work, 2026-11-25): the guardian's
         # conversational verdict and weighing executors
         # (local_ai/conversation/palace_tails.py), wired by the
@@ -592,8 +608,8 @@ class ConversationService:
         # an optional provider consulted ONLY for the champion
         # (archetype "champion"), self-gated on the pencil master
         # switch and the independent carriage toggle
-        # ZENAF_PENCIL_CHAMPION (both default off) inside the
-        # provider. It is handed the turn's conversation_id because
+        # ZENAF_PENCIL_CHAMPION (both default on since the
+        # 2026-12-07 reconciliation) inside the provider. It is handed the turn's conversation_id because
         # encounter carriage is keyed to the encounter's own
         # conversation. Every other seat's path is identical with
         # or without it; the toggle gates rendering only and
@@ -655,6 +671,38 @@ class ConversationService:
                 return None
         return self._chalk_store_instance
 
+    def _noting_consent_ok(self, user_id: str) -> bool:
+        """Does this visitor hold steward-derivation consent?
+
+        The consent gate for V1 noting capture (2026-12-07
+        reconciliation): the approved steward-derivation wording is
+        the disclosure that covers notes kept in the narrative
+        record, so capture runs for a visitor only while that
+        consent stands. The reader is the one wired by the routes;
+        unwired, it falls back to the narrative consent leaf, read
+        locally here in the same pattern as the subject-carriage
+        gate (the service never imports the narrative package at
+        module level). The leaf read is read-only and fail-closed;
+        any failure here also resolves to no capture — consent
+        bookkeeping never breaks a turn.
+        """
+        reader = self._noting_consent_reader
+        if reader is None:
+            try:
+                from local_ai.narrative.consent import steward_consent_allowed
+
+                reader = steward_consent_allowed
+            except Exception:
+                logger.exception(
+                    "noting seam: consent reader unavailable; capture off"
+                )
+                return False
+        try:
+            return bool(reader(user_id))
+        except Exception:
+            logger.exception("noting seam: consent read failed; capture off")
+            return False
+
     # -- the turn loop ----------------------------------------------------------
 
     def turn(
@@ -694,10 +742,17 @@ class ConversationService:
         chalk_on = chalk_carriage_enabled()
 
         # V1 noting capture: read the per-seat enablement once for
-        # the turn. It gates the instruction block below, the seam's
-        # strip, and the tail's store hand-off together — capture off
-        # means no instruction, no parsing, zero store writes.
-        noting_on = _noting_capture_enabled(arch_id)
+        # the turn, composed with the visitor's steward-derivation
+        # consent — capture is consent-gated (2026-12-07
+        # reconciliation): the env switch names the seats, the
+        # visitor's consent decides whether capture runs at all for
+        # them, and a missing/failed consent read fails closed. It
+        # gates the instruction block below, the seam's strip, and
+        # the tail's store hand-off together — capture off means no
+        # instruction, no parsing, zero store writes.
+        noting_on = _noting_capture_enabled(arch_id) and self._noting_consent_ok(
+            user_id
+        )
 
         # Weaver strand interviews (rev2 P2): the server validates
         # strand identity on every strand request — never trusts a
@@ -808,8 +863,9 @@ class ConversationService:
         # V3: the encountering seat's own carriage — the champion
         # consults the same pencil provider slot discipline through
         # its dedicated provider, behind the independent carriage
-        # toggle (ZENAF_PENCIL_CHAMPION, default off, self-gated in
-        # the provider). With the toggle off the provider returns
+        # toggle (ZENAF_PENCIL_CHAMPION, default on since the
+        # 2026-12-07 reconciliation, self-gated in the provider).
+        # With the toggle off the provider returns
         # None before any store read and the turn is byte-identical
         # to V1-head behavior.
         if (
@@ -877,7 +933,8 @@ class ConversationService:
             # live (gate toggle on, or noting capture live for
             # champion) — and every determination, firing or not, is
             # recorded through the assessment path. The gate toggle
-            # (ZENAF_OBLIGATION_GATE, default off) gates RENDERING
+            # (ZENAF_OBLIGATION_GATE, default on since the
+            # 2026-12-07 reconciliation) gates RENDERING
             # only: off ⇒ the apparatus renders unconditionally,
             # exactly as before; on ⇒ it renders only when the
             # determination fires. The capability awareness slice

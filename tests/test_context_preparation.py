@@ -372,11 +372,13 @@ def _thread_naming_task(narrative_store, user, task_id, *, status="active", via=
     return narrative_store.get_thread(user, thread.id)
 
 
-def test_steward_gate_off_by_default(ve_conn, conv_store, narrative_store):
+def test_steward_gate_explicitly_off(ve_conn, conv_store, narrative_store, monkeypatch):
     task = _make_task(ALICE, "Order timber", status="Todo")
     _thread_naming_task(narrative_store, ALICE, task["id"])
-    # No ZENAF_STEWARD_PENCIL: the master switch is off, so even
-    # with consent open, nothing steward rides.
+    # ZENAF_STEWARD_PENCIL explicitly off (the master switch
+    # defaults ON since the 2026-12-07 reconciliation): even with
+    # consent open, nothing steward rides.
+    monkeypatch.setenv("ZENAF_STEWARD_PENCIL", "0")
     block = _prepare(
         conv_store, ALICE, "task", task["id"], conversation_id="live",
         narrative_store=narrative_store,

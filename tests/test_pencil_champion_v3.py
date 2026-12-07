@@ -169,9 +169,11 @@ def _prepare(store, conn, **kw):
 # -- the carriage toggle --------------------------------------------------------
 
 
-def test_pencil_champion_enabled_default_off(monkeypatch):
+def test_pencil_champion_enabled_default_on(monkeypatch):
+    # Established functionality (2026-12-07 reconciliation): the
+    # carriage is live by default; an explicit env value still wins.
     monkeypatch.delenv("ZENAF_PENCIL_CHAMPION", raising=False)
-    assert pencil_champion_enabled() is False
+    assert pencil_champion_enabled() is True
     monkeypatch.setenv("ZENAF_PENCIL_CHAMPION", "")
     assert pencil_champion_enabled() is False
     monkeypatch.setenv("ZENAF_PENCIL_CHAMPION", "1")
@@ -181,7 +183,7 @@ def test_pencil_champion_enabled_default_off(monkeypatch):
 
 
 def test_master_off_no_carriage(store, conn, monkeypatch):
-    monkeypatch.delenv("ZENAF_STEWARD_PENCIL", raising=False)
+    monkeypatch.setenv("ZENAF_STEWARD_PENCIL", "0")
     monkeypatch.setenv("ZENAF_PENCIL_CHAMPION", "1")
     _arc_with_recognition_and_objection(store)
     prepared = _prepare(store, conn)
@@ -194,7 +196,7 @@ def test_carriage_toggle_off_no_carriage_and_no_store_writes(
     store, conn, monkeypatch
 ):
     monkeypatch.setenv("ZENAF_STEWARD_PENCIL", "1")
-    monkeypatch.delenv("ZENAF_PENCIL_CHAMPION", raising=False)
+    monkeypatch.setenv("ZENAF_PENCIL_CHAMPION", "0")
     _arc_with_recognition_and_objection(store)
     prepared = _prepare(store, conn)
     assert prepared.available is False
@@ -459,7 +461,7 @@ def test_provider_fail_closed_without_conversation_id(store, conn, flags_on):
 
 def test_provider_returns_none_when_toggle_off(store, conn, monkeypatch):
     monkeypatch.setenv("ZENAF_STEWARD_PENCIL", "1")
-    monkeypatch.delenv("ZENAF_PENCIL_CHAMPION", raising=False)
+    monkeypatch.setenv("ZENAF_PENCIL_CHAMPION", "0")
     _arc_with_recognition_and_objection(store)
     provider = champion_context_provider(
         store=store, connection=conn, evidence_text_resolver=_resolver
@@ -509,8 +511,8 @@ def test_flag_off_prompt_byte_identical_to_no_provider(
     turn's assembled prompt is byte-identical with and without the
     V3 provider wired — V1-head behavior given identical state."""
     _arc_with_recognition_and_objection(store)
-    monkeypatch.delenv("ZENAF_PENCIL_CHAMPION", raising=False)
-    monkeypatch.delenv("ZENAF_STEWARD_PENCIL", raising=False)
+    monkeypatch.setenv("ZENAF_PENCIL_CHAMPION", "0")
+    monkeypatch.setenv("ZENAF_STEWARD_PENCIL", "0")
 
     gen_plain = RecordedGen(["Plain answer."])
     svc_plain = ConversationService(
@@ -559,7 +561,7 @@ def test_flag_off_obligation_block_still_rendered(
 ):
     _arc_with_recognition_and_objection(store)
     monkeypatch.setenv("ZENAF_STEWARD_PENCIL", "1")
-    monkeypatch.delenv("ZENAF_PENCIL_CHAMPION", raising=False)
+    monkeypatch.setenv("ZENAF_PENCIL_CHAMPION", "0")
     obligation_block, _status = _obligations.build_obligation_context(USER)
     gen_off = RecordedGen(["Answer."])
     svc_off = ConversationService(
@@ -598,7 +600,7 @@ def test_champion_flag_does_not_change_maverick_carriage(
         svc.turn(USER, "maverick", "thinking about quinlin", conversation_id="mav")
         return gen.prompts[0]
 
-    prompt_off = run(None)
+    prompt_off = run("0")
     prompt_on = run("1")
     assert "progress that does not feel like freedom" in prompt_off
     assert prompt_on == prompt_off

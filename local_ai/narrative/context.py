@@ -793,7 +793,9 @@ def weaver_context_provider(
 #   be coordination-contracted, BOTH consent flags must be open, and
 #   relevance is re-validated per thread through ``prepare_context``
 #   at preparation time. One additional gate is this channel's own:
-#   the ``ZENAF_STEWARD_PENCIL`` master switch, default OFF.
+#   the ``ZENAF_STEWARD_PENCIL`` master switch, default ON since
+#   the 2026-12-07 reconciliation (the consent flags above remain
+#   the operative control).
 # - Nascent threads never contribute: a thread the user has not
 #   accepted as born stays invisible here exactly as above. Only the
 #   reading's standing changes (proposed may travel, as pencil), not
@@ -833,32 +835,46 @@ _PENCIL_HEADER = (
 
 
 def pencil_context_enabled() -> bool:
-    """Master switch for pencil-standing serving (default OFF).
+    """Master switch for pencil-standing serving (default ON).
 
-    Same switch idiom as ``recognition_enabled``: unset means off, so
-    every path behaves exactly as today until the switch is
-    deliberately set.
+    Same switch idiom as ``recognition_enabled``: an explicit env
+    value wins. The switch shipped dark and was flipped on by
+    founder direction (2026-11-21, "Merge and flip the switches");
+    the deployment-configuration reconciliation (2026-12-07)
+    classifies pencil serving as established functionality, so the
+    default is now ON. Flipping the default cannot serve pencil
+    material to a non-consenting visitor: the material exists only
+    through consent-gated derivation, and every serving path in
+    this module re-checks ``coordination_allowed`` (both steward
+    consent flags, fail-closed) fresh before serving — the consent
+    gate, not this switch, is the operative control (the
+    ``ZENAF_TALK_SUBJECT_CARRIAGE`` precedent).
     """
     raw = os.environ.get("ZENAF_STEWARD_PENCIL")
     if raw is None:
-        return False
+        return True
     return raw.strip().lower() in ("1", "true", "yes", "on")
 
 
 def pencil_champion_enabled() -> bool:
     """Carriage toggle for the encountering seat (champion) — V3.
 
-    ``ZENAF_PENCIL_CHAMPION``, read per call, default OFF, in the
-    same idiom as :func:`pencil_context_enabled`. Independent of the
-    pencil master switch (both must be on for champion carriage to
-    render) and of every other slice toggle: this flag's state
-    influences no other code path — in particular not the obligation
-    block's rendering and not any relevance determination. It gates
-    rendering only: V1 capture writes whether or not it is set.
+    ``ZENAF_PENCIL_CHAMPION``, read per call, in the same idiom as
+    :func:`pencil_context_enabled`. Shipped dark, enabled on staging
+    by founder directive (2026-11-25), and classified established
+    functionality by the 2026-12-07 reconciliation: default ON, an
+    explicit env value still wins. Independent of the pencil master
+    switch (both must be on for champion carriage to render) and of
+    every other slice toggle: this flag's state influences no other
+    code path — in particular not the obligation block's rendering
+    and not any relevance determination. It gates rendering only:
+    V1 capture writes whether or not it is set. Carriage itself
+    rides the consent-checked serving paths of this module, so the
+    default cannot bypass visitor consent.
     """
     raw = os.environ.get("ZENAF_PENCIL_CHAMPION")
     if raw is None:
-        return False
+        return True
     return raw.strip().lower() in ("1", "true", "yes", "on")
 
 

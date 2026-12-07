@@ -50,9 +50,11 @@ PRIYA_ARC = (
 # -- flag ------------------------------------------------------------------------
 
 
-def test_gate_flag_default_off(monkeypatch):
+def test_gate_flag_default_on(monkeypatch):
+    # Established functionality (2026-12-07 reconciliation): the
+    # gate is live by default; an explicit env value still wins.
     monkeypatch.delenv("ZENAF_OBLIGATION_GATE", raising=False)
-    assert obligation_gate_enabled() is False
+    assert obligation_gate_enabled() is True
     monkeypatch.setenv("ZENAF_OBLIGATION_GATE", "1")
     assert obligation_gate_enabled() is True
     monkeypatch.setenv("ZENAF_OBLIGATION_GATE", "off")
@@ -277,11 +279,15 @@ def make_service(tmp_path, gen, sink, gate_store, name="conv.db"):
         generate_fn=gen,
         event_sink=sink,
         obligation_gate=ObligationGate(gate_store),
+        # Consent-gated noting capture (2026-12-07): the harness
+        # visitor holds steward-derivation consent, so the
+        # capture-live gate test below keeps its premise.
+        noting_consent_reader=lambda uid: True,
     )
 
 
 def test_toggle_off_byte_identical_and_unconditional(tmp_path, store, sink, monkeypatch):
-    monkeypatch.delenv("ZENAF_OBLIGATION_GATE", raising=False)
+    monkeypatch.setenv("ZENAF_OBLIGATION_GATE", "off")
     gen_a = RecordedGen(["Plain reply."])
     svc_a = make_service(tmp_path, gen_a, sink, store, "conv-a.db")
     svc_a.turn(USER, CHAMPION, "Hello there.", conversation_id=CONVO)
@@ -329,7 +335,7 @@ def test_determination_runs_with_gate_off_when_capture_live(
     """§3.1: the determination is toggle-independent — with capture
     live and the gate OFF it is still computed and recorded, while
     rendering stays unconditional."""
-    monkeypatch.delenv("ZENAF_OBLIGATION_GATE", raising=False)
+    monkeypatch.setenv("ZENAF_OBLIGATION_GATE", "0")
     monkeypatch.setenv("ZENAF_NOTING_CAPTURE_SEATS", "champion")
     gen = RecordedGen(["Plain reply."])
     svc = make_service(tmp_path, gen, sink, store)
@@ -348,7 +354,7 @@ def test_awareness_slice_identical_in_all_states(tmp_path, store, sink, monkeypa
 
     prompts = {}
     # gate off
-    monkeypatch.delenv("ZENAF_OBLIGATION_GATE", raising=False)
+    monkeypatch.setenv("ZENAF_OBLIGATION_GATE", "0")
     gen = RecordedGen(["Plain reply."])
     make_service(tmp_path, gen, sink, store, "c-off.db").turn(
         USER, CHAMPION, "Hello there.", conversation_id=CONVO

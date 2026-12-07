@@ -99,6 +99,36 @@ class Env:
     def signals_bytes(self) -> bytes | None:
         return self.signals_db.read_bytes() if self.signals_db.exists() else None
 
+    def signals_state(self) -> dict | None:
+        """Logical contents of the signals store: every table's rows.
+
+        The state-unchanged proof compares this, not the raw file
+        bytes: since PR #534 (2026-11-29) the store runs in WAL
+        journal mode, so the main file's bytes legitimately move on
+        checkpoint/GC timing with zero logical change (committed rows
+        sit in the -wal sidecar until checkpointed), and full-byte
+        equality became an invalid proxy. Rows are the property the
+        denial exists to protect."""
+        if not self.signals_db.exists():
+            return None
+        import sqlite3
+
+        conn = sqlite3.connect(self.signals_db)
+        try:
+            tables = [
+                r[0]
+                for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' "
+                    "ORDER BY name"
+                )
+            ]
+            return {
+                t: conn.execute(f'SELECT * FROM "{t}" ORDER BY rowid').fetchall()
+                for t in tables
+            }
+        finally:
+            conn.close()
+
     def upload_files(self) -> list[Path]:
         if not self.uploads.exists():
             return []
@@ -355,14 +385,16 @@ def test_ingest_routes_reject_unauthenticated_before_store_access(client, env):
 def test_ingest_non_owner_denied_everywhere_state_unchanged(client, env):
     _issue_license_as_owner(client)
     session_id = _upload_as_owner(client)
-    before = env.signals_bytes()
+    before = env.signals_state()
     assert before is not None
     for method, url in _ingest_calls(session_id):
         resp = client.request(method, url, OTHER, **_call_kwargs(url, session_id))
         assert resp.status_code == 403, (method, url, resp.status_code)
     # No reads disclosed, no processing triggered, no standing
-    # changed, nothing deleted, no file written.
-    assert env.signals_bytes() == before
+    # changed, nothing deleted, no file written. (Logical state, not
+    # file bytes — see Env.signals_state: WAL checkpointing moves the
+    # main file's bytes without any logical change.)
+    assert env.signals_state() == before
     assert env.upload_files() == []
     resp = client.get("/ingest/sessions", OWNER)
     assert [s["session_id"] for s in resp.json()] == [session_id]

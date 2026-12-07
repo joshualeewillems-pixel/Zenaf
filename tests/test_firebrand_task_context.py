@@ -51,6 +51,14 @@ def ve_conn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     conn.row_factory = sqlite3.Row
     S.init_db(conn)
     monkeypatch.setattr(S, "get_connection", lambda: conn)
+    # Pin the obligations clock at the fixture TODAY: the integration
+    # paths (ConversationService.turn, the attention route) take no
+    # date and default to obligations.storage_clock_today() — the
+    # real UTC date — so unpinned, every fixture task due 2026-11-04…
+    # 09 silently becomes overdue once the wall clock passes the
+    # fixture window (wall-clock time-bomb; the direct classify()
+    # tests pass TODAY explicitly and never needed this).
+    monkeypatch.setattr(OB, "storage_clock_today", lambda: TODAY)
     yield conn
     conn.close()
 

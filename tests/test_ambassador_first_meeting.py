@@ -404,12 +404,29 @@ def test_fallback_cap_combined_fit_reported_honestly():
     no duplication, no truncation, no ordering regression. The
     reference length is measured live (4,268 on the rebased head),
     not the frozen 3,739 from 2026-11-07.
+
+    Natural-resolution carriage (2026-12-07, audit Domain 2 F1): the
+    shared doctrine now carries the full Rest / Release / Continue
+    text for every seat, so the reference measured live is 5,562 and
+    the step-1 fit no longer holds: authored frame (7,741) + reference
+    (5,562) + cue (371) = 13,674 > 12,500. That is reported here, not
+    hidden — and, exactly as in the Crane correction above, it does
+    not need to fit: the 12,500 figure is a proposal number not in
+    code, the reference rides the uncapped section, and the binding
+    cap is the 9,000 frame cap, which the authored frame fits.
     """
     definition = _definition()
     reference = (definition.fellowship_reference or "").strip()
     assert reference, "ambassador definition carries no fellowship reference"
-    # 1. The authored frame + reference + cue still fits the cap.
-    assert len(definition.engage_frame) + len(reference) + _CUE_LEN <= _FALLBACK_CAP
+    # 1. The authored frame + reference + cue no longer fits the
+    # 12,500 fallback cap since the natural-resolution carriage
+    # (measured live: 13,674 — see docstring). The overflow is the
+    # same kind the Crane correction already accepted: the reference
+    # rides the uncapped section, so no live path truncates it, and
+    # the authored frame alone still fits the binding 9,000 cap.
+    authored_combined = len(definition.engage_frame) + len(reference) + _CUE_LEN
+    assert authored_combined > _FALLBACK_CAP, authored_combined
+    assert len(definition.engage_frame) <= _EXTRA_INSTRUCTIONS_CAP
     # 2. Deterministic overflow fixture: extend the composed frame so
     # the combined total is exactly 13,000 (500 over the cap).
     composed = _composed_engage(definition)

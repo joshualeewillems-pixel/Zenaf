@@ -34,6 +34,7 @@ const KIND_LABELS: Record<string, string> = {
   correspondence: 'Correspondence',
   reconsideration: 'Reconsideration',
   diagnosis: 'Diagnosis',
+  note: 'Note',
 }
 
 export function kindLabel(kind: string): string {
@@ -127,15 +128,40 @@ function isDiagnosisItem(item: StewardReviewItem): boolean {
   return item.item_kind === 'diagnosis' || diagnosisRecord(item.payload ?? {}) !== null
 }
 
+function isNoteItem(item: StewardReviewItem): boolean {
+  return item.item_kind === 'note'
+}
+
 /**
  * Readable summary lines for one item's payload.
  *
- * Diagnosis payloads show the project title / version / state. Every
- * other kind gets a compact key/value rendering (empty values skipped,
- * nested values summarised, long values truncated).
+ * Diagnosis payloads show the project title / version / state. Note
+ * payloads (noting -> inbox) show the seat's interpretation and the
+ * visitor's verbatim words as visibly SEPARATE labelled lines, plus
+ * seat / conversation / date context — the two are never merged.
+ * Every other kind gets a compact key/value rendering (empty values
+ * skipped, nested values summarised, long values truncated).
  */
 export function summarizePayload(item: StewardReviewItem): string[] {
   const payload = item.payload ?? {}
+  if (isNoteItem(item)) {
+    const lines: string[] = []
+    const statement = asText(payload.statement)
+    if (statement) lines.push(`Seat's interpretation: ${truncate(statement)}`)
+    const quote = asText(payload.evidence_quote)
+    if (quote) lines.push(`Visitor's words, verbatim: "${truncate(quote)}"`)
+    const noteKind = asText(payload.kind)
+    if (noteKind) lines.push(`Note kind: ${noteKind}`)
+    const seat = asText(payload.author) ?? asText(payload.archetype_id)
+    if (seat) lines.push(`Seat: ${seat}`)
+    const conversation = asText(payload.conversation_id)
+    if (conversation) lines.push(`Conversation: ${conversation}`)
+    const created = asText(payload.created_at)
+    if (created) lines.push(`Noted: ${created}`)
+    if (lines.length > 0) return lines
+    // A note payload with none of the expected fields falls
+    // through to the generic rendering rather than showing nothing.
+  }
   if (isDiagnosisItem(item)) {
     const diag = diagnosisRecord(payload) ?? payload
     const project = isRecord(diag.project) ? diag.project : null

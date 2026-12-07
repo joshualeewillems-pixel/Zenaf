@@ -24,6 +24,22 @@ const ITEM = {
   payload: { lens_id: 'hero-journey' },
 }
 
+const NOTE_ITEM = {
+  item_id: 'note:hld-1',
+  item_kind: 'note',
+  thread_id: 't1',
+  surface: 'queue_card',
+  status: 'held',
+  title: 'Encounter — champion — convo-1',
+  payload: {
+    kind: 'recognition',
+    statement: 'The visitor is circling a decision',
+    evidence_quote: 'I keep circling back to the orchard decision.',
+    author: 'champion',
+    conversation_id: 'convo-1',
+  },
+}
+
 const calls: Array<{ method: string; url: string; body?: string }> = []
 let queue: unknown[] = [ITEM]
 let status = 200
@@ -111,6 +127,18 @@ describe('StewardReviewView', () => {
     expect(container!.textContent ?? '').toContain('No pending steward proposals.')
     const gets = calls.filter((c) => c.method === 'GET' && c.url.endsWith('/steward/review'))
     expect(gets.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('renders a note with interpretation and verbatim quote as separate lines', async () => {
+    queue = [NOTE_ITEM]
+    await renderView()
+    const text = container!.textContent ?? ''
+    expect(text).toContain('Note')
+    expect(text).toContain('held')
+    expect(text).toContain("Seat's interpretation: The visitor is circling a decision")
+    expect(text).toContain('Visitor\'s words, verbatim: "I keep circling back to the orchard decision."')
+    // The card states the verdict boundary: the note itself only.
+    expect(text).toContain('decides the note itself only')
   })
 
   it('a 401 shows the sign-in message', async () => {

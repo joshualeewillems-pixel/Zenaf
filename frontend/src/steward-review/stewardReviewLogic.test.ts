@@ -56,6 +56,7 @@ describe('groupItems / kindLabel', () => {
 
   it('labels known kinds and humanises unknown ones', () => {
     expect(kindLabel('reconsideration')).toBe('Reconsideration')
+    expect(kindLabel('note')).toBe('Note')
     expect(kindLabel('some_new_kind')).toBe('Some new kind')
   })
 })
@@ -89,6 +90,57 @@ describe('summarizePayload', () => {
       }),
     )
     expect(lines).toEqual(['lens id: hero-journey', 'proposed by: steward'])
+  })
+
+  it('note payloads keep interpretation and verbatim quote visibly separate', () => {
+    const lines = summarizePayload(
+      item({
+        item_id: 'note:hld-1',
+        item_kind: 'note',
+        status: 'held',
+        payload: {
+          kind: 'recognition',
+          statement: 'The visitor is circling a decision',
+          evidence_quote: 'I keep circling back to the orchard decision.',
+          author: 'champion',
+          archetype_id: 'champion',
+          conversation_id: 'convo-1',
+          cited_message_id: null,
+          reading_id: 'rdg-1',
+          created_at: '2026-12-07T00:00:00+00:00',
+          expires_at: '2026-12-14T00:00:00+00:00',
+        },
+      }),
+    )
+    expect(lines).toEqual([
+      "Seat's interpretation: The visitor is circling a decision",
+      'Visitor\'s words, verbatim: "I keep circling back to the orchard decision."',
+      'Note kind: recognition',
+      'Seat: champion',
+      'Conversation: convo-1',
+      'Noted: 2026-12-07T00:00:00+00:00',
+    ])
+    // The two contents never merge into one line.
+    expect(lines[0]).not.toContain('orchard decision.')
+    expect(lines[1]).not.toContain('circling a decision')
+  })
+
+  it('note verdict paths use the note kind', () => {
+    const it1 = item({ item_id: 'note:hld-9', item_kind: 'note' })
+    expect(verdictPath(it1, 'accept')).toBe('/steward/review/note/hld-9/accept')
+    expect(verdictPath(it1, 'reject')).toBe('/steward/review/note/hld-9/reject')
+    expect(verdictPath(it1, 'unresolve')).toBe('/steward/review/note/hld-9/unresolve')
+  })
+
+  it('objection notes show the verbatim quote with no interpretation line', () => {
+    const lines = summarizePayload(
+      item({
+        item_id: 'note:hld-2',
+        item_kind: 'note',
+        payload: { kind: 'objection', statement: '', evidence_quote: 'That is not what I said.' },
+      }),
+    )
+    expect(lines).toEqual(['Visitor\'s words, verbatim: "That is not what I said."', 'Note kind: objection'])
   })
 
   it('nested records summarise by their title when they have one', () => {

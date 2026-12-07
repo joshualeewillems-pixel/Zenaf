@@ -57,6 +57,23 @@ Verdict mapping (existing store transitions only, nothing new):
   narrative rejection-dismissal write does not apply (it
   targets narrative thread proposals), but the verdict log
   records diagnosis verdicts like every other kind.
+- note (noting -> inbox, audit Domain 2 C3; a held note from
+  ``NarrativeStore.held_notes``, status ``held`` and unexpired —
+  NOT a steward-authored proposal row): the ruled
+  noting-producer hybrid lands every note as a proposal in this
+  queue, never auto-kept, with the seat's interpretation
+  (``statement``) and the visitor's verbatim words
+  (``evidence_quote``, resolved live from the note's evidence
+  ref) as SEPARATE payload fields. STRICT VERDICT BOUNDARY: a
+  verdict records the visitor's decision ON THE NOTE ITSELF
+  only — accept → the note's status becomes ``kept``; reject →
+  ``dismissed``; unresolved → back to ``held`` (recorded,
+  no other transition). A note verdict does NOT accept or
+  reject the note's linked reading, does NOT promote or
+  dissolve its encounter thread, and writes no rejection
+  dismissal: what else a note verdict should do is
+  founder-reserved (consensus sitting Q2) and is deliberately
+  not wired here.
 
 Durability note, stated honestly: a decided proposal never
 reappears as pending — rejected/accepted statuses are terminal in
@@ -160,6 +177,7 @@ logger = logging.getLogger(__name__)
 ITEM_KINDS: tuple[str, ...] = (
     "birth", "reading", "change", "fitting", "revision",
     "oversight", "correspondence", "reconsideration", "diagnosis",
+    "note",
 )
 VERDICTS: tuple[str, ...] = ("accepted", "rejected", "unresolved")
 
@@ -174,6 +192,7 @@ SURFACE_BY_KIND: dict[str, str] = {
     "correspondence": "queue_card",
     "reconsideration": "queue_card",
     "diagnosis": "queue_card",
+    "note": "queue_card",
 }
 
 
@@ -199,6 +218,60 @@ def _parse_item_id(item_id: str) -> tuple[str, str]:
     if not sep or kind not in ITEM_KINDS or not row_id:
         raise ValueError(f"unknown review item: {item_id!r}")
     return kind, row_id
+
+
+def _note_evidence_quote(note: dict) -> str | None:
+    """Resolve one held note's verbatim evidence quote, or None.
+
+    The note row carries only a reference (``evidence_ref_kind`` /
+    ``evidence_ref_id``) to the visitor's words — never a copy.
+    Resolution reuses the existing evidence machinery: the pencil
+    channel's event resolver (``_resolve_event_evidence_text`` in
+    context.py) as the live fetch, and ``evidence_access``'
+    durability determination + :class:`EvidenceEnvelope` as the
+    carrier shape. Only ``event`` refs have a live resolver; any
+    other ref kind, an unresolvable event, or any failure yields
+    None (fail-soft: the proposal still enumerates, with no quote
+    field content) — evidence is never invented.
+    """
+    ref_kind = note.get("evidence_ref_kind")
+    ref_id = note.get("evidence_ref_id")
+    if ref_kind != "event" or not ref_id:
+        return None
+    try:
+        from .context import _resolve_event_evidence_text
+        from .evidence_access import EvidenceEnvelope, determine_durability
+
+        outcome = determine_durability(
+            source_ids=(str(ref_id),),
+            live_fetch=lambda: _resolve_event_evidence_text(str(ref_id)),
+        )
+        if outcome.content is None:
+            return None
+        envelope = EvidenceEnvelope(
+            source_system=f"narrative:{ref_kind}",
+            source_ids=outcome.source_ids,
+            speaker_or_author="user",
+            timestamp=str(note.get("created_at") or ""),
+            form=(
+                "verbatim"
+                if outcome.durability == "RETRIEVABLE"
+                else "quoted"
+            ),
+            durability=outcome.durability,
+            content=outcome.content,
+            stored_type_text=None,
+            about_target=str(
+                note.get("thread_id") or note.get("conversation_id") or ""
+            ),
+        )
+        return envelope.content
+    except Exception:
+        logger.exception(
+            "review: held-note evidence resolution failed for note %s",
+            note.get("id"),
+        )
+        return None
 
 
 def pending_review_items(store: NarrativeStore, user_id: str) -> list[ReviewItem]:
@@ -473,6 +546,50 @@ def pending_review_items(store: NarrativeStore, user_id: str) -> list[ReviewItem
                     "state": proposal.get("state"),
                     "diagnosis_kind": diagnosis.get("kind"),
                     "has_arrangement": bool(proposal.get("arrangement")),
+                },
+            )
+        )
+    # Noting -> inbox (audit Domain 2 C3): live held notes append
+    # after the diagnosis items as "note" proposals. The held-note
+    # read is fail-soft, like the diagnosis read above: a failure
+    # there must never take down the rest of the queue.
+    # ``held_notes_for`` already excludes decided and past-bound
+    # rows by default, so expired notes never enumerate and
+    # decided notes leave the queue. The payload keeps the seat's
+    # interpretation (``statement``) and the visitor's verbatim
+    # words (``evidence_quote``) as SEPARATE fields, mirroring
+    # the store's separation — the quote is resolved live from
+    # the note's evidence ref, never copied into the note row.
+    try:
+        held_notes = store.held_notes_for(user_id)
+    except Exception:
+        logger.exception(
+            "review: held-note enumeration failed for user %s; "
+            "returning the rest of the queue alone",
+            user_id,
+        )
+        held_notes = []
+    for note in held_notes:
+        thread = store.get_thread(user_id, str(note.get("thread_id") or ""))
+        items.append(
+            ReviewItem(
+                item_id=_item_id("note", str(note["id"])),
+                item_kind="note",
+                thread_id=str(note.get("thread_id") or ""),
+                surface=SURFACE_BY_KIND["note"],
+                status=str(note.get("status") or "held"),
+                title=thread.title if thread else "Noted moment",
+                payload={
+                    "kind": note.get("kind"),
+                    "statement": note.get("statement") or "",
+                    "evidence_quote": _note_evidence_quote(note),
+                    "author": note.get("author") or "",
+                    "archetype_id": note.get("archetype_id") or "",
+                    "conversation_id": note.get("conversation_id") or "",
+                    "cited_message_id": note.get("cited_message_id"),
+                    "reading_id": note.get("reading_id"),
+                    "created_at": note.get("created_at"),
+                    "expires_at": note.get("expires_at"),
                 },
             )
         )
@@ -757,6 +874,53 @@ def _apply_diagnosis_verdict(
     )
 
 
+def _apply_note_verdict(
+    store: NarrativeStore, user_id: str, held_note_id: str, verdict: str
+) -> ReviewItem:
+    """Apply one verdict to one held note (noting -> inbox).
+
+    STRICT BOUNDARY (see the module docstring): the verdict is a
+    decision ON THE NOTE ITSELF, recorded through the generic
+    verdict log plus the one new held-note status transition:
+
+    - accepted → the note's status becomes ``kept``.
+    - rejected → the note's status becomes ``dismissed``.
+    - unresolved → the note is (returned) to ``held``; explicit
+      not-deciding, recorded like every other kind.
+
+    Nothing downstream is wired: the linked reading is NOT
+    accepted or rejected, the encounter thread is NOT promoted
+    or dissolved, and no rejection dismissal is written — what
+    else a note verdict should do is founder-reserved
+    (consensus sitting Q2).
+
+    Error mapping follows the narrative path's signals: a
+    missing/foreign/expired note is the same ``no pending review
+    item`` ValueError (the route's indistinguishable 404),
+    because ``_find_pending`` only enumerates live held notes.
+    """
+    item = _find_pending(store, user_id, "note", held_note_id)
+    if verdict == "accepted":
+        store.set_held_note_status(user_id, held_note_id, "kept")
+        status = "kept"
+    elif verdict == "rejected":
+        store.set_held_note_status(user_id, held_note_id, "dismissed")
+        status = "dismissed"
+    else:  # unresolved — back to held, no other transition
+        store.set_held_note_status(user_id, held_note_id, "held")
+        status = "held"
+    store.record_review_verdict(user_id, "note", held_note_id, verdict)
+    return ReviewItem(
+        item_id=item.item_id,
+        item_kind="note",
+        thread_id=item.thread_id,
+        surface=item.surface,
+        status=status,
+        title=item.title,
+        payload=item.payload,
+    )
+
+
 def apply_verdict(
     store: NarrativeStore, user_id: str, item_id: str, verdict: str
 ) -> ReviewItem:
@@ -777,6 +941,11 @@ def apply_verdict(
         # library before the narrative transition machinery
         # (see _apply_diagnosis_verdict).
         return _apply_diagnosis_verdict(store, user_id, row_id, verdict)
+    if kind == "note":
+        # Held notes dispatch to their own status transition
+        # before the narrative transition machinery (see
+        # _apply_note_verdict and its strict boundary).
+        return _apply_note_verdict(store, user_id, row_id, verdict)
     item = _find_pending(store, user_id, kind, row_id)
     if verdict == "accepted":
         if kind == "birth":

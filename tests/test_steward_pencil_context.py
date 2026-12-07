@@ -8,7 +8,9 @@ The channel under test is deliberately narrow:
   returns None without touching the store.
 - With it on, every facts-layer gate applies unchanged: branch
   contract, BOTH consent flags, per-thread relevance re-validation,
-  standing (active/dormant) threads only.
+  standing (active/dormant) threads — plus, since the founder
+  ruling 2026-12-07 (PR-2), nascent threads in their provisional
+  register only.
 - What travels is a PROPOSED reading's pattern language (tensions,
   open questions), framed in the block as pencil standing. No
   reading id, no evidence ref, no milestone, no evidence text.
@@ -153,7 +155,12 @@ def test_pencil_block_carries_pattern_language_marked_uncertain(store, pencil_on
     assert "a milestone that must not travel" not in block
 
 
-def test_nascent_thread_never_contributes(store, pencil_on):
+def test_nascent_thread_contributes_provisionally(store, pencil_on):
+    # Founder ruling 2026-12-07 (PR-2): a nascent thread's pencil
+    # material travels in its provisional register — labelled as a
+    # Steward proposal the visitor has not confirmed — instead of
+    # never contributing. Full pins in
+    # test_provisional_context_pr2.py.
     thread = store.create_thread(
         USER, origin="user_declared", title="Unborn thread",
         evidence_refs=(EVENT_REF,),
@@ -168,8 +175,14 @@ def test_nascent_thread_never_contributes(store, pencil_on):
     )
     conn = _perm_conn({USER: FLAGS_ON})
     prepared = _prepare(store, conn)
-    assert prepared.available is False
-    assert prepared.block is None
+    assert prepared.available is True
+    assert TENSION in prepared.block
+    assert (
+        "PROVISIONAL: Steward proposal the visitor has not confirmed"
+        in prepared.block
+    )
+    # Serving it performed no status transition.
+    assert store.get_thread(USER, thread.id).status == "nascent"
 
 
 def test_accepted_reading_alone_is_not_pencil_material(store, pencil_on):

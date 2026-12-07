@@ -213,14 +213,16 @@ def test_foreign_thread_and_conversation_never_leak(
 # ---------------------------------------------------------------------------
 
 
-def test_gate_off_by_default_hides_steward_material_only(
-    ve_conn, narrative_store, conv_store, ft_store
+def test_gate_explicitly_off_hides_steward_material_only(
+    ve_conn, narrative_store, conv_store, ft_store, monkeypatch
 ):
     task = _make_task(ALICE, "Order timber", status="Todo")
     _thread_naming_task(narrative_store, ALICE, task["id"], author="ambassador")
     _insert_message(conv_store, ALICE, "c-1", "ambassador", _subject_ctx("task", task["id"]))
-    # No ZENAF_STEWARD_PENCIL: steward material is dark, but the
-    # visitor's own conversation attendance still reads.
+    # ZENAF_STEWARD_PENCIL explicitly off (it defaults ON since
+    # the 2026-12-07 reconciliation): steward material is dark,
+    # but the visitor's own conversation attendance still reads.
+    monkeypatch.setenv("ZENAF_STEWARD_PENCIL", "0")
     result = _read(narrative_store, conv_store, ft_store, ALICE, "task", task["id"])
     assert result["steward_gate_open"] is False
     assert result["boundaries"]["proposed"] == []

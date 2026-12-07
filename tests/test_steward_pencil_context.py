@@ -102,7 +102,12 @@ def _prepare(store, conn, **kw):
 # -- the master switch ---------------------------------------------------------
 
 
-def test_switch_default_off(store):
+def test_switch_default_on(store, monkeypatch):
+    # Established functionality (2026-12-07 reconciliation): the
+    # master switch is on by default; the consent flags remain the
+    # operative control on every serving path.
+    assert pencil_context_enabled() is True
+    monkeypatch.setenv("ZENAF_STEWARD_PENCIL", "0")
     assert pencil_context_enabled() is False
     thread, _ = _active_thread_with_proposed_reading(store)
     conn = _perm_conn({USER: FLAGS_ON})

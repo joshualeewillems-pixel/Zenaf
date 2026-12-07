@@ -32,6 +32,17 @@ onboarding gate, and the settings Permissions section — carries
 the identical sentence, pinned by
 tests/test_steward_disclosure_wording.py.)
 
+The noting capture feed reads this same flag (deployment-
+configuration reconciliation, 2026-12-07): the disclosure above
+is the wording that covers notes kept in the narrative record
+("note what they might mean... The notes are kept in your
+narrative record... that stops new notes"), so the
+ConversationService noting seam composes its per-seat env switch
+with ``steward_consent_allowed`` for the turn's visitor — the env
+switch alone never captures for a visitor whose consent is
+closed. The reader is wired into the service by the routes, in
+the same injection pattern as the noting writer.
+
 Candidate capture is gated on this disclosure standing FOR THE
 CONSENTING USER (D1 packet §§8.1/15.5): a consent recorded under
 an earlier consent version was given under wording that did not
@@ -46,8 +57,10 @@ This module is deliberately a leaf: it imports nothing from
 narrative derivation or the narrative store, so derivation can
 import it without a cycle. Since the founder's Q4 ruling
 (2026-11-15, Packet C1 Slice A Revision 2), the conversation turn
-path also reads it — at turn-event emission only, where it gates
-subject carriage into the fellowship activity log: conversation
+path also reads it — at turn-event emission, where it gates
+subject carriage into the fellowship activity log (and, since
+the 2026-12-07 reconciliation, at the noting capture seam, where
+it gates capture itself): conversation
 working state is maintained independently of consent, but no
 subject metadata enters the persistent log for a visitor whose
 derivation flag is off, and never retrospectively. The read

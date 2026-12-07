@@ -344,7 +344,7 @@ def test_maverick_turn_stores_drawing_and_strips_markup(
 def test_flag_off_strips_but_never_persists_and_sends_no_block(
     conv_store, chalk_store, monkeypatch
 ):
-    monkeypatch.delenv("ZENAF_CHALK_CARRIAGE", raising=False)
+    monkeypatch.setenv("ZENAF_CHALK_CARRIAGE", "0")
     gen = RecordedGen([VALID_TAIL])
     svc = make_service(conv_store, gen, chalk_store)
     result = svc.turn(USER, MAVERICK, "Show me the workshop.", conversation_id=CONVO,

@@ -751,7 +751,7 @@ def test_t6_1_sweep_skips_recognition_without_consent(store, tmp_path, monkeypat
 def test_t6_2_sweep_skips_recognition_when_switch_off(store, tmp_path, monkeypatch):
     from local_ai.narrative import sweep as sweep_module
 
-    monkeypatch.delenv("ZENAF_RECOGNITION", raising=False)
+    monkeypatch.setenv("ZENAF_RECOGNITION", "0")
     calls = []
 
     def spy(store_, user_id, generate_fn=None):

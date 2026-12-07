@@ -324,10 +324,12 @@ def test_pending_reading_item_for_subject(
 
 
 def test_pending_gate_closed_reads_empty(
-    ve_conn, narrative_store, conv_store, ft_store
+    ve_conn, narrative_store, conv_store, ft_store, monkeypatch
 ):
-    # No ZENAF_STEWARD_PENCIL: the mirrored gate is closed and the
-    # pending steward material does not reach the door.
+    # ZENAF_STEWARD_PENCIL explicitly off (it defaults ON since
+    # the 2026-12-07 reconciliation): the mirrored gate is closed
+    # and the pending steward material does not reach the door.
+    monkeypatch.setenv("ZENAF_STEWARD_PENCIL", "0")
     task = _make_task(ALICE, "Order timber", status="Todo")
     _thread_naming_task(narrative_store, ALICE, task["id"])
     result = _read(narrative_store, conv_store, ft_store, ALICE, "task", task["id"])

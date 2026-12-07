@@ -78,6 +78,7 @@ from local_ai.narrative.context import (
     jynx_context_provider,
     weaver_context_provider,
 )
+from local_ai.narrative.consent import steward_consent_allowed
 from local_ai.narrative.noting import default_noting_writer
 from local_ai.narrative.obligation_gate import default_obligation_gate
 from local_ai.narrative.context import jynx_context_provider, weaver_context_provider
@@ -121,26 +122,32 @@ def _service() -> ConversationService:
         steward_context_provider=weaver_context_provider(with_selection=True),
         # Pencil-standing observations for the Jynx only (founder
         # ruling 2026-11-21): the provider self-gates on its master
-        # switch (default off) before touching the narrative store,
+        # switch (default on since the 2026-12-07 reconciliation)
+        # before touching the narrative store,
         # so non-Jynx turns and switch-off deployments never pay
         # for it.
         pencil_context_provider=jynx_context_provider(with_selection=True),
         # V3 pencil carriage for the encountering seat (champion):
         # the provider self-gates on the pencil master switch AND
         # the independent carriage toggle ZENAF_PENCIL_CHAMPION
-        # (both default off) before touching the narrative store,
-        # so champion turns in a switch-off deployment never pay
-        # for it and no other seat's path changes.
+        # (both default on since the 2026-12-07 reconciliation)
+        # before touching the narrative store, so champion turns in
+        # a switch-off deployment never pay for it and no other
+        # seat's path changes.
         champion_pencil_context_provider=champion_context_provider(
             with_selection=True
         ),
         # V1 noting capture feed: the writer is handed notes only on
         # turns where capture is enabled for the replying seat
-        # (ZENAF_NOTING_CAPTURE_SEATS, default off everywhere), and
-        # its NarrativeStore builds lazily on first capture — so a
+        # (ZENAF_NOTING_CAPTURE_SEATS, default off everywhere) AND
+        # the visitor holds steward-derivation consent — capture is
+        # consent-gated (2026-12-07 reconciliation), so the consent
+        # reader is wired here alongside the writer. The writer's
+        # NarrativeStore builds lazily on first capture — so a
         # capture-off deployment never calls it and never touches
         # the narrative DB through this path.
         noting_writer=default_noting_writer(),
+        noting_consent_reader=steward_consent_allowed,
         # V4 obligation-block gate: the gate object is consulted only
         # on champion turns where the slice is live (ZENAF_OBLIGATION_GATE
         # on, or noting capture live for champion), and its

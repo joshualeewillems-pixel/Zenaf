@@ -15,9 +15,13 @@ never to a failed turn.
 Seat-general Fellowship infrastructure: nothing here knows any
 particular seat. Enablement is per-seat configuration — the
 ``ZENAF_NOTING_CAPTURE_SEATS`` env var lists the archetype ids the
-feed is live for (comma-separated; unset/empty = off everywhere).
-Valen (champion) is the slice's first consumer, not the owner: he
-appears nowhere in this module.
+feed is live for (comma-separated; unset/empty = off everywhere) —
+composed at the ConversationService seam with the visitor's
+steward-derivation consent: capture is a consent-gated mechanism
+(deployment-configuration reconciliation, 2026-12-07), so the env
+switch names the seats and the visitor's consent decides whether
+capture runs for them at all. Valen (champion) is the slice's
+first consumer, not the owner: he appears nowhere in this module.
 
 This module is pure: it imports only the standard library, performs
 no I/O beyond reading the flag env var per call, and never raises on

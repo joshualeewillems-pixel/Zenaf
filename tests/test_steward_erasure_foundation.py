@@ -53,6 +53,7 @@ from local_ai.identity.erasure import (
     COVERAGE_STATEMENT_V3,
     COVERAGE_STATEMENT_V4,
     COVERAGE_STATEMENT_V5,
+    COVERAGE_STATEMENT_V6,
     LEGACY_REPLAY_LABEL,
     ErasureRefused,
     _save_operation_row,
@@ -655,7 +656,7 @@ def test_tx44_post_boundary_arrival_mopped_up(env, monkeypatch):
         if r["summary"].get("counts", {}).get("boundary_refusal")
         == "narrative"
     ]
-    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V5
+    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V6
 
 
 # ---------------------------------------------------------------------
@@ -1049,7 +1050,7 @@ def test_tx23_seal_destroys_work_row_and_on_sight_cleanup(env):
     replay = env.delete()
     assert not env.istore.has_operation_work(completed.operation_id)
     assert _op_row_bytes(env.istore) == rows_before
-    assert replay.summary["coverage"] == COVERAGE_STATEMENT_V5
+    assert replay.summary["coverage"] == COVERAGE_STATEMENT_V6
     assert "coverage_note" not in replay.summary
 
 
@@ -1263,7 +1264,7 @@ def test_tx07_replay_byte_for_byte_after_registry_growth(
 ):
     _seed_material(env)
     first = env.delete()
-    assert first.summary["coverage"] == COVERAGE_STATEMENT_V5
+    assert first.summary["coverage"] == COVERAGE_STATEMENT_V6
     # Later registry entries exist (a future wider statement):
     # the completed operation still replays its BOUND statement,
     # byte-for-byte, and no wider-store sentence appears.
@@ -1275,13 +1276,13 @@ def test_tx07_replay_byte_for_byte_after_registry_growth(
             "provenance and pipeline stores.",
         )
         replay = env.delete()
-        assert replay.summary["coverage"] == COVERAGE_STATEMENT_V5
+        assert replay.summary["coverage"] == COVERAGE_STATEMENT_V6
         assert replay.summary["coverage"] == first.summary["coverage"]
         assert "provenance and pipeline" not in replay.summary["coverage"]
         rendered = render_bound_coverage(
             erasure_mod.COVERAGE_ID, erasure_mod._coverage_binding()[1]
         )
-        assert rendered == COVERAGE_STATEMENT_V5
+        assert rendered == COVERAGE_STATEMENT_V6
         cov2_sha = hashlib.sha256(
             COVERAGE_STATEMENT_V2.encode("utf-8")
         ).hexdigest()
@@ -1354,7 +1355,7 @@ def test_tx08_unknown_coverage_id_conflicts(tmp_path):
         render_bound_coverage(
             erasure_mod.COVERAGE_ID, erasure_mod._coverage_binding()[1]
         )
-        == COVERAGE_STATEMENT_V5
+        == COVERAGE_STATEMENT_V6
     )
     cov2_sha = hashlib.sha256(
         COVERAGE_STATEMENT_V2.encode("utf-8")
@@ -1375,8 +1376,8 @@ def test_tx08_unknown_coverage_id_conflicts(tmp_path):
 def test_coverage_carriers_byte_identical(env):
     """Every utterance of the coverage statement is the same
     bytes: the completion receipt and the route description both
-    render the registry's coverage/5 entry (the current
-    eight-store statement). The coverage/4, coverage/3,
+    render the registry's coverage/6 entry (the current
+    twelve-store statement). The coverage/4, coverage/3,
     coverage/2, and coverage/1 entries remain in the registry
     byte-identical for their generations' records."""
     _seed_material(env)
@@ -1391,7 +1392,7 @@ def test_coverage_carriers_byte_identical(env):
     ]
     assert len(descriptions) == 1
     assert descriptions[0] == receipt.summary["coverage"]
-    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V5
+    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V6
 
     assert (
         erasure_mod.COVERAGE_STATEMENTS["coverage/4"]
@@ -1500,9 +1501,9 @@ def test_tx16_two_generations_coexist(tmp_path):
     new = read_operation_records(istore, USER_B)
     assert new.conflict is None
     assert new.completed.scope == erasure_mod.OPERATION_TOKEN
-    assert new.completed.scope_version == "1.5"
+    assert new.completed.scope_version == "1.6"
     assert set(new.completed.stores) == set(SCOPE_S_STORES)
-    assert new.completed.coverage_id == "coverage/5"
+    assert new.completed.coverage_id == "coverage/6"
 
 
 def test_tx16_cross_checks_fail_closed(tmp_path):

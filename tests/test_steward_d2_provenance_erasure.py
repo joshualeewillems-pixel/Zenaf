@@ -42,6 +42,7 @@ from local_ai.identity import service as identity_service
 from local_ai.identity.erasure import (
     COVERAGE_STATEMENT_V4,
     COVERAGE_STATEMENT_V5,
+    COVERAGE_STATEMENT_V6,
     ErasureRefused,
     run_erasure_flow,
 )
@@ -61,6 +62,7 @@ from local_ai.provenance.store import ProvenanceStore
 USER = "fa-owner"
 OTHER = "fa-other-user"
 THIRD = "fa-third-user"
+TWELVE_STORES = set(__import__("local_ai.identity.erasure", fromlist=["SCOPE_S_STORES"]).SCOPE_S_STORES)
 EIGHT_STORES = {
     "presence",
     "narrative",
@@ -214,8 +216,8 @@ def test_p01_determinate_core_erased_and_receipt_counts(env):
 
     receipt = env.delete()
     summary = receipt.summary
-    assert summary["stores"] == {name: "verified" for name in EIGHT_STORES}
-    assert summary["coverage"] == COVERAGE_STATEMENT_V5
+    assert summary["stores"] == {name: "verified" for name in TWELVE_STORES}
+    assert summary["coverage"] == COVERAGE_STATEMENT_V6
     assert summary["provenance_artifacts"] == 2
     assert summary["provenance_links"] == 1
     assert summary["provenance_events"] == 2
@@ -882,7 +884,7 @@ def test_p16_tampered_record_refuses_nothing_deleted(env):
 
 
 def test_p17r_coverage_text_and_hold_clause(env):
-    text = COVERAGE_STATEMENT_V5
+    text = COVERAGE_STATEMENT_V6
     assert "provenance registry" in text
     assert "your engagement on other people's works is erased" in text
     assert "links from your erased works into theirs are severed" in text
@@ -1367,7 +1369,7 @@ def test_p26_pre_change_rule_fails_closed_new_reader_accepts(env):
     assert records.conflict is None
     completed = records.completed
     assert completed is not None
-    assert completed.scope == "delete:execute/1.5"
+    assert completed.scope == "delete:execute/1.6"
     # The pre-change generation map, bound textually from the
     # pre-Foundation-A reader (narrative/eligibility.py on main
     # at the rebase base 358d0c9, after A2 and the development
@@ -1380,10 +1382,11 @@ def test_p26_pre_change_rule_fails_closed_new_reader_accepts(env):
         "delete:execute/1.2": {"scope_version": "1.2"},
         "delete:execute/1.3": {"scope_version": "1.3"},
         "delete:execute/1.4": {"scope_version": "1.4"},
+        "delete:execute/1.5": {"scope_version": "1.5"},
     }
     assert pre_change_tokens.get(completed.scope) is None
     # The new reader binds it and cross-checks its store set.
-    assert set(completed.stores) == EIGHT_STORES
+    assert set(completed.stores) == TWELVE_STORES
     assert all(v == "verified" for v in completed.stores.values())
 
 

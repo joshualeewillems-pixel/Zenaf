@@ -94,7 +94,11 @@ OPERATION_SCOPE = "delete:execute"
 #: records — the two same-day builds took distinct generation
 #: numbers because one token never names two manifests, and
 #: the join landed first, so the registry composition is the
-#: successor generation. Each generation keeps classifying,
+#: successor generation. Governance Completion Step 2
+#: (2026-12-07, DEC-2/DEC-3/DEC-4) adds the twelve-store
+#: generation ``delete:execute/1.6``: conversations, meetings,
+#: personality and agent_intake join the manifest under
+#: coverage/6. Each generation keeps classifying,
 #: executing, resuming, and replaying under its OWN binding; a
 #: token/version/store-set disagreement is a conflict, never a
 #: reinterpretation. Still later tokens fail closed here: this
@@ -144,6 +148,22 @@ _EIGHT_STORE_NAMES = frozenset(
         "identity",
     )
 )
+_TWELVE_STORE_NAMES = frozenset(
+    (
+        "presence",
+        "narrative",
+        "observations",
+        "conversations",
+        "meetings",
+        "vision_execution",
+        "activity",
+        "development",
+        "personality",
+        "agent_intake",
+        "provenance",
+        "identity",
+    )
+)
 _GENERATION_TOKENS: dict[str, dict[str, Any]] = {
     "delete:execute": {"scope_version": None, "stores": _SCOPE_S_STORE_NAMES},
     "delete:execute/1.1": {
@@ -165,6 +185,10 @@ _GENERATION_TOKENS: dict[str, dict[str, Any]] = {
     "delete:execute/1.5": {
         "scope_version": "1.5",
         "stores": _EIGHT_STORE_NAMES,
+    },
+    "delete:execute/1.6": {
+        "scope_version": "1.6",
+        "stores": _TWELVE_STORE_NAMES,
     },
 }
 

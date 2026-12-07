@@ -552,19 +552,25 @@ def test_k9_5_preservation_inherits_conversation_lifecycle(
     ] == ["diag-own-1"]
 
     # The classification gained nothing: every VE table is still
-    # classified, and the coverage statement still names
-    # conversations as NOT erased by Scope S — preservation
-    # neither widened the erasure nor smuggled the records into
-    # a new retention class.
+    # classified — preservation neither widened the erasure nor
+    # smuggled the records into a new retention class. (The
+    # preserved coverage/5 statement still names conversations
+    # as not erased, as it truthfully did for its generation;
+    # DEC-2 has since brought conversations INTO Scope S under
+    # coverage/6 — a founder ruling, not a preservation effect.)
     classification = S.erasure_table_classification(ve)
     assert "unclassified" not in classification.values()
     assert "conversations" in erasure_mod.COVERAGE_STATEMENT_V5
     assert "Not erased by this action" in erasure_mod.COVERAGE_STATEMENT_V5
+    assert "your conversations" in erasure_mod.COVERAGE_STATEMENT_V6
 
     # The real Scope S erasure (the wired delete flow): the VE
-    # record is erased to a zero recount under coverage/5 — and
-    # the conversation, outside Scope S by its classification,
-    # is untouched by it, exactly as before K9.
+    # record is erased to a zero recount under coverage/6. The
+    # conversation store used here is a temp store the wired
+    # service path is not given, so this call does not reach it;
+    # the generation's own flow, with the conversation store
+    # bound, erases conversations under DEC-2 (pinned in
+    # tests/test_erasure_generation_1_6.py).
     receipt = identity_service.delete_all(
         "DELETE",
         store=istore,
@@ -578,7 +584,7 @@ def test_k9_5_preservation_inherits_conversation_lifecycle(
         log_path=log,
         owner_resolver=lambda: GOV_USER,
     )
-    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V5
+    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V6
     assert all(
         v == "verified" for v in receipt.summary["stores"].values()
     )

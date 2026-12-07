@@ -1806,6 +1806,36 @@ def _refuse_meeting(user_id: str, conversation_id: str) -> None:
         )
 
 
+def _close_encounters_on_archive(user_id: str, conversation_id: str) -> None:
+    """A5 (founder ruling, 2026-12-07): the archive disposition closes
+    the conversation's open encounters through the existing close-out
+    mechanism — every seat's open scope for the conversation, span
+    end fixed at the conversation's latest message. The close
+    settles nothing else: the relationship (the continuing narrative)
+    is not closed, unresolved material stays unresolved, no
+    acceptance is established, and longer-lived threads stay live;
+    a later capture reopens a NEW encounter in the same narrative.
+    Failure-isolated, like the other narrative side paths in this
+    module: the disposition is the caller's act and stands even if
+    the close fails — the close is idempotent, and a later archive
+    re-drives it."""
+    try:
+        span_end = _store().latest_message_id(user_id, conversation_id)
+        if span_end is None:
+            return
+        default_noting_writer().close_conversation_encounters(
+            user_id=user_id,
+            conversation_id=conversation_id,
+            span_end_message_id=span_end,
+        )
+    except Exception:
+        logger.exception(
+            "archive disposition: encounter close-out failed for "
+            "conversation %s",
+            conversation_id,
+        )
+
+
 @router.post("/disposition")
 def conversation_disposition(
     body: ConversationDispositionBody,
@@ -1814,7 +1844,9 @@ def conversation_disposition(
     """Apply a "+"-flow disposition to one of the caller's talks.
 
     ``archive`` flags the conversation out of every default list
-    (still stored, still rediscoverable via include_archived);
+    (still stored, still rediscoverable via include_archived) and —
+    A5, founder ruling 2026-12-07 — closes the conversation's open
+    encounters via ``_close_encounters_on_archive``;
     ``keep_open`` leaves it in the queue. Both write the save-as
     identity (symbol + color) chosen in the same step. The write is
     owner-scoped: another user's conversation id is ensured/updated
@@ -1839,6 +1871,8 @@ def conversation_disposition(
         symbol=body.symbol,
         color=color,
     )
+    if body.action == "archive":
+        _close_encounters_on_archive(user_id, cid)
     return {"conversation": row}
 
 

@@ -3069,15 +3069,40 @@ class NarrativeStore:
             ).fetchone()
         return dict(row) if row is not None else None
 
+    def open_encounter_scopes_for_conversation(
+        self, user_id: str, conversation_id: str
+    ) -> list[dict[str, Any]]:
+        """All open encounter scopes for a conversation, across seats.
+
+        The A5 close-out listing (founder ruling, 2026-12-07): the
+        archive disposition is per-conversation while scopes are
+        per-(conversation, seat), so the disposition's close drives
+        off this list — every open scope the conversation holds,
+        oldest first.
+        """
+        user_id = _require_user_id(user_id)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM encounter_scopes WHERE user_id = ? "
+                "AND conversation_id = ? AND state = 'open' "
+                "ORDER BY opened_at, thread_id",
+                (user_id, conversation_id),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
     def close_encounter_scope(
         self, user_id: str, thread_id: str, *, span_end_message_id: str
     ) -> dict[str, Any] | None:
         """Fix an open encounter's span end and close it.
 
-        Production close-out (comparison, dispositions) is a later
-        increment; this is the store-level close the evaluation
-        harness and tests call explicitly. Closing an already-closed
-        encounter is a no-op returning the standing row.
+        This is THE encounter close-out mechanism: the archive
+        disposition (A5, founder ruling 2026-12-07) drives it in
+        production via the noting writer, and the evaluation harness
+        and tests call it explicitly. Closing an already-closed
+        encounter is a no-op returning the standing row. The close
+        touches only scope state/span/``closed_at`` — no thread
+        status, readings, or held notes — so it settles nothing and
+        accepts nothing.
         """
         user_id = _require_user_id(user_id)
         with self._lock, _atomic(self._conn):

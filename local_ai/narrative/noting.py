@@ -16,8 +16,9 @@ What a capture turn writes, in order:
   container key (user, conversation, seat) plus the message span.
   An encounter opens at the feed's first write for its container key
   when no open encounter exists; its span start is that turn's user
-  message. ``close_encounter`` fixes the span end (production
-  close-out is a later increment).
+  message. ``close_encounter`` fixes the span end; since the A5
+  ruling (2026-12-07) the archive disposition is its production
+  driver, via ``close_conversation_encounters``.
 - **Verbatim capture by reference.** The visitor's turn is cited as
   Tier E evidence on the encounter thread via the existing evidence
   machinery: the turn's ``conversation_turn`` fellowship event —
@@ -323,7 +324,7 @@ class NotingCaptureWriter:
                 prior = reading
         return prior
 
-    # -- encounter close (explicit; production close-out is V2) -----------------
+    # -- encounter close (explicit; the archive disposition drives it) --------
 
     def close_encounter(
         self,
@@ -341,6 +342,41 @@ class NotingCaptureWriter:
         return store.close_encounter_scope(
             user_id, scope["thread_id"], span_end_message_id=span_end_message_id
         )
+
+    def close_conversation_encounters(
+        self,
+        *,
+        user_id: str,
+        conversation_id: str,
+        span_end_message_id: str,
+    ) -> list[dict[str, Any]]:
+        """Close every open encounter a conversation holds (A5).
+
+        The archive disposition is per-conversation while encounter
+        scopes are per-(conversation, seat), so the disposition
+        closes ALL seats' open scopes for the conversation — each
+        through the existing ``close_encounter_scope``, never a
+        parallel close path. The close fixes each scope's span end
+        at the conversation's latest message and touches nothing
+        else: the relationship (the continuing narrative) is not
+        closed, unresolved material stays unresolved, no acceptance
+        is established, and longer-lived threads stay live. A later
+        capture for the conversation opens a NEW encounter within
+        the same narrative (founder ruling, 2026-12-07).
+        """
+        store = self._narrative_store()
+        closed: list[dict[str, Any]] = []
+        for scope in store.open_encounter_scopes_for_conversation(
+            user_id, conversation_id
+        ):
+            row = store.close_encounter_scope(
+                user_id,
+                scope["thread_id"],
+                span_end_message_id=span_end_message_id,
+            )
+            if row is not None:
+                closed.append(row)
+        return closed
 
 
 def default_noting_writer() -> NotingCaptureWriter:

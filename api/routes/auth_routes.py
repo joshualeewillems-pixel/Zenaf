@@ -24,6 +24,14 @@ def _session_cookie_settings() -> dict:
     }
 
 
+#: The one route that stays reachable while an account is closing:
+#: the closure operation itself (resume / completion reporting).
+#: Every other authenticated route — writes and derivation entry
+#: points alike — is refused for the duration of the freeze
+#: (Governance Completion Step 6, DEC-5 write freeze).
+_CLOSURE_RESUME_PATH = "/identity/close-account"
+
+
 def get_current_user(request: Request) -> dict:
     token = request.cookies.get(SESSION_COOKIE_NAME)
     if not token:
@@ -31,6 +39,18 @@ def get_current_user(request: Request) -> dict:
     user = S.get_session_user(token)
     if not user:
         raise HTTPException(status_code=401, detail="Session invalid or expired")
+    state = user.get("account_state") or "active"
+    if state == "closed":
+        raise HTTPException(status_code=401, detail="Session invalid or expired")
+    if state == "closing" and request.url.path != _CLOSURE_RESUME_PATH:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Account closure is in progress: new writes and "
+                "derivations are suspended until the closure "
+                "completes or is abandoned."
+            ),
+        )
     return user
 
 
@@ -266,6 +286,82 @@ class InviteStore:
                 (code,),
             )
             self._conn.commit()
+
+    def count_naming(self, *, email: str = "", display_name: str = "") -> int:
+        """How many invite rows name this user (the closure
+        verification's recount for the invites teardown)."""
+        clauses = []
+        params: list = []
+        if email:
+            clauses.append("used_by_email = ?")
+            params.append(email.strip().lower())
+        if display_name:
+            clauses.append("display_name = ?")
+            params.append(display_name.strip())
+        if not clauses:
+            return 0
+        with self._lock:
+            row = self._conn.execute(
+                f"SELECT COUNT(*) FROM invites WHERE {' OR '.join(clauses)}",
+                tuple(params),
+            ).fetchone()
+            return int(row[0] or 0)
+
+    def count_naming_hashed(
+        self, *, email_sha256: str = "", display_name_sha256: str = ""
+    ) -> int:
+        """Count invite rows naming a user, compared by SHA-256 so
+        a caller (the closure operation record) never has to retain
+        the user's email or display name to verify the teardown.
+        Scans the table — invite tables are operator-scale."""
+        import hashlib
+
+        if not email_sha256 and not display_name_sha256:
+            return 0
+        n = 0
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT display_name, used_by_email FROM invites"
+            ).fetchall()
+        for row in rows:
+            email = (row["used_by_email"] or "").strip().lower()
+            name = (row["display_name"] or "").strip()
+            if email_sha256 and email and (
+                hashlib.sha256(email.encode("utf-8")).hexdigest()
+                == email_sha256
+            ):
+                n += 1
+            elif display_name_sha256 and name and (
+                hashlib.sha256(name.encode("utf-8")).hexdigest()
+                == display_name_sha256
+            ):
+                n += 1
+        return n
+
+    def delete_naming(self, *, email: str = "", display_name: str = "") -> int:
+        """Account-closure teardown (Governance Completion Step 6,
+        DEC-5): delete every invite row naming the closing user —
+        a row names the user when it was consumed by their email
+        (``used_by_email``) or was minted for their display name.
+        Returns the number of rows deleted. Idempotent: a resumed
+        closure deletes zero."""
+        clauses = []
+        params: list = []
+        if email:
+            clauses.append("used_by_email = ?")
+            params.append(email.strip().lower())
+        if display_name:
+            clauses.append("display_name = ?")
+            params.append(display_name.strip())
+        if not clauses:
+            return 0
+        with self._lock:
+            cur = self._conn.execute(
+                f"DELETE FROM invites WHERE {' OR '.join(clauses)}",
+                tuple(params),
+            )
+            self._conn.commit()
+            return int(cur.rowcount or 0)
 
 
 _invite_store: InviteStore | None = None

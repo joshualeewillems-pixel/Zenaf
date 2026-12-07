@@ -527,6 +527,24 @@ def _migrate_auth_tables(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _migrate_users_account_state(conn: sqlite3.Connection) -> None:
+    """Account-closure freeze state (Governance Completion Step 6,
+    DEC-5): ``users.account_state`` is 'active' | 'closing' | 'closed'.
+    'closing' is the write freeze a closure operation stands under
+    from initiation until completion or abandonment; the row itself
+    is deleted by closure teardown, so 'closed' is a defensive value
+    only — the durable closed marker is the identity store's
+    content-free closure receipt."""
+    cur = conn.execute("PRAGMA table_info(users)")
+    cols = {r[1] for r in cur.fetchall()}
+    if cols and "account_state" not in cols:
+        conn.execute(
+            "ALTER TABLE users ADD COLUMN account_state "
+            "TEXT NOT NULL DEFAULT 'active'"
+        )
+        conn.commit()
+
+
 def _migrate_upload_outcome_creations(conn: sqlite3.Connection) -> None:
     """Upload rapid-fire S1 §2.10 (U-1): the VE idempotency carrier.
 
@@ -1090,6 +1108,7 @@ def init_db(conn: sqlite3.Connection) -> None:
     _migrate_auth_tables(conn)
     _migrate_user_admin_column(conn)
     _migrate_users_avatar_data_url(conn)
+    _migrate_users_account_state(conn)
     _migrate_user_permissions_settings(conn)
     _migrate_studio_tables(conn)
     _migrate_user_ownership_columns(conn)
@@ -3406,9 +3425,62 @@ def port_user_llm_stack_between_users(source_user_id: str, dest_user_id: str) ->
     }
 
 
+def account_state_on(conn: sqlite3.Connection, user_id: str) -> str:
+    """The account's closure state on an explicit connection:
+    'active' when the row or the column is absent (a pre-closure
+    database), else the stored value. Read-only."""
+    try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+        if "account_state" not in cols:
+            return "active"
+        row = conn.execute(
+            "SELECT account_state FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+    except sqlite3.Error:
+        return "active"
+    if row is None:
+        return "active"
+    return str(row[0] or "active")
+
+
+def get_account_state(user_id: str) -> str:
+    return account_state_on(get_connection(), user_id)
+
+
+def set_account_state(
+    conn: sqlite3.Connection, user_id: str, state: str
+) -> None:
+    """Set the closure freeze state. Never commits — the closure
+    flow owns the boundary; a missing row is a no-op (teardown has
+    already removed it)."""
+    if "account_state" not in {
+        r[1] for r in conn.execute("PRAGMA table_info(users)")
+    }:
+        return
+    conn.execute(
+        "UPDATE users SET account_state = ? WHERE id = ?",
+        (state, user_id),
+    )
+
+
+def assert_account_open_for_writes(
+    conn: sqlite3.Connection, user_id: str
+) -> None:
+    """The storage-layer write freeze (DEC-5): while a closure
+    stands ('closing'), account writes are refused. Raises
+    ValueError('account_closing') — the storage layer's refusal
+    idiom (cf. create_user_account's 'user_exists')."""
+    if account_state_on(conn, user_id) == "closing":
+        raise ValueError("account_closing")
+
+
 def create_session(user_id: str, *, ttl_days: int = _SESSION_TTL_DAYS) -> str:
     _require_owner_id(user_id)
     conn = get_connection()
+    # Freeze: no new sessions are minted for an account that is
+    # closing (or closed) — a fresh session would defeat the
+    # closure's session invalidation.
+    assert_account_open_for_writes(conn, user_id)
     sid = M.new_id()
     token = secrets.token_urlsafe(32)
     now = _now_dt()
@@ -3425,15 +3497,29 @@ def get_session_user(session_token: str) -> dict[str, Any] | None:
     if not session_token:
         return None
     conn = get_connection()
-    row = conn.execute(
-        """
-        SELECT s.user_id, s.expires_at, s.revoked_at, u.id, u.email, u.display_name, u.is_admin, u.avatar_data_url
-        FROM sessions s
-        JOIN users u ON u.id = s.user_id
-        WHERE s.token_hash = ?
-        """,
-        (_hash_session_token(session_token),),
-    ).fetchone()
+    try:
+        row = conn.execute(
+            """
+            SELECT s.user_id, s.expires_at, s.revoked_at, u.id, u.email, u.display_name, u.is_admin, u.avatar_data_url, u.account_state
+            FROM sessions s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.token_hash = ?
+            """,
+            (_hash_session_token(session_token),),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        # A database that predates the account_state column (never
+        # migrated through init_db): read without it; the state
+        # resolves to 'active' below.
+        row = conn.execute(
+            """
+            SELECT s.user_id, s.expires_at, s.revoked_at, u.id, u.email, u.display_name, u.is_admin, u.avatar_data_url
+            FROM sessions s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.token_hash = ?
+            """,
+            (_hash_session_token(session_token),),
+        ).fetchone()
     if not row:
         return None
     if row["revoked_at"] is not None:
@@ -3449,6 +3535,16 @@ def get_session_user(session_token: str) -> dict[str, Any] | None:
         "display_name": row["display_name"],
         "is_admin": bool(row["is_admin"]),
         "avatar_data_url": row["avatar_data_url"],
+        # Closure freeze state (DEC-5 Step 6): 'active' when the
+        # column predates the closure build. get_current_user is
+        # the choke point that refuses non-closure routes while
+        # 'closing' stands.
+        "account_state": (
+            row["account_state"]
+            if "account_state" in row.keys()
+            else "active"
+        )
+        or "active",
     }
 
 
@@ -3756,6 +3852,9 @@ def update_user_display_name(user_id: str, display_name: str) -> dict[str, Any] 
 
 def patch_user_profile(user_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
     """Update allowed public user fields. Values for avatar_data_url: set str, or None/'' to clear."""
+    # Closure freeze (DEC-5 Step 6): profile writes are refused
+    # while the account is closing.
+    assert_account_open_for_writes(get_connection(), user_id)
     if get_user_by_id(user_id) is None:
         return None
     sets: list[str] = []
@@ -11190,3 +11289,96 @@ def ve_erasure_erased_ids(
             ids.update(keys)
     ids.discard(user_id)
     return ids
+
+
+# ======================================================================
+# Account closure teardown — Governance Completion Step 6 (DEC-5
+# (i-a), founder-ruled 2026-12-07).
+#
+# The tables below are exactly ERASURE_EXCLUDED_ACCOUNT_TABLES plus
+# the consent row the Scope S step also reaches
+# (user_permissions_settings + its stance-history companion): the
+# account infrastructure every coverage statement has always said
+# "remains until account closure". Closure is what finally
+# dispositions them. The identity closure flow
+# (local_ai/identity/closure.py) owns the operation and the
+# transaction boundary; these primitives never commit, exactly
+# like the erasure primitives above, and every one of them is
+# idempotent — deleting zero rows is success, so a resumed closure
+# never fails on a half-torn-down account.
+# ======================================================================
+
+#: Closure teardown tables, in wipe order (dependents and
+#: credentials before the account row itself, which goes last).
+CLOSURE_TEARDOWN_TABLES: tuple[str, ...] = (
+    "sessions",
+    "user_llm_provider_credentials",
+    "user_llm_profile",
+    "user_notification_settings",
+    "user_permission_stance_history",
+    "user_permissions_settings",
+    "users",
+)
+
+
+def _closure_row_count(
+    conn: sqlite3.Connection, table: str, user_id: str
+) -> int:
+    present = _erasure_columns_present(conn)
+    if table not in present:
+        return 0
+    if table == "users":
+        row = conn.execute(
+            "SELECT COUNT(*) FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+    else:
+        if "user_id" not in _erasure_columns(conn, table):
+            return 0
+        row = conn.execute(
+            f"SELECT COUNT(*) FROM {table} WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+    return int(row[0] or 0)
+
+
+def ve_closure_census(
+    conn: sqlite3.Connection, user_id: str
+) -> dict[str, int]:
+    """Per-table counts of the account-infrastructure rows closure
+    dispositions (read-only). Zero everywhere is teardown's proof,
+    taken before the wipe (the target set) and after it (the
+    completion verification's recount)."""
+    return {
+        table: _closure_row_count(conn, table, user_id)
+        for table in CLOSURE_TEARDOWN_TABLES
+    }
+
+
+def ve_closure_teardown(
+    conn: sqlite3.Connection, user_id: str
+) -> dict[str, int]:
+    """Delete exactly the account-infrastructure rows for the
+    user: sessions (invalidated by destruction), the LLM profile
+    and provider credentials, notification settings, the consent
+    row and its stance history (disposed AT CLOSURE — the DEC-1
+    consent-preservation amendment does not apply here), and
+    finally the account row itself. Never commits — the closure
+    flow owns the boundary. Returns per-table deleted counts."""
+    counts: dict[str, int] = {}
+    present = _erasure_columns_present(conn)
+    for table in CLOSURE_TEARDOWN_TABLES:
+        counts[table] = 0
+        if table not in present:
+            continue
+        if table == "users":
+            cur = conn.execute(
+                "DELETE FROM users WHERE id = ?", (user_id,)
+            )
+        else:
+            if "user_id" not in _erasure_columns(conn, table):
+                continue
+            cur = conn.execute(
+                f"DELETE FROM {table} WHERE user_id = ?", (user_id,)
+            )
+        counts[table] = int(cur.rowcount or 0)
+    return counts

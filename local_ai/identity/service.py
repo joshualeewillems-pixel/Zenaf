@@ -112,6 +112,18 @@ def issue_license(
     existing = store.get_license()
     if existing is not None and existing.status == "active":
         return existing
+    # Anti-restoration safeguard (account closure, DEC-5 (ii-b)):
+    # when a content-free closure receipt stands for this owner,
+    # the identity was closed — re-issuing a license would be a
+    # silent resurrection. It is refused here so re-provisioning
+    # requires the deliberate, visible act of destroying the
+    # closure receipt first.
+    if store.get_closure_receipt((owner_id or "").strip()) is not None:
+        raise ValueError(
+            "This identity's account was closed; its closure "
+            "receipt stands, and a license is not re-issued over "
+            "a closed account."
+        )
     lic = IdentityLicense(
         license_id=f"lic-{uuid4().hex[:12]}",
         owner_id=(owner_id or "local-owner").strip() or "local-owner",
@@ -826,3 +838,60 @@ def delete_all(
     receipt.signature = sign_mapping(_receipt_payload(receipt))
     store.save_receipt(receipt)
     return receipt
+
+
+def close_account(
+    confirmation: str,
+    *,
+    store: IdentityStore | None = None,
+    requesting_user_id: str | None = None,
+    narrative_store: Any = None,
+    observation_store: Any = None,
+    presence_store: Any = None,
+    presence_upload_root: Path | None = None,
+    presence_db_path: Path | None = None,
+    ve_connection: Any = None,
+    ve_db_path: Path | None = None,
+    development_store: Any = None,
+    development_db_path: Path | None = None,
+    provenance_store: Any = None,
+    provenance_db_path: Path | None = None,
+    invite_store: Any = None,
+    invite_db_path: Path | None = None,
+    log_path: Path | str | None = None,
+    owner_resolver: Any = None,
+) -> dict[str, Any]:
+    """Close the owner's account (Governance Completion Step 6,
+    DEC-5): the governed Scope S erasure run to completion, then
+    teardown of the account infrastructure, then the (ii-b)
+    residue disposition. Requires confirmation == "CLOSE ACCOUNT"
+    (exactly). Returns the closure outcome dict — account
+    termination reported distinctly from erasure completeness,
+    with the incomplete-by-hold disposition stated when jointly
+    held material survives. See local_ai/identity/closure.py."""
+    from .closure import CLOSURE_CONFIRMATION, run_account_closure
+
+    if confirmation != CLOSURE_CONFIRMATION:
+        raise ValueError(
+            'Account closure requires confirmation == "CLOSE ACCOUNT".'
+        )
+    store = store or IdentityStore()
+    return run_account_closure(
+        requesting_user_id=requesting_user_id or "",
+        identity_store=store,
+        narrative_store=narrative_store,
+        observation_store=observation_store,
+        presence_store=presence_store,
+        presence_upload_root=presence_upload_root,
+        presence_db_path=presence_db_path,
+        ve_connection=ve_connection,
+        ve_db_path=ve_db_path,
+        development_store=development_store,
+        development_db_path=development_db_path,
+        provenance_store=provenance_store,
+        provenance_db_path=provenance_db_path,
+        invite_store=invite_store,
+        invite_db_path=invite_db_path,
+        log_path=log_path,
+        owner_resolver=owner_resolver,
+    )

@@ -110,6 +110,28 @@ DISCLOSURE_CONSENT_VERSION = "permissions-v2"
 STEWARD_COORDINATION_KEY = "steward_coordination"
 
 
+def _account_closing(connection, user_id: str) -> bool:
+    """Account-closure freeze (Governance Completion Step 6,
+    DEC-5): while a closure operation stands, the account's state
+    on the VE users row is 'closing' (or 'closed'), and NO
+    derivation may run for it — derivations are writes the freeze
+    prevents, and every derivation gate in this module funnels
+    through the reads below. A database that predates the closure
+    build (no users table / no account_state column) is not
+    closing; any other failure resolves to not-closing HERE only
+    because the flag reads themselves fail closed on error."""
+    try:
+        row = connection.execute(
+            "SELECT account_state FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+    except Exception:
+        return False
+    if row is None:
+        return False
+    return row[0] in ("closing", "closed")
+
+
 def steward_consent_allowed(
     user_id: str | None,
     *,
@@ -131,6 +153,8 @@ def steward_consent_allowed(
             from local_ai.vision_execution.storage import get_connection
 
             connection = get_connection()
+        if _account_closing(connection, user_id):
+            return False
         row = connection.execute(
             "SELECT permissions_json FROM user_permissions_settings "
             "WHERE user_id = ?",
@@ -174,6 +198,8 @@ def _flag_allowed(
             from local_ai.vision_execution.storage import get_connection
 
             connection = get_connection()
+        if _account_closing(connection, user_id):
+            return False
         row = connection.execute(
             "SELECT permissions_json FROM user_permissions_settings "
             "WHERE user_id = ?",
@@ -227,6 +253,8 @@ def candidate_capture_disclosed(
             from local_ai.vision_execution.storage import get_connection
 
             connection = get_connection()
+        if _account_closing(connection, user_id):
+            return False
         row = connection.execute(
             "SELECT permissions_json, consent_version FROM "
             "user_permissions_settings WHERE user_id = ?",

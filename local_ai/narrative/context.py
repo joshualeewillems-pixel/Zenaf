@@ -35,11 +35,25 @@ no per-request model analysis, and no new foreground work:
   segments are read live at assembly time and retained nowhere:
   nothing here copies evidence or reading material into any store,
   which the erasure hooks depend on.
-- Only standing threads condition a seat: status ``active`` or
-  ``dormant``. Nascent threads are proposals awaiting a user verdict
-  (Phase 1 review); retired and archived threads are finished
-  business. Serving an unaccepted proposal as context would let a
-  seat speak from state the user never validated.
+- Standing threads condition a seat as established context: status
+  ``active`` or ``dormant``. Nascent threads are proposals awaiting a
+  user verdict (Phase 1 review); retired and archived threads are
+  finished business. Founder ruling 2026-12-07 ("Autonomy Without
+  Administrative Burden", Phase 2 item (ii)): provisional material
+  must be usable IN ITS PROVISIONAL REGISTER within granted
+  authority — verdicts add standing but are not a prerequisite for
+  usable intelligence, and silence must never ripen provisional
+  material into established material. The earlier sentence here —
+  "Serving an unaccepted proposal as context would let a seat speak
+  from state the user never validated" — is superseded by that
+  ruling for provisional-register use: a nascent thread may now
+  condition a seat, but only under the explicit provisional label
+  (:data:`PROVISIONAL_THREAD_LABEL`) at every rendering site, and
+  nothing about it may be rendered as established fact. Context
+  assembly performs ZERO status transitions: a nascent thread stays
+  nascent no matter how often it is served, and no verdict is
+  manufactured by use, silence, or time. Dismissed, archived, and
+  retired threads never appear.
 - The aspiration bridge joins the same block ONLY when the user's
   existing aspiration gates all allow it: the aspiration feature
   flag, the ``aspiration_use_in_guidance`` permission, and the
@@ -104,6 +118,38 @@ SKEPTIC_BRANCH_ID = "seat:skeptic"
 #: retired/archived threads are closed. Only active and dormant
 #: threads are ongoing stories a seat may encounter.
 CONTEXT_THREAD_STATUSES: tuple[str, ...] = ("active", "dormant")
+
+#: Statuses eligible at THIS module's seat-facing context-assembly
+#: sites (facts, pencil, champion pencil), per the founder ruling
+#: 2026-12-07 recorded in the module docstring: the standing
+#: statuses above PLUS ``nascent``, served only in its provisional
+#: register (see :data:`PROVISIONAL_THREAD_LABEL`). This wider set
+#: is deliberately local to this module: other consumers of
+#: :data:`CONTEXT_THREAD_STATUSES` (attributed read, bench foliage,
+#: conversation context preparation) keep the standing-only set —
+#: their surfaces are not changed by this ruling's PR-2 scope.
+SEAT_CONTEXT_THREAD_STATUSES: tuple[str, ...] = (
+    "active",
+    "dormant",
+    "nascent",
+)
+
+#: The provisional register's label, rendered verbatim wherever
+#: material drawn from a nascent (unverdicted) thread appears in
+#: seat-facing text. It names the thread for what it is: a Steward
+#: proposal the visitor has not confirmed.
+PROVISIONAL_THREAD_LABEL = (
+    "PROVISIONAL: Steward proposal the visitor has not confirmed"
+)
+
+#: Block-level explanation served alongside any nascent material in
+#: the facts layer, so the provisional register is unmistakable.
+_PROVISIONAL_REGISTER_LINE = (
+    "Provisional material: threads marked "
+    + PROVISIONAL_THREAD_LABEL
+    + " are unverdicted proposals — use them only in their "
+    "provisional register, never as established fact."
+)
 
 #: Bounds for one prepared block. The chat path's extra_instructions
 #: cap is 8000 chars; the steward block stays far inside it so the
@@ -399,6 +445,7 @@ def _reading_contents_for_thread(
     return {
         "thread_id": thread.id,
         "title": (thread.title or "")[:_MAX_TITLE_CHARS],
+        "status": thread.status,
         "author": reading.author,
         "date": (reading.created_at or "")[:10],
         "milestones": milestones,
@@ -420,7 +467,19 @@ def _evidence_segment_lines(evidence_segments: list) -> list[str]:
         "quoted survives only as a quote in its named carrier."
     ]
     used = len(lines[0])
-    for title, envelopes in evidence_segments:
+    for segment in evidence_segments:
+        # Segments are (title, envelopes) or, for material drawn
+        # from a nascent thread, (title, envelopes, True): the
+        # provisional flag puts the item under the provisional
+        # label — the evidence is the source's own text, but the
+        # thread carrying it is an unverdicted proposal.
+        if len(segment) == 3:
+            title, envelopes, provisional = segment
+        else:
+            title, envelopes = segment
+            provisional = False
+        if provisional:
+            title = f"{title} — {PROVISIONAL_THREAD_LABEL}"
         for envelope in envelopes:
             content = " ".join((envelope.content or "").split())[
                 :_MAX_EVIDENCE_ITEM_CHARS
@@ -445,10 +504,15 @@ def _reading_segment_lines(reading_segments: list[dict]) -> list[str]:
     lines = ["Prior readings — interpretations, not facts:"]
     used = len(lines[0])
     for segment in reading_segments:
+        thread_label = segment["title"]
+        if segment.get("status") == "nascent":
+            # A reading on a nascent thread travels only under the
+            # provisional label, on top of its interpretation label.
+            thread_label = f"{thread_label} — {PROVISIONAL_THREAD_LABEL}"
         header = (
             f"Interpretation — reading by {segment['author']}, "
             f"{segment['date'] or 'undated'} (thread: "
-            f"{segment['title']}):"
+            f"{thread_label}):"
         )
         items: list[str] = []
         for milestone in segment["milestones"]:
@@ -493,6 +557,10 @@ def _render_block(
     reading_lines = (
         _reading_segment_lines(reading_segments) if reading_segments else []
     )
+    if any(fact["status"] == "nascent" for fact in thread_facts):
+        # The provisional register, stated once for the block and
+        # again on every nascent thread's own line below.
+        lines.append(_PROVISIONAL_REGISTER_LINE)
     if prominent_evidence:
         # Prominence by jurisdiction: for the skeptic (evidence is
         # its jurisdiction) the evidence-contents segment leads,
@@ -501,15 +569,28 @@ def _render_block(
         # access is shared, only placement differs.
         lines.extend(evidence_lines)
     for fact in thread_facts:
-        line = f"- {fact['title']} [{fact['status']}]"
+        provisional = fact["status"] == "nascent"
+        if provisional:
+            line = (
+                f"- {fact['title']} [nascent — "
+                f"{PROVISIONAL_THREAD_LABEL}]"
+            )
+        else:
+            line = f"- {fact['title']} [{fact['status']}]"
         if fact["scope"]:
             line += f" (scope: {fact['scope']})"
         line += f" — {fact['evidence_count']} evidence ref(s)"
+        if provisional:
+            # Nothing about a nascent thread is rendered as
+            # established: accepted-frame facts (an accepted
+            # fitting, accepted correspondences) are standing
+            # material and are not attached to a provisional line.
+            lines.append(line)
+            continue
         if fact.get("fitting_name"):
             # Standing frame (Gate B recognition): an ACCEPTED
             # fitting is a fact about the record, rendered like the
-            # other facts. Proposed frames are never rendered — an
-            # unaccepted proposal is not seat context.
+            # other facts. Proposed frames are never rendered.
             line += f" — fitting: {fact['fitting_name']} (accepted)"
         if fact.get("correspondence_count"):
             line += (
@@ -579,10 +660,16 @@ def narrative_context_for(
         # assessment rows, no relevance computation, no content.
         return PreparedContext(available=False, reason="consent_closed")
 
+    # Seat-facing context assembly (founder ruling 2026-12-07,
+    # PR-2): standing threads plus nascent threads in their
+    # provisional register. Dismissed/archived/retired (and every
+    # other non-eligible status) never appear. This read performs
+    # no status transition — serving a nascent thread leaves it
+    # nascent.
     standing = [
         t
         for t in store.threads_for(user_id, limit=None)
-        if t.status in CONTEXT_THREAD_STATUSES
+        if t.status in SEAT_CONTEXT_THREAD_STATUSES
     ]
     if not standing:
         return PreparedContext(available=False, reason="no_standing_threads")
@@ -690,7 +777,9 @@ def narrative_context_for(
         except Exception:
             envelopes = []
         if envelopes:
-            evidence_segments.append((fact["title"], envelopes))
+            evidence_segments.append(
+                (fact["title"], envelopes, fact["status"] == "nascent")
+            )
     reading_segments: list[dict] = []
     for fact in shown[:MAX_READING_THREADS]:
         thread = threads_by_id[fact["thread_id"]]
@@ -778,13 +867,15 @@ def weaver_context_provider(
 
 # ---------------------------------------------------------------------------
 # Pencil-standing observations (founder ruling, 2026-11-21 — scoping
-# Addendum 23). The facts-only layer above is unchanged: readings are
-# still never rendered as FACTS, and the Weaver's path serves standing,
-# user-validated material only. This section is a separate, narrower
-# channel with its own standing:
+# Addendum 23). Readings are still never rendered as FACTS in the
+# layer above; since the 2026-12-07 ruling (PR-2) that layer serves
+# nascent threads in their provisional register alongside standing
+# material. This section is a separate, narrower channel with its
+# own standing:
 #
 # - A pencil observation is a PROPOSED reading's pattern language
-#   (tensions, open questions) on a standing (active/dormant) thread,
+#   (tensions, open questions) on a standing (active/dormant) thread
+#   — or, in its provisional register, on a nascent thread —
 #   served to the Jynx branch as material for its imagination. It is
 #   marked uncertain in the block itself, carries no reading id and no
 #   evidence ref — nothing in it is citable — and asserts nothing as
@@ -796,10 +887,13 @@ def weaver_context_provider(
 #   the ``ZENAF_STEWARD_PENCIL`` master switch, default ON since
 #   the 2026-12-07 reconciliation (the consent flags above remain
 #   the operative control).
-# - Nascent threads never contribute: a thread the user has not
-#   accepted as born stays invisible here exactly as above. Only the
-#   reading's standing changes (proposed may travel, as pencil), not
-#   the thread's.
+# - Nascent threads contribute in their provisional register
+#   (founder ruling 2026-12-07, PR-2 — see the module docstring):
+#   a thread the user has not accepted as born may travel here,
+#   labelled on its own line as a Steward proposal the visitor has
+#   not confirmed, on top of this channel's existing pencil
+#   (uncertain, not-facts) framing. Serving it changes no status:
+#   the thread stays nascent, the reading stays proposed.
 # ---------------------------------------------------------------------------
 
 #: The Jynx's branch id (archetype ``maverick``).
@@ -945,7 +1039,17 @@ def _render_pencil_block(
             parts.append(f'own recognition, in its own words: "{item["recognition"]}"')
         if item.get("objection_quote"):
             parts.append(f'visitor objection, verbatim: "{item["objection_quote"]}"')
-        lines.append(f"- {item['title']} — " + " · ".join(parts))
+        if item.get("status") == "nascent":
+            # Provisional register (founder ruling 2026-12-07):
+            # material from an unverdicted thread carries the
+            # provisional label on its own line, in addition to
+            # this block's pencil-standing header.
+            lines.append(
+                f"- {item['title']} [{PROVISIONAL_THREAD_LABEL}] — "
+                + " · ".join(parts)
+            )
+        else:
+            lines.append(f"- {item['title']} — " + " · ".join(parts))
     if hidden_count > 0:
         lines.append(f"+{hidden_count} more observation(s) not shown.")
     block = "\n".join(lines)
@@ -1072,6 +1176,7 @@ def _pencil_item_for_thread(
         # generation manifest can record WHICH reading the
         # turn's material came from (plan Q4.1 source ids).
         "reading_id": current[-1].id,
+        "status": thread.status,
         "title": (thread.title or "")[:_MAX_TITLE_CHARS],
         "tensions": tensions,
         "open_questions": questions,
@@ -1172,10 +1277,13 @@ def pencil_context_for(
     if not coordination_allowed(user_id, connection=connection):
         return PreparedContext(available=False, reason="consent_closed")
 
+    # Pencil context assembly (founder ruling 2026-12-07, PR-2):
+    # standing threads plus nascent threads in their provisional
+    # register; no status transition is performed by serving.
     standing = [
         t
         for t in store.threads_for(user_id, limit=None)
-        if t.status in CONTEXT_THREAD_STATUSES
+        if t.status in SEAT_CONTEXT_THREAD_STATUSES
     ]
     if not standing:
         return PreparedContext(available=False, reason="no_standing_threads")
@@ -1311,10 +1419,16 @@ def champion_pencil_context_for(
         evidence_text_resolver=evidence_text_resolver,
     )
 
+    # Champion pencil context assembly (founder ruling 2026-12-07,
+    # PR-2): the standing selection here likewise includes nascent
+    # threads in their provisional register, alongside the encounter
+    # arc above (encounter-born threads are nascent by construction
+    # and already travel under the pencil header; their per-line
+    # provisional label now applies uniformly).
     standing = [
         t
         for t in store.threads_for(user_id, limit=None)
-        if t.status in CONTEXT_THREAD_STATUSES
+        if t.status in SEAT_CONTEXT_THREAD_STATUSES
     ]
     standing_items: list[dict] = []
     standing_assessments: list[str] = []

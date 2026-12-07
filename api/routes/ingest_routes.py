@@ -12,7 +12,8 @@ Access: every route requires the installation owner's session
 no per-user dimension, so owner resolution runs as a router-level
 dependency BEFORE any handler — and therefore before any store
 access. Service-level gates remain as the second layer: an active
-license for imports/claims, the train:self scope for distillation.
+license for imports/claims, the operating (owner) user's
+development authorization for distillation.
 """
 from __future__ import annotations
 
@@ -150,22 +151,33 @@ def get_ingest_session(session_id: str):
 
 
 @router.post("/sessions/{session_id}/distill")
-def distill_session(session_id: str):
-    """Run LLM distillation on a parsed session -> pending candidates."""
+def distill_session(
+    session_id: str,
+    current_user: dict = Depends(require_installation_owner),
+):
+    """Run LLM distillation on a parsed session -> pending candidates.
+
+    The router-level owner dependency above is the installation-owner
+    session requirement (untouched); the service gate is the
+    operating user's own development authorization, checked per user.
+    """
     from local_ai.presence_ingest.distill import DistillError
     from local_ai.presence_ingest.service import PresenceIngestError
 
     try:
-        count = _service().run_distill(session_id)
+        count = _service().run_distill(session_id, user_id=current_user["id"])
     except LicenseRequired:
         raise HTTPException(
             status_code=409,
             detail="Issue an identity license first: POST /identity/license/issue",
         )
-    except ScopeDenied as exc:
+    except ScopeDenied:
         raise HTTPException(
             status_code=403,
-            detail=f"{exc} Grant it via POST /identity/scopes.",
+            detail=(
+                "Import distillation needs your development "
+                "authorization — grant it in Settings → Data permissions."
+            ),
         )
     except PresenceIngestError as exc:
         raise HTTPException(status_code=404, detail=str(exc))

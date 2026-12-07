@@ -3,7 +3,6 @@ import { apiBase } from '../apiBase'
 import {
   groupItems,
   kindLabel,
-  precisionSummary,
   summarizePayload,
   verdictPath,
   type StewardReviewItem,
@@ -46,7 +45,6 @@ const VERDICTS: Array<{ verdict: StewardVerdict; label: string }> = [
 
 export default function StewardReviewView() {
   const [items, setItems] = useState<StewardReviewItem[]>([])
-  const [precision, setPrecision] = useState<unknown>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [actingId, setActingId] = useState<string | null>(null)
@@ -57,7 +55,6 @@ export default function StewardReviewView() {
     try {
       const data: ReviewResponse = await api('/steward/review')
       setItems(Array.isArray(data.items) ? data.items : [])
-      setPrecision(data.precision ?? null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load steward review')
     } finally {
@@ -82,18 +79,17 @@ export default function StewardReviewView() {
     }
   }
 
-  const precisionLine = precisionSummary(precision)
   const groups = groupItems(items)
 
   return (
     <div className="mx-auto w-full max-w-2xl px-3 py-4">
       <h2 className="text-lg font-semibold text-stone-100">Steward review</h2>
       <p className="mt-1 text-sm text-stone-400">
-        Steward proposals awaiting your verdict. Accepting confirms a proposal as standing
-        state; rejecting is terminal; leaving one unresolved records that you chose not to
-        decide it yet.
+        Proposals the Steward has drawn from your conversations. You never have to review
+        these — Zenaf keeps developing either way, and unconfirmed proposals stay
+        provisional. Reviewing is how you confirm, correct, or dismiss them, whenever you
+        want to.
       </p>
-      {precisionLine && <p className="mt-2 text-xs text-stone-500">{precisionLine}</p>}
 
       {error && (
         <p role="alert" className="mt-3 rounded-md border border-red-800 bg-red-950/60 px-3 py-2 text-sm text-red-200">

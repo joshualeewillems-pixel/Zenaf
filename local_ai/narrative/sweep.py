@@ -67,6 +67,7 @@ from .consent import steward_consent_allowed
 from .derivation import (
     STEWARD_DEFERRED_LEASE_SECONDS,
     DeferredWorkResult,
+    _resolve_generate_fn,
     derive_batch,
     event_to_item,
     work_deferred_prose,
@@ -76,6 +77,7 @@ from .eligibility import check_barrier_integrity, resolver_from_verdict
 from .friction import run_friction_pass
 from .recognition import recognition_enabled, run_recognition_pass
 from .store import NarrativeStore
+from .synopsis import SpanMessages, run_synopsis_pass
 
 logger = logging.getLogger(__name__)
 
@@ -178,6 +180,7 @@ class SweepResult:
     friction: dict | None = None
     recognition: dict | None = None
     discovery: dict | None = None
+    synopsis: dict | None = None
     pruned: list[str] = field(default_factory=list)
     error: str | None = None
 
@@ -200,6 +203,7 @@ class SweepResult:
             "friction": self.friction,
             "recognition": self.recognition,
             "discovery": self.discovery,
+            "synopsis": self.synopsis,
             "pruned": list(self.pruned),
             "error": self.error,
         }
@@ -241,6 +245,45 @@ def _read_complete_lines(
     return out, has_partial
 
 
+def _recognition_generate_fn(
+    generate_fn: Callable | None,
+) -> Callable | None:
+    """The recognition generation hand-off (founder ruling
+    2026-12-07, accumulation §3).
+
+    Derivation resolves its own backend when the sweep's injected
+    ``generate_fn`` is None (``derivation._resolve_generate_fn``);
+    recognition, by its module boundary, resolves none and simply
+    abstains — so in production its generation outlets starved
+    while derivation generated beside them. The hand-off belongs
+    to the caller: an injected function wins untouched; otherwise
+    derivation's resolver supplies the production backend (or None
+    when no backend is available, in which case the outlets
+    abstain exactly as before). Resolution happens only inside
+    the recognition block below — master switch on, consent gate
+    open — so no backend is resolved for a visitor the pass will
+    not run for.
+
+    Expenditure discipline (named, and binding on this hand-off):
+    **gates first, signature-deduped, per-pass capped.** The
+    deterministic gates (progression G1–G4, correspondence C1,
+    card-section S1–S3) run every pass for free and abstain before
+    any spend; G4's window signature means a progression already
+    proposed, standing, or rejected on a thread's evidence is
+    never re-spent on that window — new evidence changes the
+    signature and re-opens eligibility; and
+    ``run_recognition_pass`` caps generation calls per pass
+    (progressions ≤2, correspondences ≤1, card sections ≤1, the
+    latter two additionally behind their own switches). A sweep
+    is an opportunity to process eligible material, not an
+    obligation to generate on every interval: a pass with no
+    newly eligible material spends nothing.
+    """
+    if generate_fn is not None:
+        return generate_fn
+    return _resolve_generate_fn(None)
+
+
 def _gate_open(
     user_id: str,
     consent_reader: Callable[[str], bool] | None,
@@ -268,6 +311,8 @@ def run_sweep_for_user(
     claims_provider: Callable[[str], Any] | None = None,
     operation_reader: Callable[[str], Any] | None = None,
     observation_store: Any = None,
+    conversation_span_provider: Callable[[str], Any] | None = None,
+    discovery_context_provider: Callable[[str], Any] | None = None,
 ) -> SweepResult:
     """Sweep the activity log for one user (increment A §3.2/§4).
 
@@ -290,6 +335,13 @@ def run_sweep_for_user(
     pass's meeting and claim rows for the user (callables taking
     user_id); when absent, O1/O2 have no source rows and only
     O3/O4 derive — the app assembly wires the real stores.
+    ``discovery_context_provider`` supplies the discovery pass's
+    conversational context for the user (a callable taking user_id
+    and returning ``(conversation_store, activity_events)`` — the
+    §2 resolver inputs); it is invoked only inside the discovery
+    pass's consent gate, so no exchange reads occur for a user
+    whose gate is closed. When absent, discovery runs on the
+    event layer alone, exactly as before.
     """
     result = SweepResult(user_id=user_id)
     path = Path(log_path) if log_path is not None else _activity_log_path()
@@ -463,13 +515,21 @@ def run_sweep_for_user(
             # rationale. Gated on the ZENAF_RECOGNITION master
             # switch AND this pass's consent state; failure-isolated
             # like the friction pass, because recognition can never
-            # break the sweep that produced its evidence.
+            # break the sweep that produced its evidence. The
+            # generation hand-off (accumulation §3, 2026-12-07)
+            # resolves the backend here, at the caller — see
+            # _recognition_generate_fn for the discipline that
+            # keeps the spend opportunistic rather than per-sweep.
             if recognition_enabled() and _gate_open(
                 user_id, consent_reader
             ):
                 try:
                     result.recognition = run_recognition_pass(
-                        store, user_id, generate_fn=generate_fn
+                        store,
+                        user_id,
+                        generate_fn=_recognition_generate_fn(
+                            generate_fn
+                        ),
                     ).to_dict()
                 except Exception:
                     logger.exception(
@@ -494,8 +554,27 @@ def run_sweep_for_user(
             # above: discovery can never break the sweep.
             if _gate_open(user_id, consent_reader):
                 try:
+                    # Conversational context (§2): when the
+                    # assembly supplied a context provider, the
+                    # discovery pass resolves retained exchanges
+                    # behind the threads' cited events — read in
+                    # place from the conversation store, typed as
+                    # conversational_context prescribes. The
+                    # provider is invoked here, inside the gate,
+                    # so a closed gate means no exchange reads at
+                    # all; a provider failure lands in the same
+                    # isolation as a pass failure below.
+                    conversation_store = None
+                    activity_events = None
+                    if discovery_context_provider is not None:
+                        conversation_store, activity_events = (
+                            discovery_context_provider(user_id)
+                        )
                     result.discovery = run_discovery_pass(
-                        store, user_id
+                        store,
+                        user_id,
+                        conversation_store=conversation_store,
+                        activity_events=activity_events,
                     ).to_dict()
                 except Exception:
                     logger.exception(
@@ -504,6 +583,39 @@ def run_sweep_for_user(
                     )
                     result.discovery = {
                         "error": "discovery pass failed"
+                    }
+            # Synopsis pass (governing §4): after discovery (it
+            # pairs what earlier passes settled; the synopsis stage
+            # consumes its own records the same way), before prune.
+            # Gated on this pass's consent state exactly like the
+            # passes above: synopsis generation rides
+            # steward_derivation (Tier 2 ruling), so withdrawal
+            # pauses generation, marker refresh, and consumption
+            # alike. The stage discharges owed synopses and reads
+            # retained conversations only when the assembly supplied
+            # a span provider; consumption of standing records runs
+            # regardless. Failure-isolated like the passes above:
+            # the synopsis stage can never break the sweep.
+            if _gate_open(user_id, consent_reader):
+                try:
+                    span_messages: SpanMessages | None = None
+                    if conversation_span_provider is not None:
+                        span_messages = conversation_span_provider(
+                            user_id
+                        )
+                    result.synopsis = run_synopsis_pass(
+                        store,
+                        user_id,
+                        span_messages=span_messages,
+                        generate_fn=generate_fn,
+                    ).to_dict()
+                except Exception:
+                    logger.exception(
+                        "steward sweep: synopsis pass failed for %r",
+                        user_id,
+                    )
+                    result.synopsis = {
+                        "error": "synopsis pass failed"
                     }
             # Ignored-retention prune (standing policy, ungated).
             try:
@@ -710,6 +822,8 @@ def run_sweep(
     claims_provider: Callable[[str], Any] | None = None,
     operation_reader: Callable[[str], Any] | None = None,
     observation_store: Any = None,
+    conversation_span_provider: Callable[[str], Any] | None = None,
+    discovery_context_provider: Callable[[str], Any] | None = None,
 ) -> dict[str, SweepResult]:
     """One sweep pass over users (shared store instance, §3.3)."""
     if user_ids is None:
@@ -727,6 +841,8 @@ def run_sweep(
             claims_provider=claims_provider,
             operation_reader=operation_reader,
             observation_store=observation_store,
+            conversation_span_provider=conversation_span_provider,
+            discovery_context_provider=discovery_context_provider,
         )
     return results
 
@@ -743,6 +859,8 @@ def start_sweep_loop(
     claims_provider: Callable[[str], Any] | None = None,
     operation_reader: Callable[[str], Any] | None = None,
     observation_store: Any = None,
+    conversation_span_provider: Callable[[str], Any] | None = None,
+    discovery_context_provider: Callable[[str], Any] | None = None,
 ) -> tuple[threading.Thread, threading.Event]:
     """Start the daemon sweep loop (app assembly, guarded).
 
@@ -766,6 +884,8 @@ def start_sweep_loop(
                     claims_provider=claims_provider,
                     operation_reader=operation_reader,
                     observation_store=observation_store,
+                    conversation_span_provider=conversation_span_provider,
+                    discovery_context_provider=discovery_context_provider,
                 )
             except Exception:
                 logger.exception("steward sweep: pass failed")

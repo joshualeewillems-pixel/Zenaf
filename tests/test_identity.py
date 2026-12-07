@@ -137,26 +137,146 @@ def test_takeout_without_license_raises(store):
         ident.build_takeout(store=store)
 
 
+def test_export_scope_removed_and_takeout_needs_no_export_grant(store):
+    """PR-5 (founder ruling 2026-12-07): the dead `export` scope is
+    removed — takeout is a right, not a privilege, and no code ever
+    checked the scope. It must not be grantable or listed, and an
+    owner who never held any export grant must still get takeout."""
+    from local_ai.identity.scopes import KNOWN_SCOPES
+
+    assert "export" not in KNOWN_SCOPES
+    with pytest.raises(ValueError):
+        ident.grant_scope("export", store=store)
+    with pytest.raises(ValueError):
+        ident.revoke_scope("export", store=store)
+    # No scope of any kind granted: takeout succeeds on ownership /
+    # license alone (re-pins the pre-existing no-scope behaviour).
+    lic = ident.issue_license(store=store)
+    assert store.active_scopes() == set()
+    bundle = ident.build_takeout(store=store)
+    assert bundle["license"]["license_id"] == lic.license_id
+    assert bundle["scope_ledger"] == []
+
+
+def test_historical_export_ledger_events_fold_and_takeout(store):
+    """Historical `export` grant/revoke events (written while the
+    scope existed) remain readable history: the append-only ledger
+    folds them without validating against KNOWN_SCOPES, and the
+    takeout bundle — which exports the full scope ledger — succeeds
+    without error."""
+    from datetime import datetime, timezone
+
+    from local_ai.identity.models import ScopeEvent
+
+    ident.issue_license(store=store)
+    # Bypass grant_scope (which now rightly rejects `export`) and
+    # write the historical events exactly as the old code did.
+    store.append_scope_event(
+        ScopeEvent(
+            event_id="se-historical-export-grant",
+            scope="export",
+            action="grant",
+            ts=datetime.now(timezone.utc),
+            user_id="",
+        )
+    )
+    assert store.active_scopes() == {"export"}
+    store.append_scope_event(
+        ScopeEvent(
+            event_id="se-historical-export-revoke",
+            scope="export",
+            action="revoke",
+            ts=datetime.now(timezone.utc),
+            user_id="",
+        )
+    )
+    assert store.active_scopes() == set()
+    bundle = ident.build_takeout(store=store)
+    assert [e["scope"] for e in bundle["scope_ledger"]] == ["export", "export"]
+    assert [e["action"] for e in bundle["scope_ledger"]] == ["grant", "revoke"]
+    assert bundle["counts"]["scope_events"] == 2
+
+
+def test_historical_delete_execute_ledger_events_fold_and_takeout(store):
+    """Historical `delete:execute` grant/revoke events (written
+    while the standing pre-grant existed) remain readable history
+    after its retirement (founder ruling 2026-12-07, Autonomy Q1):
+    the append-only ledger folds them without validating against
+    KNOWN_SCOPES, and the takeout bundle exports them. Retirement
+    rewrites no historical receipt or ledger entry."""
+    from datetime import datetime, timezone
+
+    from local_ai.identity.models import ScopeEvent
+
+    ident.issue_license(store=store)
+    # Bypass grant_scope (which now rightly rejects the retired
+    # scope) and write the historical events exactly as the old
+    # code did.
+    store.append_scope_event(
+        ScopeEvent(
+            event_id="se-historical-delete-grant",
+            scope="delete:execute",
+            action="grant",
+            ts=datetime.now(timezone.utc),
+            user_id="",
+        )
+    )
+    assert store.active_scopes() == {"delete:execute"}
+    store.append_scope_event(
+        ScopeEvent(
+            event_id="se-historical-delete-revoke",
+            scope="delete:execute",
+            action="revoke",
+            ts=datetime.now(timezone.utc),
+            user_id="",
+        )
+    )
+    assert store.active_scopes() == set()
+    bundle = ident.build_takeout(store=store)
+    assert [e["scope"] for e in bundle["scope_ledger"]] == [
+        "delete:execute",
+        "delete:execute",
+    ]
+    assert [e["action"] for e in bundle["scope_ledger"]] == ["grant", "revoke"]
+    assert bundle["counts"]["scope_events"] == 2
+
+
 # ---------------------------------------------------------------- deletion
 
 
 def test_delete_wrong_confirmation(store):
     ident.issue_license(store=store)
-    ident.grant_scope("delete:execute", store=store)
     with pytest.raises(ValueError, match="DELETE"):
         ident.delete_all("delete", store=store)
 
 
-def test_delete_without_scope_denied(store):
-    ident.issue_license(store=store)
-    with pytest.raises(ScopeDenied) as ei:
-        ident.delete_all("DELETE", store=store)
-    assert ei.value.scope == "delete:execute"
+def test_delete_execute_scope_retired_act_alone_authorizes(store):
+    """Autonomy Q1 (founder ruling 2026-12-07): the standing
+    `delete:execute` pre-grant is retired — the visitor does not
+    grant Zenaf standing permission to exercise the visitor's own
+    authority. The scope must not be grantable or listed, and an
+    owner who never held it erases on the typed act alone. The
+    wired path is pinned across the steward erasure suites, whose
+    setups no longer grant."""
+    from local_ai.identity.scopes import KNOWN_SCOPES
+
+    assert "delete:execute" not in KNOWN_SCOPES
+    with pytest.raises(ValueError):
+        ident.grant_scope("delete:execute", store=store)
+    with pytest.raises(ValueError):
+        ident.revoke_scope("delete:execute", store=store)
+    lic = ident.issue_license(store=store)
+    assert store.active_scopes() == set()
+    receipt = ident.delete_all("DELETE", store=store)
+    assert receipt.license_id == lic.license_id
+    # The act created no standing authorization behind it: the
+    # authorization was per-operation and expired with it.
+    assert store.active_scopes() == set()
+    assert store.list_scope_events() == []
 
 
 def test_delete_full_flow(store, tmp_path):
     ident.issue_license(store=store)
-    ident.grant_scope("delete:execute", store=store)
     ident.grant_scope("train:self", store=store)
 
     # Seed some presence data to prove it gets wiped.
@@ -188,7 +308,9 @@ def test_delete_full_flow(store, tmp_path):
 
     assert verify_mapping(_receipt_payload(receipt), receipt.signature) is True
     assert receipt.summary["import_sessions"] == 1
-    assert receipt.summary["scope_events"] == 2
+    # One ledger event (the train:self grant) stood to be cleared;
+    # the retired delete:execute pre-grant no longer adds one.
+    assert receipt.summary["scope_events"] == 1
     # Data is gone...
     assert not pdb.exists()
     assert not upload_root.exists()
@@ -267,11 +389,34 @@ def test_import_requires_license(data_dir, tmp_path):
         pstore.close()
 
 
+def _dev_consent_conn(tmp_path, user_id, *, flag=True, version="permissions-v3"):
+    """A tmp permissions row carrying (or not) the development authorization."""
+    import sqlite3
+
+    conn = sqlite3.connect(
+        str(tmp_path / f"ve-{user_id}-{version}-{flag}.db")
+    )
+    conn.execute(
+        "CREATE TABLE user_permissions_settings ("
+        "user_id TEXT PRIMARY KEY, consent_given INTEGER, "
+        "consent_version TEXT, consent_at TEXT, "
+        "permissions_json TEXT, updated_at TEXT)"
+    )
+    conn.execute(
+        "INSERT INTO user_permissions_settings VALUES "
+        "(?, 1, ?, NULL, ?, '')",
+        (user_id, version, json.dumps({"steward_derivation": flag})),
+    )
+    conn.commit()
+    return conn
+
+
 def test_import_distill_gated_by_scope(data_dir, tmp_path, store):
     from local_ai.presence_ingest import service as ing
 
     ident.issue_license(store=store)
     pstore, upload_root = _presence_parts(tmp_path)
+    user_id = "distill-user"
     try:
         export = _write_chatgpt_export(tmp_path)
         session = ing.start_import(export, "conversations.json",
@@ -283,22 +428,29 @@ def test_import_distill_gated_by_scope(data_dir, tmp_path, store):
             e.provenance.get("license_id") == session.provenance["license_id"]
             for e in events
         )
-        # Distill without train:self -> denied.
+        # Distill without the development authorization -> denied,
+        # even with a legacy GLOBAL train:self grant (the old
+        # weakness: run_distill checked the scope without a user id).
+        ident.grant_scope("train:self", store=store)
+        no_auth = _dev_consent_conn(tmp_path, user_id, version="permissions-v2")
         with pytest.raises(ScopeDenied):
             ing.run_distill(session.session_id, complete_fn=_stub_complete,
-                            store=pstore)
-        # Grant -> proceeds.
-        ident.grant_scope("train:self", store=store)
+                            store=pstore, user_id=user_id,
+                            consent_connection=no_auth)
+        # The user's own development authorization -> proceeds.
+        auth = _dev_consent_conn(tmp_path, user_id)
         n = ing.run_distill(session.session_id, complete_fn=_stub_complete,
-                            store=pstore)
+                            store=pstore, user_id=user_id,
+                            consent_connection=auth)
         assert n == 1
         cands = pstore.list_candidates(session.session_id)
         assert len(cands) == 1 and cands[0].status == "pending"
-        # Revoke -> denied again.
-        ident.revoke_scope("train:self", store=store)
+        # Authorization closed (flag off) -> denied again.
+        closed = _dev_consent_conn(tmp_path, user_id, flag=False)
         with pytest.raises(ScopeDenied):
             ing.run_distill(session.session_id, complete_fn=_stub_complete,
-                            store=pstore)
+                            store=pstore, user_id=user_id,
+                            consent_connection=closed)
     finally:
         pstore.close()
 
@@ -315,19 +467,29 @@ def test_global_tier_folds_only_for_resolved_owner(tmp_path, monkeypatch):
     store = IdentityStore(db_path=tmp_path / "identity.db")
     try:
         ident.grant_scope("train:self", store=store)  # legacy global
-        ident.grant_scope("export", store=store, user_id="owner-1")
+        ident.grant_scope(
+            "designate:native_development", store=store, user_id="owner-1"
+        )
         monkeypatch.setattr(
             store_mod, "_resolve_installation_owner_id", lambda: "owner-1"
         )
-        assert store.active_scopes(user_id="owner-1") == {"train:self", "export"}
+        assert store.active_scopes(user_id="owner-1") == {
+            "train:self",
+            "designate:native_development",
+        }
         assert store.active_scopes(user_id="someone-else") == set()
-        assert store.active_scopes() == {"train:self", "export"}
+        assert store.active_scopes() == {
+            "train:self",
+            "designate:native_development",
+        }
         assert store.legacy_global_scopes("owner-1") == {"train:self"}
         assert store.legacy_global_scopes("someone-else") == set()
         # An owner-keyed revoke of the legacy scope removes it for
         # the owner too (fold order is preserved across tiers).
         ident.revoke_scope("train:self", store=store, user_id="owner-1")
-        assert store.active_scopes(user_id="owner-1") == {"export"}
+        assert store.active_scopes(user_id="owner-1") == {
+            "designate:native_development"
+        }
         assert store.legacy_global_scopes("owner-1") == set()
     finally:
         store.close()

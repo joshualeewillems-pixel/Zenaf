@@ -12,12 +12,16 @@ api/main.py. It is not a new scheduler subsystem.
 What a pass does, per user with eligible material:
 
 - RE-CHECKS every gate at sweep time, fail-closed: an active identity
-  license (the seed route's requirement), the user's `train:self`
-  consent scope (the seed route's requirement), signal ownership
+  license (the seed route's requirement), the user's development
+  authorization (the seed route's requirement — steward_derivation
+  flag AND consent version "permissions-v3"; founder directions
+  2026-12-07 13:20 + 13:28 PT, audit §6), signal ownership
   scope (import-session signals must belong to the active license —
   the seed route's scoping rule; session-less first-party signals
-  must carry the user as their actor), and approval state (the
-  signal's canonical status is read fresh and must be "approved").
+  must carry the user as their actor), and eligibility state (the
+  signal's canonical status is read fresh and must be "pending" or
+  "approved" — visitor confirmation is a record, not a gate on
+  prompt-layer eligibility; rejected signals are never eligible).
 - Excludes flagged rows STRUCTURALLY: the historical manual-retrofit
   cohort and any row whose provenance asserts an approval its
   canonical status does not record are never touched, promoted, or
@@ -107,18 +111,18 @@ class _EligibleSignalsView:
         self._eligible = eligible
 
     def list_signals(self, status: str = "approved") -> list:
-        if status != "approved":
+        if status not in ("pending", "approved"):
             return []
-        return list(self._eligible)
+        return [s for s in self._eligible if s.status == status]
 
 
 def collect_user_material(signals_store, user_id: str, license_id: str):
     """One user's (eligible, flagged_count) under a fresh read.
 
-    Eligible = owned by the user, canonically approved right now,
-    and not barred from derivation. Flagged rows are counted for the
-    user's owned material only and are never returned as eligible,
-    whatever their status.
+    Eligible = owned by the user, canonically pending or approved
+    right now, and not barred from derivation. Flagged rows are
+    counted for the user's owned material only and are never
+    returned as eligible, whatever their status.
     """
     sessions = {s.session_id: s for s in signals_store.list_sessions()}
     eligible: list = []
@@ -129,7 +133,7 @@ def collect_user_material(signals_store, user_id: str, license_id: str):
         if _is_flagged(sig):
             flagged += 1
             continue
-        if sig.status != "approved":
+        if sig.status not in ("pending", "approved"):
             continue
         if derivation_block_reason(sig) is not None:
             continue
@@ -143,12 +147,17 @@ def run_sweep_for_user(
     personality_store,
     signals_store,
     identity_store=None,
+    consent_connection=None,
 ) -> SweepUserResult:
     """One user's derivation pass. Gates re-checked, fail-closed;
-    a closed gate is a skip with a named reason, never an error."""
-    from local_ai.identity import ScopeDenied
-    from local_ai.identity.scopes import require_scope
+    a closed gate is a skip with a named reason, never an error.
+
+    ``consent_connection`` is the injectable permissions connection
+    the consent readers accept (tests pass a tmp permissions
+    database); production omits it.
+    """
     from local_ai.identity.service import get_license
+    from local_ai.narrative.consent import development_authorization_allowed
 
     result = SweepUserResult(user_id=user_id)
 
@@ -156,10 +165,10 @@ def run_sweep_for_user(
     if lic is None or lic.status != "active":
         result.skipped_reason = "no_active_license"
         return result
-    try:
-        require_scope("train:self", store=identity_store, user_id=user_id)
-    except ScopeDenied:
-        result.skipped_reason = "train_self_not_granted"
+    if not development_authorization_allowed(
+        user_id, connection=consent_connection
+    ):
+        result.skipped_reason = "development_authorization_not_granted"
         return result
 
     eligible, flagged = collect_user_material(signals_store, user_id, lic.license_id)
@@ -178,17 +187,18 @@ def run_sweep_for_user(
 
 def enumerate_sweep_users(signals_store) -> list[str]:
     """Users with potentially eligible material: the distinct actors
-    of canonically approved signals, bounded per pass. The per-user
-    gates still decide; enumeration only bounds the work."""
+    of canonically pending or approved signals, bounded per pass.
+    The per-user gates still decide; enumeration only bounds the work."""
     actors: list[str] = []
     seen: set[str] = set()
-    for sig in signals_store.list_signals(status="approved"):
-        actor = (sig.actor or "").strip()
-        if actor and actor not in seen:
-            seen.add(actor)
-            actors.append(actor)
-            if len(actors) >= MAX_USERS_PER_PASS:
-                break
+    for status in ("pending", "approved"):
+        for sig in signals_store.list_signals(status=status):
+            actor = (sig.actor or "").strip()
+            if actor and actor not in seen:
+                seen.add(actor)
+                actors.append(actor)
+                if len(actors) >= MAX_USERS_PER_PASS:
+                    return actors
     return actors
 
 
@@ -197,6 +207,7 @@ def run_candidate_derivation_sweep(
     signals_store=None,
     identity_store=None,
     personality_store_factory: Callable[[str], object] | None = None,
+    consent_connection=None,
 ) -> list[SweepUserResult]:
     """One full pass over every user with eligible material.
 
@@ -221,6 +232,7 @@ def run_candidate_derivation_sweep(
                     personality_store=personality_store_factory(user_id),
                     signals_store=signals_store,
                     identity_store=identity_store,
+                    consent_connection=consent_connection,
                 )
             )
         except Exception as exc:  # noqa: BLE001 — one user never loses the rest

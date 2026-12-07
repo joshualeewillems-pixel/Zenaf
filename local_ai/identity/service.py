@@ -47,7 +47,7 @@ from uuid import uuid4
 
 from . import LicenseRequired, ScopeDenied, identity_data_dir
 from .models import DeletionReceipt, IdentityLicense, ScopeEvent
-from .scopes import check_scope, require_scope, validate_scope
+from .scopes import validate_scope
 from .signing import sign_mapping, verify_mapping
 from .store import IdentityStore
 
@@ -280,6 +280,13 @@ def _empty_ve_takeout_section(owner_id: str | None) -> dict[str, Any]:
     }
     for _table in VE_TAKEOUT_EXPORT_TABLES:
         section[_table] = []
+    # The takeout accommodation's preserved family (DEC-1 consent
+    # preservation): the current permission state as one object
+    # (None when absent) and the stance-history receipts as a
+    # list. Present in the empty shape too — the shape is stable
+    # whether or not a VE database exists.
+    section["permission_state"] = None
+    section["permission_receipts"] = []
     return section
 
 
@@ -443,15 +450,26 @@ def _ve_takeout_section(owner_id: str) -> dict[str, Any]:
     # Completion (Governance Completion Plan Step 1): the covered
     # families the v2 section above does not reach, from the VE
     # store's own export primitive — scoped by the erasure closure,
-    # so another user's rows never appear. The
-    # ``user_permissions_settings`` family is not in
-    # VE_TAKEOUT_EXPORT_TABLES and stays out: under the
-    # consent-preservation amendment it stands in the
+    # so another user's rows never appear. The held-out
+    # ``user_permissions_settings`` family (DEC-1) is not in
+    # VE_TAKEOUT_EXPORT_TABLES and stays out of the covered export;
+    # under the consent-preservation amendment it stands in the
     # preserved-permission class, outside the covered set the
     # export composes from (DEC-1, resolved by the amendment);
     # the excluded account/global families are likewise never
     # exported.
     section.update(ve_storage.export_user_material(owner_id, conn))
+    # The takeout accommodation (DEC-1 consent preservation,
+    # founder's ruling 2026-12-07): preservation and exportability
+    # are independent properties. The permission state and the
+    # stance-history receipts ride as their own two families,
+    # composed by the VE store directly from the tables — the
+    # current state under ``permission_state``, the historical
+    # events under ``permission_receipts`` — so the visitor can
+    # obtain what is held about them whatever the tables' erasure
+    # classification is. Exporting either family grants, restores,
+    # and expands nothing.
+    section.update(ve_storage.export_permission_material(owner_id, conn))
     return section
 
 
@@ -1004,10 +1022,14 @@ def build_takeout(
     presence material with flat ``presence_events`` /
     ``contribution_claims`` keys alongside the v1 keys; and
     completes the ``vision_execution`` section with the 27
-    covered families its v2 form did not reach (the
-    ``user_permissions_settings`` family stays out — the
-    preserved-permission class under the consent-preservation
-    amendment, DEC-1 resolved).
+    covered families its v2 form did not reach (the held-out
+    ``user_permissions_settings`` family stays out of the covered
+    families — the preserved-permission class under the
+    consent-preservation amendment, DEC-1 resolved; the takeout
+    accommodation adds the current permission state and the
+    stance-history receipts as the section's ``permission_state``
+    / ``permission_receipts`` families, composed directly from
+    the tables).
     Every new section is composed for the resolved owner only
     from its store's own export, an export never creates a
     database, and every new section carries a ``counts`` entry.
@@ -1372,7 +1394,10 @@ def delete_all(
 ) -> DeletionReceipt:
     """Delete the owner's deletable footprint. Returns a signed receipt.
 
-    Requires confirmation == "DELETE" (exactly) and the delete:execute scope.
+    Requires confirmation == "DELETE" (exactly). The typed act is
+    the authorization: the standing delete:execute pre-grant was
+    retired (founder ruling 2026-12-07, Autonomy Q1) — no standing
+    grant is required, created, or drawn on by either path.
 
     Two paths:
 
@@ -1450,8 +1475,6 @@ def delete_all(
             log_path=log_path,
             owner_resolver=owner_resolver,
         )
-    require_scope("delete:execute", store=store)
-
     counts = _wipe_presence(
         presence_store=presence_store,
         presence_upload_root=presence_upload_root,

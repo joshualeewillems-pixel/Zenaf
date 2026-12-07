@@ -75,6 +75,7 @@ from typing import Any, Callable
 from local_ai.narrative.derivation import note_signature_from_fields
 from local_ai.narrative.refs import SourceRef
 from local_ai.narrative.store import NarrativeStore
+from local_ai.narrative.synopsis import production_synopsis_generator
 
 logger = logging.getLogger(__name__)
 
@@ -141,9 +142,16 @@ class NotingCaptureWriter:
         store: NarrativeStore | None = None,
         *,
         event_resolver: EventResolver | None = None,
+        synopsis_generator: Callable | None = None,
     ) -> None:
         self._store = store
         self._event_resolver = event_resolver or resolve_turn_event_id
+        # The synopsis floor's close-out locus (governing §4):
+        # invoked, failure-isolated, after an encounter scope
+        # closes. None disables the close-out attempt entirely —
+        # the encounter then owes its synopsis to the sweep, which
+        # is the design's own fallback, not a gap.
+        self._synopsis_generator = synopsis_generator
 
     def _narrative_store(self) -> NarrativeStore:
         if self._store is None:
@@ -389,6 +397,28 @@ class NotingCaptureWriter:
 
     # -- encounter close (explicit; the archive disposition drives it) --------
 
+    def _run_synopsis_hook(
+        self, store: NarrativeStore, user_id: str, scope: dict[str, Any]
+    ) -> None:
+        """Attempt the just-closed encounter's synopsis (governing §4).
+
+        Failure-isolated, on this module's established convention
+        for narrative side paths: the close stands whatever the
+        synopsis attempt does, and a declined or failed generation
+        leaves no record — the encounter owes its synopsis to the
+        sweep, whose standing query re-derives the debt each pass.
+        """
+        if self._synopsis_generator is None:
+            return
+        try:
+            self._synopsis_generator(store, user_id, scope)
+        except Exception:
+            logger.exception(
+                "noting: synopsis generation failed for encounter %s; "
+                "the close stands and the sweep is owed the synopsis",
+                scope.get("thread_id"),
+            )
+
     def close_encounter(
         self,
         *,
@@ -402,9 +432,12 @@ class NotingCaptureWriter:
         scope = store.open_encounter_for(user_id, conversation_id, archetype_id)
         if scope is None:
             return None
-        return store.close_encounter_scope(
+        closed = store.close_encounter_scope(
             user_id, scope["thread_id"], span_end_message_id=span_end_message_id
         )
+        if closed is not None:
+            self._run_synopsis_hook(store, user_id, closed)
+        return closed
 
     def close_conversation_encounters(
         self,
@@ -439,14 +472,33 @@ class NotingCaptureWriter:
             )
             if row is not None:
                 closed.append(row)
+                self._run_synopsis_hook(store, user_id, row)
         return closed
 
 
-def default_noting_writer() -> NotingCaptureWriter:
+def default_noting_writer(
+    *, span_messages: Callable | None = None
+) -> NotingCaptureWriter:
     """The production writer: a lazily-built NarrativeStore (the
     weaver_context_provider pattern — constructing the service never
-    touches the narrative DB; the store opens on first capture)."""
-    return NotingCaptureWriter()
+    touches the narrative DB; the store opens on first capture).
+    The synopsis floor's close-out locus is wired here when the
+    assembly supplies a span reader (the narrative package never
+    imports the conversation store, so the reader is injected —
+    the sweep's provider discipline): the production generator
+    checks consent itself and declines quietly when it cannot
+    generate, leaving the sweep owed. Without a reader the
+    close-out attempt is simply not wired and every encounter
+    owes its synopsis to the sweep."""
+    generator = None
+    if span_messages is not None:
+
+        def generator(store, user_id, scope):  # noqa: F811
+            return production_synopsis_generator(
+                store, user_id, scope, span_messages=span_messages
+            )
+
+    return NotingCaptureWriter(synopsis_generator=generator)
 
 
 __all__ = [

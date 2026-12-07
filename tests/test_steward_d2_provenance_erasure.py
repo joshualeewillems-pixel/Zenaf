@@ -52,7 +52,6 @@ from local_ai.identity.erasure import (
     ErasureRefused,
     run_erasure_flow,
 )
-from local_ai.identity.service import grant_scope
 from local_ai.identity.store import IdentityStore
 from local_ai.narrative.eligibility import (
     audit_provenance_store,
@@ -99,13 +98,11 @@ class Env:
     """One hermetic installation: identity + narrative +
     observations + presence + provenance stores on temp files."""
 
-    def __init__(self, tmp_path, *, grant: bool = True):
+    def __init__(self, tmp_path):
         self.dir = tmp_path
         tmp_path.mkdir(parents=True, exist_ok=True)
         self.istore = IdentityStore(db_path=tmp_path / "identity.db")
         identity_service.issue_license(owner_id=USER, store=self.istore)
-        if grant:
-            grant_scope("delete:execute", store=self.istore)
         self.license_id = self.istore.get_license().license_id
         self.nstore = NarrativeStore(db_path=tmp_path / "narrative.db")
         self.ostore = ObservationStore(db_path=tmp_path / "observations.db")

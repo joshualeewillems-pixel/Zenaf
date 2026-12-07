@@ -89,13 +89,11 @@ SCOPE_S_STORES = erasure_mod.SCOPE_S_STORES
 
 
 class Env:
-    def __init__(self, tmp_path, *, grant: bool = True):
+    def __init__(self, tmp_path):
         self.dir = Path(tmp_path)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.istore = IdentityStore(db_path=self.dir / "identity.db")
         identity_service.issue_license(owner_id=USER, store=self.istore)
-        if grant:
-            grant_scope("delete:execute", store=self.istore)
         self.license_id = self.istore.get_license().license_id
         self.nstore = NarrativeStore(db_path=self.dir / "narrative.db")
         self.ostore = ObservationStore(db_path=self.dir / "observations.db")
@@ -410,7 +408,7 @@ def _stage_classified(env, monkeypatch):
 def test_tx42_identity_boundary(tmp_path):
     istore = IdentityStore(db_path=tmp_path / "identity.db")
     identity_service.issue_license(owner_id=USER, store=istore)
-    grant_scope("delete:execute", store=istore)
+    grant_scope("train:self", store=istore)
     assert len(istore.list_scope_events()) >= 1
     conn = _swap_counting_conn(istore, tmp_path / "identity.db")
     second = _second_conn(tmp_path / "identity.db")

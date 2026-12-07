@@ -31,7 +31,6 @@ import pytest
 from local_ai.fellowship.events import FellowshipEvent
 from local_ai.fellowship.observations import ObservationStore
 from local_ai.identity import service as identity_service
-from local_ai.identity.service import grant_scope
 from local_ai.identity.store import IdentityStore
 from local_ai.narrative import consent as consent_mod
 from local_ai.narrative.candidates import (
@@ -735,7 +734,6 @@ class _Env:
         tmp_path.mkdir(parents=True, exist_ok=True)
         self.istore = IdentityStore(db_path=tmp_path / "identity.db")
         identity_service.issue_license(owner_id=USER, store=self.istore)
-        grant_scope("delete:execute", store=self.istore)
         self.nstore = NarrativeStore(db_path=tmp_path / "narrative.db")
         self.ostore = ObservationStore(db_path=tmp_path / "observations.db")
         self.pdb = tmp_path / "signals.db"

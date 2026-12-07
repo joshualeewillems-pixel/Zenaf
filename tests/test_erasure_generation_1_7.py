@@ -74,7 +74,6 @@ from local_ai.identity.erasure import (
     COVERAGE_STATEMENT_V8,
     run_erasure_flow,
 )
-from local_ai.identity.service import grant_scope
 from local_ai.identity.store import IdentityStore
 from local_ai.narrative.eligibility import read_operation_records
 from local_ai.narrative.refs import SourceRef
@@ -266,7 +265,6 @@ class Env:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.istore = IdentityStore(db_path=self.dir / "identity.db")
         identity_service.issue_license(owner_id=USER, store=self.istore)
-        grant_scope("delete:execute", store=self.istore)
         self.license_id = self.istore.get_license().license_id
         self.nstore = NarrativeStore(db_path=self.dir / "narrative.db")
         self.ostore = ObservationStore(db_path=self.dir / "observations.db")

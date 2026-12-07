@@ -10,11 +10,15 @@ per the ruling and the brief:
   corrections carrying the correction relationship, rejections
   prepared as signals ABOUT the rejection, longitudinal trajectory
   (position in the material's history, not just its final state).
-- FOUR GATES INDEPENDENT: retention != establishment != prompt-layer
-  development != weight-training eligibility. Preparation requires
-  and confers none of the others.
-- CONSENT AS IT EXISTS: train:self scope + steward_derivation flag,
-  read through the machinery's own readers, fail-closed.
+- FIVE PROPERTIES INDEPENDENT: authorization != evidential support
+  != visitor confirmation != prompt-layer eligibility !=
+  weight-training eligibility. Preparation requires only the
+  development authorization and confers none of the others.
+- CONSENT AS IT EXISTS: the development authorization
+  (steward_derivation flag + consent version "permissions-v3"),
+  read through the machinery's own reader, fail-closed. Grants
+  under permissions-v1/v2 do not unlock preparation, and
+  train:self is never required (nor granted) here.
 - NO TRAINING, NO PUBLISHING: preparation ends at pending signals.
 
 All fixtures are synthetic records in tmp stores — no real user data.
@@ -28,9 +32,6 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from local_ai.identity import ScopeDenied
-from local_ai.identity import service as ident_service
-from local_ai.identity.store import IdentityStore
 from local_ai.narrative.refs import SourceRef
 from local_ai.narrative.store import NarrativeStore
 from local_ai.presence_ingest.native_signals import (
@@ -46,7 +47,7 @@ FUTURE = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
 # ---------------------------------------------------------------- fixtures
 
 
-def _permissions_conn(tmp_path, flags: dict | None):
+def _permissions_conn(tmp_path, flags: dict | None, version: str = "permissions-v3"):
     # Unique file per call: a test may prepare under several flag states.
     db = tmp_path / f"ve-{len(list(tmp_path.glob('ve-*.db')))}.db"
     conn = sqlite3.connect(str(db))
@@ -59,18 +60,11 @@ def _permissions_conn(tmp_path, flags: dict | None):
     if flags is not None:
         conn.execute(
             "INSERT INTO user_permissions_settings VALUES "
-            "(?, 1, 'permissions-v2', NULL, ?, '')",
-            (USER, json.dumps(flags)),
+            "(?, 1, ?, NULL, ?, '')",
+            (USER, version, json.dumps(flags)),
         )
         conn.commit()
     return conn
-
-
-def _identity(tmp_path, *, grant: bool = True) -> IdentityStore:
-    store = IdentityStore(db_path=tmp_path / "identity.db")
-    if grant:
-        ident_service.grant_scope("train:self", store=store, user_id=USER)
-    return store
 
 
 def _ref(ref_id: str) -> SourceRef:
@@ -102,15 +96,14 @@ def _reading(store: NarrativeStore, thread_id: str, *, author="mentor", tensions
 _DEFAULT_FLAGS = object()
 
 
-def _prepare(tmp_path, narrative, signals, *, grant=True, flags=_DEFAULT_FLAGS):
+def _prepare(tmp_path, narrative, signals, *, flags=_DEFAULT_FLAGS, version="permissions-v3"):
     if flags is _DEFAULT_FLAGS:
         flags = {"steward_derivation": True}
     return prepare_native_signals(
         USER,
         narrative_store=narrative,
         signals_store=signals,
-        identity_store=_identity(tmp_path, grant=grant),
-        consent_connection=_permissions_conn(tmp_path, flags),
+        consent_connection=_permissions_conn(tmp_path, flags, version=version),
     )
 
 
@@ -124,15 +117,24 @@ def env(tmp_path):
 # ---------------------------------------------------------------- gates
 
 
-def test_train_self_scope_required(tmp_path, env):
+def test_development_authorization_required(tmp_path, env):
+    """Preparation succeeds under the development authorization with
+    train:self NEVER granted (no identity store is even consulted),
+    and refuses under flag-on+v2, flag-on+v1, and flag-off+v3."""
     narrative, signals = env
     thread = _thread(narrative)
     _reading(narrative, thread.id)
-    with pytest.raises(ScopeDenied):
-        _prepare(tmp_path, narrative, signals, grant=False)
+    for version in ("permissions-v2", "permissions-v1"):
+        with pytest.raises(NativePreparationRefused):
+            _prepare(tmp_path, narrative, signals, version=version)
+    with pytest.raises(NativePreparationRefused):
+        _prepare(tmp_path, narrative, signals, flags={"steward_derivation": False})
     # Fail-closed means fail-closed: nothing was written.
     assert signals.list_signals(status="pending") == []
     assert signals.count_signals("", status=None) == 0
+    # And the authorized state prepares.
+    result = _prepare(tmp_path, narrative, signals)
+    assert len(result.prepared) == 1
 
 
 def test_steward_derivation_consent_required(tmp_path, env):
@@ -151,7 +153,10 @@ def test_gates_reported_open_on_success(tmp_path, env):
     thread = _thread(narrative)
     _reading(narrative, thread.id)
     result = _prepare(tmp_path, narrative, signals)
-    assert result.gates == {"train_self": True, "steward_derivation": True}
+    assert result.gates == {
+        "development_authorization": True,
+        "steward_derivation": True,
+    }
     assert len(result.prepared) == 1
 
 
@@ -427,14 +432,14 @@ def test_preparation_touches_nothing_downstream(tmp_path, env):
 
     after = [(r.id, r.status) for r in narrative.readings_for(USER, thread.id)]
     assert before == after  # preparation changed no narrative state
-    assert signals.list_signals(status="approved") == []  # nothing seedable
+    assert signals.list_signals(status="approved") == []  # nothing confirmed
     for sig in signals.list_signals(status="pending"):
         assert sig.kind == "native_development"
         # No training-eligibility determination is made or marked.
         assert "training" not in sig.provenance
         assert "eligible" not in sig.provenance
         assert sig.provenance["gates"] == {
-            "train_self": True,
+            "development_authorization": True,
             "steward_derivation": True,
         }
 
@@ -465,7 +470,7 @@ def test_repreparation_never_rewrites_a_reviewed_signal(tmp_path, env):
 # ---------------------------------------------------------------- route
 
 
-def _route_client(tmp_path, monkeypatch, *, scope_ok=True, consent_ok=True):
+def _route_client(tmp_path, monkeypatch, *, dev_ok=True):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -476,13 +481,10 @@ def _route_client(tmp_path, monkeypatch, *, scope_ok=True, consent_ok=True):
     narrative = NarrativeStore(tmp_path / "narrative.db")
     signals = PresenceStore(db_path=tmp_path / "signals.db")
 
-    def _require_scope(scope, *, store=None, user_id=None):
-        if not scope_ok:
-            raise ScopeDenied(scope)
-
-    monkeypatch.setattr(native_mod, "require_scope", _require_scope)
     monkeypatch.setattr(
-        native_mod, "steward_consent_allowed", lambda uid, connection=None: consent_ok
+        native_mod,
+        "development_authorization_allowed",
+        lambda uid, connection=None: dev_ok,
     )
     monkeypatch.setattr(native_mod, "NarrativeStore", lambda: narrative)
     monkeypatch.setattr(native_mod, "PresenceStore", lambda: signals)
@@ -502,21 +504,28 @@ def test_route_prepares_pending_signals(tmp_path, monkeypatch):
     body = resp.json()
     assert body["prepared"] == 1
     assert body["signal_ids"] == [f"native:reading:{reading.id}:proposed"]
-    assert body["gates"] == {"train_self": True, "steward_derivation": True}
+    assert body["gates"] == {
+        "development_authorization": True,
+        "steward_derivation": True,
+    }
     sig = signals.get_signal(body["signal_ids"][0])
     assert sig is not None and sig.status == "pending"
 
 
 def test_route_refuses_closed_gates(tmp_path, monkeypatch):
-    client, narrative, signals = _route_client(tmp_path, monkeypatch, scope_ok=False)
+    client, narrative, signals = _route_client(tmp_path, monkeypatch, dev_ok=False)
     thread = _thread(narrative)
     _reading(narrative, thread.id)
     resp = client.post("/personality/native-signals/prepare")
     assert resp.status_code == 403
+    assert resp.json()["detail"] == (
+        "Native signal preparation needs your development "
+        "authorization — grant it in Settings → Data permissions."
+    )
     assert signals.count_signals("", status=None) == 0
 
     client2, narrative2, signals2 = _route_client(
-        tmp_path, monkeypatch, consent_ok=False
+        tmp_path, monkeypatch, dev_ok=False
     )
     thread2 = _thread(narrative2)
     _reading(narrative2, thread2.id)

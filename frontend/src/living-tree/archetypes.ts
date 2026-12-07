@@ -350,7 +350,7 @@ export function treePanelThreads(
 
 /** One thread row's meta line — state strings only, no generated
     prose. The latest confirmed change is developmental movement; the
-    awaiting-review count is epistemic pending state, never presented
+    proposed-change count is epistemic pending state, never presented
     as completion. */
 export function treePanelMeta(t: TreePanelThread): string {
   const change = t.latest_confirmed_change
@@ -360,7 +360,7 @@ export function treePanelMeta(t: TreePanelThread): string {
   if (t.standing_reading) parts.push('standing reading')
   if (t.proposed_changes > 0) {
     parts.push(
-      t.proposed_changes === 1 ? '1 change awaiting review' : `${t.proposed_changes} changes awaiting review`,
+      t.proposed_changes === 1 ? '1 proposed change' : `${t.proposed_changes} proposed changes`,
     )
   }
   return parts.join(' · ')

@@ -98,6 +98,16 @@ def _store() -> ConversationStore:
     return ConversationStore()
 
 
+def _noting_span_messages(user_id, conversation_id, span_start_id, span_end_id):
+    """Encounter-span reader for the synopsis floor's close-out
+    locus (governing §4): injected into the noting writer because
+    the narrative package never imports the conversation store.
+    A fresh store per read, matching _store()'s own discipline."""
+    return _store().messages_in_span(
+        user_id, conversation_id, span_start_id, span_end_id
+    )
+
+
 def _agent_store(user_id: str):
     """The claim store for the Weaver skip path, owner-scoped by
     construction (the same helper shape as agent_routes._store).
@@ -149,7 +159,9 @@ def _service() -> ConversationService:
         # NarrativeStore builds lazily on first capture — so a
         # capture-off deployment never calls it and never touches
         # the narrative DB through this path.
-        noting_writer=default_noting_writer(),
+        noting_writer=default_noting_writer(
+            span_messages=_noting_span_messages
+        ),
         noting_consent_reader=steward_consent_allowed,
         # V4 obligation-block gate: the gate object is consulted only
         # on champion turns where the slice is live (ZENAF_OBLIGATION_GATE
@@ -1837,7 +1849,9 @@ def _close_encounters_on_archive(user_id: str, conversation_id: str) -> None:
         span_end = _store().latest_message_id(user_id, conversation_id)
         if span_end is None:
             return
-        default_noting_writer().close_conversation_encounters(
+        default_noting_writer(
+            span_messages=_noting_span_messages
+        ).close_conversation_encounters(
             user_id=user_id,
             conversation_id=conversation_id,
             span_end_message_id=span_end,

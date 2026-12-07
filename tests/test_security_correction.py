@@ -277,7 +277,9 @@ def test_legacy_global_tier_preserved_for_owner_only(client, env):
         # Historical global grant (pre-correction provenance) + an
         # owner-keyed grant.
         ident.grant_scope("rent:zone:*", store=store)  # user_id="" legacy
-        ident.grant_scope("export", store=store, user_id=OWNER_ID)
+        ident.grant_scope(
+            "designate:native_development", store=store, user_id=OWNER_ID
+        )
 
         # Another account: neither the legacy grant nor the owner's
         # own grant confers anything.
@@ -424,12 +426,14 @@ def test_ingest_owner_workflow_preserved_and_no_raw_retained(client, env):
     assert all("jane.doe@example.com" not in e.text for e in events)
 
     # Distillation keeps its operation-specific permission: without
-    # train:self the owner is refused by the service scope gate.
+    # the development authorization the owner is refused by the
+    # service gate.
     resp = client.post(f"/ingest/sessions/{session_id}/distill", OWNER)
     assert resp.status_code == 403, resp.text
 
-    # With train:self granted (owner-keyed, via the gated route),
-    # the request reaches the service layer (stubbed: no model call
+    # A train:self grant alone no longer unlocks distillation
+    # (it remains the weight-training authorization only); with the
+    # service layer stubbed, the request reaches it (no model call
     # in tests).
     resp = client.post(
         "/identity/scopes",

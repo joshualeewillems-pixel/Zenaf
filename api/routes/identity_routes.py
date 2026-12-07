@@ -244,12 +244,16 @@ def delete_everything(
 ):
     """Run the Scope S erasure for the authenticated owner.
 
-    Requires confirmation == "DELETE" (exactly) and the
-    delete:execute scope. The session user must resolve to the
-    installation's owner (§9.1); anything else is refused before
-    anything is deleted. Returns the signed receipt — complete,
-    incomplete, or the standing-completion report on a repeat
-    invocation.
+    Requires confirmation == "DELETE" (exactly): the typed act —
+    informed, explicit confirmation of the operation's scope and
+    consequences (the bound coverage statement this route's
+    description renders) under the authenticated owner session —
+    is the authorization. No standing delete:execute pre-grant is
+    required (retired, founder ruling 2026-12-07). The session
+    user must resolve to the installation's owner (§9.1);
+    anything else is refused before anything is deleted. Returns
+    the signed receipt — complete, incomplete, or the
+    standing-completion report on a repeat invocation.
     """
     try:
         receipt = identity_service.delete_all(
@@ -263,7 +267,7 @@ def delete_everything(
     except ScopeDenied as exc:
         raise HTTPException(
             status_code=403,
-            detail=f"{exc} Grant it via POST /identity/scopes.",
+            detail=f"{exc}",
         )
     return receipt
 

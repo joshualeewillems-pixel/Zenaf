@@ -295,6 +295,46 @@ export const USER_PERMISSION_DEFAULTS: UserPermissionFlags = {
   fellowship_derivation: false,
 }
 
+/**
+ * In-purpose flags granted together by the single entry
+ * authorization for personalized intelligence development
+ * (founder ruling 2026-12-07, "Autonomy Without Administrative
+ * Burden", PR-1). These are the flags whose mechanisms serve the
+ * disclosed purpose — retain / derive / associate / interpret /
+ * synthesize / personalize — and are therefore turned ON by the
+ * grant itself. `analytics_product_improvement` is deliberately
+ * NOT in this list: it serves the product and other users, not
+ * the visitor's own service, and remains a separate default-off
+ * opt-in. Backend defaults (USER_PERMISSION_DEFAULTS) stay
+ * all-false — the GRANT is what turns these flags on.
+ */
+export const DEVELOPMENT_AUTHORIZATION_FLAGS: readonly (keyof UserPermissionFlags)[] = [
+  'behavioral_tracking',
+  'personalization',
+  'interaction_pattern_storage',
+  'profile_learning',
+  'aspiration_store_explicit',
+  'aspiration_infer_suggestions',
+  'aspiration_use_in_guidance',
+  'steward_derivation',
+  'steward_coordination',
+  'fellowship_derivation',
+] as const
+
+/** Return a copy of `flags` with every in-purpose flag set true. */
+export function applyDevelopmentAuthorization(
+  flags: UserPermissionFlags,
+): UserPermissionFlags {
+  const out: UserPermissionFlags = { ...flags }
+  for (const key of DEVELOPMENT_AUTHORIZATION_FLAGS) {
+    out[key] = true
+  }
+  return out
+}
+
+/** Alias for the grant helper (same semantics as above). */
+export const withDevelopmentAuthorization = applyDevelopmentAuthorization
+
 export type UserPermissionsSettings = {
   consent_given: boolean
   consent_version: string

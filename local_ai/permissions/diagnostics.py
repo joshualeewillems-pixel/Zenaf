@@ -161,7 +161,7 @@ def _diagnose(
     connection=None,
 ) -> dict[str, dict[str, str]]:
     from local_ai.narrative.consent import (
-        DISCLOSURE_CONSENT_VERSION,
+        CANDIDATE_DISCLOSURE_VERSIONS,
         STEWARD_COORDINATION_KEY,
         STEWARD_PERMISSION_KEY,
     )
@@ -217,7 +217,7 @@ def _diagnose(
     # alone (the flags, plus the version for capture) — never by
     # consent_given, which the leaf readers do not consult.
     capture_available = (
-        derivation_on and consent_version == DISCLOSURE_CONSENT_VERSION
+        derivation_on and consent_version in CANDIDATE_DISCLOSURE_VERSIONS
     )
 
     out: dict[str, dict[str, str]] = {}

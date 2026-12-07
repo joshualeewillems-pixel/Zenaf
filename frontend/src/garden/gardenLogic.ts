@@ -98,6 +98,12 @@ export interface GardenPlanting {
   width: number
   /** Height as a fraction of the plate's height. */
   height: number
+  /** The grown form's captured image, painted by the Bench's
+   *  snapshot treatment (gardenSnapshots.ts) and attached after
+   *  layout; absent → the shipped sprite stands. */
+  snapshotUrl?: string
+  /** The captured image's width / height. */
+  snapshotAspect?: number
 }
 
 export interface GardenPileStone {

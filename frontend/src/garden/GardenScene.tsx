@@ -325,12 +325,31 @@ export default function GardenScene({
                     : undefined,
                 }}
               >
-                <img
-                  src={PLANT_URLS[p.form]}
-                  alt=""
-                  draggable={false}
-                  className="block h-full w-full"
-                />
+                {p.snapshotUrl && p.snapshotAspect ? (
+                  /* The record's own grown form, captured by the
+                     Bench's snapshot treatment (gardenSnapshots.ts):
+                     contain-fit against the planting's box, standing
+                     on its ground line. */
+                  <img
+                    src={p.snapshotUrl}
+                    alt=""
+                    draggable={false}
+                    className="absolute bottom-0 left-1/2 -translate-x-1/2"
+                    style={(() => {
+                      const boxAspect = (p.width * PLATE_W) / (p.height * PLATE_H)
+                      return p.snapshotAspect >= boxAspect
+                        ? { width: '100%', height: `${(boxAspect / p.snapshotAspect) * 100}%` }
+                        : { height: '100%', width: `${(p.snapshotAspect / boxAspect) * 100}%` }
+                    })()}
+                  />
+                ) : (
+                  <img
+                    src={PLANT_URLS[p.form]}
+                    alt=""
+                    draggable={false}
+                    className="block h-full w-full"
+                  />
+                )}
               </button>
             )
           })}

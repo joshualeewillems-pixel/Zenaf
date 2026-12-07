@@ -113,6 +113,8 @@ def _seed_narrative(store: NarrativeStore, user: str, tag: str):
         ("INSERT INTO steward_candidate_membership (id, user_id, sighting_id, candidate_id, assigned_by, act_id, created_at, superseded_at) VALUES (?, ?, ?, ?, 'capture', NULL, ?, NULL)", (f"mem-{tag}", user, f"sgt-{tag}", f"cand-{tag}", TS)),
         ("INSERT INTO steward_candidate_acts (id, user_id, kind, detail_json, created_at) VALUES (?, ?, 'alias', '{}', ?)", (f"act-{tag}", user, TS)),
         ("INSERT INTO encounter_scopes (thread_id, user_id, conversation_id, archetype_id, state, span_start_message_id, span_end_message_id, opened_at, closed_at) VALUES (?, ?, 'conv-1', 'rumi', 'open', 'm-1', NULL, ?, NULL)", (t, user, TS)),
+        ("INSERT INTO encounter_synopses (id, user_id, encounter_kind, encounter_key, created_at) VALUES (?, ?, 'talk', ?, ?)", (f"syn-{tag}", user, t, TS)),
+        ("INSERT INTO steward_generation_abstentions (id, user_id, outlet, condition_key, evidence_signature, context_digest, instruction_version, capability, outcome, abstentions, validation_failures, first_recorded_at, last_recorded_at) VALUES (?, ?, 'progression', ?, 'sig', 'ctx', 'v1', 'cap', 'abstention', 1, 0, ?, ?)", (f"gab-{tag}", user, f"key-{tag}", TS, TS)),
     ]
     for statement, params in rows:
         _sql(store, statement, params)

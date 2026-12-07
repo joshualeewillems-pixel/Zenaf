@@ -145,6 +145,27 @@ def _steward_conversation_span_provider(user_id):
     return _read
 
 
+def _steward_discovery_context_provider(user_id):
+    """Discovery-pass conversational context for one user (§2).
+
+    Supplies the conversation store and the user's own activity
+    events so the sweep's discovery pass can resolve the retained
+    exchanges behind a thread's cited events — read in place,
+    nothing copied. Same per-call discipline as the span provider:
+    a fresh ConversationStore per call, released with the pass
+    that used it. The events are the user's slice of the activity
+    log — the same record the sweep itself consumes — read
+    through the activity store's own reader; the resolver
+    normalizes them exactly as it normalizes FellowshipEvents.
+    The sweep invokes this only inside the discovery pass's
+    consent gate, so a user without consent is never read.
+    """
+    from local_ai.activity import activity_events_for_actor
+    from local_ai.conversation.store import ConversationStore
+
+    return ConversationStore(), activity_events_for_actor(user_id)
+
+
 try:
     from local_ai.narrative.derivation import install_default_pipeline as _install_steward
     from local_ai.narrative.sweep import start_sweep_loop as _start_steward_sweep
@@ -157,6 +178,7 @@ try:
         meeting_provider=_steward_meeting_provider,
         claims_provider=_steward_claims_provider,
         conversation_span_provider=_steward_conversation_span_provider,
+        discovery_context_provider=_steward_discovery_context_provider,
     )
 except Exception as e:  # noqa: BLE001 — app boot outranks derivation
     print(f"Steward pipeline/sweep not installed: {e}")

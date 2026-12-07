@@ -43,6 +43,7 @@ from local_ai.identity.erasure import (
     COVERAGE_STATEMENT_V4,
     COVERAGE_STATEMENT_V5,
     COVERAGE_STATEMENT_V6,
+    COVERAGE_STATEMENT_V7,
     ErasureRefused,
     run_erasure_flow,
 )
@@ -217,7 +218,7 @@ def test_p01_determinate_core_erased_and_receipt_counts(env):
     receipt = env.delete()
     summary = receipt.summary
     assert summary["stores"] == {name: "verified" for name in TWELVE_STORES}
-    assert summary["coverage"] == COVERAGE_STATEMENT_V6
+    assert summary["coverage"] == COVERAGE_STATEMENT_V7
     assert summary["provenance_artifacts"] == 2
     assert summary["provenance_links"] == 1
     assert summary["provenance_events"] == 2
@@ -884,7 +885,11 @@ def test_p16_tampered_record_refuses_nothing_deleted(env):
 
 
 def test_p17r_coverage_text_and_hold_clause(env):
-    text = COVERAGE_STATEMENT_V6
+    # The current generation's statement (coverage/7 since the
+    # DEC-2 derivative closure; every phrase asserted below is
+    # carried verbatim from coverage/6, which coverage/7 extends
+    # only on its erased side).
+    text = COVERAGE_STATEMENT_V7
     assert "provenance registry" in text
     assert "your engagement on other people's works is erased" in text
     assert "links from your erased works into theirs are severed" in text
@@ -1369,7 +1374,7 @@ def test_p26_pre_change_rule_fails_closed_new_reader_accepts(env):
     assert records.conflict is None
     completed = records.completed
     assert completed is not None
-    assert completed.scope == "delete:execute/1.6"
+    assert completed.scope == "delete:execute/1.7"
     # The pre-change generation map, bound textually from the
     # pre-Foundation-A reader (narrative/eligibility.py on main
     # at the rebase base 358d0c9, after A2 and the development

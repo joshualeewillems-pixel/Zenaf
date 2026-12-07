@@ -214,6 +214,42 @@ same protocol — again no parallel subsystem:
   derivatives remain outside /1.6 and coverage/6 does not
   claim them.
 
+Governance Completion Step 2's derivative closure (founder's
+ruling DEC-2, 2026-12-07 — "erasure must not silently leave
+erased personal intelligence active through surviving
+derivatives") layers the fifteen-store generation onto the
+same protocol — again no parallel subsystem:
+
+- Fresh operations open under ``delete:execute/1.7`` binding
+  the fifteen-store manifest (presence, narrative,
+  observations, conversations, meetings, chalk, followthrough,
+  feedback, vision_execution, activity, development,
+  personality, agent_intake, provenance, identity — identity
+  last as always) and coverage/7. The earlier generations
+  keep classifying, executing, resuming, and replaying under
+  their own bindings.
+- The three derivative stores join immediately after the
+  meetings step, beside the conversational record they derive
+  from and before the registry step, whose scrub set and
+  audits still run last among the content stores. Each step
+  is composed like the conversations step: the gate check,
+  the store's OWN erase primitive, and the step's own recount
+  inside one caller-owned BEGIN IMMEDIATE boundary on the
+  store's connection.
+- Every table in the three stores is the covered user's own
+  solely-owned derivative material, keyed by ``user_id``:
+  chalk drawings (the marks made in the user's conversations),
+  the follow-through record (commitments — carrying verbatim
+  ``source_quote``s of the visitor's words — nudges, growth
+  states, engine events), and response feedback (the visitor's
+  own ratings and notes on responses). No jointly held or
+  third-party row class exists in these stores, so no field-
+  grain or hold disposition arises in them; they erase with
+  the conversation material they derive from, under the same
+  Scope S act. Derivative tracing found no persisted
+  derivatives OF these stores elsewhere: their consumers read
+  them live, and feedback is inert by design.
+
 """
 
 from __future__ import annotations
@@ -260,18 +296,42 @@ COVERAGE_STATEMENT = (
 )
 
 #: The stores Scope S covers, in the protocol's fixed step order.
-#: This is the CURRENT (twelve-store) manifest, bound by fresh
-#: operations under coverage/6 (Governance Completion Step 2:
-#: DEC-2 conversations + meetings, DEC-3 personality, DEC-4
-#: agent intake, 2026-12-07). The new stores sit in the order
-#: the task binds: conversations and meetings after observations
-#: (the conversational record beside the records derived from
-#: it), personality and agent_intake after development and
-#: before provenance (so the registry step — whose scrub set and
-#: audits run last among the content stores — still sees the
-#: final state of every store whose ids it sweeps), identity
-#: last as always.
+#: This is the CURRENT (fifteen-store) manifest, bound by fresh
+#: operations under coverage/7 (Governance Completion Step 2's
+#: derivative closure: DEC-2's derivative clause — chalk,
+#: followthrough and feedback, 2026-12-07). The store order
+#: follows the lineage's discipline: conversations and meetings
+#: after observations (the conversational record beside the
+#: records derived from it); the three derivative stores
+#: immediately after meetings, beside the conversational record
+#: they derive from; personality and agent_intake after
+#: development and before provenance (so the registry step —
+#: whose scrub set and audits run last among the content
+#: stores — still sees the final state of every store whose
+#: ids it sweeps), identity last as always.
 SCOPE_S_STORES: tuple[str, ...] = (
+    "presence",
+    "narrative",
+    "observations",
+    "conversations",
+    "meetings",
+    "chalk",
+    "followthrough",
+    "feedback",
+    "vision_execution",
+    "activity",
+    "development",
+    "personality",
+    "agent_intake",
+    "provenance",
+    "identity",
+)
+
+#: The twelve-store manifest the /1.6 generation binds, in its
+#: fixed step order (Governance Completion Step 2: DEC-2
+#: conversations + meetings, DEC-3 personality, DEC-4 agent
+#: intake).
+SCOPE_S_STORES_V6: tuple[str, ...] = (
     "presence",
     "narrative",
     "observations",
@@ -570,6 +630,83 @@ COVERAGE_STATEMENT_V6 = (
     "covered by it."
 )
 
+#: The fifteen-store coverage statement (Governance Completion
+#: Step 2's derivative closure, DEC-2's derivative clause,
+#: 2026-12-07): coverage/6's register and structure, extended on
+#: the erased side with the three conversation-derivative
+#: stores coverage/6 honestly did not claim — chalk drawings,
+#: the follow-through record (naming the verbatim words its
+#: commitments quote), and response feedback. The not-erased
+#: side is coverage/6's, unchanged: nothing in it becomes false
+#: when the three stores join (they were never named there).
+#: With this statement, derivative completeness IS claimed for
+#: conversation material: the conversational record and the
+#: derivatives enumerated in this action's manifest are erased
+#: together, under the same act.
+COVERAGE_STATEMENT_V7 = (
+    "Erased: your narrative record (threads, readings, evidence, "
+    "interpretations, and derived relationships held by the narrative "
+    "steward), your fellowship observations, your conversations "
+    "(messages, thread summaries, suggestion runs, strand material, "
+    "and the uploaded-document record held with them — spans, "
+    "observations, interpretations, outcomes, and extraction jobs), "
+    "your meetings (meeting state, encounter records, and meeting "
+    "archives), your chalk drawings (the marks made in your "
+    "conversations), your follow-through record (your commitments "
+    "— including the words of yours they quote — nudges, growth "
+    "states, and engine events), your response feedback (the "
+    "ratings, checks, and notes you left on responses), your vision "
+    "execution record (initiatives, projects, tasks, checklists, "
+    "persons and capacity profiles, assets, ideas, decisions — "
+    "including temporal spans and allocations — signals, council "
+    "workspaces and stream runs, and diagnoses with their version "
+    "history), your activity record (the event timeline of "
+    "actions taken in your account), your character development "
+    "record (your authored corrections and their verdicts, "
+    "character states and the perspective material they carry, "
+    "designations, expression links, and preserved prompt "
+    "components and summary history), your personality record "
+    "(profile versions, candidates, snapshots, seat weights, and "
+    "settings), your agent-intake record (the conversations you "
+    "imported from external agents, the review claims derived "
+    "from them, your render jobs, and the intake metering and "
+    "correction lines that are yours), and your registered works "
+    "in the provenance registry — the artifact records, lineage "
+    "links, engagement events, and disputes that are yours "
+    "alone — verified by recount and by a provenance check of "
+    "the records that remain. "
+    "A content-free marker remains so the erased material cannot be "
+    "silently re-derived from older records. Not erased by this "
+    "action: your account infrastructure (sessions, credentials, "
+    "and settings, which remain until account closure), registry "
+    "records that are another user's work, and records you hold "
+    "jointly with another user — including disputes you have open "
+    "on another user's work — which are held and reported to you "
+    "by count, never silently deleted and never silently kept; "
+    "your engagement on other people's works is erased, and the "
+    "links from your erased works into theirs are severed; "
+    "numbers on surviving works that were calculated using your "
+    "material are recalculated from what remains — including "
+    "numbers that were frozen by an open dispute; in your "
+    "agent-intake record, another person's material standing in "
+    "the same records as yours is detached from your erased "
+    "records or redacted of your material, and that person's own "
+    "fields stand — it is never silently deleted and never "
+    "silently kept; intake sidecar lines that cannot be "
+    "attributed to you or to anyone are retained, because the "
+    "record does not show whose they are; your journal "
+    "entries themselves, which live in a separate store — a "
+    "separate action for the journal store itself is being "
+    "prepared; until it exists, this action does not reach "
+    "journal text (their registry records are erased); "
+    "anything already "
+    "exported by you, such as quote cards you downloaded, and "
+    "anything held in backups or snapshots, which this action "
+    "cannot reach. "
+    "Material you create after this erasure is new and is not "
+    "covered by it."
+)
+
 #: The coverage statement registry (amendment §4; Gate B
 #: Increment 1 §3.6): coverage id → the exact statement text.
 #: Append-only — entries are never edited in place; a wording
@@ -581,7 +718,8 @@ COVERAGE_STATEMENT_V6 = (
 #: is the seven-store statement (the character-development
 #: join); ``coverage/5`` is the eight-store statement
 #: (Foundation A); ``coverage/6`` is the twelve-store statement
-#: (Governance Completion Step 2). (The registry follows the LANDED sequence —
+#: (Governance Completion Step 2); ``coverage/7`` is the
+#: fifteen-store statement (Step 2's derivative closure). (The registry follows the LANDED sequence —
 #: four, five, six, seven, eight stores under decimal
 #: generations — which the S4 ruling established when
 #: coverage/2 bound the vision-execution five-store text.)
@@ -592,10 +730,14 @@ COVERAGE_STATEMENTS: dict[str, str] = {
     "coverage/4": COVERAGE_STATEMENT_V4,
     "coverage/5": COVERAGE_STATEMENT_V5,
     "coverage/6": COVERAGE_STATEMENT_V6,
+    "coverage/7": COVERAGE_STATEMENT_V7,
 }
 
-#: The coverage id every fresh (twelve-store) operation binds.
-COVERAGE_ID = "coverage/6"
+#: The coverage id every fresh (fifteen-store) operation binds.
+COVERAGE_ID = "coverage/7"
+
+#: The coverage id the twelve-store generation bound.
+COVERAGE_ID_V6 = "coverage/6"
 
 #: The coverage id the eight-store generation bound.
 COVERAGE_ID_V5 = "coverage/5"
@@ -617,7 +759,8 @@ COVERAGE_ID_V1 = "coverage/1"
 #: founder's compatibility correction 2026-11-15; S4 governance
 #: completion 2026-11-28; A2 durable transport 2026-11-29;
 #: character-development join 2026-11-29; Foundation A
-#: 2026-11-29): a
+#: 2026-11-29; Governance Completion Step 2 2026-12-07 and its
+#: derivative closure 2026-12-07): a
 #: distinct versioned token over its generation's manifest. The
 #: landed ``delete:execute`` token is preserved for historical
 #: records only; a legacy binary refuses a ``delete:execute/1.1``
@@ -630,11 +773,14 @@ COVERAGE_ID_V1 = "coverage/1"
 #: facing a ``delete:execute/1.4`` seven-store operation, and a
 #: /1.4 binary facing a ``delete:execute/1.5`` eight-store
 #: operation, and a /1.5 binary facing a ``delete:execute/1.6``
-#: twelve-store operation. The
+#: twelve-store operation, and a /1.6 binary facing a
+#: ``delete:execute/1.7`` fifteen-store operation. The
 #: grant scope in scopes.py is unchanged — the token is the
 #: operation record's binding, not the grant.
-OPERATION_TOKEN = "delete:execute/1.6"
-OPERATION_SCOPE_VERSION = "1.6"
+OPERATION_TOKEN = "delete:execute/1.7"
+OPERATION_SCOPE_VERSION = "1.7"
+OPERATION_TOKEN_V1_6 = "delete:execute/1.6"
+OPERATION_SCOPE_VERSION_V1_6 = "1.6"
 OPERATION_TOKEN_V1_5 = "delete:execute/1.5"
 OPERATION_SCOPE_VERSION_V1_5 = "1.5"
 OPERATION_TOKEN_V1_4 = "delete:execute/1.4"
@@ -682,6 +828,11 @@ _GENERATIONS: dict[
         SCOPE_S_STORES_V5,
         COVERAGE_ID_V5,
     ),
+    OPERATION_TOKEN_V1_6: (
+        OPERATION_SCOPE_VERSION_V1_6,
+        SCOPE_S_STORES_V6,
+        COVERAGE_ID_V6,
+    ),
     OPERATION_TOKEN: (OPERATION_SCOPE_VERSION, SCOPE_S_STORES, COVERAGE_ID),
 }
 
@@ -695,7 +846,8 @@ def _generation_stores(token: str | None) -> tuple[str, ...]:
 def _is_classified_generation(token: str | None) -> bool:
     """True for the generations that run the classification
     protocol (/1.1 four-store, /1.2 five-store, /1.3 six-store,
-    /1.4 seven-store, /1.5 eight-store, /1.6 twelve-store) — as opposed to the
+    /1.4 seven-store, /1.5 eight-store, /1.6 twelve-store,
+    /1.7 fifteen-store) — as opposed to the
     landed legacy
     generation, for which no
     classification is ever invented (FPC §7)."""
@@ -889,6 +1041,71 @@ def _resolve_personality_store(
     return PersonalityStore(path)
 
 
+def _resolve_chalk_store(
+    chalk_store: Any = None, chalk_db_path: Path | None = None
+):
+    """The chalk store for the erasure steps, or None when no
+    chalk database exists (DEC-2 derivative closure, /1.7).
+    Same resolution discipline as the conversation store above:
+    an explicit store wins, then an explicit path (opened only
+    when the file exists), then the store's default path —
+    again only when its file already exists. A missing file is
+    an empty store, never a reason to create one."""
+    if chalk_store is not None:
+        return chalk_store
+    from local_ai.conversation.chalk_store import (
+        DEFAULT_DB_PATH,
+        ChalkStore,
+    )
+
+    path = Path(chalk_db_path) if chalk_db_path else DEFAULT_DB_PATH
+    if not path.exists():
+        return None
+    return ChalkStore(path)
+
+
+def _resolve_followthrough_store(
+    followthrough_store: Any = None,
+    followthrough_db_path: Path | None = None,
+):
+    """The follow-through store for the erasure steps, or None
+    when no follow-through database exists (DEC-2 derivative
+    closure, /1.7). Same resolution discipline as the chalk
+    store above."""
+    if followthrough_store is not None:
+        return followthrough_store
+    from local_ai.followthrough.store import (
+        DEFAULT_DB_PATH,
+        FollowthroughStore,
+    )
+
+    path = (
+        Path(followthrough_db_path)
+        if followthrough_db_path
+        else DEFAULT_DB_PATH
+    )
+    if not path.exists():
+        return None
+    return FollowthroughStore(path)
+
+
+def _resolve_feedback_store(
+    feedback_store: Any = None, feedback_db_path: Path | None = None
+):
+    """The response-feedback store for the erasure steps, or
+    None when no feedback database exists (DEC-2 derivative
+    closure, /1.7). Same resolution discipline as the chalk
+    store above."""
+    if feedback_store is not None:
+        return feedback_store
+    from local_ai.feedback.store import DEFAULT_DB_PATH, FeedbackStore
+
+    path = Path(feedback_db_path) if feedback_db_path else DEFAULT_DB_PATH
+    if not path.exists():
+        return None
+    return FeedbackStore(path)
+
+
 
 def _save_operation_row(
     store: IdentityStore,
@@ -1026,8 +1243,10 @@ def _incomplete_coverage(
     records."""
     verified_text = ", ".join(verified) if verified else "none"
     if conversations_covered:
-        # The twelve-store generation (/1.6): conversations,
-        # meetings and the intake record do NOT survive it, so
+        # The twelve-store generation (/1.6) and its fifteen-
+        # store successor (/1.7): conversations, meetings, the
+        # three conversation-derivative stores and the intake
+        # record do NOT survive them, so
         # the tail names only what genuinely remains — account
         # infrastructure, another person's intake material
         # (detached/redacted, its own fields standing), and
@@ -1126,6 +1345,9 @@ def _store_readset(
     meeting_store: Any = None,
     personality_store: Any = None,
     agent_intake_kwargs: dict[str, Any] | None = None,
+    chalk_store: Any = None,
+    followthrough_store: Any = None,
+    feedback_store: Any = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
     """One landed store's classifier read set: (entries, counts,
     fingerprint payload). READ-ONLY — the target enumeration the
@@ -1406,6 +1628,127 @@ def _store_readset(
             "ids": census["ids"],
         }
         return entries, counts, payload
+    if name == "chalk":
+        from local_ai.conversation.chalk_store import (
+            CHALK_ERASURE_USER_TABLES,
+        )
+
+        covered = CHALK_ERASURE_USER_TABLES
+        if chalk_store is None:
+            counts = {table: 0 for table in covered}
+            return [], {
+                "total": 0,
+                "actionable": 0,
+                "tables": counts,
+                "content": dict(counts),
+            }, {
+                "counts": counts,
+                "content": dict(counts),
+                "ids": {table: [] for table in covered},
+            }
+        census = chalk_store.erasure_census(user)
+        entries = [
+            {
+                "id": row_id,
+                "kind": table,
+                "disposition": "erase",
+                "group": "",
+            }
+            for table in covered
+            for row_id in census["ids"].get(table, [])
+        ]
+        counts = {
+            "total": sum(census["tables"].values()),
+            "actionable": census["actionable"],
+            "tables": census["tables"],
+            "content": census["content"],
+        }
+        payload = {
+            "counts": census["tables"],
+            "content": census["content"],
+            "ids": census["ids"],
+        }
+        return entries, counts, payload
+    if name == "followthrough":
+        from local_ai.followthrough.store import (
+            FOLLOWTHROUGH_ERASURE_USER_TABLES,
+        )
+
+        covered = FOLLOWTHROUGH_ERASURE_USER_TABLES
+        if followthrough_store is None:
+            counts = {table: 0 for table in covered}
+            return [], {
+                "total": 0,
+                "actionable": 0,
+                "tables": counts,
+                "content": dict(counts),
+            }, {
+                "counts": counts,
+                "content": dict(counts),
+                "ids": {table: [] for table in covered},
+            }
+        census = followthrough_store.erasure_census(user)
+        entries = [
+            {
+                "id": row_id,
+                "kind": table,
+                "disposition": "erase",
+                "group": "",
+            }
+            for table in covered
+            for row_id in census["ids"].get(table, [])
+        ]
+        counts = {
+            "total": sum(census["tables"].values()),
+            "actionable": census["actionable"],
+            "tables": census["tables"],
+            "content": census["content"],
+        }
+        payload = {
+            "counts": census["tables"],
+            "content": census["content"],
+            "ids": census["ids"],
+        }
+        return entries, counts, payload
+    if name == "feedback":
+        from local_ai.feedback.store import FEEDBACK_ERASURE_USER_TABLES
+
+        covered = FEEDBACK_ERASURE_USER_TABLES
+        if feedback_store is None:
+            counts = {table: 0 for table in covered}
+            return [], {
+                "total": 0,
+                "actionable": 0,
+                "tables": counts,
+                "content": dict(counts),
+            }, {
+                "counts": counts,
+                "content": dict(counts),
+                "ids": {table: [] for table in covered},
+            }
+        census = feedback_store.erasure_census(user)
+        entries = [
+            {
+                "id": row_id,
+                "kind": table,
+                "disposition": "erase",
+                "group": "",
+            }
+            for table in covered
+            for row_id in census["ids"].get(table, [])
+        ]
+        counts = {
+            "total": sum(census["tables"].values()),
+            "actionable": census["actionable"],
+            "tables": census["tables"],
+            "content": census["content"],
+        }
+        payload = {
+            "counts": census["tables"],
+            "content": census["content"],
+            "ids": census["ids"],
+        }
+        return entries, counts, payload
     if name == "personality":
         from local_ai.personality.store import PERSONALITY_ERASURE_TABLES
 
@@ -1661,7 +2004,13 @@ def _already_executed(
             in ("erase", "sever", "detach", "recompute")
             for entry in entries
         )
-    if name in ("conversations", "meetings"):
+    if name in (
+        "conversations",
+        "meetings",
+        "chalk",
+        "followthrough",
+        "feedback",
+    ):
         return counts.get("total", 1) == 0
     if name == "personality":
         return counts.get("actionable", 1) == 0
@@ -1730,6 +2079,12 @@ def run_erasure_flow(
     meeting_db_path: Path | None = None,
     personality_store: Any = None,
     personality_db_path: Path | None = None,
+    chalk_store: Any = None,
+    chalk_db_path: Path | None = None,
+    followthrough_store: Any = None,
+    followthrough_db_path: Path | None = None,
+    feedback_store: Any = None,
+    feedback_db_path: Path | None = None,
     intake_agents_db_path: Path | None = None,
     intake_zenaf_root: Path | None = None,
     owner_resolver: Any = None,
@@ -1809,6 +2164,17 @@ def run_erasure_flow(
     pers_store = _resolve_personality_store(
         personality_store, personality_db_path
     )
+    # The /1.7 derivative stores, resolved the same way (an
+    # explicit store wins; a path or the default resolves only
+    # when its file already exists — a missing file is an empty
+    # store, never a reason to create one).
+    chalk_store_r = _resolve_chalk_store(chalk_store, chalk_db_path)
+    followthrough_store_r = _resolve_followthrough_store(
+        followthrough_store, followthrough_db_path
+    )
+    feedback_store_r = _resolve_feedback_store(
+        feedback_store, feedback_db_path
+    )
     intake_kwargs: dict[str, Any] = {
         "agents_db_path": intake_agents_db_path,
         "zenaf_root": intake_zenaf_root,
@@ -1823,7 +2189,7 @@ def run_erasure_flow(
     license_id = lic.license_id if lic is not None else "none"
 
     # The operation's store manifest: fresh operations bind the
-    # current twelve-store generation; a standing record's token
+    # current fifteen-store generation; a standing record's token
     # fixes its own generation's manifest for its whole life
     # (reset in the standing branch below, before any use).
     op_stores: tuple[str, ...] = SCOPE_S_STORES
@@ -1882,6 +2248,9 @@ def run_erasure_flow(
         meeting_store=meet_store,
         personality_store=pers_store,
         agent_intake_kwargs=intake_kwargs,
+        chalk_store=chalk_store_r,
+        followthrough_store=followthrough_store_r,
+        feedback_store=feedback_store_r,
     )
 
     if records.standing is not None:
@@ -2507,6 +2876,145 @@ def run_erasure_flow(
         except Exception as exc:  # noqa: BLE001
             failures["meetings"] = str(exc)
             stores_status["meetings"] = "incomplete"
+    if "chalk" in op_stores:
+        # The chalk step (DEC-2 derivative closure, /1.7):
+        # composed exactly like the conversations step — gate,
+        # the store's OWN erase primitive (the drawings are the
+        # conversation's derivative marks; they erase with the
+        # conversation material they derive from), and the
+        # step's own recount inside one caller-owned boundary,
+        # rollback-only on a nonzero recount.
+        try:
+            if chalk_store_r is None:
+                counts["chalk_rows"] = 0
+                stores_status["chalk"] = "deleted"
+            else:
+                with StoreBoundary(
+                    chalk_store_r.boundary_state,
+                    chalk_store_r._conn,
+                    gate=(
+                        (
+                            lambda: _store_gate(
+                                "chalk",
+                                user,
+                                bound_portion=bound_fingerprint.get(
+                                    "chalk", ""
+                                ),
+                                readset=readset,
+                            )
+                        )
+                        if new_generation
+                        else None
+                    ),
+                    on_refusal=_refusal_recorder("chalk"),
+                ) as chalk_boundary:
+                    erased_chalk = chalk_store_r.erase_user_material(user)
+                    recount_chalk = chalk_store_r.erasure_recount(user)
+                    if recount_chalk["total"] != 0:
+                        chalk_boundary.mark_rollback_only(
+                            "chalk recount inside the boundary is "
+                            "not zero after erase_user_material"
+                        )
+                    chalk_boundary.assert_intact()
+                counts["chalk_rows"] = sum(erased_chalk.values())
+                stores_status["chalk"] = "deleted"
+        except Exception as exc:  # noqa: BLE001
+            failures["chalk"] = str(exc)
+            stores_status["chalk"] = "incomplete"
+    if "followthrough" in op_stores:
+        # The follow-through step (DEC-2 derivative closure,
+        # /1.7): composed exactly like the conversations step —
+        # gate, the store's OWN erase primitive (commitments
+        # with their verbatim source quotes of the visitor's
+        # words included: the quote erases with the conversation
+        # material it was taken from), and the step's own
+        # recount inside one caller-owned boundary,
+        # rollback-only on a nonzero recount.
+        try:
+            if followthrough_store_r is None:
+                counts["followthrough_rows"] = 0
+                stores_status["followthrough"] = "deleted"
+            else:
+                with StoreBoundary(
+                    followthrough_store_r.boundary_state,
+                    followthrough_store_r._conn,
+                    gate=(
+                        (
+                            lambda: _store_gate(
+                                "followthrough",
+                                user,
+                                bound_portion=bound_fingerprint.get(
+                                    "followthrough", ""
+                                ),
+                                readset=readset,
+                            )
+                        )
+                        if new_generation
+                        else None
+                    ),
+                    on_refusal=_refusal_recorder("followthrough"),
+                ) as ft_boundary:
+                    erased_ft = followthrough_store_r.erase_user_material(
+                        user
+                    )
+                    recount_ft = followthrough_store_r.erasure_recount(user)
+                    if recount_ft["total"] != 0:
+                        ft_boundary.mark_rollback_only(
+                            "followthrough recount inside the "
+                            "boundary is not zero after "
+                            "erase_user_material"
+                        )
+                    ft_boundary.assert_intact()
+                counts["followthrough_rows"] = sum(erased_ft.values())
+                stores_status["followthrough"] = "deleted"
+        except Exception as exc:  # noqa: BLE001
+            failures["followthrough"] = str(exc)
+            stores_status["followthrough"] = "incomplete"
+    if "feedback" in op_stores:
+        # The response-feedback step (DEC-2 derivative closure,
+        # /1.7): composed exactly like the conversations step —
+        # gate, the store's OWN erase primitive (the visitor's
+        # own ratings and notes on responses in their
+        # conversations), and the step's own recount inside one
+        # caller-owned boundary, rollback-only on a nonzero
+        # recount.
+        try:
+            if feedback_store_r is None:
+                counts["feedback_rows"] = 0
+                stores_status["feedback"] = "deleted"
+            else:
+                with StoreBoundary(
+                    feedback_store_r.boundary_state,
+                    feedback_store_r._conn,
+                    gate=(
+                        (
+                            lambda: _store_gate(
+                                "feedback",
+                                user,
+                                bound_portion=bound_fingerprint.get(
+                                    "feedback", ""
+                                ),
+                                readset=readset,
+                            )
+                        )
+                        if new_generation
+                        else None
+                    ),
+                    on_refusal=_refusal_recorder("feedback"),
+                ) as fb_boundary:
+                    erased_fb = feedback_store_r.erase_user_material(user)
+                    recount_fb = feedback_store_r.erasure_recount(user)
+                    if recount_fb["total"] != 0:
+                        fb_boundary.mark_rollback_only(
+                            "feedback recount inside the boundary "
+                            "is not zero after erase_user_material"
+                        )
+                    fb_boundary.assert_intact()
+                counts["feedback_rows"] = sum(erased_fb.values())
+                stores_status["feedback"] = "deleted"
+        except Exception as exc:  # noqa: BLE001
+            failures["feedback"] = str(exc)
+            stores_status["feedback"] = "incomplete"
     if "vision_execution" in op_stores:
         # The VE step (S4 governance completion): composed like
         # the other store steps — the gate check, the wipe, and
@@ -3004,6 +3512,59 @@ def run_erasure_flow(
                 failures.setdefault(
                     "meetings", "recount did not converge to zero"
                 )
+    if stores_status.get("chalk") == "deleted":
+        # Recount verification, same development precedent and
+        # same reason as the conversations store above: every
+        # covered table is user-keyed and deleted outright, so a
+        # zero recount is the erased state; no survivor audit
+        # exists for this store and none is claimed.
+        if chalk_store_r is None:
+            stores_status["chalk"] = "verified"
+        else:
+            recount = chalk_store_r.erasure_recount(user)
+            counts["chalk_remaining"] = recount["total"]
+            if recount["total"] == 0:
+                stores_status["chalk"] = "verified"
+            else:
+                stores_status["chalk"] = "incomplete"
+                failures.setdefault(
+                    "chalk", "recount did not converge to zero"
+                )
+    if stores_status.get("followthrough") == "deleted":
+        # Recount verification, same development precedent: every
+        # covered table is user-keyed and deleted outright —
+        # commitments and their verbatim source quotes included —
+        # so a zero recount is the erased state; no survivor
+        # audit exists for this store and none is claimed.
+        if followthrough_store_r is None:
+            stores_status["followthrough"] = "verified"
+        else:
+            recount = followthrough_store_r.erasure_recount(user)
+            counts["followthrough_remaining"] = recount["total"]
+            if recount["total"] == 0:
+                stores_status["followthrough"] = "verified"
+            else:
+                stores_status["followthrough"] = "incomplete"
+                failures.setdefault(
+                    "followthrough", "recount did not converge to zero"
+                )
+    if stores_status.get("feedback") == "deleted":
+        # Recount verification, same development precedent: the
+        # one covered table is user-keyed and deleted outright,
+        # so a zero recount is the erased state; no survivor
+        # audit exists for this store and none is claimed.
+        if feedback_store_r is None:
+            stores_status["feedback"] = "verified"
+        else:
+            recount = feedback_store_r.erasure_recount(user)
+            counts["feedback_remaining"] = recount["total"]
+            if recount["total"] == 0:
+                stores_status["feedback"] = "verified"
+            else:
+                stores_status["feedback"] = "incomplete"
+                failures.setdefault(
+                    "feedback", "recount did not converge to zero"
+                )
     if stores_status.get("vision_execution") == "deleted":
         if ve_conn is None:
             stores_status["vision_execution"] = "verified"
@@ -3210,6 +3771,9 @@ def run_erasure_flow(
         (prov_store, "provenance"),
         (conv_store, "conversations"),
         (meet_store, "meetings"),
+        (chalk_store_r, "chalk"),
+        (followthrough_store_r, "followthrough"),
+        (feedback_store_r, "feedback"),
         (pers_store, "personality"),
     ):
         if store_obj is None or name not in op_stores:

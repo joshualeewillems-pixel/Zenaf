@@ -17,11 +17,19 @@ only for Jynx (maverick) turns, and only while the
 ``ZENAF_CHALK_CARRIAGE`` rollout flag is on; the read side is the
 Scroll's drawing feed (GET /conversation/drawings).
 
-Erasure note, stated plainly: this store is a new record home and
-is NOT yet enumerated by the Scope S erasure operation (neither is
-the conversations store itself). Drawings are Jynx's made marks,
-not visitor records; the gap is recorded in the OPS-7 build report
-rather than silently claimed covered.
+Erasure note, stated plainly: this store was a new record home
+and was NOT enumerated by the Scope S erasure operation when it
+landed (the gap was recorded in the OPS-7 build report rather
+than silently claimed covered). The conversations store joined
+Scope S under generation delete:execute/1.6 (DEC-2), and this
+store — a conversation derivative, keyed to the conversations
+that produced it — is enumerated under generation
+delete:execute/1.7 by the DEC-2 derivative clause (founder
+ruling 2026-12-07: erasure must not silently leave erased
+personal intelligence active through surviving derivatives).
+The store-side primitives live below
+(``CHALK_ERASURE_USER_TABLES`` / ``erasure_census`` /
+``erase_user_material`` / ``erasure_recount``).
 
 Threading: one connection guarded by a lock, as with the
 conversation store.
@@ -36,6 +44,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from local_ai.identity.boundary import BoundaryState
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DATA_DIR = REPO_ROOT / "data" / "chalk"
@@ -66,6 +76,37 @@ CREATE INDEX IF NOT EXISTS idx_chalk_drawings_user_order
 LIST_LIMIT = 500
 
 
+#: DEC-2 derivative-closure classification (founder ruling
+#: 2026-12-07, DEC-2's derivative clause; enumerated under
+#: generation delete:execute/1.7): every table in this store's
+#: schema, classified for selective erasure through the
+#: generation-manifest mechanism. The store's one table is
+#: ERASE — every row is keyed to one user (``user_id``) and to
+#: that user's conversation; the marks are the conversation's
+#: derivative content, so under DEC-2 they erase WITH the
+#: conversation material they derive from, under the same
+#: Scope S act. No row class in this store is jointly held or
+#: a third party's: a drawing is the covered user's own record
+#: of marks made in their own conversation.
+CHALK_ERASURE_USER_TABLES: tuple[str, ...] = ("chalk_drawings",)
+
+#: Tables retained as global (non-user) material, with the reason
+#: recorded per table. NONE in this store: the one schema table
+#: is per-user derivative material, so the retained-global set is
+#: empty by classification, not by omission. The governance test
+#: (tests/test_erasure_generation_1_7.py) fails on any schema
+#: table named in neither this mapping nor
+#: ``CHALK_ERASURE_USER_TABLES``.
+CHALK_ERASURE_RETAINED_GLOBAL_TABLES: dict[str, str] = {}
+
+#: The user-key column per ERASE table — one mapping for the
+#: census, the erase primitive, the recount and the takeout
+#: export alike, so the four can never drift apart.
+CHALK_USER_KEY_COLUMNS: dict[str, str] = {
+    table: "user_id" for table in CHALK_ERASURE_USER_TABLES
+}
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -77,6 +118,12 @@ class ChalkStore:
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        #: Boundary participation for the Scope S erasure flow:
+        #: the flow stands a caller-owned boundary on this state
+        #: for the erasure step; with no boundary standing, the
+        #: state's commit passes through untouched (mirrors the
+        #: development and personality stores).
+        self.boundary_state = BoundaryState("chalk")
         with self._lock:
             self._conn.executescript(_SCHEMA)
             self._conn.commit()
@@ -214,6 +261,94 @@ class ChalkStore:
             drawings.append(drawing)
         out["chalk_drawings"] = drawings
         return out
+
+    # -- DEC-2 derivative-closure erasure / takeout primitives --------
+    #
+    # Store-side primitives only (founder ruling DEC-2's
+    # derivative clause, 2026-12-07): the generation-manifest
+    # integration (generation delete:execute/1.7) calls these;
+    # this store does not join any standing generation here.
+    # Every primitive is scoped to exactly one user; another
+    # user's rows are never read for export and never touched
+    # by erase.
+
+    def erasure_census(self, user_id: str) -> dict[str, Any]:
+        """Census of one user's material over
+        ``CHALK_ERASURE_USER_TABLES`` (mirrors the conversation
+        store's census shape): per-table row counts,
+        content-bearing counts, and row ids (SQLite rowids, as
+        strings). Every table here is deleted outright on
+        erasure — there are no tombstone tables in this store —
+        so content == tables for every table and ``actionable``
+        is the total row count. READ-ONLY."""
+        tables: dict[str, int] = {}
+        content: dict[str, int] = {}
+        ids: dict[str, list[str]] = {}
+        with self._lock:
+            for table in CHALK_ERASURE_USER_TABLES:
+                key = CHALK_USER_KEY_COLUMNS[table]
+                rows = self._conn.execute(
+                    f"SELECT rowid AS rid FROM {table} WHERE {key} = ? "
+                    "ORDER BY rid",
+                    (user_id,),
+                ).fetchall()
+                tables[table] = len(rows)
+                content[table] = len(rows)
+                ids[table] = [str(r["rid"]) for r in rows]
+        return {
+            "tables": tables,
+            "content": content,
+            "ids": ids,
+            "actionable": sum(tables.values()),
+        }
+
+    def erase_user_material(self, user_id: str) -> dict[str, int]:
+        """Delete ALL of one user's classified material in this
+        store (DEC-2 derivative clause): every table in
+        ``CHALK_ERASURE_USER_TABLES``. Outright deletion — no
+        tombstones in this store. Returns per-table deleted
+        counts. The closing commit routes through the store's
+        boundary state, so under a caller-owned erasure boundary
+        the commit is suppressed into the flow's transaction;
+        outside it, it commits exactly as the store's other
+        writes do."""
+        counts: dict[str, int] = {}
+        with self._lock:
+            for table in CHALK_ERASURE_USER_TABLES:
+                key = CHALK_USER_KEY_COLUMNS[table]
+                cur = self._conn.execute(
+                    f"DELETE FROM {table} WHERE {key} = ?", (user_id,)
+                )
+                counts[table] = cur.rowcount or 0
+            self.boundary_state.commit(self._conn)
+        return counts
+
+    def erasure_recount(self, user_id: str) -> dict[str, int]:
+        """Independent recount of everything the erase covers
+        (mirrors the conversation store's recount shape):
+        per-table counts over ``CHALK_ERASURE_USER_TABLES`` plus
+        ``total``. A fully executed erase recounts zero
+        everywhere."""
+        counts: dict[str, int] = {}
+        with self._lock:
+            for table in CHALK_ERASURE_USER_TABLES:
+                key = CHALK_USER_KEY_COLUMNS[table]
+                counts[table] = int(
+                    self._conn.execute(
+                        f"SELECT COUNT(*) AS n FROM {table} WHERE {key} = ?",
+                        (user_id,),
+                    ).fetchone()["n"]
+                )
+        counts["total"] = sum(counts.values())
+        return counts
+
+    def vacuum(self) -> None:
+        """File hygiene after erasure (mirrors the conversation
+        and development stores): reclaimed pages stop carrying
+        deleted bytes in THIS file."""
+        with self._lock:
+            self.boundary_state.commit(self._conn)
+            self._conn.execute("VACUUM")
 
     # -- shape --------------------------------------------------------
 

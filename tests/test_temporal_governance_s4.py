@@ -253,7 +253,11 @@ def test_registration_erasure_claim_matches_reality():
     founder's ruling 2026-11-29) and the character-development
     join extended it once more (coverage/4, seven-store,
     founder's ruling 2026-11-29) and Foundation A composed it
-    again (coverage/5, eight-store, Gate B 2026-11-29), the
+    again (coverage/5, eight-store, Gate B 2026-11-29) and
+    Governance Completion Step 2 composed it again (coverage/6,
+    twelve-store, 2026-12-07) and Step 2's derivative closure
+    composed it once more (coverage/7, fifteen-store,
+    2026-12-07), the
     registration updated in the same stroke each time, and this
     test now pins the
     covered truth — it fails again if the store set, the
@@ -266,6 +270,9 @@ def test_registration_erasure_claim_matches_reality():
         "observations",
         "conversations",
         "meetings",
+        "chalk",
+        "followthrough",
+        "feedback",
         "vision_execution",
         "activity",
         "development",
@@ -274,8 +281,8 @@ def test_registration_erasure_claim_matches_reality():
         "provenance",
         "identity",
     }
-    assert erasure.COVERAGE_ID == "coverage/6"
-    assert "coverage/6" in reg["erasure_coverage"]
+    assert erasure.COVERAGE_ID == "coverage/7"
+    assert "coverage/7" in reg["erasure_coverage"]
     assert "not covered" not in reg["erasure_coverage"]
     # The diagnosis table is a covered table of the VE store in
     # the store's own classification — the registration's claim

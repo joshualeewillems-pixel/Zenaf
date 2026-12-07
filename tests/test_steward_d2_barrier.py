@@ -18,7 +18,6 @@ import pytest
 from local_ai.fellowship.events import FellowshipEvent
 from local_ai.fellowship.observations import ObservationStore
 from local_ai.identity import service as identity_service
-from local_ai.identity.service import grant_scope
 from local_ai.identity.store import IdentityStore
 from local_ai.narrative.derivation import StewardPipeline, work_deferred_prose
 from local_ai.narrative.eligibility import ProvenanceResolver
@@ -183,7 +182,6 @@ class _FullEnv:
         self.dir = tmp_path
         self.istore = IdentityStore(db_path=tmp_path / "identity.db")
         identity_service.issue_license(owner_id=USER, store=self.istore)
-        grant_scope("delete:execute", store=self.istore)
         self.nstore = _nstore(tmp_path)
         self.ostore = ObservationStore(db_path=tmp_path / "observations.db")
         self.pdb = tmp_path / "signals.db"

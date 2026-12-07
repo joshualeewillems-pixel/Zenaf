@@ -197,26 +197,86 @@ def test_historical_export_ledger_events_fold_and_takeout(store):
     assert bundle["counts"]["scope_events"] == 2
 
 
+def test_historical_delete_execute_ledger_events_fold_and_takeout(store):
+    """Historical `delete:execute` grant/revoke events (written
+    while the standing pre-grant existed) remain readable history
+    after its retirement (founder ruling 2026-12-07, Autonomy Q1):
+    the append-only ledger folds them without validating against
+    KNOWN_SCOPES, and the takeout bundle exports them. Retirement
+    rewrites no historical receipt or ledger entry."""
+    from datetime import datetime, timezone
+
+    from local_ai.identity.models import ScopeEvent
+
+    ident.issue_license(store=store)
+    # Bypass grant_scope (which now rightly rejects the retired
+    # scope) and write the historical events exactly as the old
+    # code did.
+    store.append_scope_event(
+        ScopeEvent(
+            event_id="se-historical-delete-grant",
+            scope="delete:execute",
+            action="grant",
+            ts=datetime.now(timezone.utc),
+            user_id="",
+        )
+    )
+    assert store.active_scopes() == {"delete:execute"}
+    store.append_scope_event(
+        ScopeEvent(
+            event_id="se-historical-delete-revoke",
+            scope="delete:execute",
+            action="revoke",
+            ts=datetime.now(timezone.utc),
+            user_id="",
+        )
+    )
+    assert store.active_scopes() == set()
+    bundle = ident.build_takeout(store=store)
+    assert [e["scope"] for e in bundle["scope_ledger"]] == [
+        "delete:execute",
+        "delete:execute",
+    ]
+    assert [e["action"] for e in bundle["scope_ledger"]] == ["grant", "revoke"]
+    assert bundle["counts"]["scope_events"] == 2
+
+
 # ---------------------------------------------------------------- deletion
 
 
 def test_delete_wrong_confirmation(store):
     ident.issue_license(store=store)
-    ident.grant_scope("delete:execute", store=store)
     with pytest.raises(ValueError, match="DELETE"):
         ident.delete_all("delete", store=store)
 
 
-def test_delete_without_scope_denied(store):
-    ident.issue_license(store=store)
-    with pytest.raises(ScopeDenied) as ei:
-        ident.delete_all("DELETE", store=store)
-    assert ei.value.scope == "delete:execute"
+def test_delete_execute_scope_retired_act_alone_authorizes(store):
+    """Autonomy Q1 (founder ruling 2026-12-07): the standing
+    `delete:execute` pre-grant is retired — the visitor does not
+    grant Zenaf standing permission to exercise the visitor's own
+    authority. The scope must not be grantable or listed, and an
+    owner who never held it erases on the typed act alone. The
+    wired path is pinned across the steward erasure suites, whose
+    setups no longer grant."""
+    from local_ai.identity.scopes import KNOWN_SCOPES
+
+    assert "delete:execute" not in KNOWN_SCOPES
+    with pytest.raises(ValueError):
+        ident.grant_scope("delete:execute", store=store)
+    with pytest.raises(ValueError):
+        ident.revoke_scope("delete:execute", store=store)
+    lic = ident.issue_license(store=store)
+    assert store.active_scopes() == set()
+    receipt = ident.delete_all("DELETE", store=store)
+    assert receipt.license_id == lic.license_id
+    # The act created no standing authorization behind it: the
+    # authorization was per-operation and expired with it.
+    assert store.active_scopes() == set()
+    assert store.list_scope_events() == []
 
 
 def test_delete_full_flow(store, tmp_path):
     ident.issue_license(store=store)
-    ident.grant_scope("delete:execute", store=store)
     ident.grant_scope("train:self", store=store)
 
     # Seed some presence data to prove it gets wiped.
@@ -248,7 +308,9 @@ def test_delete_full_flow(store, tmp_path):
 
     assert verify_mapping(_receipt_payload(receipt), receipt.signature) is True
     assert receipt.summary["import_sessions"] == 1
-    assert receipt.summary["scope_events"] == 2
+    # One ledger event (the train:self grant) stood to be cleared;
+    # the retired delete:execute pre-grant no longer adds one.
+    assert receipt.summary["scope_events"] == 1
     # Data is gone...
     assert not pdb.exists()
     assert not upload_root.exists()
@@ -405,19 +467,29 @@ def test_global_tier_folds_only_for_resolved_owner(tmp_path, monkeypatch):
     store = IdentityStore(db_path=tmp_path / "identity.db")
     try:
         ident.grant_scope("train:self", store=store)  # legacy global
-        ident.grant_scope("delete:execute", store=store, user_id="owner-1")
+        ident.grant_scope(
+            "designate:native_development", store=store, user_id="owner-1"
+        )
         monkeypatch.setattr(
             store_mod, "_resolve_installation_owner_id", lambda: "owner-1"
         )
-        assert store.active_scopes(user_id="owner-1") == {"train:self", "delete:execute"}
+        assert store.active_scopes(user_id="owner-1") == {
+            "train:self",
+            "designate:native_development",
+        }
         assert store.active_scopes(user_id="someone-else") == set()
-        assert store.active_scopes() == {"train:self", "delete:execute"}
+        assert store.active_scopes() == {
+            "train:self",
+            "designate:native_development",
+        }
         assert store.legacy_global_scopes("owner-1") == {"train:self"}
         assert store.legacy_global_scopes("someone-else") == set()
         # An owner-keyed revoke of the legacy scope removes it for
         # the owner too (fold order is preserved across tiers).
         ident.revoke_scope("train:self", store=store, user_id="owner-1")
-        assert store.active_scopes(user_id="owner-1") == {"delete:execute"}
+        assert store.active_scopes(user_id="owner-1") == {
+            "designate:native_development"
+        }
         assert store.legacy_global_scopes("owner-1") == set()
     finally:
         store.close()

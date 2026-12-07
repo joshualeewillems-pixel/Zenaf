@@ -44,7 +44,7 @@ from uuid import uuid4
 
 from . import LicenseRequired, ScopeDenied, identity_data_dir
 from .models import DeletionReceipt, IdentityLicense, ScopeEvent
-from .scopes import check_scope, require_scope, validate_scope
+from .scopes import validate_scope
 from .signing import sign_mapping, verify_mapping
 from .store import IdentityStore
 
@@ -1363,7 +1363,10 @@ def delete_all(
 ) -> DeletionReceipt:
     """Delete the owner's deletable footprint. Returns a signed receipt.
 
-    Requires confirmation == "DELETE" (exactly) and the delete:execute scope.
+    Requires confirmation == "DELETE" (exactly). The typed act is
+    the authorization: the standing delete:execute pre-grant was
+    retired (founder ruling 2026-12-07, Autonomy Q1) — no standing
+    grant is required, created, or drawn on by either path.
 
     Two paths:
 
@@ -1427,8 +1430,6 @@ def delete_all(
             log_path=log_path,
             owner_resolver=owner_resolver,
         )
-    require_scope("delete:execute", store=store)
-
     counts = _wipe_presence(
         presence_store=presence_store,
         presence_upload_root=presence_upload_root,

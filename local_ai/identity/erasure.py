@@ -264,7 +264,7 @@ from uuid import uuid4
 
 from .boundary import BoundaryRefused, BoundaryState, StoreBoundary
 from .models import DeletionReceipt
-from .scopes import require_scope
+
 from .service import (
     _presence_census,
     _presence_data_dir,
@@ -775,8 +775,9 @@ COVERAGE_ID_V1 = "coverage/1"
 #: operation, and a /1.5 binary facing a ``delete:execute/1.6``
 #: twelve-store operation, and a /1.6 binary facing a
 #: ``delete:execute/1.7`` fifteen-store operation. The
-#: grant scope in scopes.py is unchanged — the token is the
-#: operation record's binding, not the grant.
+#: token is the operation record's binding, not a grant: the
+#: consent scope of the same name in scopes.py was retired
+#: (founder ruling 2026-12-07) and never was this binding.
 OPERATION_TOKEN = "delete:execute/1.7"
 OPERATION_SCOPE_VERSION = "1.7"
 OPERATION_TOKEN_V1_6 = "delete:execute/1.6"
@@ -2096,8 +2097,9 @@ def run_erasure_flow(
     confirmation. Returns the user-facing receipt — complete,
     incomplete, or the standing-completion no-op report. Raises
     ErasureRefused (nothing deleted) for the §9.1 fail-closed
-    states, and ScopeDenied for a fresh operation without the
-    delete:execute grant.
+    states. No standing delete:execute grant is required
+    (retired, founder ruling 2026-12-07): the verified act is
+    the authority.
     """
     from local_ai.narrative.eligibility import (
         ProvenanceResolver,
@@ -2461,8 +2463,16 @@ def run_erasure_flow(
             "a state this protocol cannot produce. Nothing was deleted."
         )
     else:
-        # Fresh operation: license active-and-verifying + the live
-        # delete:execute grant are both required (§9.1).
+        # Fresh operation: an active, signature-verifying license
+        # is required (§9.1). No standing consent-scope grant is
+        # required: the standing delete:execute pre-grant was
+        # retired (founder ruling 2026-12-07, Autonomy Q1) — the
+        # act itself authorizes the operation: the caller's
+        # verified typed-DELETE confirmation of the operation's
+        # scope and consequences (the bound coverage statement),
+        # under the authenticated session that resolved to the
+        # owner above. The authorization is per-operation and
+        # expires with it; nothing standing is created or drawn on.
         if (
             lic is None
             or lic.status != "active"
@@ -2473,7 +2483,6 @@ def run_erasure_flow(
                 "signature-verifying identity license. Nothing was "
                 "deleted."
             )
-        require_scope("delete:execute", store=identity_store)
         # A tombstone standing with no operation record is an
         # anomaly this protocol cannot produce (the record is
         # written before either tombstone): fail closed rather

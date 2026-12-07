@@ -173,6 +173,12 @@ def test_inference_proposals_require_significant_interaction_and_confidence(monk
 def test_action_directive_injected_for_decisiveness_conflict(monkeypatch: pytest.MonkeyPatch) -> None:
     from local_ai import aspiration_layer as AL
 
+    # Pin the clock at the fixture profile's updated_at: the signal's
+    # confidence decays against the real clock (exp(-0.1/day) vs. the
+    # 0.22 invocation floor), so unpinned this test time-bombs ~9 days
+    # after 2026-03-30. Same pattern as the decay test below.
+    fixed_now = AL.datetime(2026, 3, 30, 0, 0, 0, tzinfo=AL.timezone.utc)
+    monkeypatch.setattr(AL, "_now_utc", lambda: fixed_now)
     monkeypatch.setattr(AL, "aspiration_guidance_injection_enabled", lambda: True)
     monkeypatch.setattr(
         "local_ai.vision_execution.storage.user_permission_enabled",
@@ -213,6 +219,10 @@ def test_action_directive_injected_for_decisiveness_conflict(monkeypatch: pytest
 def test_action_directive_soft_exit_override(monkeypatch: pytest.MonkeyPatch) -> None:
     from local_ai import aspiration_layer as AL
 
+    # Pin the clock at the fixture profile's updated_at (time-decay
+    # time-bomb; see the decisiveness-conflict test above).
+    fixed_now = AL.datetime(2026, 3, 30, 0, 0, 0, tzinfo=AL.timezone.utc)
+    monkeypatch.setattr(AL, "_now_utc", lambda: fixed_now)
     monkeypatch.setattr(AL, "aspiration_guidance_injection_enabled", lambda: True)
     monkeypatch.setattr(
         "local_ai.vision_execution.storage.user_permission_enabled",

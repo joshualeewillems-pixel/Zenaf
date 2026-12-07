@@ -102,9 +102,13 @@ def test_new_material_not_in_capped_frames():
     # Q-R7 lecture edit (2026-11-09): turn_frame measured 5615 post-edit.
     # (The pre-edit expectation 5641 was already stale — measured 5613 at
     # 93e6033; the lecture change accounts for +2: 5613 -> 5615.)
-    # The engage_frame expectation below is a pre-existing failure (6760 vs
-    # measured 7140 at 93e6033); this edit does not touch the engage frame.
-    assert len(definition.engage_frame) == 6760
+    # The engage_frame pin was documented stale in 2026-11-09 (6760 vs
+    # measured 7140 at 93e6033) and never re-set; the growth since is
+    # deliberate engage-frame content work (Level 1 canonical tier,
+    # PR #353; S1 jurisdiction/behavior corrections, PRs #342/#345/
+    # #347/#351/#373; WI-4 registry alignment, PR #389). Re-pinned at
+    # the Workstream B baseline (2026-12-07): measured 7382.
+    assert len(definition.engage_frame) == 7382
     assert len(definition.turn_frame) == 5615
 
 

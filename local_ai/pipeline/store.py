@@ -83,9 +83,11 @@ class PipelineStore:
         db_path: Path | str | None = None,
         presence_store: PresenceStore | None = None,
     ) -> None:
+        self._db_path_explicit = db_path is not None
         self.db_path = Path(db_path) if db_path else DEFAULT_DB_PATH
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._presence_store = presence_store
+        self._owned_signals: PresenceStore | None = None
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
@@ -94,11 +96,28 @@ class PipelineStore:
             self._conn.commit()
 
     def _signals(self) -> PresenceStore:
-        return self._presence_store or PresenceStore()
+        if self._presence_store is not None:
+            return self._presence_store
+        if self._owned_signals is None:
+            if self._db_path_explicit:
+                # A path-scoped store must stay scoped: falling back to the
+                # global canonical signals DB here would leak shared state
+                # into (and out of) an otherwise isolated store — the
+                # pipeline tests' tmp_path stores observed each other's and
+                # the repo's accumulated taste observations that way.
+                # Default construction (production) is unaffected and keeps
+                # reading the canonical store.
+                self._owned_signals = PresenceStore(self.db_path.parent / "signals.db")
+            else:
+                self._owned_signals = PresenceStore()
+        return self._owned_signals
 
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+            if self._owned_signals is not None:
+                self._owned_signals.close()
+                self._owned_signals = None
 
     # -- journal entries ----------------------------------------------------
 

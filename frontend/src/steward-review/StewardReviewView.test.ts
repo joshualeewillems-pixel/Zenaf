@@ -43,6 +43,7 @@ const NOTE_ITEM = {
 const calls: Array<{ method: string; url: string; body?: string }> = []
 let queue: unknown[] = [ITEM]
 let status = 200
+let precisionPayload: unknown = { overall: { precision: null, decided: 0 } }
 
 function stubFetch() {
   return vi.fn(async (input: unknown, init?: { method?: string; body?: string }) => {
@@ -57,7 +58,7 @@ function stubFetch() {
       return json({ ...ITEM, status: 'accepted' })
     }
     if (url.includes('/steward/review')) {
-      return json({ items: queue, precision: { overall: { precision: null, decided: 0 } } })
+      return json({ items: queue, precision: precisionPayload })
     }
     return json({})
   })
@@ -91,6 +92,7 @@ beforeEach(() => {
   calls.length = 0
   queue = [ITEM]
   status = 200
+  precisionPayload = { overall: { precision: null, decided: 0 } }
   vi.stubGlobal('fetch', stubFetch())
 })
 
@@ -112,6 +114,17 @@ describe('StewardReviewView', () => {
     expect(text).toContain('proposed')
     expect(text).toContain('lens id: hero-journey')
     expect(calls.some((c) => c.method === 'GET' && c.url.endsWith('/steward/review'))).toBe(true)
+  })
+
+  it('frames review as optional inspection, never an obligation, and shows no precision score', async () => {
+    precisionPayload = { overall: { precision: 0.75, decided: 4 } }
+    await renderView()
+    const text = container!.textContent ?? ''
+    expect(text).toContain('Proposals the Steward has drawn from your conversations')
+    expect(text).toContain('You never have to review these')
+    expect(text).toContain('unconfirmed proposals stay provisional')
+    expect(text).not.toContain('awaiting your verdict')
+    expect(text).not.toContain('Proposal precision')
   })
 
   it('Accept posts to the verdict path with an empty JSON body and refreshes', async () => {

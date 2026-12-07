@@ -62,10 +62,11 @@ describe('treePanelThreads', () => {
 })
 
 describe('treePanelMeta', () => {
-  it('carries status, latest confirmed change, standing reading, and awaiting-review count — state only', () => {
+  it('carries status, latest confirmed change, standing reading, and proposed-change count — state only', () => {
     expect(treePanelMeta(ROW)).toBe(
-      'active · latest confirmed change: extended (2026-10-31) · standing reading · 2 changes awaiting review',
+      'active · latest confirmed change: extended (2026-10-31) · standing reading · 2 proposed changes',
     )
+    expect(treePanelMeta(ROW)).not.toContain('awaiting review')
   })
 
   it('renders the honest empty state with no completion language', () => {
@@ -80,7 +81,8 @@ describe('treePanelMeta', () => {
     expect(treePanelMeta(bare)).not.toMatch(/complete|finished|done/)
   })
 
-  it('uses the singular awaiting-review form for one proposed change', () => {
-    expect(treePanelMeta({ ...ROW, proposed_changes: 1 })).toContain('1 change awaiting review')
+  it('uses the singular proposed-change form for one proposed change', () => {
+    expect(treePanelMeta({ ...ROW, proposed_changes: 1 })).toContain('1 proposed change')
+    expect(treePanelMeta({ ...ROW, proposed_changes: 1 })).not.toContain('awaiting review')
   })
 })

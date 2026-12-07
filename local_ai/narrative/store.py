@@ -63,6 +63,8 @@ from .models import (
     CHANGE_STATUSES,
     DISMISSAL_KINDS,
     FITTING_PROPOSERS,
+    GENERATION_ABSTENTION_OUTCOMES,
+    GENERATION_ABSTENTION_OUTLETS,
     FITTING_STATUSES,
     INVOLVEMENT_SUBJECT_KINDS,
     OBSERVABLE_KINDS,
@@ -86,6 +88,7 @@ from .models import (
     ReviewVerdict,
     StewardArtifact,
     StewardDismissal,
+    StewardGenerationAbstention,
     StewardObservable,
     CandidateAct,
     CandidateMembership,
@@ -193,6 +196,16 @@ _ERASURE_USER_TABLES: tuple[str, ...] = (
     # erasure reach (deletion here, the recount through the same
     # tuple, takeout through NARRATIVE_EXPORT_TABLES below).
     "encounter_synopses",
+    # Generation abstentions (founder ruling 2026-12-07): the
+    # system-authored expenditure records join Scope S coverage
+    # WITH their landing, on the same discipline — the rows are
+    # state derived from the visitor's evidence, so selective
+    # erasure removes them with the narrative material and
+    # account closure (which composes the erasure flow) with the
+    # account; takeout exports them under their own family name
+    # through NARRATIVE_EXPORT_TABLES below, never folded into
+    # the dismissals family.
+    "steward_generation_abstentions",
 )
 
 #: Takeout export families (Governance Completion Plan Step 1):
@@ -1129,6 +1142,48 @@ CREATE TABLE IF NOT EXISTS encounter_synopses (
 );
 CREATE INDEX IF NOT EXISTS idx_encounter_synopses_user
   ON encounter_synopses (user_id, created_at);
+
+-- Generation abstentions (founder ruling 2026-12-07): one row
+-- per (user, outlet, condition key) recording that a recognition
+-- generation assessment OCCURRED under the keyed conditions and
+-- produced no candidate — a genuine abstention, or a completed
+-- generation the validation discipline substantively rejected
+-- (the two classes counted separately; neither masquerades as
+-- the other). SYSTEM-authored operational records: the deliberate
+-- contrast with steward_dismissals, whose every row is the
+-- visitor's act. The rows carry the condition key's components
+-- as provenance (evidence signature, context digest, instruction
+-- version, backend capability) and NO evidence content and NO
+-- generated text. Retention follows the Memory Economics and
+-- Compression Contract as this store applies it: no expiry is
+-- imposed and no cleanup mechanism exists here; erasure is the
+-- governance action that removes the rows (they are members of
+-- _ERASURE_USER_TABLES, so selective erasure and account
+-- closure reach them with the narrative material, and takeout
+-- exports them under their own family name). The contract's
+-- tiered lifecycle (cold/active tiers, budget enforcement) is
+-- ratified design whose implementation remains outstanding; no
+-- parallel lifecycle is invented for this family — when that
+-- implementation lands, this family takes its treatment with
+-- the store's other operational records.
+CREATE TABLE IF NOT EXISTS steward_generation_abstentions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  outlet TEXT NOT NULL,
+  condition_key TEXT NOT NULL,
+  evidence_signature TEXT NOT NULL DEFAULT '',
+  context_digest TEXT NOT NULL DEFAULT '',
+  instruction_version TEXT NOT NULL DEFAULT '',
+  capability TEXT NOT NULL DEFAULT '',
+  outcome TEXT NOT NULL DEFAULT 'abstention',
+  abstentions INTEGER NOT NULL DEFAULT 0,
+  validation_failures INTEGER NOT NULL DEFAULT 0,
+  first_recorded_at TEXT NOT NULL,
+  last_recorded_at TEXT NOT NULL,
+  UNIQUE (user_id, outlet, condition_key)
+);
+CREATE INDEX IF NOT EXISTS idx_generation_abstentions_user
+  ON steward_generation_abstentions (user_id, outlet);
 """
 
 
@@ -1485,6 +1540,26 @@ def _row_to_dismissal(row: sqlite3.Row) -> StewardDismissal:
         kind=row["kind"],
         signature=row["signature"],
         created_at=row["created_at"],
+    )
+
+
+def _row_to_generation_abstention(
+    row: sqlite3.Row,
+) -> StewardGenerationAbstention:
+    return StewardGenerationAbstention(
+        id=row["id"],
+        user_id=row["user_id"],
+        outlet=row["outlet"],
+        condition_key=row["condition_key"],
+        evidence_signature=row["evidence_signature"],
+        context_digest=row["context_digest"],
+        instruction_version=row["instruction_version"],
+        capability=row["capability"],
+        outcome=row["outcome"],
+        abstentions=row["abstentions"],
+        validation_failures=row["validation_failures"],
+        first_recorded_at=row["first_recorded_at"],
+        last_recorded_at=row["last_recorded_at"],
     )
 
 
@@ -4825,6 +4900,171 @@ class NarrativeStore:
             )
             self._conn.commit()
         return cursor.rowcount == 1
+
+    # -- generation abstentions (founder ruling 2026-12-07) -----------------
+
+    def record_generation_abstention(
+        self,
+        user_id: str,
+        *,
+        outlet: str,
+        condition_key: str,
+        evidence_signature: str = "",
+        context_digest: str = "",
+        instruction_version: str = "",
+        capability: str = "",
+        outcome: str = "abstention",
+    ) -> StewardGenerationAbstention:
+        """Record that a recognition generation assessment occurred
+        under ``condition_key`` and produced no candidate.
+
+        SYSTEM-authored expenditure state — the deliberate contrast
+        with :meth:`record_dismissal`, which records the user's act
+        and nothing else. The recognition pass is the only writer,
+        and only for a genuine abstention or a substantive
+        validation rejection after a real generation call; this
+        method is never the home for budget exhaustion, gate
+        refusals, backend failures, or malformed output (the caller
+        classifies; the store validates the vocabulary).
+
+        Recording under a standing key increments that outcome
+        class's count and refreshes ``outcome`` /
+        ``last_recorded_at``; the first recording's component
+        fields stand (they are functions of the key). There is no
+        clearing operation: a material change in any identity
+        dimension produces a different key, under which no row
+        stands — re-opening is by key construction, never by
+        deletion.
+        """
+        if outlet not in GENERATION_ABSTENTION_OUTLETS:
+            raise ValueError(
+                f"unknown generation abstention outlet: {outlet!r}"
+            )
+        if outcome not in GENERATION_ABSTENTION_OUTCOMES:
+            raise ValueError(
+                f"unknown generation abstention outcome: {outcome!r}"
+            )
+        if not str(condition_key or "").strip():
+            raise ValueError(
+                "a generation abstention needs a non-empty condition key"
+            )
+        now = _utcnow()
+        with self._lock:
+            existing = self._conn.execute(
+                "SELECT * FROM steward_generation_abstentions "
+                "WHERE user_id = ? AND outlet = ? AND condition_key = ?",
+                (user_id, outlet, condition_key),
+            ).fetchone()
+            if existing is not None:
+                abstentions = existing["abstentions"] + (
+                    1 if outcome == "abstention" else 0
+                )
+                validation_failures = existing[
+                    "validation_failures"
+                ] + (1 if outcome == "validation_failure" else 0)
+                self._conn.execute(
+                    "UPDATE steward_generation_abstentions SET "
+                    "outcome = ?, abstentions = ?, "
+                    "validation_failures = ?, last_recorded_at = ? "
+                    "WHERE id = ?",
+                    (
+                        outcome,
+                        abstentions,
+                        validation_failures,
+                        now,
+                        existing["id"],
+                    ),
+                )
+                self._conn.commit()
+                row = self._conn.execute(
+                    "SELECT * FROM steward_generation_abstentions "
+                    "WHERE id = ?",
+                    (existing["id"],),
+                ).fetchone()
+                return _row_to_generation_abstention(row)
+            record = StewardGenerationAbstention(
+                id=_new_id("gab"),
+                user_id=user_id,
+                outlet=outlet,
+                condition_key=condition_key,
+                evidence_signature=evidence_signature,
+                context_digest=context_digest,
+                instruction_version=instruction_version,
+                capability=capability,
+                outcome=outcome,
+                abstentions=1 if outcome == "abstention" else 0,
+                validation_failures=(
+                    1 if outcome == "validation_failure" else 0
+                ),
+                first_recorded_at=now,
+                last_recorded_at=now,
+            )
+            self._conn.execute(
+                "INSERT INTO steward_generation_abstentions (id, "
+                "user_id, outlet, condition_key, evidence_signature, "
+                "context_digest, instruction_version, capability, "
+                "outcome, abstentions, validation_failures, "
+                "first_recorded_at, last_recorded_at) VALUES "
+                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    record.id,
+                    record.user_id,
+                    record.outlet,
+                    record.condition_key,
+                    record.evidence_signature,
+                    record.context_digest,
+                    record.instruction_version,
+                    record.capability,
+                    record.outcome,
+                    record.abstentions,
+                    record.validation_failures,
+                    record.first_recorded_at,
+                    record.last_recorded_at,
+                ),
+            )
+            self._conn.commit()
+        return record
+
+    def generation_abstention_standing(
+        self,
+        user_id: str,
+        *,
+        outlet: str,
+        condition_key: str,
+    ) -> StewardGenerationAbstention | None:
+        """The standing abstention record for one condition key, or
+        None when the assessment has not declined under exactly
+        these conditions. Exact-match lookup is the re-open
+        discipline: any material change in evidence, context,
+        instructions, or capability yields a different key and no
+        row, so a standing record can never harden into a
+        permanent judgment."""
+        if outlet not in GENERATION_ABSTENTION_OUTLETS:
+            raise ValueError(
+                f"unknown generation abstention outlet: {outlet!r}"
+            )
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM steward_generation_abstentions "
+                "WHERE user_id = ? AND outlet = ? AND condition_key = ?",
+                (user_id, outlet, condition_key),
+            ).fetchone()
+        return _row_to_generation_abstention(row) if row else None
+
+    def generation_abstentions_for(
+        self, user_id: str
+    ) -> list[StewardGenerationAbstention]:
+        """All of the user's generation abstention records, oldest
+        first. Read by tests, diagnostics, and the takeout/erasure
+        enumerations (which reach the table through
+        _ERASURE_USER_TABLES); no interpretive surface reads it."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM steward_generation_abstentions "
+                "WHERE user_id = ? ORDER BY first_recorded_at, id",
+                (user_id,),
+            ).fetchall()
+        return [_row_to_generation_abstention(r) for r in rows]
 
     # -- deferred prose (increment A) ----------------------------------------
 

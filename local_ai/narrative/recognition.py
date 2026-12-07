@@ -72,6 +72,22 @@ result object. Only :func:`propose_all` writes, and only through
 outlet and writes nothing: a pass that proposes nothing is a
 complete, successful pass.
 
+Generation abstention records (founder ruling 2026-12-07) are
+the one expenditure exception, and they keep the same shape: the
+assess functions only REPORT a decline (or a substantive
+validation rejection) on the result object, keyed to the
+assessment's four identity dimensions — evidence signature,
+non-evidence context digest, instruction version, backend
+capability — and :func:`run_recognition_pass`, which alone owns
+the budgets and therefore knows whether a real call occurred,
+writes the record through the store. A standing record abstains
+its outlet before spend on exactly the conditions that produced
+it; any dimension moving yields a different key and the
+assessment re-opens. The records are system-authored operational
+state: no evidence, proposal, standing, review, read-model,
+dismissal, or training path reads them — only the three
+generation call sites that write them.
+
 Boundaries, inherited and re-stated so they are checkable here:
 
 - Consent and eligibility are not re-implemented. The pass runs
@@ -117,6 +133,7 @@ Switches (read per call, so tests flip them with ``setenv``):
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -128,6 +145,7 @@ from .correspondence import propose_correspondence
 from .derivation import (
     correspondence_signature_from_fields,
     fitting_signature_from_keys,
+    production_capability_label,
 )
 from .discovery import _live_threads, _thread_ref_map, discover
 from .lenses import LENSES, NarrativeLens, get_lens
@@ -226,6 +244,29 @@ _STANDING_OMISSIONS: tuple[str, ...] = (
     "pre-consent activity never derived",
     "claims excluded post-erasure (Option B)",
 )
+
+#: Per-outlet instruction versions (founder ruling 2026-12-07):
+#: one dimension of the generation-abstention condition key, on
+#: the SYNOPSIS_INSTRUCTION_VERSION precedent — a prompt's text
+#: changing without its version changing would leave declines
+#: recorded under the old text blocking the new, so a prompt edit
+#: in this module bumps its outlet's constant in the same change.
+PROGRESSION_INSTRUCTION_VERSION = "recognition-progression-v1"
+CORRESPONDENCE_INSTRUCTION_VERSION = "recognition-correspondence-v1"
+CARD_SECTIONS_INSTRUCTION_VERSION = "recognition-card-sections-v1"
+
+#: Generation outcome classes the abstention discipline records.
+#: A genuine abstention (the backend explicitly declined) and a
+#: substantive validation rejection (a completed generation the
+#: deterministic discipline refused) both confer expenditure
+#: protection under unchanged conditions, recorded under their
+#: own class — neither masquerades as the other. Malformed output
+#: is a third class precisely because it is NOT recorded: an
+#: assessment that never produced an assessable artefact must not
+#: be suppressed (see _parse_envelope for the boundary).
+GEN_OUTCOME_ABSTENTION = "abstention"
+GEN_OUTCOME_VALIDATION_FAILURE = "validation_failure"
+GEN_OUTCOME_MALFORMED = "malformed"
 
 
 # ---------------------------------------------------------------------------
@@ -378,6 +419,28 @@ class CardSectionCandidate:
     gate_trace: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class AbstentionReport:
+    """One generation decline reported by an assess function.
+
+    Carries everything the pass needs to write the abstention
+    record — the outlet, the four identity dimensions, and the
+    outcome class — and nothing else: no evidence content, no
+    generated text. A report is not a record: the pass writes it
+    only when its budget proves a real call occurred (a budget
+    wrapper's synthetic NONE reports identically and is dropped).
+    """
+
+    outlet: str
+    condition_key: str
+    evidence_signature: str
+    context_digest: str
+    instruction_version: str
+    capability: str
+    #: GEN_OUTCOME_ABSTENTION or GEN_OUTCOME_VALIDATION_FAILURE.
+    outcome: str
+
+
 @dataclass
 class RecognitionResult:
     """The outcome of one assessment or pass. Never a stored row."""
@@ -390,6 +453,9 @@ class RecognitionResult:
     #: Gate traces and abstention reasons, in order. A run that
     #: proposes nothing still explains itself.
     notes: list[str] = field(default_factory=list)
+    #: Generation declines reported by the assess functions, for
+    #: the pass to record (see AbstentionReport). Never candidates.
+    abstention_reports: list[AbstentionReport] = field(default_factory=list)
 
     @property
     def abstained(self) -> bool:
@@ -535,6 +601,149 @@ def card_sections_signature(
     """
     keys = sorted(f"{r.ref_kind}:{r.ref_id}" for r in rows)
     return f"card_sections:{thread_id}:" + "|".join(keys)
+
+
+# ---------------------------------------------------------------------------
+# Generation abstention identity — the condition key (founder ruling
+# 2026-12-07)
+# ---------------------------------------------------------------------------
+
+
+def _generation_capability_label() -> str:
+    """The backend identity dimension of the condition key.
+
+    The label is derivation's (``production_capability_label``):
+    derivation owns backend resolution for this package, so it
+    owns the backend's name — recognition resolves no backend and
+    imports no generation machinery (its module boundary), and
+    simply names the backend the caller hands it in production:
+    the intake dispatch its call sites fix (``provider_id="meta"``
+    at every outlet, the sweep's hand-off supplying derivation's
+    resolved backend), with the model that dispatch will run.
+    """
+    return production_capability_label()
+
+
+def _context_digest(parts: dict[str, Any]) -> str:
+    """Digest of an assessment's non-evidence prompt inputs.
+
+    Canonical JSON (sorted keys) over caller-canonicalized parts:
+    callers pass sorted collections of content keys, kinds, and
+    refs, so ordering differences in the underlying records,
+    incidental timestamps, and volatile row ids cannot move the
+    digest — only a material change in what the prompt will carry
+    does.
+    """
+    canonical = json.dumps(parts, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _condition_key(
+    *,
+    outlet: str,
+    evidence_signature: str,
+    context_digest: str,
+    instruction_version: str,
+    capability: str,
+) -> str:
+    """The composite abstention identity: exactly the ruling's
+    four dimensions, outlet-namespaced. Deterministic by
+    construction (canonical JSON, sorted) — the same assessment
+    conditions always produce this key, and a material change in
+    any single dimension produces a different one."""
+    canonical = json.dumps(
+        {
+            "outlet": outlet,
+            "evidence": evidence_signature,
+            "context": context_digest,
+            "instructions": instruction_version,
+            "capability": capability,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return (
+        f"{outlet}:"
+        + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    )
+
+
+def correspondence_pair_signature(
+    store: NarrativeStore,
+    user_id: str,
+    detection: CorrespondenceDetection,
+) -> str:
+    """Content-addressed signature of one correspondence
+    assessment (the abstention evidence dimension).
+
+    The existing ``correspondence_signature_from_fields`` cannot
+    serve: it keys on the generated relationship statement, which
+    a decline never produces. This signature keys on what the
+    assessment CONSUMED: the sorted thread pair, the cited
+    evidence's content keys, and a digest of BOTH threads' full
+    evidence-key sets — so new evidence on either thread changes
+    the signature and re-opens the assessment, as a new row
+    re-opens a progression window.
+    """
+    thread_ids = tuple(
+        sorted((detection.thread_a_id, detection.thread_b_id))
+    )
+    cited = sorted(
+        _evidence_keys_for(
+            store, user_id, thread_ids, detection.evidence_refs
+        )
+    )
+    full = {
+        thread_id: sorted(
+            f"{row.ref_kind}:{row.ref_id}"
+            for row in store.evidence_for(user_id, thread_id)
+        )
+        for thread_id in thread_ids
+    }
+    digest = _context_digest({"cited": cited, "full": full})
+    return f"correspondence:{thread_ids[0]}|{thread_ids[1]}:{digest}"
+
+
+def _abstention_standing(
+    store: NarrativeStore,
+    user_id: str,
+    *,
+    outlet: str,
+    condition_key: str,
+):
+    """Consult generation abstention records, failure-isolated.
+
+    A failed check is logged and treated as no standing record —
+    the memory layer never breaks the primary act (the dismissal
+    check's direction, PR #440): the cost of a missed check is one
+    re-spend, never a broken assessment.
+    """
+    try:
+        return store.generation_abstention_standing(
+            user_id, outlet=outlet, condition_key=condition_key
+        )
+    except Exception:
+        logger.exception(
+            "recognition: abstention check failed for %s; "
+            "assessing without it",
+            outlet,
+        )
+        return None
+
+
+def _content_keys_for_rows(
+    window: list[ThreadEvidence], row_ids: Any
+) -> list[str]:
+    """Sorted content keys ("<kind>:<id>") for window row ids —
+    addressed by ref, so rebuilt rows (new row ids, same refs)
+    key identically. Unresolvable ids are absent, never invented."""
+    by_id = {row.id: row for row in window}
+    keys = {
+        f"{by_id[ref].ref_kind}:{by_id[ref].ref_id}"
+        for ref in (row_ids or [])
+        if ref in by_id
+    }
+    return sorted(keys)
 
 
 # ---------------------------------------------------------------------------
@@ -685,6 +894,42 @@ def _render_evidence(rows: list[ThreadEvidence]) -> str:
             f"{row.created_at}){about} {text[:600]}"
         )
     return "\n".join(lines)
+
+
+def _generation_outcome(raw: str | None, parsed: Any) -> str | None:
+    """Classify one completed generation's outcome, or None when
+    it produced a candidate (nothing to record).
+
+    The boundary is the one all three outlet validators already
+    draw first, identically: an explicit NONE (or an empty reply)
+    is a GENUINE ABSTENTION — the assessment ran and declined.
+    Output that does not parse into a JSON object is MALFORMED:
+    it never became an assessable artefact, so it is classified
+    apart and never recorded — a truncated or garbled reply is a
+    technical failure of the generation, governed by the existing
+    failure discipline, and must not suppress an assessment that
+    never successfully completed. Anything else the validators
+    refused is a SUBSTANTIVE VALIDATION REJECTION: the output was
+    the contracted envelope, and the deterministic discipline
+    (citation discipline, chronology, minimums, C2
+    substantiveness, contradiction handling) rejected its content.
+    """
+    if parsed is not None:
+        return None
+    text = (raw or "").strip()
+    if (
+        not text
+        or text.upper() == "NONE"
+        or text.upper().startswith("NONE\n")
+    ):
+        return GEN_OUTCOME_ABSTENTION
+    try:
+        data = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return GEN_OUTCOME_MALFORMED
+    if not isinstance(data, dict):
+        return GEN_OUTCOME_MALFORMED
+    return GEN_OUTCOME_VALIDATION_FAILURE
 
 
 def _parse_progression(
@@ -913,6 +1158,51 @@ def _assess_progression(
         )
         return
 
+    # Abstention identity (founder ruling 2026-12-07): the four
+    # dimensions of THIS assessment — G4's evidence signature; the
+    # non-evidence prompt inputs about to be rendered (the
+    # movement set and the G3 contradiction flags, as content keys
+    # so rebuilt rows key identically, plus the window's subjects,
+    # which the evidence rendering names); the outlet's
+    # instruction version; the backend capability. A standing
+    # record on this exact key abstains the outlet BEFORE spend:
+    # a decline is distinguishable from an assessment that has
+    # never occurred, and unchanged conditions are not re-bought.
+    movement_refs: list[str] = []
+    for change in movement:
+        movement_refs.extend(
+            _content_keys_for_rows(window, change.evidence_refs)
+        )
+    context_digest = _context_digest(
+        {
+            "movements": sorted({c.kind for c in movement}),
+            "movement_refs": sorted(set(movement_refs)),
+            "contradiction_refs": _content_keys_for_rows(
+                window, sorted(flagged)
+            ),
+            "subjects": sorted(
+                {row.entity_ref for row in window if row.entity_ref}
+            ),
+        }
+    )
+    capability = _generation_capability_label()
+    condition_key = _condition_key(
+        outlet="progression",
+        evidence_signature=signature,
+        context_digest=context_digest,
+        instruction_version=PROGRESSION_INSTRUCTION_VERSION,
+        capability=capability,
+    )
+    standing = _abstention_standing(
+        store, user_id, outlet="progression", condition_key=condition_key
+    )
+    if standing is not None:
+        result.notes.append(
+            f"progression on {thread_id}: abstention standing on "
+            f"unchanged conditions ({standing.outcome}) — no re-spend"
+        )
+        return
+
     movements_text = ", ".join(
         f"{c.kind} (citing {', '.join(c.evidence_refs or [])})"
         for c in movement
@@ -951,10 +1241,32 @@ def _assess_progression(
         raw, window=window, flagged_contradiction_refs=flagged
     )
     if parsed is None:
-        result.notes.append(
-            f"progression on {thread_id}: generation declined or "
-            "failed validation — no candidate"
-        )
+        outcome = _generation_outcome(raw, parsed)
+        if outcome == GEN_OUTCOME_MALFORMED:
+            result.notes.append(
+                f"progression on {thread_id}: generation output "
+                "malformed — no candidate, not recorded"
+            )
+        elif outcome is not None:
+            result.abstention_reports.append(
+                AbstentionReport(
+                    outlet="progression",
+                    condition_key=condition_key,
+                    evidence_signature=signature,
+                    context_digest=context_digest,
+                    instruction_version=PROGRESSION_INSTRUCTION_VERSION,
+                    capability=capability,
+                    outcome=outcome,
+                )
+            )
+            result.notes.append(
+                f"progression on {thread_id}: "
+                + (
+                    "generation declined — no candidate"
+                    if outcome == GEN_OUTCOME_ABSTENTION
+                    else "generation failed validation — no candidate"
+                )
+            )
         return
     cited = parsed.pop("_cited_refs")
     parsed["sequence_signature"] = signature
@@ -1233,6 +1545,39 @@ def assess_pairs(
         )
         return result
     detection = detections[0]
+    # Abstention identity (founder ruling 2026-12-07), on the
+    # progression outlet's discipline: the pair signature over
+    # what the assessment consumes; the non-evidence prompt inputs
+    # (the opposed-kinds pair and the shared refs the prompt
+    # names); the outlet's instruction version; the backend
+    # capability. A standing record abstains before spend.
+    signature = correspondence_pair_signature(store, user_id, detection)
+    context_digest = _context_digest(
+        {
+            "opposed": list(detection.opposed_kinds),
+            "shared_refs": sorted(detection.shared_entity_refs),
+        }
+    )
+    capability = _generation_capability_label()
+    condition_key = _condition_key(
+        outlet="correspondence",
+        evidence_signature=signature,
+        context_digest=context_digest,
+        instruction_version=CORRESPONDENCE_INSTRUCTION_VERSION,
+        capability=capability,
+    )
+    standing = _abstention_standing(
+        store,
+        user_id,
+        outlet="correspondence",
+        condition_key=condition_key,
+    )
+    if standing is not None:
+        result.notes.append(
+            "correspondence: abstention standing on unchanged "
+            f"conditions ({standing.outcome}) — no re-spend"
+        )
+        return result
     rows_a = store.evidence_for(user_id, detection.thread_a_id)
     rows_b = store.evidence_for(user_id, detection.thread_b_id)
     wanted = set(detection.evidence_refs)
@@ -1266,10 +1611,35 @@ def assess_pairs(
     result.generation_calls += 1
     parsed = _parse_correspondence(raw)
     if parsed is None:
-        result.notes.append(
-            "correspondence: generation declined or failed "
-            "validation (C2) — no candidate"
-        )
+        outcome = _generation_outcome(raw, parsed)
+        if outcome == GEN_OUTCOME_MALFORMED:
+            result.notes.append(
+                "correspondence: generation output malformed — "
+                "no candidate, not recorded"
+            )
+        elif outcome is not None:
+            result.abstention_reports.append(
+                AbstentionReport(
+                    outlet="correspondence",
+                    condition_key=condition_key,
+                    evidence_signature=signature,
+                    context_digest=context_digest,
+                    instruction_version=(
+                        CORRESPONDENCE_INSTRUCTION_VERSION
+                    ),
+                    capability=capability,
+                    outcome=outcome,
+                )
+            )
+            result.notes.append(
+                "correspondence: "
+                + (
+                    "generation declined — no candidate"
+                    if outcome == GEN_OUTCOME_ABSTENTION
+                    else "generation failed validation (C2) — "
+                    "no candidate"
+                )
+            )
         return result
     result.candidates.append(
         CorrespondenceCandidate(
@@ -1556,6 +1926,48 @@ def assess_card_sections(
         )
         return result
 
+    # Abstention identity (founder ruling 2026-12-07), on the
+    # progression outlet's discipline: S3's evidence signature;
+    # the non-evidence prompt inputs (the structural-change set
+    # the prompt renders, as content keys, plus the window's
+    # subjects); the outlet's instruction version; the backend
+    # capability. A standing record abstains before spend.
+    structural_refs: list[str] = []
+    for change in structural_changes:
+        structural_refs.extend(
+            _content_keys_for_rows(window, change.evidence_refs)
+        )
+    context_digest = _context_digest(
+        {
+            "structural_kinds": sorted(
+                {c.kind for c in structural_changes}
+            ),
+            "structural_refs": sorted(set(structural_refs)),
+            "subjects": sorted(entity_refs),
+        }
+    )
+    capability = _generation_capability_label()
+    condition_key = _condition_key(
+        outlet="card_sections",
+        evidence_signature=signature,
+        context_digest=context_digest,
+        instruction_version=CARD_SECTIONS_INSTRUCTION_VERSION,
+        capability=capability,
+    )
+    standing = _abstention_standing(
+        store,
+        user_id,
+        outlet="card_sections",
+        condition_key=condition_key,
+    )
+    if standing is not None:
+        result.notes.append(
+            f"card sections on {thread_id}: abstention standing "
+            f"on unchanged conditions ({standing.outcome}) — "
+            "no re-spend"
+        )
+        return result
+
     movements_text = (
         ", ".join(
             f"{c.kind} (citing {', '.join(c.evidence_refs or [])})"
@@ -1588,10 +2000,34 @@ def assess_card_sections(
     result.generation_calls += 1
     parsed = _parse_card_sections(raw, window=window)
     if parsed is None:
-        result.notes.append(
-            f"card sections on {thread_id}: generation declined "
-            "or failed validation — no candidate"
-        )
+        outcome = _generation_outcome(raw, parsed)
+        if outcome == GEN_OUTCOME_MALFORMED:
+            result.notes.append(
+                f"card sections on {thread_id}: generation output "
+                "malformed — no candidate, not recorded"
+            )
+        elif outcome is not None:
+            result.abstention_reports.append(
+                AbstentionReport(
+                    outlet="card_sections",
+                    condition_key=condition_key,
+                    evidence_signature=signature,
+                    context_digest=context_digest,
+                    instruction_version=(
+                        CARD_SECTIONS_INSTRUCTION_VERSION
+                    ),
+                    capability=capability,
+                    outcome=outcome,
+                )
+            )
+            result.notes.append(
+                f"card sections on {thread_id}: "
+                + (
+                    "generation declined — no candidate"
+                    if outcome == GEN_OUTCOME_ABSTENTION
+                    else "generation failed validation — no candidate"
+                )
+            )
         return result
     cited = parsed.pop("_cited_refs")
     parsed["sections_signature"] = signature
@@ -1806,6 +2242,50 @@ class _CallBudget:
         return self._fn(prompt, **kwargs)
 
 
+def _record_abstention_reports(
+    store: NarrativeStore,
+    user_id: str,
+    result: RecognitionResult,
+    *,
+    real_spend: bool,
+) -> list[AbstentionReport]:
+    """Write a result's abstention reports — when a real call
+    occurred. Returns the reports actually written.
+
+    Only the pass can know a real call occurred: the budgets count
+    real calls, and a budget wrapper's synthetic NONE (cap
+    reached, no call made) produces a report indistinguishable
+    from a real decline's at the assess layer. ``real_spend`` is
+    the outlet budget's delta across the assess call, so budget
+    exhaustion records nothing and never poisons a window that was
+    not assessed. Writes are failure-isolated: a failed record
+    loses expenditure protection for one window, never the pass.
+    """
+    if not real_spend:
+        return []
+    written: list[AbstentionReport] = []
+    for report in result.abstention_reports:
+        try:
+            store.record_generation_abstention(
+                user_id,
+                outlet=report.outlet,
+                condition_key=report.condition_key,
+                evidence_signature=report.evidence_signature,
+                context_digest=report.context_digest,
+                instruction_version=report.instruction_version,
+                capability=report.capability,
+                outcome=report.outcome,
+            )
+            written.append(report)
+        except Exception:
+            logger.exception(
+                "recognition: abstention record failed for %s; "
+                "pass continues",
+                report.outlet,
+            )
+    return written
+
+
 def run_recognition_pass(
     store: NarrativeStore,
     user_id: str,
@@ -1845,6 +2325,7 @@ def run_recognition_pass(
     ]
     for thread in threads:
         try:
+            spent_before = progression_budget.used
             result = assess_thread(
                 store,
                 user_id,
@@ -1852,6 +2333,14 @@ def run_recognition_pass(
                 generate_fn=(
                     progression_budget if generate_fn is not None else None
                 ),
+            )
+            merged.abstention_reports.extend(
+                _record_abstention_reports(
+                    store,
+                    user_id,
+                    result,
+                    real_spend=progression_budget.used > spent_before,
+                )
             )
             propose_all(store, user_id, result)
             merged.candidates.extend(result.candidates)
@@ -1863,6 +2352,7 @@ def run_recognition_pass(
                 thread.id,
             )
         try:
+            spent_before = card_budget.used
             card_result = assess_card_sections(
                 store,
                 user_id,
@@ -1870,6 +2360,14 @@ def run_recognition_pass(
                 generate_fn=(
                     card_budget if generate_fn is not None else None
                 ),
+            )
+            merged.abstention_reports.extend(
+                _record_abstention_reports(
+                    store,
+                    user_id,
+                    card_result,
+                    real_spend=card_budget.used > spent_before,
+                )
             )
             propose_all(store, user_id, card_result)
             merged.candidates.extend(card_result.candidates)
@@ -1881,12 +2379,21 @@ def run_recognition_pass(
                 thread.id,
             )
     try:
+        spent_before = correspondence_budget.used
         pair_result = assess_pairs(
             store,
             user_id,
             generate_fn=(
                 correspondence_budget if generate_fn is not None else None
             ),
+        )
+        merged.abstention_reports.extend(
+            _record_abstention_reports(
+                store,
+                user_id,
+                pair_result,
+                real_spend=correspondence_budget.used > spent_before,
+            )
         )
         propose_all(store, user_id, pair_result)
         merged.candidates.extend(pair_result.candidates)

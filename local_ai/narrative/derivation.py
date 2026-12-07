@@ -1320,6 +1320,28 @@ def _resolve_generate_fn(generate_fn: GenerateFn | None) -> GenerateFn | None:
         return None
 
 
+def production_capability_label() -> str:
+    """The production backend's identity label, for provenance
+    and assessment condition keys.
+
+    Derivation owns backend resolution for this package (the
+    resolver above), so it owns the backend's name as well:
+    consumers that resolve no backend themselves (recognition)
+    take the label from here. Resolved the way synopsis resolves
+    its provenance label — the intake dispatch — extended with
+    the model that dispatch will actually run, because provider
+    alone does not distinguish materially different backends.
+    Recognition's call sites fix the dispatch (``provider_id=
+    "meta"`` at every outlet), so the label names that pair.
+    """
+    try:
+        from local_ai.agent_intake.llm_keys import resolve_dispatch_model
+
+        return f"intake:meta:{resolve_dispatch_model('meta')}"
+    except Exception:
+        return "intake:meta:unresolved"
+
+
 # ---------------------------------------------------------------------------
 # Derivation entry points
 # ---------------------------------------------------------------------------

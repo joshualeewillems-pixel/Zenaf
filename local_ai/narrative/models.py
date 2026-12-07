@@ -589,6 +589,88 @@ class StewardDismissal:
         }
 
 
+#: Generation abstention outlets (founder ruling 2026-12-07): the
+#: three recognition outlets whose generation can decline. Fixed
+#: store vocabulary, like DISMISSAL_KINDS.
+GENERATION_ABSTENTION_OUTLETS: tuple[str, ...] = (
+    "progression",
+    "correspondence",
+    "card_sections",
+)
+
+#: Generation abstention outcome classes. A genuine abstention
+#: (the assessment ran and explicitly declined) is a different
+#: record from a completed generation whose result the validation
+#: discipline substantively rejected; both confer expenditure
+#: protection under unchanged conditions, and neither may
+#: masquerade as the other. Malformed output, technical failure,
+#: budget exhaustion, and deterministic exclusion are NEVER
+#: recorded under either class.
+GENERATION_ABSTENTION_OUTCOMES: tuple[str, ...] = (
+    "abstention",
+    "validation_failure",
+)
+
+
+@dataclass(frozen=True)
+class StewardGenerationAbstention:
+    """One system-authored record that a recognition generation
+    assessment OCCURRED under stated conditions and produced no
+    candidate (founder ruling 2026-12-07).
+
+    The row records EXPENDITURE STATE, never a judgment: it is
+    authored by the system (not the visitor — the deliberate
+    contrast with StewardDismissal, whose every row is the user's
+    act), it carries no evidential weight, establishes no negative
+    finding about the material, affects no standing, implies no
+    visitor verdict, and confers no training eligibility. Its only
+    consumer is the recognition outlet that wrote it, which
+    consults it before re-spending on unchanged conditions.
+
+    The condition key is the composite of the assessment's four
+    identity dimensions — evidence signature, non-evidence
+    context digest, instruction version, backend capability — so
+    a material change in any dimension yields a different key and
+    the assessment re-opens on its own; there is no expiry and no
+    clearing operation, and a superseded key's row is simply never
+    matched again. The component fields ride the record as
+    provenance for eventual assessment and evaluation; no evidence
+    content and no generated text is retained.
+    """
+
+    id: str
+    user_id: str
+    outlet: str  # one of GENERATION_ABSTENTION_OUTLETS
+    condition_key: str
+    evidence_signature: str = ""
+    context_digest: str = ""
+    instruction_version: str = ""
+    capability: str = ""
+    #: The outcome class of the most recent recording.
+    outcome: str = "abstention"  # one of GENERATION_ABSTENTION_OUTCOMES
+    abstentions: int = 0
+    validation_failures: int = 0
+    first_recorded_at: str = ""
+    last_recorded_at: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "outlet": self.outlet,
+            "condition_key": self.condition_key,
+            "evidence_signature": self.evidence_signature,
+            "context_digest": self.context_digest,
+            "instruction_version": self.instruction_version,
+            "capability": self.capability,
+            "outcome": self.outcome,
+            "abstentions": self.abstentions,
+            "validation_failures": self.validation_failures,
+            "first_recorded_at": self.first_recorded_at,
+            "last_recorded_at": self.last_recorded_at,
+        }
+
+
 @dataclass(frozen=True)
 class StewardObservable:
     """One steward observation: a FACT about recorded rows (C).

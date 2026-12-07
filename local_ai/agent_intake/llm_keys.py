@@ -26,6 +26,34 @@ def resolve_intake_provider() -> str:
     return (os.environ.get("ZENAF_INTAKE_PROVIDER") or "").strip().lower() or "meta"
 
 
+def resolve_dispatch_model(provider_id: str | None = None) -> str:
+    """The effective model the intake dispatch will run for a
+    provider, resolved exactly as :func:`generate` dispatches:
+    the wired provider module's own model resolution (its
+    env-overridable default). Providers whose wiring names no
+    model resolve to the provider id itself — identity is stated
+    truthfully or not at all.
+
+    This is the dispatch's backend identity, for provenance
+    labels and assessment condition keys (callers that must not
+    import provider machinery themselves — the narrative package
+    — resolve it here). It decides nothing: the generation path
+    re-resolves on every call exactly as it always has.
+    """
+    from local_ai.llm.provider_registry import normalize_provider_id
+
+    pid = normalize_provider_id(provider_id or resolve_intake_provider())
+    if pid == "meta":
+        from local_ai.providers import meta as provider
+
+        return provider.DEFAULT_MODEL
+    if pid == "anthropic":
+        from local_ai.providers import anthropic as provider
+
+        return provider.DEFAULT_MODEL
+    return pid
+
+
 def resolve_key(
     provider_id: str | None = None,
     user_id: str | None = None,

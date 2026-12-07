@@ -3,7 +3,6 @@
 Scopes gate every use of the owner's identity-derived data:
 - train:self      — distill imported presence into training signals
 - rent:zone:*     — rental prefix; the rental layer will check rent:zone:<name>
-- export          — takeout (currently informational; takeout is a right)
 - delete:execute  — confirm full deletion
 
 The ledger is append-only; active_scopes() folds grants/revokes.
@@ -28,7 +27,6 @@ KNOWN_SCOPES: dict[str, str] = {
         "rental layer checks rent:zone:<name>; a rent:zone:* grant covers "
         "all zones, a rent:zone:<name> grant covers one."
     ),
-    "export": "Export everything Zenaf holds about me (takeout).",
     "delete:execute": "Confirm full deletion of my data (requires typing DELETE).",
     # Native character development (N1, item 6 as restated by R-6):
     # the vocabulary for DIRECT DESIGNATION of an author's own

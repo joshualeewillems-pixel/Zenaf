@@ -196,15 +196,21 @@ def test_t1_crane_post_edit_figures():
     assembly now carries the Crane's jurisdiction attention lines
     (+1,058 = framing 380 + focus 314 + deferrals 361 + 3 line
     joins), moving the meeting prompts only (15,309 -> 16,367;
-    12,017 -> 13,075); the frames are unmoved."""
+    12,017 -> 13,075); the frames are unmoved.
+    Re-pinned 2026-12-07 for the natural-resolution carriage
+    (audit Domain 2 F1): the shared doctrine now carries the full
+    Rest / Release / Continue text (+1,294 = 1,292 doctrine + 2
+    separator chars in the reference), moving the meeting prompts
+    only (16,367 -> 17,661; 13,075 -> 14,369); the frames are
+    unmoved."""
     defn, (ef, tf, me, mt) = _crane_prompts()
     ef_all, tf_all = _all_met(defn, MSG)
     assert len(ef) == 8167
     assert len(ef_all) == 8269
     assert len(tf) == 4875
     assert len(tf_all) == 4977
-    assert len(me) == 16367
-    assert len(mt) == 13075
+    assert len(me) == 17661
+    assert len(mt) == 14369
 
 
 def test_t1_fox_engage_post_guard():
@@ -241,10 +247,15 @@ def test_t1_fox_engage_post_guard():
     # assembly now carries the Fox's jurisdiction attention lines
     # (+1,106 = framing 380 + focus 310 + deferrals 413 + 3 line
     # joins), so me 15,830, mt 12,654; engage/turn unmoved.
+    # Re-pinned 2026-12-07 for the natural-resolution carriage
+    # (audit Domain 2 F1): the shared doctrine now carries the
+    # full Rest / Release / Continue text (+1,294 = 1,292 doctrine
+    # + 2 separator chars in the reference), so me 17,124,
+    # mt 13,948; engage/turn unmoved.
     assert len(ef) == 7958
     assert len(tf) == 4782
-    assert len(me) == 15830
-    assert len(mt) == 12654
+    assert len(me) == 17124
+    assert len(mt) == 13948
 
 
 # ---------------------------------------------------------------------------

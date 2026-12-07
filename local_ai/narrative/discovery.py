@@ -73,6 +73,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .conversational_context import (
+    SeatExpressionContext,
+    resolve_thread_exchanges,
+    seat_expression_context,
+)
 from .currency import PLACEMENT_CURRENT, derive_currency
 from .derivation import birth_signature_from_keys
 from .models import NarrativeThread
@@ -131,6 +136,18 @@ class DiscoveryCandidate:
     #: — explicitly NOT evidence: they never enter ``evidence_keys``
     #: and never affect the score.
     context_reading_ids: tuple[str, ...] = ()
+    #: Shared refs whose pairing support came from an exchange read
+    #: (§2 conversational context): the ref was found in the
+    #: visitor's OWN words in the retained exchange behind a cited
+    #: event, on at least one side where the event layer's annotated
+    #: refs did not already carry it. Provenance only — the cited
+    #: evidence remains the underlying Tier E event row.
+    exchange_resolved_refs: tuple[str, ...] = ()
+    #: Seat expression context for the shared refs: which seat
+    #: expressed what about the ref, recorded as ids + typing
+    #: ``seat_expression`` ONLY. Never evidence, never scored,
+    #: never in ``evidence_keys`` (see conversational_context.py).
+    exchange_context: tuple[SeatExpressionContext, ...] = ()
 
     @property
     def provisional(self) -> bool:
@@ -239,6 +256,8 @@ def discover(
     *,
     min_score: float = DEFAULT_MIN_SCORE,
     threads: list[NarrativeThread] | None = None,
+    conversation_store=None,
+    activity_events=None,
 ) -> DiscoveryResult:
     """Find candidate cross-thread relationships. Writes nothing.
 
@@ -262,6 +281,18 @@ def discover(
     they consult every thread and the dismissal store regardless
     of the pairing universe, so a pair a discovery proposal
     already covers never surfaces for any consumer.
+
+    Conversational context (§2, founder ruling 2026-12-07): when
+    a ``conversation_store`` and ``activity_events`` are supplied,
+    each thread's cited conversation-turn events are resolved to
+    their retained exchanges (read in place, nothing copied).
+    Entity refs appearing in the visitor's OWN words within those
+    exchanges count exactly as the thread's event-layer refs do —
+    the same Tier E material, deduped by message id, so the store
+    read never double-counts the event's evidence_text. Seat-side
+    mentions contribute NOTHING to the score and NOTHING to
+    evidence; they are recorded on the candidate only as
+    ``exchange_context`` (seat expression, ids only).
     """
     if threads is None:
         threads = _pairable_threads(store, user_id)
@@ -269,6 +300,40 @@ def discover(
         thread.id: _thread_ref_map(store, user_id, thread.id)
         for thread in threads
     }
+    original_ref_sets = {
+        thread_id: set(mapping) for thread_id, mapping in ref_maps.items()
+    }
+    # Exchange-derived linkage (§2). exchange_refs[tid][ref] is the
+    # thread's cited EVENT row whose exchange's visitor words carry
+    # the ref — the Tier E row any proposal cites for that ref.
+    exchange_refs: dict[str, dict[str, object]] = {}
+    exchange_resolutions: dict[str, list] = {}
+    if conversation_store is not None:
+        events = (
+            activity_events(user_id)
+            if callable(activity_events)
+            else activity_events
+        )
+        for thread in threads:
+            resolutions = resolve_thread_exchanges(
+                store, user_id, thread.id, conversation_store, events
+            )
+            exchange_resolutions[thread.id] = resolutions
+            by_ref: dict[str, object] = {}
+            rows_by_event = {
+                row.ref_id: row
+                for row in store.evidence_for(user_id, thread.id)
+                if row.ref_kind == "event"
+            }
+            for resolution in resolutions:
+                row = rows_by_event.get(resolution.event_id)
+                if row is None:
+                    continue
+                for ref in resolution.visitor_entity_refs():
+                    by_ref.setdefault(ref, row)
+            exchange_refs[thread.id] = by_ref
+            for ref, row in by_ref.items():
+                ref_maps[thread.id].setdefault(ref, []).append(row)
     # Rarity denominator: ref_thread_count counts the pairing
     # universe in play — by default the WIDENED pairable set
     # (nascent material included, discovery's own proposals
@@ -311,10 +376,33 @@ def discover(
                 continue
             evidence_keys: list[tuple[str, str, str]] = []
             for ref in shared:
-                row = ref_maps[thread_a.id][ref][0]
+                rows = ref_maps[thread_a.id].get(ref) or ref_maps[
+                    thread_b.id
+                ][ref]
+                row = rows[0]
                 evidence_keys.append(
                     (row.ref_kind, row.ref_id, row.evidence_kind)
                 )
+            # Provenance: a shared ref is exchange-resolved when at
+            # least one side's linkage came from the exchange read
+            # rather than the event layer's annotated refs.
+            exchange_resolved = tuple(
+                ref
+                for ref in shared
+                if (
+                    ref in exchange_refs.get(thread_a.id, {})
+                    and ref not in original_ref_sets[thread_a.id]
+                )
+                or (
+                    ref in exchange_refs.get(thread_b.id, {})
+                    and ref not in original_ref_sets[thread_b.id]
+                )
+            )
+            seat_context = seat_expression_context(
+                exchange_resolutions.get(thread_a.id, [])
+                + exchange_resolutions.get(thread_b.id, []),
+                shared,
+            )
             key_set = {(kind, ref_id) for kind, ref_id, _ in evidence_keys}
             covered_elsewhere = any(
                 key_set <= key_sets[other.id]
@@ -366,6 +454,8 @@ def discover(
                         thread_b.standing_reading_id
                     ),
                     context_reading_ids=context_reading_ids,
+                    exchange_resolved_refs=exchange_resolved,
+                    exchange_context=seat_context,
                 )
             )
     return DiscoveryResult(
@@ -444,6 +534,22 @@ def _standing_note(
             f"({', '.join(candidate.context_reading_ids)}) are "
             "interpretations cited as context only, not evidence"
         )
+    if candidate.exchange_resolved_refs:
+        note += (
+            "; exchange-resolved refs (found in the visitor's own "
+            "words in the retained exchange behind a cited event): "
+            + ", ".join(candidate.exchange_resolved_refs)
+        )
+    if candidate.exchange_context:
+        entries = "; ".join(
+            f"{entry.seat_archetype_id} expressed about "
+            f"{entry.entity_ref} (message {entry.message_id})"
+            for entry in candidate.exchange_context
+        )
+        note += (
+            "; seat expression context (seat_expression, not "
+            f"evidence): {entries}"
+        )
     return note
 
 
@@ -521,6 +627,8 @@ def run_discovery_pass(
     user_id: str,
     *,
     min_score: float = DEFAULT_MIN_SCORE,
+    conversation_store=None,
+    activity_events=None,
 ) -> DiscoveryPassResult:
     """One discovery cycle for a user: discover, then propose.
 
@@ -531,7 +639,13 @@ def run_discovery_pass(
     :func:`discover` sees the standing proposal thread's evidence
     and does not surface the pair again.
     """
-    result = discover(store, user_id, min_score=min_score)
+    result = discover(
+        store,
+        user_id,
+        min_score=min_score,
+        conversation_store=conversation_store,
+        activity_events=activity_events,
+    )
     proposed = propose(store, user_id, result.candidates)
     return DiscoveryPassResult(
         candidates=len(result.candidates),

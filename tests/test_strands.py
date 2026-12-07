@@ -25,7 +25,10 @@ def test_strand_keys_unique_and_canonical() -> None:
 
 def test_agent_names_warm_and_unique() -> None:
     names = [s.agent_name for s in STRANDS]
-    assert names == ["Storyteller", "Patternist", "Seer", "Songwriter", "Maker", "Mediator", "Guide"]
+    # Plain-spoken names per PR #115 (2026-10-16): Storyteller→Voice,
+    # Patternist→Logic, Seer→Eye, Songwriter→Ear, Maker→Hands,
+    # Mediator→Heart, Guide→Compass. Strand keys/IDs unchanged.
+    assert names == ["Voice", "Logic", "Eye", "Ear", "Hands", "Heart", "Compass"]
     assert len(set(names)) == 7
 
 
@@ -61,10 +64,10 @@ def test_braid_order_covers_all_keys() -> None:
 
 def test_helpers_round_trip() -> None:
     s = strands.strand("word")
-    assert s.agent_name == "Storyteller"
-    assert strands.strand_for_agent("Storyteller") is s
-    assert strands.strand_for_agent("mediator").key == "people"
-    assert strands.agent_names()[0] == "Storyteller"
+    assert s.agent_name == "Voice"
+    assert strands.strand_for_agent("Voice") is s
+    assert strands.strand_for_agent("heart").key == "people"
+    assert strands.agent_names()[0] == "Voice"
     assert strands.strand_keys()[3] == "sound"
 
 
@@ -88,7 +91,7 @@ def test_council_built_ins_are_the_seven_agents() -> None:
 
     assert T.COUNCIL_ROLE_KEYS == ("seer", "guide", "songwriter", "storyteller", "patternist", "maker", "mediator")
     assert T.COUNCIL_SEAT_DISPLAY_NAMES == (
-        "Seer", "Guide", "Songwriter", "Storyteller", "Patternist", "Maker", "Mediator",
+        "Eye", "Compass", "Ear", "Voice", "Logic", "Hands", "Heart",
     )
     assert len(T.COUNCIL_ROLE_KEYS) == len(T.COUNCIL_SEAT_DISPLAY_NAMES) == 7
 

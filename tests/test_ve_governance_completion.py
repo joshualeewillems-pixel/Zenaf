@@ -52,6 +52,7 @@ from local_ai.identity.erasure import (
     COVERAGE_STATEMENT_V3,
     COVERAGE_STATEMENT_V4,
     COVERAGE_STATEMENT_V5,
+    COVERAGE_STATEMENT_V6,
     LEGACY_REPLAY_LABEL,
     _save_operation_row,
 )
@@ -77,13 +78,17 @@ SEVEN_STORES = {
     "development",
     "identity",
 }
-EIGHT_STORES = {
+TWELVE_STORES = {
     "presence",
     "narrative",
     "observations",
+    "conversations",
+    "meetings",
     "vision_execution",
     "activity",
     "development",
+    "personality",
+    "agent_intake",
     "provenance",
     "identity",
 }
@@ -454,11 +459,11 @@ def test_complete_erasure_covers_ve_store(env):
 
     receipt = env.delete()
 
-    assert set(receipt.summary["stores"]) == EIGHT_STORES
+    assert set(receipt.summary["stores"]) == TWELVE_STORES
     assert all(
         v == "verified" for v in receipt.summary["stores"].values()
     )
-    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V5
+    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V6
     assert receipt.summary["vision_execution_rows"] >= 30
 
     # The owner's covered rows are gone — recount zero everywhere.
@@ -490,9 +495,9 @@ def test_complete_erasure_covers_ve_store(env):
     completed = env.reader().completed
     assert completed is not None
     assert completed.scope == erasure_mod.OPERATION_TOKEN
-    assert completed.scope_version == "1.5"
-    assert completed.coverage_id == "coverage/5"
-    assert set(completed.stores) == EIGHT_STORES
+    assert completed.scope_version == "1.6"
+    assert completed.coverage_id == "coverage/6"
+    assert set(completed.stores) == TWELVE_STORES
 
 
 def test_erasure_without_ve_database_creates_nothing(tmp_path):

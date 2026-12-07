@@ -123,7 +123,12 @@ def test_delete_endpoint_description_discloses_coverage():
         "your account infrastructure (sessions, credentials, and "
         "settings, which remain until account closure)" in description
     )
-    assert "your conversations, meetings, and claims" in description
+    # coverage/6 (DEC-2): conversations and meetings are now
+    # ERASED by this action, so the old exclusion is gone and
+    # the erased side names them instead.
+    assert "your conversations, meetings, and claims" not in description
+    assert "your conversations" in description
+    assert "your meetings" in description
     assert (
         "anything held in backups or snapshots, which this action "
         "cannot reach" in description

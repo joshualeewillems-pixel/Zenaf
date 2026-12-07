@@ -264,14 +264,18 @@ def test_registration_erasure_claim_matches_reality():
         "presence",
         "narrative",
         "observations",
+        "conversations",
+        "meetings",
         "vision_execution",
         "activity",
         "development",
+        "personality",
+        "agent_intake",
         "provenance",
         "identity",
     }
-    assert erasure.COVERAGE_ID == "coverage/5"
-    assert "coverage/5" in reg["erasure_coverage"]
+    assert erasure.COVERAGE_ID == "coverage/6"
+    assert "coverage/6" in reg["erasure_coverage"]
     assert "not covered" not in reg["erasure_coverage"]
     # The diagnosis table is a covered table of the VE store in
     # the store's own classification — the registration's claim

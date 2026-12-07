@@ -35,6 +35,7 @@ from local_ai.identity.erasure import (
     COVERAGE_STATEMENT_V3,
     COVERAGE_STATEMENT_V4,
     COVERAGE_STATEMENT_V5,
+    COVERAGE_STATEMENT_V6,
 )
 from local_ai.identity.service import grant_scope
 from local_ai.identity.store import IdentityStore
@@ -215,12 +216,12 @@ def test_erasure_covers_development_and_spares_the_other_user(env):
     assert receipt.summary["stores"]["development"] == "verified"
     assert set(receipt.summary["stores"]) == set(erasure_mod.SCOPE_S_STORES)
     assert receipt.summary["development_rows"] == expected_rows
-    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V5
+    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V6
     completed = env.reader().completed
     assert completed is not None
-    assert completed.scope == "delete:execute/1.5"
-    assert completed.scope_version == "1.5"
-    assert completed.coverage_id == "coverage/5"
+    assert completed.scope == "delete:execute/1.6"
+    assert completed.scope_version == "1.6"
+    assert completed.coverage_id == "coverage/6"
 
     # The covered user's developmental content is gone: nothing
     # actionable remains, delete-table rows are removed, and
@@ -323,21 +324,21 @@ def test_earlier_generations_do_not_gain_the_development_store():
     )
 
 
-def test_coverage_registry_and_route_speak_coverage_5():
+def test_coverage_registry_and_route_speak_coverage_6():
     """The receipt's coverage surface names the development store
     truthfully, and the route's pre-act description is the same
     registered text a fresh operation binds (T-X19 discipline).
     The coverage/4 entry remains the join generation's preserved
     statement, byte-identical."""
-    assert erasure_mod.COVERAGE_ID == "coverage/5"
+    assert erasure_mod.COVERAGE_ID == "coverage/6"
     assert erasure_mod.COVERAGE_STATEMENTS["coverage/4"] == COVERAGE_STATEMENT_V4
     assert "character development record" in COVERAGE_STATEMENT_V4
     assert "character development record" in COVERAGE_STATEMENT_V5
     cov_id, cov_sha = erasure_mod._coverage_binding()
-    assert cov_id == "coverage/5"
+    assert cov_id == "coverage/6"
     from local_ai.narrative.eligibility import render_bound_coverage
 
-    assert render_bound_coverage(cov_id, cov_sha) == COVERAGE_STATEMENT_V5
+    assert render_bound_coverage(cov_id, cov_sha) == COVERAGE_STATEMENT_V6
     # Earlier entries are preserved verbatim (append-only).
     assert (
         erasure_mod.COVERAGE_STATEMENTS["coverage/3"]
@@ -354,7 +355,7 @@ def test_coverage_registry_and_route_speak_coverage_5():
     from api.routes.identity_routes import router
 
     delete_route = next(r for r in router.routes if r.path == "/identity/delete")
-    assert delete_route.description == COVERAGE_STATEMENT_V5
+    assert delete_route.description == COVERAGE_STATEMENT_V6
 
 
 # ---------------------------------------------------------------------

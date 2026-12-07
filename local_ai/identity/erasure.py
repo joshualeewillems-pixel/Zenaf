@@ -170,6 +170,50 @@ onto the same protocol — again no parallel subsystem:
   rows, §4.3 reach invariant with the dispute freeze ignored),
   with the bounded mop-up loop re-invoking the reference sweep.
 
+Governance Completion Step 2 (founder's rulings DEC-2, DEC-3 and
+DEC-4, 2026-12-07) layers the twelve-store generation onto the
+same protocol — again no parallel subsystem:
+
+- Fresh operations open under ``delete:execute/1.6`` binding the
+  twelve-store manifest (presence, narrative, observations,
+  conversations, meetings, vision_execution, activity,
+  development, personality, agent_intake, provenance, identity —
+  identity last as always) and coverage/6. The earlier
+  generations keep classifying, executing, resuming, and
+  replaying under their own bindings.
+- DEC-2: the conversations and meetings steps erase those
+  stores' whole classified sets — the in-store derivatives
+  (summaries, extractions, interpretations, uploaded-document
+  material, meeting archives) are IN the erase set, never
+  survivors of it. The meeting-rows read the survivor audit
+  depends on now happens BEFORE the step phase: under this
+  generation the meetings are erased by the time the audit runs,
+  and meeting origins must stay resolvable from the rows read
+  beforehand (earlier generations are unchanged — their
+  meetings were never erased).
+- DEC-3: the personality step erases the visitor's personality
+  record (versions, candidates, snapshots, weights, settings)
+  under the store's three-way classification; the Fellowship's
+  canonical character definitions live outside that database as
+  code constants and no step here can reach them.
+- DEC-4: the agent-intake step executes the intake module's
+  field-grain classification — the visitor's imported
+  conversational record erases WITH the holding (an external
+  agent's authorship is not an independent holding, and the
+  registry's A3/A4/P2 hold doctrine is not extended to it by
+  analogy); another person's material standing in the same
+  records is detached or redacted of the visitor's material,
+  never silently deleted and never silently kept; unattributed
+  sidecar lines are retained, because the record does not show
+  whose they are. Retained entries are the step's executed
+  end-state, exactly as held registry rows are for the
+  provenance step: executed = no determinate visitor disposition
+  (erase / detach / redact) remains.
+- Derivative completeness is claimed only for what this
+  generation erases: chalk, followthrough and feedback
+  derivatives remain outside /1.6 and coverage/6 does not
+  claim them.
+
 """
 
 from __future__ import annotations
@@ -216,10 +260,36 @@ COVERAGE_STATEMENT = (
 )
 
 #: The stores Scope S covers, in the protocol's fixed step order.
-#: This is the CURRENT (eight-store) manifest, bound by fresh
-#: operations under coverage/5 (the character-development join
-#: composed with Foundation A, 2026-11-29).
+#: This is the CURRENT (twelve-store) manifest, bound by fresh
+#: operations under coverage/6 (Governance Completion Step 2:
+#: DEC-2 conversations + meetings, DEC-3 personality, DEC-4
+#: agent intake, 2026-12-07). The new stores sit in the order
+#: the task binds: conversations and meetings after observations
+#: (the conversational record beside the records derived from
+#: it), personality and agent_intake after development and
+#: before provenance (so the registry step — whose scrub set and
+#: audits run last among the content stores — still sees the
+#: final state of every store whose ids it sweeps), identity
+#: last as always.
 SCOPE_S_STORES: tuple[str, ...] = (
+    "presence",
+    "narrative",
+    "observations",
+    "conversations",
+    "meetings",
+    "vision_execution",
+    "activity",
+    "development",
+    "personality",
+    "agent_intake",
+    "provenance",
+    "identity",
+)
+
+#: The eight-store manifest the /1.5 generation binds, in its
+#: fixed step order (the character-development join composed
+#: with Foundation A).
+SCOPE_S_STORES_V5: tuple[str, ...] = (
     "presence",
     "narrative",
     "observations",
@@ -424,6 +494,82 @@ COVERAGE_STATEMENT_V5 = (
     "covered by it."
 )
 
+#: The twelve-store coverage statement (Governance Completion
+#: Step 2, DEC-2/DEC-3/DEC-4, 2026-12-07): coverage/5's register
+#: and structure, extended on the erased side with the
+#: conversations and meetings records (naming their in-store
+#: derivatives), the personality record, and the agent-intake
+#: record at field grain. On the not-erased side the
+#: "conversations, meetings, and claims" exclusion is REMOVED —
+#: under this generation it is no longer true — and the intake
+#: field-grain truth is stated plainly in the held sentence's
+#: register. The account-infrastructure exclusion, the journal
+#: split, the provenance held sentences, and the exported-
+#: material and backups sentences are coverage/5's, unchanged.
+#: The statement names exactly what this generation erases and
+#: claims no derivative completeness beyond it: chalk,
+#: followthrough and feedback derivatives remain outside this
+#: action and are not claimed here.
+COVERAGE_STATEMENT_V6 = (
+    "Erased: your narrative record (threads, readings, evidence, "
+    "interpretations, and derived relationships held by the narrative "
+    "steward), your fellowship observations, your conversations "
+    "(messages, thread summaries, suggestion runs, strand material, "
+    "and the uploaded-document record held with them — spans, "
+    "observations, interpretations, outcomes, and extraction jobs), "
+    "your meetings (meeting state, encounter records, and meeting "
+    "archives), your vision "
+    "execution record (initiatives, projects, tasks, checklists, "
+    "persons and capacity profiles, assets, ideas, decisions — "
+    "including temporal spans and allocations — signals, council "
+    "workspaces and stream runs, and diagnoses with their version "
+    "history), your activity record (the event timeline of "
+    "actions taken in your account), your character development "
+    "record (your authored corrections and their verdicts, "
+    "character states and the perspective material they carry, "
+    "designations, expression links, and preserved prompt "
+    "components and summary history), your personality record "
+    "(profile versions, candidates, snapshots, seat weights, and "
+    "settings), your agent-intake record (the conversations you "
+    "imported from external agents, the review claims derived "
+    "from them, your render jobs, and the intake metering and "
+    "correction lines that are yours), and your registered works "
+    "in the provenance registry — the artifact records, lineage "
+    "links, engagement events, and disputes that are yours "
+    "alone — verified by recount and by a provenance check of "
+    "the records that remain. "
+    "A content-free marker remains so the erased material cannot be "
+    "silently re-derived from older records. Not erased by this "
+    "action: your account infrastructure (sessions, credentials, "
+    "and settings, which remain until account closure), registry "
+    "records that are another user's work, and records you hold "
+    "jointly with another user — including disputes you have open "
+    "on another user's work — which are held and reported to you "
+    "by count, never silently deleted and never silently kept; "
+    "your engagement on other people's works is erased, and the "
+    "links from your erased works into theirs are severed; "
+    "numbers on surviving works that were calculated using your "
+    "material are recalculated from what remains — including "
+    "numbers that were frozen by an open dispute; in your "
+    "agent-intake record, another person's material standing in "
+    "the same records as yours is detached from your erased "
+    "records or redacted of your material, and that person's own "
+    "fields stand — it is never silently deleted and never "
+    "silently kept; intake sidecar lines that cannot be "
+    "attributed to you or to anyone are retained, because the "
+    "record does not show whose they are; your journal "
+    "entries themselves, which live in a separate store — a "
+    "separate action for the journal store itself is being "
+    "prepared; until it exists, this action does not reach "
+    "journal text (their registry records are erased); "
+    "anything already "
+    "exported by you, such as quote cards you downloaded, and "
+    "anything held in backups or snapshots, which this action "
+    "cannot reach. "
+    "Material you create after this erasure is new and is not "
+    "covered by it."
+)
+
 #: The coverage statement registry (amendment §4; Gate B
 #: Increment 1 §3.6): coverage id → the exact statement text.
 #: Append-only — entries are never edited in place; a wording
@@ -434,7 +580,8 @@ COVERAGE_STATEMENT_V5 = (
 #: six-store statement (A2 durable transport); ``coverage/4``
 #: is the seven-store statement (the character-development
 #: join); ``coverage/5`` is the eight-store statement
-#: (Foundation A). (The registry follows the LANDED sequence —
+#: (Foundation A); ``coverage/6`` is the twelve-store statement
+#: (Governance Completion Step 2). (The registry follows the LANDED sequence —
 #: four, five, six, seven, eight stores under decimal
 #: generations — which the S4 ruling established when
 #: coverage/2 bound the vision-execution five-store text.)
@@ -444,10 +591,14 @@ COVERAGE_STATEMENTS: dict[str, str] = {
     "coverage/3": COVERAGE_STATEMENT_V3,
     "coverage/4": COVERAGE_STATEMENT_V4,
     "coverage/5": COVERAGE_STATEMENT_V5,
+    "coverage/6": COVERAGE_STATEMENT_V6,
 }
 
-#: The coverage id every fresh (eight-store) operation binds.
-COVERAGE_ID = "coverage/5"
+#: The coverage id every fresh (twelve-store) operation binds.
+COVERAGE_ID = "coverage/6"
+
+#: The coverage id the eight-store generation bound.
+COVERAGE_ID_V5 = "coverage/5"
 
 #: The coverage id the seven-store generation bound.
 COVERAGE_ID_V4 = "coverage/4"
@@ -478,11 +629,14 @@ COVERAGE_ID_V1 = "coverage/1"
 #: ``delete:execute/1.3`` six-store operation, a /1.3 binary
 #: facing a ``delete:execute/1.4`` seven-store operation, and a
 #: /1.4 binary facing a ``delete:execute/1.5`` eight-store
-#: operation. The
+#: operation, and a /1.5 binary facing a ``delete:execute/1.6``
+#: twelve-store operation. The
 #: grant scope in scopes.py is unchanged — the token is the
 #: operation record's binding, not the grant.
-OPERATION_TOKEN = "delete:execute/1.5"
-OPERATION_SCOPE_VERSION = "1.5"
+OPERATION_TOKEN = "delete:execute/1.6"
+OPERATION_SCOPE_VERSION = "1.6"
+OPERATION_TOKEN_V1_5 = "delete:execute/1.5"
+OPERATION_SCOPE_VERSION_V1_5 = "1.5"
 OPERATION_TOKEN_V1_4 = "delete:execute/1.4"
 OPERATION_SCOPE_VERSION_V1_4 = "1.4"
 OPERATION_TOKEN_V1_3 = "delete:execute/1.3"
@@ -523,6 +677,11 @@ _GENERATIONS: dict[
         SCOPE_S_STORES_V4,
         COVERAGE_ID_V4,
     ),
+    OPERATION_TOKEN_V1_5: (
+        OPERATION_SCOPE_VERSION_V1_5,
+        SCOPE_S_STORES_V5,
+        COVERAGE_ID_V5,
+    ),
     OPERATION_TOKEN: (OPERATION_SCOPE_VERSION, SCOPE_S_STORES, COVERAGE_ID),
 }
 
@@ -536,7 +695,7 @@ def _generation_stores(token: str | None) -> tuple[str, ...]:
 def _is_classified_generation(token: str | None) -> bool:
     """True for the generations that run the classification
     protocol (/1.1 four-store, /1.2 five-store, /1.3 six-store,
-    /1.4 seven-store, /1.5 eight-store) — as opposed to the
+    /1.4 seven-store, /1.5 eight-store, /1.6 twelve-store) — as opposed to the
     landed legacy
     generation, for which no
     classification is ever invented (FPC §7)."""
@@ -669,6 +828,67 @@ def _resolve_provenance_store(
     return ProvenanceStore(path)
 
 
+def _resolve_conversation_store(
+    conversation_store: Any = None,
+    conversation_db_path: Path | None = None,
+):
+    """The conversation store for the erasure steps, or None when
+    no conversations database exists (DEC-2, /1.6).
+
+    The provenance discipline, one store over: an explicit store
+    wins, then an explicit path (opened only when the file
+    exists), then the store's default path — again only when its
+    file already exists. A missing file is an empty store, never
+    a reason to create one."""
+    if conversation_store is not None:
+        return conversation_store
+    from local_ai.conversation.store import DEFAULT_DB_PATH, ConversationStore
+
+    path = (
+        Path(conversation_db_path) if conversation_db_path else DEFAULT_DB_PATH
+    )
+    if not path.exists():
+        return None
+    return ConversationStore(path)
+
+
+def _resolve_meeting_store(
+    meeting_store: Any = None, meeting_db_path: Path | None = None
+):
+    """The meeting store for the erasure steps, or None when no
+    meetings database exists (DEC-2, /1.6). Same resolution
+    discipline as the conversation store above."""
+    if meeting_store is not None:
+        return meeting_store
+    from local_ai.conversation.meeting import DEFAULT_DB_PATH, MeetingStore
+
+    path = Path(meeting_db_path) if meeting_db_path else DEFAULT_DB_PATH
+    if not path.exists():
+        return None
+    return MeetingStore(path)
+
+
+def _resolve_personality_store(
+    personality_store: Any = None,
+    personality_db_path: Path | None = None,
+):
+    """The personality store for the erasure steps, or None when
+    no profiles database exists (DEC-3, /1.6). Same resolution
+    discipline as the conversation store above. The store is
+    constructed UNSCOPED: the erasure primitives take the covered
+    user explicitly, never the store's own scoping."""
+    if personality_store is not None:
+        return personality_store
+    from local_ai.personality.store import DEFAULT_DB_PATH, PersonalityStore
+
+    path = (
+        Path(personality_db_path) if personality_db_path else DEFAULT_DB_PATH
+    )
+    if not path.exists():
+        return None
+    return PersonalityStore(path)
+
+
 
 def _save_operation_row(
     store: IdentityStore,
@@ -784,6 +1004,7 @@ def _incomplete_coverage(
     five_store: bool = False,
     six_store: bool = False,
     provenance_held: int = 0,
+    conversations_covered: bool = False,
 ) -> str:
     """The incomplete attempt's coverage statement (§8.2): says
     the erasure is incomplete and names the unverified stores —
@@ -804,7 +1025,26 @@ def _incomplete_coverage(
     it is nonzero only when the registry step ran and found held
     records."""
     verified_text = ", ".join(verified) if verified else "none"
-    if six_store:
+    if conversations_covered:
+        # The twelve-store generation (/1.6): conversations,
+        # meetings and the intake record do NOT survive it, so
+        # the tail names only what genuinely remains — account
+        # infrastructure, another person's intake material
+        # (detached/redacted, its own fields standing), and
+        # backups. No hold clause is owed for agent intake:
+        # its retained entries are other users' holdings and
+        # unattributed lines, which are the step's executed
+        # end-state, not the visitor's held material.
+        not_erased = (
+            "your account infrastructure (sessions, credentials, "
+            "and settings, which remain until account closure), "
+            "another person's material in the agent-intake "
+            "records (detached from yours or redacted of yours; "
+            "their own fields stand), "
+            "and anything held in backups or snapshots, which "
+            "this action cannot reach."
+        )
+    elif six_store:
         not_erased = (
             "your account infrastructure (sessions, credentials, "
             "and settings, which remain until account closure), "
@@ -882,6 +1122,10 @@ def _store_readset(
     activity_log_path: Path | str | None = None,
     development_store: Any = None,
     provenance_store: Any = None,
+    conversation_store: Any = None,
+    meeting_store: Any = None,
+    personality_store: Any = None,
+    agent_intake_kwargs: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
     """One landed store's classifier read set: (entries, counts,
     fingerprint payload). READ-ONLY — the target enumeration the
@@ -1084,6 +1328,147 @@ def _store_readset(
             "registry_digest": plan["registry_digest"],
         }
         return plan["entries"], plan["counts"], payload
+    if name == "conversations":
+        from local_ai.conversation.store import CONV_ERASURE_USER_TABLES
+
+        covered = CONV_ERASURE_USER_TABLES
+        if conversation_store is None:
+            counts = {table: 0 for table in covered}
+            return [], {
+                "total": 0,
+                "actionable": 0,
+                "tables": counts,
+                "content": dict(counts),
+            }, {
+                "counts": counts,
+                "content": dict(counts),
+                "ids": {table: [] for table in covered},
+            }
+        census = conversation_store.erasure_census(user)
+        entries = [
+            {
+                "id": row_id,
+                "kind": table,
+                "disposition": "erase",
+                "group": "",
+            }
+            for table in covered
+            for row_id in census["ids"].get(table, [])
+        ]
+        counts = {
+            "total": sum(census["tables"].values()),
+            "actionable": census["actionable"],
+            "tables": census["tables"],
+            "content": census["content"],
+        }
+        payload = {
+            "counts": census["tables"],
+            "content": census["content"],
+            "ids": census["ids"],
+        }
+        return entries, counts, payload
+    if name == "meetings":
+        from local_ai.conversation.meeting import MEETING_ERASURE_USER_TABLES
+
+        covered = MEETING_ERASURE_USER_TABLES
+        if meeting_store is None:
+            counts = {table: 0 for table in covered}
+            return [], {
+                "total": 0,
+                "actionable": 0,
+                "tables": counts,
+                "content": dict(counts),
+            }, {
+                "counts": counts,
+                "content": dict(counts),
+                "ids": {table: [] for table in covered},
+            }
+        census = meeting_store.erasure_census(user)
+        entries = [
+            {
+                "id": row_id,
+                "kind": table,
+                "disposition": "erase",
+                "group": "",
+            }
+            for table in covered
+            for row_id in census["ids"].get(table, [])
+        ]
+        counts = {
+            "total": sum(census["tables"].values()),
+            "actionable": census["actionable"],
+            "tables": census["tables"],
+            "content": census["content"],
+        }
+        payload = {
+            "counts": census["tables"],
+            "content": census["content"],
+            "ids": census["ids"],
+        }
+        return entries, counts, payload
+    if name == "personality":
+        from local_ai.personality.store import PERSONALITY_ERASURE_TABLES
+
+        covered = PERSONALITY_ERASURE_TABLES
+        if personality_store is None:
+            counts = {table: 0 for table in covered}
+            return [], {
+                "total": 0,
+                "actionable": 0,
+                "tables": counts,
+                "content": dict(counts),
+                "classes": {},
+            }, {
+                "counts": counts,
+                "content": dict(counts),
+                "ids": {table: [] for table in covered},
+                "classes": {},
+            }
+        census = personality_store.erasure_census(user)
+        entries = [
+            {
+                "id": row_id,
+                "kind": table,
+                "disposition": "erase",
+                "group": census["classes"].get(table, ""),
+            }
+            for table in covered
+            for row_id in census["ids"].get(table, [])
+        ]
+        counts = {
+            "total": sum(census["tables"].values()),
+            "actionable": census["actionable"],
+            "tables": census["tables"],
+            "content": census["content"],
+            "classes": census["classes"],
+        }
+        payload = {
+            "counts": census["tables"],
+            "content": census["content"],
+            "ids": census["ids"],
+            "classes": census["classes"],
+        }
+        return entries, counts, payload
+    if name == "agent_intake":
+        from local_ai.agent_intake import erasure as intake_erasure
+
+        # The intake module's own field-grain classifier (DEC-4):
+        # its entries carry REAL dispositions (erase / detach /
+        # redact / retain) and the five-distinction basis each
+        # rests on — like the registry, the exception that proves
+        # the landed rule's shape. Missing files read as empty
+        # inside the classifier; nothing is created by reading.
+        plan = intake_erasure.classify_for_erasure(
+            user, **(agent_intake_kwargs or {})
+        )
+        payload = {
+            "classification": plan["entries"],
+            "counts": plan["counts"],
+            "erased_agent_ids": plan["erased_agent_ids"],
+            "erased_claim_ids": plan["erased_claim_ids"],
+            "erased_render_job_ids": plan["erased_render_job_ids"],
+        }
+        return plan["entries"], plan["counts"], payload
 
     if name == "identity":
         events = identity_store.list_scope_events()
@@ -1276,6 +1661,21 @@ def _already_executed(
             in ("erase", "sever", "detach", "recompute")
             for entry in entries
         )
+    if name in ("conversations", "meetings"):
+        return counts.get("total", 1) == 0
+    if name == "personality":
+        return counts.get("actionable", 1) == 0
+    if name == "agent_intake":
+        # The provenance precedent, one store over: executed =
+        # no determinate visitor disposition (erase / detach /
+        # redact) remains in a fresh classification. Retained
+        # entries — other users' holdings and unattributed
+        # sidecar lines — are the executed end-state.
+        entries = payload.get("classification") or []
+        return not any(
+            entry.get("disposition") in ("erase", "detach", "redact")
+            for entry in entries
+        )
 
     if name == "identity":
         lic = payload.get("license")
@@ -1324,6 +1724,14 @@ def run_erasure_flow(
     development_db_path: Path | None = None,
     provenance_store: Any = None,
     provenance_db_path: Path | None = None,
+    conversation_store: Any = None,
+    conversation_db_path: Path | None = None,
+    meeting_store: Any = None,
+    meeting_db_path: Path | None = None,
+    personality_store: Any = None,
+    personality_db_path: Path | None = None,
+    intake_agents_db_path: Path | None = None,
+    intake_zenaf_root: Path | None = None,
     owner_resolver: Any = None,
     log_path: Path | str | None = None,
 ) -> DeletionReceipt:
@@ -1388,6 +1796,24 @@ def run_erasure_flow(
     # registry, never a reason to create one).
     prov_store = _resolve_provenance_store(provenance_store, provenance_db_path)
 
+    # The /1.6 stores, resolved the same way (an explicit store
+    # wins; a path or the default resolves only when its file
+    # already exists — a missing file is an empty store, never a
+    # reason to create one). Agent intake has no store object:
+    # its primitives take the agents_db_path / zenaf_root params,
+    # resolved by the intake module itself when not given here.
+    conv_store = _resolve_conversation_store(
+        conversation_store, conversation_db_path
+    )
+    meet_store = _resolve_meeting_store(meeting_store, meeting_db_path)
+    pers_store = _resolve_personality_store(
+        personality_store, personality_db_path
+    )
+    intake_kwargs: dict[str, Any] = {
+        "agents_db_path": intake_agents_db_path,
+        "zenaf_root": intake_zenaf_root,
+    }
+
     records = read_operation_records(identity_store, user)
     if records.conflict:
         raise ErasureRefused(
@@ -1397,7 +1823,7 @@ def run_erasure_flow(
     license_id = lic.license_id if lic is not None else "none"
 
     # The operation's store manifest: fresh operations bind the
-    # current seven-store generation; a standing record's token
+    # current twelve-store generation; a standing record's token
     # fixes its own generation's manifest for its whole life
     # (reset in the standing branch below, before any use).
     op_stores: tuple[str, ...] = SCOPE_S_STORES
@@ -1452,6 +1878,10 @@ def run_erasure_flow(
         activity_log_path=log_path,
         development_store=dev_store,
         provenance_store=prov_store,
+        conversation_store=conv_store,
+        meeting_store=meet_store,
+        personality_store=pers_store,
+        agent_intake_kwargs=intake_kwargs,
     )
 
     if records.standing is not None:
@@ -1847,6 +2277,36 @@ def run_erasure_flow(
             boundary,
         )
 
+    # -- Meeting rows for culmination provenance (§9.3), read
+    # BEFORE the step phase (moved in /1.6): the flow is outside
+    # the narrative package, so it may read the meeting store.
+    # Under /1.6 the meetings step erases the meeting rows, so a
+    # read taken at verification time (the pre-/1.6 placement)
+    # would find nothing and meeting origins would fail closed
+    # for material that was legitimately erased by this very
+    # operation. The read is read-only; for earlier generations
+    # behaviour is unchanged, since their meetings were never
+    # erased. Any failure leaves meeting origins unresolvable,
+    # which fails closed in the audit.
+    meeting_rows = None
+    try:
+        if meet_store is not None:
+            meeting_rows = meet_store.meetings_for(user)
+        else:
+            from local_ai.conversation.meeting import MeetingStore
+
+            _meeting_store = MeetingStore()
+            try:
+                meeting_rows = _meeting_store.meetings_for(user)
+            finally:
+                _meeting_store.close()
+    except Exception:  # noqa: BLE001 — fail closed, recorded below
+        logger.warning(
+            "erasure %s: meeting rows unavailable for the provenance "
+            "audit; meeting origins will fail closed",
+            operation_id,
+        )
+
     # -- Per-store steps, fixed order (§8.2 step 3). ---------------
     failures: dict[str, str] = {}
     try:
@@ -1954,6 +2414,99 @@ def run_erasure_flow(
     except Exception as exc:  # noqa: BLE001
         failures["observations"] = str(exc)
         stores_status["observations"] = "incomplete"
+    if "conversations" in op_stores:
+        # The conversations step (DEC-2, /1.6): composed like the
+        # VE/development steps — the gate check, the store's OWN
+        # erase primitive, and the step's own recount inside one
+        # caller-owned BEGIN IMMEDIATE boundary on the store's
+        # connection. The primitive deletes every classified
+        # table outright (the in-store derivatives — summaries,
+        # extractions, interpretations, uploaded-document
+        # material — are in the erase set, never survivors), and
+        # a nonzero recount inside the boundary marks it
+        # rollback-only, refusing the whole step.
+        try:
+            if conv_store is None:
+                counts["conversations_rows"] = 0
+                stores_status["conversations"] = "deleted"
+            else:
+                with StoreBoundary(
+                    conv_store.boundary_state,
+                    conv_store._conn,
+                    gate=(
+                        (
+                            lambda: _store_gate(
+                                "conversations",
+                                user,
+                                bound_portion=bound_fingerprint.get(
+                                    "conversations", ""
+                                ),
+                                readset=readset,
+                            )
+                        )
+                        if new_generation
+                        else None
+                    ),
+                    on_refusal=_refusal_recorder("conversations"),
+                ) as conv_boundary:
+                    erased_conv = conv_store.erase_user_material(user)
+                    recount_conv = conv_store.erasure_recount(user)
+                    if recount_conv["total"] != 0:
+                        conv_boundary.mark_rollback_only(
+                            "conversations recount inside the "
+                            "boundary is not zero after "
+                            "erase_user_material"
+                        )
+                    conv_boundary.assert_intact()
+                counts["conversations_rows"] = sum(erased_conv.values())
+                stores_status["conversations"] = "deleted"
+        except Exception as exc:  # noqa: BLE001
+            failures["conversations"] = str(exc)
+            stores_status["conversations"] = "incomplete"
+    if "meetings" in op_stores:
+        # The meetings step (DEC-2, /1.6): composed exactly like
+        # the conversations step — gate, the store's OWN erase
+        # primitive (meeting archives included: archival
+        # immutability does not prohibit authorized erasure), and
+        # the step's own recount inside one caller-owned boundary,
+        # rollback-only on a nonzero recount.
+        try:
+            if meet_store is None:
+                counts["meetings_rows"] = 0
+                stores_status["meetings"] = "deleted"
+            else:
+                with StoreBoundary(
+                    meet_store.boundary_state,
+                    meet_store._conn,
+                    gate=(
+                        (
+                            lambda: _store_gate(
+                                "meetings",
+                                user,
+                                bound_portion=bound_fingerprint.get(
+                                    "meetings", ""
+                                ),
+                                readset=readset,
+                            )
+                        )
+                        if new_generation
+                        else None
+                    ),
+                    on_refusal=_refusal_recorder("meetings"),
+                ) as meet_boundary:
+                    erased_meet = meet_store.erase_user_material(user)
+                    recount_meet = meet_store.erasure_recount(user)
+                    if recount_meet["total"] != 0:
+                        meet_boundary.mark_rollback_only(
+                            "meetings recount inside the boundary "
+                            "is not zero after erase_user_material"
+                        )
+                    meet_boundary.assert_intact()
+                counts["meetings_rows"] = sum(erased_meet.values())
+                stores_status["meetings"] = "deleted"
+        except Exception as exc:  # noqa: BLE001
+            failures["meetings"] = str(exc)
+            stores_status["meetings"] = "incomplete"
     if "vision_execution" in op_stores:
         # The VE step (S4 governance completion): composed like
         # the other store steps — the gate check, the wipe, and
@@ -2108,6 +2661,123 @@ def run_erasure_flow(
         except Exception as exc:  # noqa: BLE001
             failures["development"] = str(exc)
             stores_status["development"] = "incomplete"
+    if "personality" in op_stores:
+        # The personality step (DEC-3, /1.6): composed like the
+        # development step — gate, the store's OWN erase
+        # primitive, and the step's own recount inside one
+        # caller-owned boundary. The primitive deletes the
+        # visitor's rows outright in every classified table
+        # (versions, candidates, snapshots, weights, settings);
+        # foundational character definitions live outside this
+        # database as code constants and cannot be reached here.
+        try:
+            if pers_store is None:
+                counts["personality_rows"] = 0
+                stores_status["personality"] = "deleted"
+            else:
+                with StoreBoundary(
+                    pers_store.boundary_state,
+                    pers_store._conn,
+                    gate=(
+                        (
+                            lambda: _store_gate(
+                                "personality",
+                                user,
+                                bound_portion=bound_fingerprint.get(
+                                    "personality", ""
+                                ),
+                                readset=readset,
+                            )
+                        )
+                        if new_generation
+                        else None
+                    ),
+                    on_refusal=_refusal_recorder("personality"),
+                ) as pers_boundary:
+                    erased_pers = pers_store.erase_user_material(user)
+                    recount_pers = pers_store.erasure_recount(user)
+                    if recount_pers["total"] != 0:
+                        pers_boundary.mark_rollback_only(
+                            "personality recount inside the "
+                            "boundary is not zero after "
+                            "erase_user_material"
+                        )
+                    pers_boundary.assert_intact()
+                counts["personality_rows"] = sum(erased_pers.values())
+                stores_status["personality"] = "deleted"
+        except Exception as exc:  # noqa: BLE001
+            failures["personality"] = str(exc)
+            stores_status["personality"] = "incomplete"
+    if "agent_intake" in op_stores:
+        # The agent-intake step (DEC-4, /1.6): the intake
+        # footprint spans TWO sqlite files (agents.db,
+        # render_jobs.db) plus TWO JSONL sidecars (corrections,
+        # usage), so no single caller-owned boundary can stand
+        # over it. Composition follows the presence step's
+        # precedent for the file parts: the gate is evaluated
+        # before any write (exactly as the activity step
+        # evaluates its gate before its rewrite); the sqlite
+        # parts commit per file inside the intake module's own
+        # erase primitive; the JSONL parts are rewritten by
+        # atomic replace, preserving every retained line
+        # byte-for-byte. The step's executed-or-untouched shape
+        # is therefore per-file, not cross-file — and the
+        # independent recount in verification (determinate
+        # entries zero; retained entries are the executed
+        # end-state) is what the receipt's claim rests on.
+        try:
+            from local_ai.agent_intake import erasure as intake_erasure
+
+            if new_generation and not _store_gate(
+                "agent_intake",
+                user,
+                bound_portion=bound_fingerprint.get("agent_intake", ""),
+                readset=readset,
+            ):
+                raise RuntimeError(
+                    "agent intake gate refused: the footprint no "
+                    "longer matches the classification and does "
+                    "not stand executed"
+                )
+            intake_report = intake_erasure.erase_for_user(
+                user, **intake_kwargs
+            )
+            intake_recount = intake_erasure.erasure_recount(
+                user, **intake_kwargs
+            )
+            if intake_recount["determinate_entries"] != 0:
+                raise RuntimeError(
+                    "agent intake recount inside the step is not "
+                    "zero (determinate entries remain) after "
+                    "erase_for_user"
+                )
+            counts["agent_intake_agents"] = intake_report["agents"]
+            counts["agent_intake_claims"] = intake_report["claims"]
+            counts["agent_intake_render_jobs"] = intake_report[
+                "render_jobs"
+            ]
+            counts["agent_intake_render_jobs_detached"] = intake_report[
+                "render_jobs_detached"
+            ]
+            counts["agent_intake_claims_detached"] = intake_report[
+                "claims_detached"
+            ]
+            counts["agent_intake_fields_redacted"] = intake_report[
+                "fields_redacted"
+            ]
+            counts["agent_intake_corrections_lines"] = intake_report[
+                "corrections_lines"
+            ]
+            counts["agent_intake_usage_lines"] = intake_report[
+                "usage_lines"
+            ]
+            counts["agent_intake_retained_entries"] = intake_recount[
+                "retained_entries"
+            ]
+            stores_status["agent_intake"] = "deleted"
+        except Exception as exc:  # noqa: BLE001
+            failures["agent_intake"] = str(exc)
+            stores_status["agent_intake"] = "incomplete"
     if "provenance" in op_stores:
         # The registry step (Foundation A): composed like the
         # other store steps — the gate check, the step, and the
@@ -2222,26 +2892,9 @@ def run_erasure_flow(
     # -- Verification (§8.2 step 4 + §9.5): independent recount AND
     # a full-set provenance audit of the survivors, with the
     # bounded mop-up loop. Receipts are composed from these
-    # numbers, never from the steps' own reports alone.
-    # Meeting rows for culmination provenance (§9.3): the flow is
-    # outside the narrative package, so it may read the meeting
-    # store; any failure leaves meeting origins unresolvable,
-    # which fails closed in the audit.
-    meeting_rows = None
-    try:
-        from local_ai.conversation.meeting import MeetingStore
-
-        meeting_store = MeetingStore()
-        try:
-            meeting_rows = meeting_store.meetings_for(user)
-        finally:
-            meeting_store.close()
-    except Exception:  # noqa: BLE001 — fail closed, recorded below
-        logger.warning(
-            "erasure %s: meeting rows unavailable for the provenance "
-            "audit; meeting origins will fail closed",
-            operation_id,
-        )
+    # numbers, never from the steps' own reports alone. (The
+    # meeting rows the resolver needs were read BEFORE the step
+    # phase — see above; under /1.6 they no longer exist here.)
     resolver = ProvenanceResolver(
         user,
         boundary,
@@ -2311,6 +2964,46 @@ def run_erasure_flow(
                 "observations",
                 "recount/provenance audit did not converge to zero",
             )
+    if stores_status.get("conversations") == "deleted":
+        # Verification is the independent recount (the
+        # development precedent): no survivor-provenance audit
+        # exists for this store — the eligibility audits cover
+        # narrative, observations and the registry — and none is
+        # claimed. The recount is complete verification here
+        # because every covered table is user-keyed (or
+        # parent-keyed through the user's own extraction jobs)
+        # and deleted outright: zero rows for the user IS the
+        # erased state.
+        if conv_store is None:
+            stores_status["conversations"] = "verified"
+        else:
+            recount = conv_store.erasure_recount(user)
+            counts["conversations_remaining"] = recount["total"]
+            if recount["total"] == 0:
+                stores_status["conversations"] = "verified"
+            else:
+                stores_status["conversations"] = "incomplete"
+                failures.setdefault(
+                    "conversations", "recount did not converge to zero"
+                )
+    if stores_status.get("meetings") == "deleted":
+        # Recount verification, same development precedent and
+        # same reason as the conversations store above: every
+        # covered table is user-keyed and deleted outright
+        # (archives included), so a zero recount is the erased
+        # state; no survivor audit exists for this store.
+        if meet_store is None:
+            stores_status["meetings"] = "verified"
+        else:
+            recount = meet_store.erasure_recount(user)
+            counts["meetings_remaining"] = recount["total"]
+            if recount["total"] == 0:
+                stores_status["meetings"] = "verified"
+            else:
+                stores_status["meetings"] = "incomplete"
+                failures.setdefault(
+                    "meetings", "recount did not converge to zero"
+                )
     if stores_status.get("vision_execution") == "deleted":
         if ve_conn is None:
             stores_status["vision_execution"] = "verified"
@@ -2394,6 +3087,52 @@ def run_erasure_flow(
                     "development",
                     "recount did not converge to zero",
                 )
+    if stores_status.get("personality") == "deleted":
+        # Recount verification, development precedent: the
+        # store's rows are the visitor's own classified material
+        # and its references do not create a survivor-audit
+        # surface in the eligibility module, so no survivor
+        # audit exists for it or is claimed; a zero recount over
+        # every classified table is the erased state.
+        if pers_store is None:
+            stores_status["personality"] = "verified"
+        else:
+            recount = pers_store.erasure_recount(user)
+            counts["personality_remaining"] = recount["total"]
+            if recount["total"] == 0:
+                stores_status["personality"] = "verified"
+            else:
+                stores_status["personality"] = "incomplete"
+                failures.setdefault(
+                    "personality", "recount did not converge to zero"
+                )
+    if stores_status.get("agent_intake") == "deleted":
+        # Recount verification, development precedent: no
+        # survivor-provenance audit exists for the intake
+        # footprint (its stores are files, not participants in
+        # the eligibility audits), so none is claimed. The
+        # recount is the intake module's own: determinate
+        # entries (erase / detach / redact) zero verifies the
+        # step; retained entries — other users' holdings and
+        # unattributed sidecar lines — are the executed
+        # end-state and never count as residue.
+        from local_ai.agent_intake import erasure as intake_erasure
+
+        recount = intake_erasure.erasure_recount(user, **intake_kwargs)
+        counts["agent_intake_determinate_remaining"] = recount[
+            "determinate_entries"
+        ]
+        counts["agent_intake_retained_entries"] = recount[
+            "retained_entries"
+        ]
+        if recount["determinate_entries"] == 0:
+            stores_status["agent_intake"] = "verified"
+        else:
+            stores_status["agent_intake"] = "incomplete"
+            failures.setdefault(
+                "agent_intake",
+                "recount did not converge to zero determinate entries",
+            )
     if stores_status.get("provenance") == "deleted":
         if prov_store is None:
             stores_status["provenance"] = "verified"
@@ -2469,6 +3208,9 @@ def run_erasure_flow(
         (narrative_store, "narrative"),
         (observation_store, "observations"),
         (prov_store, "provenance"),
+        (conv_store, "conversations"),
+        (meet_store, "meetings"),
+        (pers_store, "personality"),
     ):
         if store_obj is None or name not in op_stores:
             continue
@@ -2568,6 +3310,7 @@ def run_erasure_flow(
                                 and "activity" not in op_stores
                             ),
                             six_store="activity" in op_stores,
+                            conversations_covered="conversations" in op_stores,
                             provenance_held=(
                                 counts.get("provenance_held_records", 0)
                                 if prov_hold_only
@@ -2631,6 +3374,7 @@ def run_erasure_flow(
                 and "activity" not in op_stores
             ),
             six_store="activity" in op_stores,
+            conversations_covered="conversations" in op_stores,
             provenance_held=(
                 counts.get("provenance_held_records", 0)
                 if prov_hold_only

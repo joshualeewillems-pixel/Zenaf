@@ -13,7 +13,11 @@ Pins:
   still binds its own token/manifest/coverage and executes over
   its eight stores;
 - a fresh operation binds delete:execute/1.6 + coverage/6 and
-  the twelve-store manifest, identity last;
+  the twelve-store manifest, identity last (the current-
+  generation pointer assertions below were advanced openly at
+  the /1.7 landing — fresh operations now bind /1.7 +
+  coverage/7; the /1.6 standing shape is pinned in
+  tests/test_erasure_generation_1_7.py);
 - full /1.6 end-to-end over populated temp stores: receipt binds
   the generation, recounts zero, every store verified;
 - DEC-2 flow-level: conversations (with in-store derivatives)
@@ -472,17 +476,20 @@ def test_earlier_manifests_preserved():
         "presence", "narrative", "observations", "vision_execution",
         "activity", "development", "provenance", "identity",
     )
-    assert erasure_mod.SCOPE_S_STORES == TWELVE_STORES
+    assert erasure_mod.SCOPE_S_STORES_V6 == TWELVE_STORES
     assert erasure_mod.SCOPE_S_STORES[-1] == "identity"
     gens = erasure_mod._GENERATIONS
     assert gens["delete:execute/1.5"] == (
         "1.5", erasure_mod.SCOPE_S_STORES_V5, "coverage/5",
     )
     assert gens["delete:execute/1.6"] == (
-        "1.6", erasure_mod.SCOPE_S_STORES, "coverage/6",
+        "1.6", erasure_mod.SCOPE_S_STORES_V6, "coverage/6",
     )
-    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.6"
-    assert erasure_mod.COVERAGE_ID == "coverage/6"
+    # Current-generation pointers, advanced at the /1.7 landing
+    # (DEC-2 derivative closure): fresh operations bind the
+    # fifteen-store generation under coverage/7.
+    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.7"
+    assert erasure_mod.COVERAGE_ID == "coverage/7"
 
 
 def test_coverage6_dispositions():
@@ -586,17 +593,29 @@ def test_standing_1_5_operation_keeps_its_own_binding(env):
 
 
 def test_full_1_6_end_to_end(env):
+    # Fresh operations bind the CURRENT generation: since the
+    # /1.7 derivative closure landed, that is the fifteen-store
+    # generation under coverage/7 (the binding assertions below
+    # were advanced openly at that landing; the /1.6 standing
+    # shape is pinned in test_erasure_generation_1_7.py). The
+    # recount assertions still pin the four Step-2 stores this
+    # file exists for, under the current generation.
     env.populate_all()
     receipt = env.flow()
     stores = receipt.summary["stores"]
-    assert tuple(stores) == TWELVE_STORES
+    assert tuple(stores) == (
+        "presence", "narrative", "observations", "conversations",
+        "meetings", "chalk", "followthrough", "feedback",
+        "vision_execution", "activity", "development",
+        "personality", "agent_intake", "provenance", "identity",
+    )
     assert all(status == "verified" for status in stores.values()), stores
-    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V6
+    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V7
     records = read_operation_records(env.istore, USER)
     assert records.completed is not None
-    assert records.completed.scope == "delete:execute/1.6"
-    assert records.completed.scope_version == "1.6"
-    assert records.completed.coverage_id == "coverage/6"
+    assert records.completed.scope == "delete:execute/1.7"
+    assert records.completed.scope_version == "1.7"
+    assert records.completed.coverage_id == "coverage/7"
     # Recounts zero in every newly covered store.
     assert env.cstore.erasure_recount(USER)["total"] == 0
     assert env.mstore.erasure_recount(USER)["total"] == 0

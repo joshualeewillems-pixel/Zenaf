@@ -9,6 +9,16 @@ it, or writes training data, preferences, or profile changes — a future
 review-queue tie-in reads these rows; this module never acts on them.
 An untouched widget creates no row at all (the frontend only POSTs on
 explicit submit), so absence of a row means "no feedback", never "neutral".
+
+Erasure: this store is enumerated by the Scope S erasure operation
+under generation delete:execute/1.7, by DEC-2's derivative clause
+(founder ruling 2026-12-07: erasure must not silently leave erased
+personal intelligence active through surviving derivatives). The
+rows are the visitor's own notes and ratings on responses in their
+own conversations, so they erase WITH the conversation material
+they belong to, under the same Scope S act. The store-side
+primitives live below (``FEEDBACK_ERASURE_USER_TABLES`` /
+``erasure_census`` / ``erase_user_material`` / ``erasure_recount``).
 """
 
 from __future__ import annotations
@@ -20,6 +30,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from local_ai.identity.boundary import BoundaryState
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DATA_DIR = REPO_ROOT / "data" / "feedback"
@@ -43,6 +55,36 @@ CREATE INDEX IF NOT EXISTS idx_feedback_user_created
 """
 
 
+#: DEC-2 derivative-closure classification (founder ruling
+#: 2026-12-07, DEC-2's derivative clause; enumerated under
+#: generation delete:execute/1.7): every table in this store's
+#: schema, classified for selective erasure through the
+#: generation-manifest mechanism. The store's one table is
+#: ERASE — every row is the covered user's own feedback (their
+#: ratings, checks and free-text notes on responses, keyed by
+#: ``user_id`` and to their conversation), so it erases WITH
+#: the conversation material it belongs to, under the same
+#: Scope S act. No row class in this store is jointly held or
+#: a third party's.
+FEEDBACK_ERASURE_USER_TABLES: tuple[str, ...] = ("response_feedback",)
+
+#: Tables retained as global (non-user) material, with the reason
+#: recorded per table. NONE in this store: the one schema table
+#: is per-user material, so the retained-global set is empty by
+#: classification, not by omission. The governance test
+#: (tests/test_erasure_generation_1_7.py) fails on any schema
+#: table named in neither this mapping nor
+#: ``FEEDBACK_ERASURE_USER_TABLES``.
+FEEDBACK_ERASURE_RETAINED_GLOBAL_TABLES: dict[str, str] = {}
+
+#: The user-key column per ERASE table — one mapping for the
+#: census, the erase primitive, the recount and the takeout
+#: export alike, so the four can never drift apart.
+FEEDBACK_USER_KEY_COLUMNS: dict[str, str] = {
+    table: "user_id" for table in FEEDBACK_ERASURE_USER_TABLES
+}
+
+
 def _utcnow() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -56,6 +98,12 @@ class FeedbackStore:
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        #: Boundary participation for the Scope S erasure flow:
+        #: the flow stands a caller-owned boundary on this state
+        #: for the erasure step; with no boundary standing, the
+        #: state's commit passes through untouched (mirrors the
+        #: development and personality stores).
+        self.boundary_state = BoundaryState("feedback")
         with self._lock:
             self._conn.executescript(_SCHEMA)
             # N1 (item 5): the reach designation column — a nullable
@@ -225,3 +273,92 @@ class FeedbackStore:
             ).fetchall()
         out["response_feedback"] = [self._row_to_feedback(r) for r in rows]
         return out
+
+    # -- DEC-2 derivative-closure erasure primitives -------------------
+    #
+    # Store-side primitives only (founder ruling DEC-2's
+    # derivative clause, 2026-12-07): the generation-manifest
+    # integration (generation delete:execute/1.7) calls these;
+    # this store does not join any standing generation here.
+    # Every primitive is scoped to exactly one user; another
+    # user's rows are never read for export and never touched
+    # by erase.
+
+    def erasure_census(self, user_id: str) -> dict[str, Any]:
+        """Census of one user's material over
+        ``FEEDBACK_ERASURE_USER_TABLES`` (mirrors the
+        conversation store's census shape): per-table row
+        counts, content-bearing counts, and row ids (SQLite
+        rowids, as strings). The one table here is deleted
+        outright on erasure — there are no tombstone tables in
+        this store — so content == tables and ``actionable``
+        is the total row count. READ-ONLY."""
+        tables: dict[str, int] = {}
+        content: dict[str, int] = {}
+        ids: dict[str, list[str]] = {}
+        with self._lock:
+            for table in FEEDBACK_ERASURE_USER_TABLES:
+                key = FEEDBACK_USER_KEY_COLUMNS[table]
+                rows = self._conn.execute(
+                    f"SELECT rowid AS rid FROM {table} WHERE {key} = ? "
+                    "ORDER BY rid",
+                    (user_id,),
+                ).fetchall()
+                tables[table] = len(rows)
+                content[table] = len(rows)
+                ids[table] = [str(r["rid"]) for r in rows]
+        return {
+            "tables": tables,
+            "content": content,
+            "ids": ids,
+            "actionable": sum(tables.values()),
+        }
+
+    def erase_user_material(self, user_id: str) -> dict[str, int]:
+        """Delete ALL of one user's classified material in this
+        store (DEC-2 derivative clause): every table in
+        ``FEEDBACK_ERASURE_USER_TABLES`` — the visitor's own
+        feedback notes included. Outright deletion — no
+        tombstones in this store. Returns per-table deleted
+        counts. The closing commit routes through the store's
+        boundary state, so under a caller-owned erasure boundary
+        the commit is suppressed into the flow's transaction;
+        outside it, it commits exactly as the store's other
+        writes do."""
+        counts: dict[str, int] = {}
+        with self._lock:
+            for table in FEEDBACK_ERASURE_USER_TABLES:
+                key = FEEDBACK_USER_KEY_COLUMNS[table]
+                cur = self._conn.execute(
+                    f"DELETE FROM {table} WHERE {key} = ?", (user_id,)
+                )
+                counts[table] = cur.rowcount or 0
+            self.boundary_state.commit(self._conn)
+        return counts
+
+    def erasure_recount(self, user_id: str) -> dict[str, int]:
+        """Independent recount of everything the erase covers
+        (mirrors the conversation store's recount shape):
+        per-table counts over ``FEEDBACK_ERASURE_USER_TABLES``
+        plus ``total``. A fully executed erase recounts zero
+        everywhere."""
+        counts: dict[str, int] = {}
+        with self._lock:
+            for table in FEEDBACK_ERASURE_USER_TABLES:
+                key = FEEDBACK_USER_KEY_COLUMNS[table]
+                counts[table] = int(
+                    self._conn.execute(
+                        f"SELECT COUNT(*) AS n FROM {table} WHERE {key} = ?",
+                        (user_id,),
+                    ).fetchone()["n"]
+                )
+        counts["total"] = sum(counts.values())
+        return counts
+
+    def vacuum(self) -> None:
+        """File hygiene after erasure (mirrors the conversation
+        and development stores): reclaimed pages stop carrying
+        deleted bytes in THIS file."""
+        with self._lock:
+            self.boundary_state.commit(self._conn)
+            self._conn.execute("VACUUM")

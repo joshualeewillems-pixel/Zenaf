@@ -98,7 +98,11 @@ OPERATION_SCOPE = "delete:execute"
 #: (2026-12-07, DEC-2/DEC-3/DEC-4) adds the twelve-store
 #: generation ``delete:execute/1.6``: conversations, meetings,
 #: personality and agent_intake join the manifest under
-#: coverage/6. Each generation keeps classifying,
+#: coverage/6. Governance Completion Step 2's derivative
+#: closure (2026-12-07, DEC-2's derivative clause) adds the
+#: fifteen-store generation ``delete:execute/1.7``: chalk,
+#: followthrough and feedback — the conversation-derivative
+#: stores — join the manifest under coverage/7. Each generation keeps classifying,
 #: executing, resuming, and replaying under its OWN binding; a
 #: token/version/store-set disagreement is a conflict, never a
 #: reinterpretation. Still later tokens fail closed here: this
@@ -164,6 +168,25 @@ _TWELVE_STORE_NAMES = frozenset(
         "identity",
     )
 )
+_FIFTEEN_STORE_NAMES = frozenset(
+    (
+        "presence",
+        "narrative",
+        "observations",
+        "conversations",
+        "meetings",
+        "chalk",
+        "followthrough",
+        "feedback",
+        "vision_execution",
+        "activity",
+        "development",
+        "personality",
+        "agent_intake",
+        "provenance",
+        "identity",
+    )
+)
 _GENERATION_TOKENS: dict[str, dict[str, Any]] = {
     "delete:execute": {"scope_version": None, "stores": _SCOPE_S_STORE_NAMES},
     "delete:execute/1.1": {
@@ -189,6 +212,10 @@ _GENERATION_TOKENS: dict[str, dict[str, Any]] = {
     "delete:execute/1.6": {
         "scope_version": "1.6",
         "stores": _TWELVE_STORE_NAMES,
+    },
+    "delete:execute/1.7": {
+        "scope_version": "1.7",
+        "stores": _FIFTEEN_STORE_NAMES,
     },
 }
 

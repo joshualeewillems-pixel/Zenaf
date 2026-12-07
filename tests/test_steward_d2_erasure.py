@@ -26,6 +26,7 @@ from local_ai.identity.erasure import (
     COVERAGE_STATEMENT_V4,
     COVERAGE_STATEMENT_V5,
     COVERAGE_STATEMENT_V6,
+    COVERAGE_STATEMENT_V7,
     ErasureRefused,
     _save_operation_row,
 )
@@ -215,6 +216,9 @@ def test_01_all_five_origins_erased_including_over_100_threads(env):
         "observations": "verified",
         "conversations": "verified",
         "meetings": "verified",
+        "chalk": "verified",
+        "followthrough": "verified",
+        "feedback": "verified",
         "vision_execution": "verified",
         "activity": "verified",
         "development": "verified",
@@ -566,11 +570,11 @@ def test_09_retry_resumes_same_operation(env, monkeypatch):
     state["fail"] = False
     second = env.delete()
     assert second.summary["stores"]["observations"] == "verified"
-    # Fresh operations bind the eight-store statement (coverage/5 —
-    # the character-development join composed with Foundation A);
-    # coverage/1 is the four-store generations' text and no longer
-    # what a fresh receipt carries.
-    assert second.summary["coverage"] == COVERAGE_STATEMENT_V6
+    # Fresh operations bind the current generation's statement
+    # (coverage/7, fifteen-store, since the DEC-2 derivative
+    # closure); coverage/1 is the four-store generations' text
+    # and no longer what a fresh receipt carries.
+    assert second.summary["coverage"] == COVERAGE_STATEMENT_V7
     # Same boundary, same operation, license still terminated.
     assert env.nstore.get_erasure_tombstone(USER)["erased_at"] == tombstone_t
     op_rows = [
@@ -598,7 +602,7 @@ def test_12_truthful_receipts(env):
     blob = json.dumps(receipt.summary)
     assert marker not in blob
     assert thread.id not in blob
-    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V6
+    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V7
     # The receipt's signature verifies over its own payload.
     from local_ai.identity.service import _receipt_payload
     from local_ai.identity.signing import verify_mapping
@@ -628,7 +632,8 @@ def test_13_file_hygiene_anti_overclaim(env):
     assert "everything" not in coverage.lower()
     assert set(receipt.summary["stores"]) == {
         "presence", "narrative", "observations", "conversations",
-        "meetings", "vision_execution",
+        "meetings", "chalk", "followthrough", "feedback",
+        "vision_execution",
         "activity", "development", "personality", "agent_intake",
         "provenance", "identity",
     }
@@ -637,7 +642,7 @@ def test_13_file_hygiene_anti_overclaim(env):
     from api.routes.identity_routes import router
 
     delete_route = next(r for r in router.routes if r.path == "/identity/delete")
-    assert delete_route.description == COVERAGE_STATEMENT_V6
+    assert delete_route.description == COVERAGE_STATEMENT_V7
     assert "everything" not in (delete_route.summary or "").lower()
 
 

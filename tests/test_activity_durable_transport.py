@@ -308,19 +308,24 @@ def test_coverage3_registered_and_earlier_statements_untouched():
     # its own binding (SCOPE_S_STORES_V5); the current
     # generation is /1.6 (Governance Completion Step 2 composed
     # conversations, meetings, personality and agent intake in,
-    # coverage/6, twelve-store).
+    # coverage/6, twelve-store); the current generation is /1.7
+    # (Step 2's derivative closure composed chalk, followthrough
+    # and feedback in, coverage/7, fifteen-store).
     assert erasure_mod._generation_stores("delete:execute/1.3") == (
         erasure_mod.SCOPE_S_STORES_V3
     )
     assert erasure_mod._generation_stores("delete:execute/1.4") == (
         erasure_mod.SCOPE_S_STORES_V4
     )
-    assert erasure_mod.COVERAGE_ID == "coverage/6"
-    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.6"
+    assert erasure_mod.COVERAGE_ID == "coverage/7"
+    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.7"
     assert erasure_mod._generation_stores("delete:execute/1.5") == (
         erasure_mod.SCOPE_S_STORES_V5
     )
     assert erasure_mod._generation_stores("delete:execute/1.6") == (
+        erasure_mod.SCOPE_S_STORES_V6
+    )
+    assert erasure_mod._generation_stores("delete:execute/1.7") == (
         erasure_mod.SCOPE_S_STORES
     )
     assert "activity" in erasure_mod.SCOPE_S_STORES
@@ -373,7 +378,7 @@ def test_erasure_removes_owner_events_and_derivatives_only(env):
 
     receipt = env.delete()
     assert receipt.summary["stores"]["activity"] == "verified"
-    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V6
+    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V7
     assert receipt.summary["activity_events"] == 3
 
     # The owner's events are gone — recount zero through the

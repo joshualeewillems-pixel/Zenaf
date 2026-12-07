@@ -33,6 +33,15 @@ Discovery never cites itself as evidence, never becomes evidence
 for a later discovery (proposal threads are nascent, and nascent
 threads are excluded from pairing), and never triggers a
 correspondence.
+
+Production wiring: the steward sweep runs
+:func:`run_discovery_pass` once per user per pass, inside the
+same consent gate as the sweep's other derivation passes — no
+consent, no discovery, and the pass is failure-isolated so a
+discovery failure can never break the sweep that produced its
+evidence. There is no separate switch: discovery is
+deterministic and generation-free, and runs under exactly the
+discipline derivation already runs under.
 """
 
 from __future__ import annotations
@@ -254,3 +263,49 @@ def propose(
         )
         threads.append(thread)
     return threads
+
+
+@dataclass
+class DiscoveryPassResult:
+    """What one sweep discovery pass did. Counts and ids only."""
+
+    candidates: int = 0
+    pairs_examined: int = 0
+    proposed_thread_ids: list[str] = field(default_factory=list)
+    #: True when pairs were examined and none passed the gate —
+    #: abstention is a complete result and wrote nothing beyond
+    #: what ``propose`` was given (nothing).
+    abstained: bool = False
+
+    def to_dict(self) -> dict:
+        return {
+            "candidates": self.candidates,
+            "pairs_examined": self.pairs_examined,
+            "proposed_thread_ids": list(self.proposed_thread_ids),
+            "abstained": self.abstained,
+        }
+
+
+def run_discovery_pass(
+    store: NarrativeStore,
+    user_id: str,
+    *,
+    min_score: float = DEFAULT_MIN_SCORE,
+) -> DiscoveryPassResult:
+    """One discovery cycle for a user: discover, then propose.
+
+    The sweep's production entry point. Writes only through
+    :func:`propose` — nascent ``steward_proposal`` births in the
+    review lifecycle, never activations. Re-running the pass is a
+    no-op for pairs already proposed: the coverage dedupe in
+    :func:`discover` sees the standing proposal thread's evidence
+    and does not surface the pair again.
+    """
+    result = discover(store, user_id, min_score=min_score)
+    proposed = propose(store, user_id, result.candidates)
+    return DiscoveryPassResult(
+        candidates=len(result.candidates),
+        pairs_examined=result.pairs_examined,
+        proposed_thread_ids=[thread.id for thread in proposed],
+        abstained=result.abstained,
+    )

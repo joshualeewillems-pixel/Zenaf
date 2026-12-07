@@ -3212,6 +3212,50 @@ class NarrativeStore:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    #: Status values a review verdict on a held note may set.
+    #: ``held`` is the born / undecided state; a verdict on the
+    #: note itself moves it to ``kept`` (accepted) or
+    #: ``dismissed`` (rejected), and unresolving returns it to
+    #: ``held``. Expiry is NOT a verdict status — it stays with
+    #: :meth:`expire_held_notes` and the read-path bound.
+    HELD_NOTE_VERDICT_STATUSES = ("held", "kept", "dismissed")
+
+    def set_held_note_status(
+        self, user_id: str, held_note_id: str, status: str
+    ) -> dict[str, Any]:
+        """Transition one held note's status (review verdicts only).
+
+        This is the one new writer the noting -> inbox delivery
+        adds: it records the visitor's decision ON THE NOTE ITSELF
+        and nothing else. It deliberately does NOT touch the
+        note's linked reading, its encounter thread, or any other
+        record — what else a note verdict should do downstream is
+        founder-reserved. Decided notes (``kept`` / ``dismissed``)
+        leave :meth:`held_notes_for`'s default live set, so they
+        leave the pending review queue and stop feeding the
+        pre-verdict readers that consume held notes.
+        """
+        user_id = _require_user_id(user_id)
+        if status not in self.HELD_NOTE_VERDICT_STATUSES:
+            raise ValueError(f"unknown held note status: {status!r}")
+        with self._lock, _atomic(self._conn):
+            row = self._conn.execute(
+                "SELECT * FROM held_notes WHERE id = ? AND user_id = ?",
+                (held_note_id, user_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"unknown held note: {held_note_id!r}")
+            self._conn.execute(
+                "UPDATE held_notes SET status = ? WHERE id = ? "
+                "AND user_id = ?",
+                (status, held_note_id, user_id),
+            )
+            row = self._conn.execute(
+                "SELECT * FROM held_notes WHERE id = ? AND user_id = ?",
+                (held_note_id, user_id),
+            ).fetchone()
+        return dict(row)
+
     def expire_held_notes(self, user_id: str | None = None) -> int:
         """Expire held material past its hard bound (fail-closed).
 
@@ -6352,6 +6396,10 @@ class NarrativeStore:
             # Stage 2: temporal diagnosis proposals route through
             # the same verdict log (review.py ITEM_KINDS must match).
             "diagnosis",
+            # Noting -> inbox (audit Domain 2 C3): held notes route
+            # through the same verdict log as a "note" kind
+            # (review.py ITEM_KINDS must match).
+            "note",
         ):
             raise ValueError(f"unknown review item kind: {item_kind!r}")
         if verdict not in ("accepted", "rejected", "unresolved"):

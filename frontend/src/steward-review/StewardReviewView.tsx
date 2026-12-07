@@ -14,7 +14,8 @@ import {
  * Steward review — the frontend caller for GET /steward/review.
  *
  * Pending steward proposals (births, readings, changes, fittings,
- * revisions, oversight, correspondences, reconsiderations) awaiting
+ * revisions, oversight, correspondences, reconsiderations,
+ * diagnoses, and noted moments from seats) awaiting
  * a verdict. Each verdict posts to
  * POST /steward/review/{kind}/{row_id}/accept|reject|unresolve and
  * the queue is refreshed. This is a different surface from the
@@ -129,6 +130,12 @@ export default function StewardReviewView() {
                             </p>
                           ))}
                         </dl>
+                      )}
+                      {item.item_kind === 'note' && (
+                        <p className="mt-2 text-xs text-stone-500">
+                          A verdict here decides the note itself only — accept keeps the note,
+                          reject dismisses it. It does not decide anything the note points to.
+                        </p>
                       )}
                       <div className="mt-3 grid grid-cols-3 gap-2">
                         {VERDICTS.map(({ verdict, label }) => (

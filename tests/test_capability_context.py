@@ -343,8 +343,7 @@ def test_gated_rendering_never_implies_usability():
     assert (
         "Conversation-export import — not available to you yet — "
         "Import requires a signed-in installation-owner session "
-        "and an active identity license; distilling requires the "
-        "train:self scope. Distilled material becomes pending "
+        "and an active identity license; distilling requires your development authorization. Distilled material becomes pending "
         "candidates — nothing trains without per-claim review "
         "approval."
         in gated

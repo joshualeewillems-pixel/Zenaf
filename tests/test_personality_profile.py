@@ -229,21 +229,24 @@ def test_per_user_isolation(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_write_routes_require_train_self(monkeypatch):
-    """Without the train:self scope, propose/publish/reject/seed -> 403."""
+def test_write_routes_require_development_authorization(monkeypatch):
+    """Without the development authorization, propose/publish/reject/seed -> 403."""
     from fastapi import HTTPException
 
     from api.routes import personality_routes as pr
-    from local_ai.identity import ScopeDenied
 
-    def deny(scope, **kwargs):
-        raise ScopeDenied(scope)
-
-    monkeypatch.setattr("local_ai.identity.scopes.require_scope", deny)
+    monkeypatch.setattr(
+        "local_ai.narrative.consent.development_authorization_allowed",
+        lambda user_id, **kw: False,
+    )
     user = {"id": "u1"}
     with pytest.raises(HTTPException) as ei:
-        pr._require_train_self("u1")
+        pr._require_development_authorization("u1")
     assert ei.value.status_code == 403
+    assert ei.value.detail == (
+        "Personality profile writes need your development "
+        "authorization — grant it in Settings → Data permissions."
+    )
 
     # And the route handlers enforce it too (propose path).
     body = pr.ProposeBody(
@@ -256,11 +259,12 @@ def test_write_routes_require_train_self(monkeypatch):
     assert ei2.value.status_code == 403
 
 
-def test_write_routes_pass_with_scope(monkeypatch, tmp_path):
+def test_write_routes_pass_with_development_authorization(monkeypatch, tmp_path):
     from api.routes import personality_routes as pr
 
     monkeypatch.setattr(
-        "local_ai.identity.scopes.require_scope", lambda scope, **kw: None
+        "local_ai.narrative.consent.development_authorization_allowed",
+        lambda user_id, **kw: True,
     )
     # Route the store at a temp db via monkeypatched _store.
     monkeypatch.setattr(

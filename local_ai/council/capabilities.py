@@ -345,7 +345,9 @@ CAPABILITIES: tuple[Capability, ...] = (
             "dependency — 401 unauthenticated, 403 non-owner, "
             "resolved before any access to the singleton "
             "presence store. An active identity license for "
-            "upload and the train:self scope for distill remain "
+            "upload and the operating user's development "
+            "authorization (steward_derivation flag + "
+            "permissions-v3 consent) for distill remain "
             "as the operation-specific second layer; the routes "
             "do not check consent_acknowledged, and the recorded "
             "prerequisites gate prompt rendering only."
@@ -354,7 +356,7 @@ CAPABILITIES: tuple[Capability, ...] = (
         prerequisite_note=(
             "Import requires a signed-in installation-owner "
             "session and an active identity license; distilling "
-            "requires the train:self scope. Distilled material "
+            "requires your development authorization. Distilled material "
             "becomes pending candidates — nothing trains without "
             "per-claim review approval."
         ),
@@ -378,7 +380,7 @@ CAPABILITIES: tuple[Capability, ...] = (
         prerequisite_note=(
             "Consent acknowledged. Distillation alone changes "
             "nothing: candidates stay pending until an explicit "
-            "publish (signed-in, train:self scope). Import-derived "
+            "publish (signed-in, development authorization). Import-derived "
             "candidates pass per-claim review; a candidate can "
             "also be proposed directly and published without "
             "ingest review."

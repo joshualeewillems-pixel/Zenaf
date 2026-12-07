@@ -9,8 +9,9 @@ created solely by the three sanctioned triggers:
 
 There is no update or delete route for snapshots, by design.
 
-Writes (manual snapshot, check-triggers) need the user's explicit
-train:self consent scope (default-deny). Reads need session auth only.
+Writes (manual snapshot, check-triggers) need the user's
+development authorization (steward_derivation flag AND consent
+version "permissions-v3", fail-closed). Reads need session auth only.
 """
 from __future__ import annotations
 
@@ -47,17 +48,14 @@ def _uid(current_user: dict) -> str:
     return current_user["id"]
 
 
-def _require_train_self(user_id: str) -> None:
-    """Snapshot writes need the user's explicit train:self consent (default-deny)."""
-    from local_ai.identity import ScopeDenied
-    from local_ai.identity.scopes import require_scope
+def _require_development_authorization(user_id: str) -> None:
+    """Snapshot writes need the user's development authorization (fail-closed)."""
+    from local_ai.narrative.consent import development_authorization_allowed
 
-    try:
-        require_scope("train:self", user_id=user_id)
-    except ScopeDenied:
+    if not development_authorization_allowed(user_id):
         raise HTTPException(
             status_code=403,
-            detail="Personality snapshots need your 'train:self' consent scope. Grant it in Settings → Identity.",
+            detail="Personality profile writes need your development authorization — grant it in Settings → Data permissions.",
         )
 
 
@@ -81,7 +79,7 @@ def create_snapshot(body: SnapshotBody, current_user: dict = Depends(get_current
     no update or delete path. 404 if the user has never published a profile.
     """
     uid = _uid(current_user)
-    _require_train_self(uid)
+    _require_development_authorization(uid)
     store = _store(uid)
     try:
         try:
@@ -142,10 +140,11 @@ def check_snapshot_triggers(current_user: dict = Depends(get_current_user)):
 
     Idempotent: re-running without new training volume creates nothing.
     This is the function a scheduler (e.g. daily cron) should call;
-    exposed here for manual runs. Gated on train:self — it can write.
+    exposed here for manual runs. Gated on the development
+    authorization — it can write.
     """
     uid = _uid(current_user)
-    _require_train_self(uid)
+    _require_development_authorization(uid)
     store = _store(uid)
     try:
         report = run_temporal_maintenance(store)

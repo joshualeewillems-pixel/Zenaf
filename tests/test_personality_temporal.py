@@ -314,17 +314,16 @@ def test_per_user_isolation(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_snapshot_write_routes_require_train_self(monkeypatch):
-    """Without train:self, snapshot writes -> 403."""
+def test_snapshot_write_routes_require_development_authorization(monkeypatch):
+    """Without the development authorization, snapshot writes -> 403."""
     from fastapi import HTTPException
 
     from api.routes import personality_temporal_routes as ptr
-    from local_ai.identity import ScopeDenied
 
-    def deny(scope, **kwargs):
-        raise ScopeDenied(scope)
-
-    monkeypatch.setattr("local_ai.identity.scopes.require_scope", deny)
+    monkeypatch.setattr(
+        "local_ai.narrative.consent.development_authorization_allowed",
+        lambda user_id, **kw: False,
+    )
     user = {"id": "u1"}
     with pytest.raises(HTTPException) as ei:
         ptr.create_snapshot(ptr.SnapshotBody(era_name="x"), user)
@@ -338,7 +337,8 @@ def test_snapshot_route_flow(monkeypatch, tmp_path):
     from api.routes import personality_temporal_routes as ptr
 
     monkeypatch.setattr(
-        "local_ai.identity.scopes.require_scope", lambda scope, **kw: None
+        "local_ai.narrative.consent.development_authorization_allowed",
+        lambda user_id, **kw: True,
     )
     monkeypatch.setattr(
         ptr, "_store", lambda user_id: PersonalityStore(db_path=tmp_path / "t.db", user_id=user_id)

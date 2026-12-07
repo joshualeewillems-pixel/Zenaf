@@ -115,23 +115,41 @@ def run_distill(
     zone_hint: str = "general",
     actor: str = "user",
     store: PresenceStore | None = None,
+    user_id: str | None = None,
+    consent_connection=None,
 ) -> int:
     """Distill a parsed session's events into pending candidate signals.
 
-    Requires the train:self consent scope (default-deny). Returns the number
-    of candidates. Raises PresenceIngestError if the session is unknown;
-    ScopeDenied if the scope is not granted; DistillError (from distill) if
-    the LLM is unreachable.
+    Requires the operating user's development authorization
+    (founder directions 2026-12-07 13:20 + 13:28 PT, audit §6):
+    ``development_authorization_allowed`` for ``user_id`` — the
+    steward_derivation flag AND consent version "permissions-v3",
+    fail-closed. Checked PER USER: the pre-reconciliation check was
+    ``require_scope("train:self")`` called WITHOUT a user id, so a
+    legacy global ledger grant satisfied it for anyone; that
+    weakness is gone — a legacy global ``train:self`` grant alone
+    no longer unlocks distillation (``train:self`` remains the
+    standing property-(5) weight-training authorization, which
+    distillation neither confers nor marks). Returns the number of
+    candidates. Raises PresenceIngestError if the session is unknown;
+    ScopeDenied if the development authorization is not held;
+    DistillError (from distill) if the LLM is unreachable.
 
     `model_id` names the LLM behind an injected complete_fn, in the form
     "{model} via {provider}"; recorded in each signal's provenance as
     `distillation_model`. Omitted when unknown. When neither complete_fn
     nor model_id is given, the default Ollama path resolves its model from
-    local_ai.config.
+    local_ai.config. ``consent_connection`` is the injectable
+    permissions connection the consent readers accept (tests pass a
+    tmp permissions database).
     """
-    from local_ai.identity.scopes import require_scope
+    from local_ai.identity import ScopeDenied
+    from local_ai.narrative.consent import development_authorization_allowed
 
-    require_scope("train:self")
+    if not development_authorization_allowed(
+        user_id, connection=consent_connection
+    ):
+        raise ScopeDenied("development_authorization")
 
     store = store or PresenceStore()
     session = store.get_session(session_id)

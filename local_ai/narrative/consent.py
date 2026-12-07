@@ -121,6 +121,18 @@ DISCLOSURE_CONSENT_VERSION = "permissions-v3"
 #: both cover name retention; "permissions-v1" stays excluded.
 CANDIDATE_DISCLOSURE_VERSIONS = ("permissions-v2", "permissions-v3")
 
+#: The consent-text version that carries the development
+#: authorization disclosure (founder directions 2026-12-07 13:20 +
+#: 13:28 PT, autonomy-gates audit §6): preparation and prompt-layer
+#: personalization from the visitor's retained material. A sibling
+#: surface change puts the permissions-v3 text on the entry/Settings
+#: consent surface; a consent recorded under permissions-v1 or
+#: permissions-v2 was given under wording that did not disclose
+#: this behaviour, and is NOT read as covering it — no stretching
+#: an old grant by code alone. See
+#: ``development_authorization_allowed`` below.
+DEVELOPMENT_CONSENT_VERSION = "permissions-v3"
+
 #: permissions-v1 flag key for Narrative Steward cross-branch
 #: coordination (Phase 1, addendum §4.5 / §7(c)). Distinct from
 #: derivation by design: a visitor may want patterns recognized
@@ -298,6 +310,79 @@ def candidate_capture_disclosed(
         logger.exception(
             "narrative: candidate disclosure check failed for user "
             "%r; failing closed",
+            user_id,
+        )
+        return False
+
+
+def development_authorization_allowed(
+    user_id: str | None,
+    *,
+    connection=None,
+) -> bool:
+    """Has this visitor granted the development authorization?
+
+    Founder directions 2026-12-07 13:20 PT ("Autonomy Without
+    Administrative Burden") and 13:28 PT ("Native Developmental
+    Signals — Authority Reconciliation"), autonomy-gates audit §6.
+    The signal/personality machinery models five INDEPENDENT
+    properties, never collapsed into one another: (1) authorization
+    to prepare/use material for personal development; (2) evidential
+    support & provisional usefulness; (3) explicit visitor
+    confirmation (per-signal pending/approved/rejected — a RECORD,
+    not a gate on (4)); (4) prompt-layer personalization eligibility
+    = (1) + (2), NOT (3); (5) model-weight-training eligibility —
+    separately authorized, conferred/marked by nothing in this work.
+
+    This reader is property (1) for the reconciled behaviours
+    (native signal preparation, import distillation, candidate
+    derivation, prompt-layer profile writes): True exactly when the
+    ``steward_derivation`` flag is True AND the stored
+    ``consent_version`` equals ``DEVELOPMENT_CONSENT_VERSION``
+    ("permissions-v3") AND the account is not closing/closed. The
+    v3 disclosure is what covers preparation + prompt-layer
+    personalization from native material; grants recorded under
+    permissions-v1/v2 do NOT unlock it — fail-closed, never stretch
+    an old grant by code alone.
+
+    Read-only and fail-closed, mirroring
+    ``candidate_capture_disclosed``'s discipline exactly: a single
+    SELECT, never the settings helper (which INSERTs), and any
+    failure — missing row, missing column, malformed JSON, a
+    non-boolean flag, an unreadable database — resolves to False.
+    This reader confers and marks NOTHING about property (5):
+    ``train:self`` remains the standing authorization for
+    weight-training eligibility, untouched by this gate.
+    """
+    if not user_id:
+        return False
+    try:
+        if connection is None:
+            from local_ai.vision_execution.storage import get_connection
+
+            connection = get_connection()
+        if _account_closing(connection, user_id):
+            return False
+        row = connection.execute(
+            "SELECT permissions_json, consent_version FROM "
+            "user_permissions_settings WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        if row is None:
+            return False
+        try:
+            parsed = json.loads(row[0] or "{}")
+        except (json.JSONDecodeError, TypeError):
+            return False
+        if not isinstance(parsed, dict):
+            return False
+        if parsed.get(STEWARD_PERMISSION_KEY) is not True:
+            return False
+        return row[1] == DEVELOPMENT_CONSENT_VERSION
+    except Exception:
+        logger.exception(
+            "narrative: development authorization check failed for "
+            "user %r; failing closed",
             user_id,
         )
         return False

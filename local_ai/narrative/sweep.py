@@ -71,6 +71,7 @@ from .derivation import (
     event_to_item,
     work_deferred_prose,
 )
+from .discovery import run_discovery_pass
 from .eligibility import check_barrier_integrity, resolver_from_verdict
 from .friction import run_friction_pass
 from .recognition import recognition_enabled, run_recognition_pass
@@ -176,6 +177,7 @@ class SweepResult:
     deferred: dict | None = None
     friction: dict | None = None
     recognition: dict | None = None
+    discovery: dict | None = None
     pruned: list[str] = field(default_factory=list)
     error: str | None = None
 
@@ -197,6 +199,7 @@ class SweepResult:
             "deferred": self.deferred,
             "friction": self.friction,
             "recognition": self.recognition,
+            "discovery": self.discovery,
             "pruned": list(self.pruned),
             "error": self.error,
         }
@@ -274,7 +277,10 @@ def run_sweep_for_user(
     §7), runs the deferred worker, runs the friction pass
     (increment C: after the deferred worker so it sees freshly
     rendered readings, before prune so it can observe quiet threads
-    before they die), and prunes ignored threads.
+    before they die), runs the recognition pass, runs the
+    discovery pass (Phase 3: consent-gated like recognition,
+    pairing settled threads for relationships no single
+    conversation contains), and prunes ignored threads.
     A failed batch leaves the offset unmoved so the next pass
     retries the same segment; reprocessing is a no-op by attach /
     coverage / dismissal idempotency, and deferred-row dedup
@@ -472,6 +478,32 @@ def run_sweep_for_user(
                     )
                     result.recognition = {
                         "error": "recognition pass failed"
+                    }
+            # Discovery pass (Phase 3): after recognition (it
+            # pairs the threads the earlier passes have settled),
+            # before prune (recognition's placement rationale — a
+            # proposal born this pass is observed by the same pass
+            # structure that produced its evidence). Gated on this
+            # pass's consent state exactly like recognition:
+            # discovery derives new proposals from accumulated
+            # material, so withdrawal pauses it at the same
+            # boundary. Deterministic and generation-free — no
+            # generate_fn is involved, and no separate switch
+            # exists; it runs under the same consent discipline as
+            # derivation itself. Failure-isolated like the passes
+            # above: discovery can never break the sweep.
+            if _gate_open(user_id, consent_reader):
+                try:
+                    result.discovery = run_discovery_pass(
+                        store, user_id
+                    ).to_dict()
+                except Exception:
+                    logger.exception(
+                        "steward sweep: discovery pass failed for %r",
+                        user_id,
+                    )
+                    result.discovery = {
+                        "error": "discovery pass failed"
                     }
             # Ignored-retention prune (standing policy, ungated).
             try:

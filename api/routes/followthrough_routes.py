@@ -18,6 +18,8 @@ Endpoints:
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
@@ -25,11 +27,37 @@ from api.routes.auth_routes import get_current_user
 from local_ai.followthrough.service import FollowthroughService
 from local_ai.followthrough.store import FollowthroughStore
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/followthrough", tags=["followthrough"])
 
 
 def _svc() -> FollowthroughService:
     return FollowthroughService(FollowthroughStore())
+
+
+def _conversation_store():
+    """The conversation store the invitation machinery lives in
+    (the same default store the conversation routes construct).
+    A module-level seam so tests can substitute a tmp store."""
+    from local_ai.conversation.store import ConversationStore
+
+    return ConversationStore()
+
+
+def _ripen_invitations(svc: FollowthroughService, user_id: str, nudges) -> None:
+    """Stage 2 §2 nudge→invitation joint (Domain 1 D6): ripen the
+    just-computed feed into invitations through the existing
+    invitation function. Failure-isolated like the other two §2
+    joints — a ripening failure is logged and never breaks the
+    feed response; the feed's own failures still surface as 500
+    before this runs."""
+    try:
+        svc.ripen_nudge_invitations(
+            user_id, _conversation_store(), nudges=nudges
+        )
+    except Exception:  # noqa: BLE001 — joint failure never breaks the feed
+        logger.exception("nudge→invitation: ripening failed for feed fetch")
 
 
 def _uid(user: dict) -> str:
@@ -86,11 +114,21 @@ def get_nudges(user: dict = Depends(get_current_user)):
     RENDER step itself performs no writes: condition wording is
     recomputed from current state at feed time, and provenance is
     resolved from the frozen approved proposal, never re-recorded.
+
+    Stage 2 §2 (Domain 1 D6): fetching the feed also ripens its
+    live nudges into invitations — one pending invitation per
+    implicated seat in the skeleton conversation, through the
+    conversation store's existing create-or-refresh function (see
+    ``FollowthroughService.ripen_nudge_invitations``). Ripening is
+    failure-isolated: it never changes this response or its errors.
     """
     try:
-        return {"nudges": _svc().compute_nudges(_uid(user))}
+        svc = _svc()
+        nudges = svc.compute_nudges(_uid(user))
     except Exception as exc:  # noqa: BLE001 — thin translation layer
         raise _http(exc)
+    _ripen_invitations(svc, _uid(user), nudges)
+    return {"nudges": nudges}
 
 
 @router.post("/nudges/{nudge_id}/ack")

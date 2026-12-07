@@ -124,6 +124,21 @@ def seat_role_for_kind(kind: str | None) -> str | None:
     return SEAT_ROLE_BY_KIND.get(str(kind))
 
 
+#: Stage 2 §2 nudge→invitation joint (built in Tranche 2, audit
+#: Domain 1 D6 — PR #554 built the attention and subject-context
+#: joints and left this one out). Invitations are keyed to a
+#: conversation and a nudge has none of its own; ``"skeleton"`` is
+#: the system's one persistent conversation per user — the default
+#: conversation id of the conversation service, the store, and the
+#: invitation list route — so a ripened nudge invites into the
+#: skeleton conversation. That default is the existing machinery
+#: this joint composes from, not a new bridge: the invited seat's
+#: first turn in that conversation renders the invitation through
+#: the existing join-context path and accepts it on turn, exactly
+#: as an upload-flow invitation does.
+NUDGE_INVITATION_CONVERSATION_ID = "skeleton"
+
+
 def _parse_dt(raw: str | None) -> datetime | None:
     if not raw or not str(raw).strip():
         return None
@@ -477,6 +492,98 @@ class FollowthroughService:
         return self.store.list_live_nudges_for_entity(
             user_id, entity_type, entity_id
         )
+
+    # -- nudge → invitation joint (Stage 2 §2, Domain 1 D6) ------------------
+    def ripen_nudge_invitations(
+        self,
+        user_id: str,
+        conversation_store: Any,
+        conversation_id: str = NUDGE_INVITATION_CONVERSATION_ID,
+        nudges: list[dict[str, Any]] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Ripen live nudges into invitations (Stage 2 §2, third joint).
+
+        For each live nudge in the feed, create-or-refresh ONE pending
+        invitation — through the conversation store's existing
+        ``create_or_refresh_invitation``, the same function the
+        upload-interpretation flow calls; no second invitation
+        machinery exists here. The invited seat derives from the
+        nudge's KIND via the shared ``seat_role_for_kind`` (never the
+        public ``suggested_seat``, which is null for deliberation-born
+        tasks — the same derivation rule the attention and
+        subject-context joints follow). The invitation's reason is the
+        nudge's recomputed why (render-time wording, never the stored
+        text), and its evidence carries the nudge's provenance
+        (nudge id, kind, entity, severity) plus one context line, so
+        the existing join-context renderer hands the seat the nudge
+        that invited it, labelled as the inviting selection's reading.
+
+        What qualifies a nudge is the engine's own settled discipline,
+        not a new threshold: ``compute_nudges`` is R6-gated at entry
+        (no R6 → empty feed → no invitations), watcher conditions,
+        nudge-once dedup, ack cooldown and snooze suppression all
+        apply before a nudge is live, and ``_render_rows`` revalidates
+        each row against current entity state. No model generation is
+        purchased and nothing joins or switches a conversation:
+        creating an invitation is a record write only — surfacing is
+        governed by the existing R4 per-seat gate on the attention
+        route, and joining still happens only on a sent turn.
+
+        Refresh-not-stack is the store's invariant (one pending
+        invitation per conversation + seat), so several live nudges
+        implicating the same seat yield one invitation for that seat;
+        within one call the FIRST nudge in feed order (severity →
+        oldest, the engine's ranking) supplies its reason, and a
+        later call refreshes it from the then-current feed. Per-nudge
+        failures are isolated and logged — one bad row never blocks
+        the others — mirroring the failure isolation of the other
+        two §2 joints. Returns the invitation rows created/refreshed,
+        in feed order. ``nudges`` may carry a feed the caller already
+        computed (the feed route does); otherwise the feed is
+        computed here.
+        """
+        feed = self.compute_nudges(user_id) if nudges is None else nudges
+        out: list[dict[str, Any]] = []
+        seen_seats: set[str] = set()
+        for nudge in feed:
+            kind = nudge.get("kind")
+            seat = seat_role_for_kind(kind)
+            if seat is None or seat in seen_seats:
+                continue
+            why = (nudge.get("why") or "").strip()
+            if not why:
+                continue
+            seen_seats.add(seat)
+            entity_type = str(nudge.get("entity_type") or "")
+            entity_title = str(nudge.get("entity_title") or "")
+            severity = str(nudge.get("severity") or "")
+            context_line = (
+                f"Follow-through nudge ({kind}, severity {severity}) "
+                f"about the {entity_type} “{entity_title}”: {why}"
+            )
+            evidence = {
+                "source": "followthrough_nudge",
+                "nudge_id": nudge.get("id"),
+                "kind": kind,
+                "entity_type": entity_type,
+                "entity_id": nudge.get("entity_id"),
+                "entity_title": entity_title,
+                "severity": severity,
+                "context": [context_line],
+            }
+            try:
+                invitation = conversation_store.create_or_refresh_invitation(
+                    user_id, conversation_id, seat, why, evidence=evidence
+                )
+            except Exception:  # noqa: BLE001 — per-nudge isolation, logged
+                logger.exception(
+                    "nudge→invitation: ripening failed for kind=%s seat=%s",
+                    kind, seat,
+                )
+                continue
+            if invitation is not None:
+                out.append(invitation)
+        return out
 
     def link_commitment(
         self, user_id: str, commitment_id: str, task_id: str

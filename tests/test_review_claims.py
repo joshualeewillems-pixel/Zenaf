@@ -219,7 +219,7 @@ class TestBuildStrandClaims:
         assert alt.turn_ref.startswith("Turn 1")
         # The alternative names the runner-up strand; the parent quote is not repeated.
         assert alt.evidence == ""
-        assert "Guide" in alt.inference or "self" in alt.inference.lower()
+        assert "Compass" in alt.inference or "self" in alt.inference.lower()
 
     def test_no_sort_no_claims(self):
         assert build_strand_claims(_agent()) == []

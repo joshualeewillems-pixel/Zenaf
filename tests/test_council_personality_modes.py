@@ -250,7 +250,7 @@ def test_mirror_falls_back_gracefully_when_strand_empty(tmp_path):
         assert word_out == word_base  # graceful fallback, no crash, no empty seat
         assert p.mirror_empty_strands == ["word"]
         notice = mirror_notice_text(p.mirror_empty_strands)
-        assert notice is not None and "Storyteller" in notice
+        assert notice is not None and "Voice" in notice
     finally:
         s.close()
 

@@ -11,6 +11,12 @@ Design rules (from docs/PERSONALITY_PROFILE.md + Joshua's directive):
 - The aspirational defaults (BUILT_IN_PERSONA_DEFINITIONS) are never read,
   written, or referenced here. This store holds the user-defined side only.
 - Per-user scoping: every row carries user_id; the store filters strictly.
+- Erasure exception (DEC-3, founder ruling 2026-12-07): version/snapshot
+  immutability governs ordinary development, not permanent retention.
+  The store-side erasure/takeout primitives (erasure_census /
+  erase_user_material / erasure_recount / export_user_material) delete
+  a visitor's classified rows outright, keyed strictly by user_id; see
+  the DEC-3 classification comment below the schema.
 
 Threading: one connection guarded by a lock is enough for user-triggered use.
 """
@@ -25,6 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from local_ai.identity.boundary import BoundaryState
 from local_ai.strands import strand_keys
 
 from .schema import (
@@ -112,6 +119,114 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_snapshots_user_era ON profile_snapshots(use
 """
 
 _VALID_STATUSES: tuple[str, ...] = ("proposed", "accepted", "rejected", "published")
+
+# -- DEC-3 erasure / takeout classification (founder ruling 2026-12-07) -----
+#
+# The ruling: "Enumerate visitor-specific personality versions,
+# candidates, snapshots, weights and applicable derived material into
+# selective erasure and takeout. Version immutability governs ordinary
+# development, not permanent retention. Preserve the distinction
+# between visitor-specific intelligence, relational development and
+# foundational character definitions. Erasure must not silently delete
+# another visitor's legitimate independent material or the Fellowship's
+# canonical character definitions."
+#
+# Every table in profiles.db is classified into exactly one class:
+#
+# (a) VISITOR-SPECIFIC intelligence — material keyed to one visitor:
+#     their published profile versions, the candidate proposals queued
+#     for them, their immutable snapshots, and their settings (council
+#     mode, custom archetype names/avatars). ERASED for that visitor
+#     and exported in their takeout. Version/snapshot immutability is
+#     an ordinary-development rule (no update/delete path in the
+#     store's working API); it does not govern permanent retention, so
+#     the erase primitive DELETES these rows outright — it never
+#     tombstones them with content intact or blanked in place.
+# (b) RELATIONAL DEVELOPMENT — seat_weights: the per-(visitor, strand)
+#     blend weights, i.e. how this visitor's profile side has developed
+#     in relation to each seat/strand. Its governing rule in the
+#     existing record is this store's founding design rule — the store
+#     "holds the user-defined side only" and every row carries a
+#     user_id under strict per-user scoping — together with blend.py's
+#     designation of these rows as the "per-strand USER-SIDE weight"
+#     (the visitor's own overrides, set through the weights API). That
+#     rule assigns the rows to the visitor, so they erase and export
+#     WITH the visitor's material — but they are classified, counted
+#     and reported as their own class, never silently folded into (a).
+#     No erasure-specific disposition for seat_weights exists anywhere
+#     in the prior record (the personality store stood outside every
+#     Scope S generation through delete:execute/1.5); the disposition
+#     above follows from the user-side rule, and DEC-3 is the first
+#     erasure ruling to name the class.
+# (c) FOUNDATIONAL CHARACTER DEFINITIONS — the Fellowship's canonical
+#     character definitions. They do NOT live in this database at all:
+#     they are code constants — BUILT_IN_PERSONA_DEFINITIONS in
+#     local_ai/zenaf_tools.py and STOCK_ARCHETYPES in
+#     local_ai/council/archetypes.py — which this store never reads,
+#     writes, or references (see the module docstring). No table in
+#     profiles.db is classified (c); the erase primitive issues DELETEs
+#     only against the classified tables below, keyed strictly by
+#     user_id, so it cannot reach canonical material by construction.
+#     The DEC-3 tests pin this: the canonical definitions are
+#     byte-identical after a full erase of a visitor.
+
+#: Classification labels for the DEC-3 three-way distinction.
+CLASS_VISITOR_SPECIFIC = "visitor_specific"
+CLASS_RELATIONAL_DEVELOPMENT = "relational_development"
+CLASS_FOUNDATIONAL = "foundational_character_definition"
+
+#: Every table in profiles.db, classified under DEC-3. The governance
+#: tests assert this classification against sqlite_master on a fresh
+#: database (mirroring the VE classification discipline), so a future
+#: table cannot silently become unclassified material.
+PERSONALITY_TABLE_CLASSIFICATION: dict[str, str] = {
+    "profile_versions": CLASS_VISITOR_SPECIFIC,
+    "profile_candidates": CLASS_VISITOR_SPECIFIC,
+    "seat_weights": CLASS_RELATIONAL_DEVELOPMENT,
+    "personality_settings": CLASS_VISITOR_SPECIFIC,
+    "profile_snapshots": CLASS_VISITOR_SPECIFIC,
+}
+
+#: The tables the erasure / takeout primitives cover: every classified
+#: table in the store. (Class (c) material lives outside this database
+#: and can never appear here.)
+PERSONALITY_ERASURE_TABLES: tuple[str, ...] = tuple(PERSONALITY_TABLE_CLASSIFICATION)
+
+#: The user-key column per covered table — one mapping for the census,
+#: the erase primitive, the recount and the takeout export alike, so
+#: the four can never drift apart. Every table in this store keys its
+#: rows by ``user_id``.
+PERSONALITY_USER_KEY_COLUMNS: dict[str, str] = {
+    table: "user_id" for table in PERSONALITY_ERASURE_TABLES
+}
+
+#: The row-id expression per covered table, for the census's id lists.
+_PERSONALITY_ROW_ID_EXPRESSIONS: dict[str, str] = {
+    "profile_versions": "profile_id || ':' || version",
+    "profile_candidates": "candidate_id",
+    "seat_weights": "strand_key",
+    "personality_settings": "key",
+    "profile_snapshots": "snapshot_id",
+}
+
+
+def erasure_table_classification(conn: sqlite3.Connection) -> dict[str, str]:
+    """Every live table in a profiles.db database, classified under
+    DEC-3: ``visitor_specific``, ``relational_development``,
+    ``foundational_character_definition``, or ``unclassified`` (a
+    table no classification names — the governance tests treat any
+    appearance of it as a failure)."""
+    live = {
+        str(r[0])
+        for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name NOT LIKE 'sqlite_%'"
+        )
+    }
+    return {
+        table: PERSONALITY_TABLE_CLASSIFICATION.get(table, "unclassified")
+        for table in sorted(live)
+    }
 
 
 def _json_loads(raw: str | None, default: Any) -> Any:
@@ -220,6 +335,11 @@ class PersonalityStore:
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        #: Boundary participation for the Scope S erasure flow: the
+        #: flow stands a caller-owned boundary on this state for the
+        #: erasure step; with no boundary standing, the state's commit
+        #: passes through untouched (mirrors the development store).
+        self.boundary_state = BoundaryState("personality")
         with self._lock:
             self._conn.executescript(_SCHEMA)
             self._conn.commit()
@@ -822,3 +942,148 @@ class PersonalityStore:
         last_at = datetime.fromisoformat(last["created_at"])
         age_days = (datetime.now(timezone.utc) - last_at).total_seconds() / 86400.0
         return age_days >= ANNUAL_SNAPSHOT_DAYS
+
+    # -- DEC-3 erasure / takeout primitives --------------------------------
+    # Store-side primitives only: the Scope S erasure operation (a
+    # later generation) composes these exactly as it composes the
+    # development store's. Every primitive is keyed strictly by the
+    # explicit ``user_id`` argument — never by the store's own scoping
+    # — and touches only the DEC-3 classified tables
+    # (``PERSONALITY_ERASURE_TABLES``). Foundational character
+    # definitions live outside this database (code constants) and no
+    # primitive here can reach them.
+
+    def erasure_census(self, user_id: str) -> dict[str, Any]:
+        """Census of one visitor's personality material, for the
+        erasure operation's classification and recounts (and the
+        takeout symmetry check): per-table row counts, content-bearing
+        counts, row ids, and the DEC-3 class of each table, over
+        ``PERSONALITY_ERASURE_TABLES``.
+
+        Every covered row is content-bearing by standing — the erase
+        primitive deletes covered rows outright (DEC-3: immutability
+        governs ordinary development, not permanent retention) — so
+        ``content`` equals ``tables`` and ``actionable`` is the total
+        number of rows the erase primitive still has work on: a fully
+        executed erasure recounts actionable == 0. READ-ONLY.
+        """
+        tables: dict[str, int] = {}
+        content: dict[str, int] = {}
+        ids: dict[str, list[str]] = {}
+        classes: dict[str, str] = {}
+        with self._lock:
+            for table in PERSONALITY_ERASURE_TABLES:
+                key = PERSONALITY_USER_KEY_COLUMNS[table]
+                rid = _PERSONALITY_ROW_ID_EXPRESSIONS[table]
+                rows = self._conn.execute(
+                    f"SELECT {rid} AS rid FROM {table} "
+                    f"WHERE {key} = ? ORDER BY rid",
+                    (user_id,),
+                ).fetchall()
+                tables[table] = len(rows)
+                content[table] = len(rows)
+                ids[table] = [str(r["rid"]) for r in rows]
+                classes[table] = PERSONALITY_TABLE_CLASSIFICATION[table]
+        return {
+            "tables": tables,
+            "content": content,
+            "ids": ids,
+            "classes": classes,
+            "actionable": sum(tables.values()),
+        }
+
+    def erasure_recount(self, user_id: str) -> dict[str, int]:
+        """Independent recount of everything the erase covers: the
+        visitor's row count in every DEC-3 covered table, plus a
+        ``total``. Used by the wired flow's verification step: the
+        store is verified erased for this visitor when the recount is
+        zero in every covered table. READ-ONLY."""
+        counts: dict[str, int] = {}
+        with self._lock:
+            for table in PERSONALITY_ERASURE_TABLES:
+                key = PERSONALITY_USER_KEY_COLUMNS[table]
+                counts[table] = int(
+                    self._conn.execute(
+                        f"SELECT COUNT(*) FROM {table} WHERE {key} = ?",
+                        (user_id,),
+                    ).fetchone()[0]
+                )
+        counts["total"] = sum(counts.values())
+        return counts
+
+    def erase_user_material(self, user_id: str) -> dict[str, int]:
+        """Erase one visitor's personality material under DEC-3.
+
+        Deletes the visitor's rows outright in every covered table —
+        profile versions and snapshots included: their immutability
+        governs ordinary development, not permanent retention, so
+        erasure never leaves a content-bearing (or blanked-content)
+        tombstone row behind. ``seat_weights`` rows erase under their
+        own relational-development class disposition (the store's
+        user-side rule — see the classification comment above) and are
+        counted under their own table name in the returned dict.
+
+        Scoped strictly by ``user_id``: another visitor's rows are
+        never touched, and no foundational character definition can be
+        reached — those live in code constants outside this database,
+        and this method issues DELETEs only against the classified
+        tables. Returns per-table deleted counts.
+
+        The closing commit routes through the store's boundary state:
+        under the Scope S flow's caller-owned boundary the commit is
+        suppressed into the flow's transaction; outside it, it commits
+        exactly as the store's other writes do.
+        """
+        counts: dict[str, int] = {}
+        with self._lock:
+            for table in PERSONALITY_ERASURE_TABLES:
+                key = PERSONALITY_USER_KEY_COLUMNS[table]
+                cur = self._conn.execute(
+                    f"DELETE FROM {table} WHERE {key} = ?", (user_id,)
+                )
+                counts[table] = cur.rowcount
+            self.boundary_state.commit(self._conn)
+        return counts
+
+    def vacuum(self) -> None:
+        """File hygiene after erasure (the flow's VACUUM step,
+        mirroring the narrative and development stores)."""
+        with self._lock:
+            self._conn.execute("VACUUM")
+
+    # -- takeout export ------------------------------------------------------
+
+    def export_user_material(
+        self, user_id: str
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Every record family this store holds for one visitor, in
+        the store's own shaped form (the takeout section's source):
+        profile versions and snapshots with their ``profile_json``
+        payload parsed as ``profile``, candidates with ``ops_json``
+        parsed as ``ops``, weights and settings as stored. Scoped to
+        ``user_id`` by each table's user-key column; another visitor's
+        rows are never read. Families follow
+        ``PERSONALITY_ERASURE_TABLES`` order, so the export's coverage
+        and the erasure enumeration are the same list by construction
+        — relational-development rows (seat_weights) included under
+        their own family name.
+        """
+        out: dict[str, list[dict[str, Any]]] = {}
+        with self._lock:
+            for table in PERSONALITY_ERASURE_TABLES:
+                key = PERSONALITY_USER_KEY_COLUMNS[table]
+                rows = self._conn.execute(
+                    f"SELECT * FROM {table} WHERE {key} = ? ORDER BY rowid",
+                    (user_id,),
+                ).fetchall()
+                out[table] = [self._export_row(table, r) for r in rows]
+        return out
+
+    @staticmethod
+    def _export_row(table: str, row: sqlite3.Row) -> dict[str, Any]:
+        out = dict(row)
+        if table in ("profile_versions", "profile_snapshots"):
+            out["profile"] = _json_loads(out.pop("profile_json"), {})
+        elif table == "profile_candidates":
+            out["ops"] = _json_loads(out.pop("ops_json"), [])
+        return out

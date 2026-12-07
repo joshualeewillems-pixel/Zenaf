@@ -499,3 +499,61 @@ class FollowthroughStore:
                 (user_id, limit),
             )
             return [_row_to_dict(r) for r in cur.fetchall()]
+
+    # -- takeout export -------------------------------------------------------
+
+    def export_user_material(
+        self, user_id: str
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Every record family this store holds for one user, in
+        the store's own shaped form (a takeout section's source,
+        mirroring ``DevelopmentStore.export_user_material``):
+        commitments with their verbatim text and source_quote,
+        nudges, growth states, and engine events — the complete
+        rows the store's getters serve, scoped to ``user_id``;
+        another user's rows are never read. An export never
+        creates a database: when no database file exists the
+        stable empty shape is returned without touching SQLite.
+        """
+        out: dict[str, list[dict[str, Any]]] = {
+            "commitments": [],
+            "followthrough_nudges": [],
+            "entity_growth": [],
+            "engine_events": [],
+        }
+        if not self.db_path.exists():
+            return out
+        with self._lock:
+            out["commitments"] = [
+                _row_to_dict(r)
+                for r in self._conn.execute(
+                    "SELECT * FROM commitments WHERE user_id = ? "
+                    "ORDER BY created_at, rowid",
+                    (user_id,),
+                ).fetchall()
+            ]
+            out["followthrough_nudges"] = [
+                _row_to_dict(r)
+                for r in self._conn.execute(
+                    "SELECT * FROM followthrough_nudges WHERE user_id = ? "
+                    "ORDER BY created_at, rowid",
+                    (user_id,),
+                ).fetchall()
+            ]
+            out["entity_growth"] = [
+                _row_to_dict(r)
+                for r in self._conn.execute(
+                    "SELECT * FROM entity_growth WHERE user_id = ? "
+                    "ORDER BY entity_type, entity_id",
+                    (user_id,),
+                ).fetchall()
+            ]
+            out["engine_events"] = [
+                _row_to_dict(r)
+                for r in self._conn.execute(
+                    "SELECT * FROM engine_events WHERE user_id = ? "
+                    "ORDER BY created_at, rowid",
+                    (user_id,),
+                ).fetchall()
+            ]
+        return out

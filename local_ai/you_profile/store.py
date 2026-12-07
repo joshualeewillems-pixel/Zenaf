@@ -171,6 +171,27 @@ class YouProfileStore:
             self._conn.commit()
         return row
 
+    # -- takeout export -------------------------------------------------------
+
+    def export_user_material(
+        self, user_id: str
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Every echo identity record this store holds for one
+        user, in the store's own shaped form (a takeout section's
+        source, mirroring ``DevelopmentStore.export_user_material``):
+        the private per-seat echo names, avatar refs, and snapshot
+        pointers — exactly the rows ``list_for_user`` serves.
+        Scoped to ``user_id``; another user's rows are never read.
+        An export never creates a database: when no database file
+        exists the stable empty shape is returned without touching
+        SQLite.
+        """
+        out: dict[str, list[dict[str, Any]]] = {"you_profiles": []}
+        if not self.db_path.exists():
+            return out
+        out["you_profiles"] = self.list_for_user(user_id)
+        return out
+
     def delete(self, user_id: str, archetype_id: str) -> bool:
         """Remove the echo record entirely. Returns True if one existed."""
         with self._lock:

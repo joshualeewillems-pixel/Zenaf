@@ -37,7 +37,14 @@ from local_ai.vision_execution import obligations as _obligations
 from local_ai.development import native_development_enabled
 
 from .encounter import _WEAVER_NATURAL_INTENTION
-from .firebrand_round import ROUND_KIND, firebrand_round_enabled, plan_round_turn
+from .firebrand_round import (
+    CTX_ROUND_KIND as FIREBRAND_CTX_ROUND_KIND,
+    CTX_ROUND_STATE as FIREBRAND_CTX_ROUND_STATE,
+    ROUND_KIND,
+    firebrand_round_enabled,
+    has_round_offer_marker as firebrand_has_round_offer_marker,
+    plan_round_turn,
+)
 from .noting import (
     CURRENT_MESSAGE_CITATION,
     NOTING_INSTRUCTION,
@@ -2136,6 +2143,21 @@ class ConversationService:
                     )
                 except Exception:
                     logger.exception("firebrand round: park failed")
+            # S2 offer: the offer is Valen's judgment — when the
+            # offer block was built and his reply ends with
+            # [[round-offer]] on its own line, the offer is recorded
+            # (round_state "offered"), which bars a second offer in
+            # this conversation. An invited-but-unmade offer records
+            # nothing.
+            if round_plan.offer_invited and firebrand_has_round_offer_marker(
+                voice_reply.reply
+            ):
+                context.update(
+                    {
+                        FIREBRAND_CTX_ROUND_KIND: ROUND_KIND,
+                        FIREBRAND_CTX_ROUND_STATE: "offered",
+                    }
+                )
 
         # Weaver rapid fire (S1): record the plan's effects now that
         # generation succeeded — same pattern as Firebrand above. The

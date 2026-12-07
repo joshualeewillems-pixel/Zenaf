@@ -714,6 +714,106 @@ def test_route_foreign_user_cannot_touch_round(
     assert r.status_code == 404
 
 
+# -- proactive offer (S2, audit Domain 2 I2) ------------------------------------
+
+
+def _make_n_proposals(conv_store, n, user="u1", convo="talk-1"):
+    return [_make_proposal(conv_store, f"Decision {i + 1}", user=user, convo=convo) for i in range(n)]
+
+
+def test_offer_trigger_present_at_threshold(ve_conn, conv_store):
+    # (a) Trigger present: >= OFFER_THRESHOLD presentable pending
+    # proposals -> the offer instruction rides the turn's preparation.
+    _make_n_proposals(conv_store, FR.OFFER_THRESHOLD)
+    plan = FR.plan_round_turn(conv_store, "u1", "talk-1", "hello, how are things?")
+    assert plan.offer_invited is True
+    assert plan.block is not None
+    assert "offer invited" in plan.block
+    assert f"up to {FR.OFFER_THRESHOLD} decisions" in plan.block
+    # The offer is conversational only: no item is presented and no
+    # round starts.
+    assert plan.item is None and plan.marker is None
+
+
+def test_offer_trigger_absent_below_threshold(ve_conn, conv_store):
+    # (b) Trigger absent: below threshold -> no offer instruction.
+    _make_n_proposals(conv_store, FR.OFFER_THRESHOLD - 1)
+    plan = FR.plan_round_turn(conv_store, "u1", "talk-1", "hello, how are things?")
+    assert plan.offer_invited is False and plan.block is None
+    # And with nothing pending at all.
+    plan = FR.plan_round_turn(conv_store, "u2", "talk-1", "hello")
+    assert plan.offer_invited is False and plan.block is None
+
+
+def test_offer_count_excludes_reserved_items(ve_conn, conv_store):
+    # The count is the presentable queue: reserved items the round
+    # could never present do not push the count over the threshold.
+    proposals = _make_n_proposals(conv_store, FR.OFFER_THRESHOLD)
+    conv_store.reserve_round_item("u1", "task_proposal", proposals[0]["id"], snooze_until=None)
+    assert FR.firebrand_count(conv_store, "u1", "talk-1") == FR.OFFER_THRESHOLD - 1
+    plan = FR.plan_round_turn(conv_store, "u1", "talk-1", "hello")
+    assert plan.offer_invited is False and plan.block is None
+
+
+def test_offer_never_while_round_active(ve_conn, conv_store):
+    proposals = _make_n_proposals(conv_store, FR.OFFER_THRESHOLD + 1)
+    _seed_marker(conv_store, "u1", "talk-1", "r1", "item", proposals[0]["id"])
+    plan = FR.plan_round_turn(conv_store, "u1", "talk-1", "hello")
+    assert plan.offer_invited is False
+
+
+def test_offer_accept_starts_round_and_decline_lapses(ve_conn, conv_store):
+    _make_n_proposals(conv_store, FR.OFFER_THRESHOLD)
+    # The service records an offer exactly as the Weaver pattern:
+    # kind + state only, no round_id (no round exists yet).
+    conv_store.ensure_conversation("u1", "talk-1")
+    conv_store.append_message(
+        "u1", "talk-1", "champion", "voice", "seed offer",
+        context={"round_kind": "firebrand", "round_state": "offered"},
+    )
+    assert FR.derive_round_state(conv_store, "u1", "talk-1").offered is True
+    # No second offer is invited in this conversation.
+    plan = FR.plan_round_turn(conv_store, "u1", "talk-1", "hello")
+    assert plan.offer_invited is False and plan.block is None
+    # Decline declines the mode, not an item; nothing is presented.
+    assert FR.classify_round_intent("no thanks", at_checkpoint=False, round_active=False, offered=True) == "decline"
+    plan = FR.plan_round_turn(conv_store, "u1", "talk-1", "no thanks")
+    assert plan.offer_invited is False and plan.block is None and plan.item is None
+    # Accept ("yes" after an offer) starts the round.
+    assert FR.classify_round_intent("yes", at_checkpoint=False, round_active=False, offered=True) == "invoke"
+    plan = FR.plan_round_turn(conv_store, "u1", "talk-1", "yes")
+    assert plan.item is not None and plan.marker["round_state"] == "item"
+
+
+def test_service_offer_recorded_only_when_valen_offers(ve_conn, conv_store, round_on):
+    _make_n_proposals(conv_store, FR.OFFER_THRESHOLD)
+
+    def offering_fake(prompt, **kw):
+        assert "offer invited" in prompt
+        return "You've got a pile waiting. Want to run through it fast?\n[[round-offer]]"
+
+    svc = ConversationService(conv_store, generate_fn=offering_fake)
+    result = svc.turn("u1", "champion", "hello", conversation_id="talk-1")
+    ctx = result.assistant_message.get("context") or {}
+    assert ctx.get("round_kind") == "firebrand" and ctx.get("round_state") == "offered"
+    # The recorded offer bars a second offer invitation.
+    plan = FR.plan_round_turn(conv_store, "u1", "talk-1", "hello again")
+    assert plan.offer_invited is False and plan.block is None
+
+
+def test_service_offer_gated_off_when_engine_disabled(ve_conn, conv_store, monkeypatch):
+    # (c) Engine gated off -> no offer: the service never even plans
+    # the round, so no offer instruction can reach the prompt.
+    monkeypatch.setenv("ZENAF_FIREBRAND_ROUND", "0")
+    _make_n_proposals(conv_store, FR.OFFER_THRESHOLD)
+    captured: dict = {}
+    svc = _turn_service(conv_store, captured)
+    result = svc.turn("u1", "champion", "hello", conversation_id="talk-1")
+    assert "offer invited" not in captured["prompt"]
+    assert "rapid fire" not in captured["prompt"]
+    assert result.round_item is None
+
+
 def test_route_get_task_proposal_by_id(ve_conn, conv_store, route_client):
     p1 = _make_proposal(conv_store, "First")
     r = route_client.get(f"/vision-execution/task-proposals/{p1['id']}")

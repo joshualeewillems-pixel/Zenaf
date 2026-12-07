@@ -6,7 +6,21 @@ implements the ruled S1 slice and nothing beyond it:
 
 - Queue = pending task proposals only, user-wide, oldest first
   (OQ1 decisions-only, OQ3 any conversation, §3.2 option (c)).
-- Explicit invocation only — the offer/trigger is S2, not built here.
+- Proactive conversational offer (S2, audit Domain 2 I2): when the
+  presentable pending-proposal queue — the same queue the round
+  itself would present, composed by ``compose_queue`` — reaches
+  ``OFFER_THRESHOLD`` (OQ1: 5, decisions only), an ordinary
+  Firebrand turn carries an offer-invitation block. Valen may offer
+  a rapid-fire round in his own words, but only at a natural
+  opening (OQ2: never interrupt mid-topic); the offer is
+  conversational only — no button, no automatic round start. He
+  signals an actually-made offer by ending his reply with
+  ``[[round-offer]]`` on its own line; the service then records an
+  "offered" marker. An offered conversation is never offered again
+  in that conversation (design §1.4 / OQ2). There is NO fixed
+  re-offer cooldown for Firebrand (OQ11 ruled user-defined
+  snooze-or-never for items; the 24h Weaver cooldown was explicitly
+  NOT adopted here).
 - One item per turn; cap 10 presented items (parked included), then
   a code-withheld checkpoint naming the remainder (OQ4).
 - Parking = parked-ids list in the ConversationStore, until the next
@@ -17,7 +31,7 @@ implements the ruled S1 slice and nothing beyond it:
 - Talk only (OQ8): this module is called from
   ``ConversationService.turn`` only; meetings and the voice route
   never pass a round block.
-- No badge in v1 (OQ9). No fixed re-offer cooldown (OQ11 — S2).
+- No badge in v1 (OQ9). No fixed re-offer cooldown (OQ11).
 - Zenaf-records only for the founder's use case (OQ12); the queue
   reads the caller's own proposal records and nothing else.
 
@@ -84,11 +98,24 @@ ROUND_CAP = 10
 #: Bounded history window for marker derivation (Weaver brief §12.4).
 _ROUND_HISTORY_LIMIT = 100
 
+#: Proactive-offer threshold (design §1.2, OQ1 ruled 2026-11-06):
+#: Valen may be invited to offer a round only when at least this
+#: many pending task proposals are waiting — "a lot going on",
+#: grounded in the round's own queue (see ``firebrand_count``).
+OFFER_THRESHOLD = 5
+
+#: The offer marker: Valen ends his reply with this line, on its
+#: own line, when he actually offers the round. The server records
+#: round_state "offered" only when the marker is present (mirrors
+#: Weaver round.py §3.3) — an invited-but-unmade offer records
+#: nothing, so it may be invited again on a later turn.
+ROUND_OFFER_MARKER = "[[round-offer]]"
+
 # -- context_json marker keys (assistant messages) ---------------------------
 
 CTX_ROUND_KIND = "round_kind"
 CTX_ROUND_ID = "round_id"
-CTX_ROUND_STATE = "round_state"  # "item" | "checkpoint" | "closing" | "ended"
+CTX_ROUND_STATE = "round_state"  # "item" | "checkpoint" | "closing" | "offered" | "ended"
 CTX_ROUND_PROPOSAL_ID = "round_proposal_id"
 
 
@@ -114,6 +141,17 @@ def firebrand_round_enabled() -> bool:
     if app and app != "zenaf-staging":
         return False
     return True
+
+
+def has_round_offer_marker(reply_text: str | None) -> bool:
+    """True when the reply carries ``[[round-offer]]`` on its own line.
+
+    The marker is Valen's judgment that this moment is a natural
+    opening; the server records the offer only when it is present.
+    """
+    if not reply_text:
+        return False
+    return any(line.strip() == ROUND_OFFER_MARKER for line in reply_text.splitlines())
 
 
 # -- intent classification ---------------------------------------------------
@@ -177,6 +215,14 @@ _CONTINUE_PHRASES = (
     "next",
 )
 
+_DECLINE_PHRASES = (
+    "no thanks",
+    "not interested",
+    "not now",
+    "later",
+    "no",
+)
+
 
 def _normalize(text: str) -> str:
     lowered = (text or "").lower().replace("’", "'")
@@ -202,14 +248,17 @@ def _any_phrase(text: str, phrases: tuple[str, ...]) -> bool:
 
 
 def classify_round_intent(
-    text: str, *, at_checkpoint: bool, round_active: bool
+    text: str, *, at_checkpoint: bool, round_active: bool, offered: bool = False
 ) -> str | None:
     """Classify one user message for the round: "invoke" | "skip" |
-    "stop" | "continue" | None (no round meaning).
+    "stop" | "continue" | "decline" | None (no round meaning).
 
     "invoke" fires whenever the user asks for a round — outside one
     it starts it, inside one it restarts it fresh (a new round_id;
-    the old round's markers are superseded). At a checkpoint
+    the old round's markers are superseded). After an offer, "invoke"
+    is the accept: "yes" / "ok" / "let's do the round" start the
+    round, and "decline" ("no", "not now") declines the mode, not
+    any item. At a checkpoint
     "continue" resumes and "stop" ends the round; anything else
     leaves the round checkpointed — it waits on the user's say-so.
     Inside a round "skip" parks the current item and "stop" ends
@@ -223,6 +272,12 @@ def classify_round_intent(
         if _any_phrase(text, _CONTINUE_PHRASES):
             return "continue"
         if _any_phrase(text, _INVOKE_PHRASES):
+            return "invoke"
+        return None
+    if offered:
+        if _any_phrase(text, _DECLINE_PHRASES):
+            return "decline"
+        if _any_phrase(text, _CONTINUE_PHRASES) or _any_phrase(text, _INVOKE_PHRASES):
             return "invoke"
         return None
     if _any_phrase(text, _INVOKE_PHRASES):
@@ -256,6 +311,7 @@ class RoundState:
 
     active: bool = False
     at_checkpoint: bool = False
+    offered: bool = False
     round_id: str | None = None
     round_started_at: str | None = None
     current_proposal_id: str | None = None
@@ -277,6 +333,12 @@ def derive_round_state(
     markers = [m for m in history if _is_round_marker(m)]
     if not markers:
         return state
+    # An offer marker anywhere in the conversation bars a second
+    # offer in that conversation (design §1.4 / OQ2) — even after
+    # the round it led into ended.
+    state.offered = any(
+        (m.get("context") or {}).get(CTX_ROUND_STATE) == "offered" for m in markers
+    )
     newest = markers[-1]
     newest_ctx = newest.get("context") or {}
     newest_state = newest_ctx.get(CTX_ROUND_STATE)
@@ -453,6 +515,27 @@ def _closing_block(*, decided: int, parked: int) -> str:
     )
 
 
+def _offer_block(*, count: int) -> str:
+    return "\n".join(
+        [
+            "[Firebrand rapid fire — offer invited]",
+            f"The user has up to {count} decisions waiting on them "
+            "(pending task proposals). You MAY offer to run through "
+            "them together — rapid fire: one at a time, plain words, "
+            "tap to decide — but only if this moment is a natural "
+            "opening: a pause, a completed thought, a change of "
+            "subject. If the user is mid-topic, do not offer — answer "
+            "their actual message instead. Never name the items in "
+            "the offer and never dump them. The offer is a question, "
+            "not a start: do not present any item unless the user "
+            "accepts. If you offer, end your reply with the line "
+            "[[round-offer]] on its own line, so the offer is "
+            "recorded. If you do not offer, say nothing about the round.",
+            "[End of round block]",
+        ]
+    )
+
+
 def _empty_block() -> str:
     return "\n".join(
         [
@@ -463,6 +546,26 @@ def _empty_block() -> str:
             "items or decisions.",
             "[End of round block]",
         ]
+    )
+
+
+def firebrand_count(
+    store: ConversationStore, user_id: str, conversation_id: str
+) -> int:
+    """The offer-gate count: how many items a round started now
+    could actually present — the round's own queue composition
+    (pending task proposals, minus this conversation's parked items
+    and minus actively reserved items). Grounding the trigger in
+    ``compose_queue`` keeps the offer honest: Valen never offers a
+    round on the strength of items the round cannot present, and
+    no separate scoring system is invented.
+    """
+    parked = set(store.list_parked_round_items(user_id, conversation_id, ROUND_KIND))
+    reserved = set(store.list_active_reserved_round_items(user_id, ITEM_KIND))
+    return len(
+        compose_queue(
+            user_id, parked_ids=parked, reserved_ids=reserved, round_started_at=None
+        )
     )
 
 
@@ -480,7 +583,9 @@ class RoundPlan:
     (None = record nothing). ``park_proposal_id`` is an item to
     park — the service writes it after generation succeeds, so a
     failed turn never parks. ``clear_parked`` lifts the conversation's
-    parked set for a fresh round.
+    parked set for a fresh round. ``offer_invited`` means the offer
+    block was built and the service must check the reply for
+    ``[[round-offer]]``.
     """
 
     block: str | None = None
@@ -488,6 +593,7 @@ class RoundPlan:
     marker: dict | None = None
     park_proposal_id: str | None = None
     clear_parked: bool = False
+    offer_invited: bool = False
 
 
 def _marker(round_id: str, state: str, proposal_id: str | None) -> dict:
@@ -560,8 +666,11 @@ def plan_round_turn(
 
     Cases, in order: invoke → start a fresh round (new round_id,
     parks cleared, oldest queued item or the honest-empty block) —
-    whether or not a round is already live; no round + anything
-    else → nothing; round + stop → end marker, no block; round +
+    whether or not a round is already live; no round + offered →
+    nothing (decline/lapse; no re-offer in this conversation);
+    no round + not offered → the offer gate (presentable queue
+    >= OFFER_THRESHOLD) builds the offer-invitation block, or
+    nothing; round + stop → end marker, no block; round +
     checkpoint + continue → next segment's first item; round +
     checkpoint + anything else → end marker, no block; round + skip
     on a live current item → park it, advance; round + current item
@@ -573,12 +682,31 @@ def plan_round_turn(
     """
     state = derive_round_state(store, user_id, conversation_id)
     intent = classify_round_intent(
-        message, at_checkpoint=state.at_checkpoint, round_active=state.active
+        message,
+        at_checkpoint=state.at_checkpoint,
+        round_active=state.active,
+        offered=state.offered and not state.active,
     )
     if intent == "invoke":
         return _start_round(store, user_id)
     if not state.active:
-        return RoundPlan()
+        if state.offered:
+            # An offer was made in this conversation and not taken
+            # up: a decline declines the mode, and anything else lets
+            # it lapse. Either way there is no block and no second
+            # offer in this conversation — the recorded "offered"
+            # marker bars re-offering here (design §1.4 / OQ2).
+            # No fixed cross-conversation cooldown is written:
+            # OQ11 explicitly did not adopt one for Firebrand.
+            return RoundPlan()
+        # No round, no offer outstanding: the offer gate. The count
+        # is the round's own presentable queue (firebrand_count);
+        # below OFFER_THRESHOLD there is no offer instruction at
+        # all. The natural-opening judgment is Valen's, in the turn.
+        count = firebrand_count(store, user_id, conversation_id)
+        if count < OFFER_THRESHOLD:
+            return RoundPlan()
+        return RoundPlan(block=_offer_block(count=count), offer_invited=True)
 
     # A round is live.
     round_id = state.round_id or uuid.uuid4().hex

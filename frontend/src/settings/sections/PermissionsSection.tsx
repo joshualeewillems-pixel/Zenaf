@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  applyDevelopmentAuthorization,
   fetchUserPermissionsSettings,
   saveUserPermissionsSettings,
   USER_PERMISSION_DEFAULTS,
@@ -7,7 +8,7 @@ import {
 } from '../api'
 import { FrameworkPermissionsSurface } from '../FrameworkPermissionsSurface'
 
-const CONSENT_VERSION = 'permissions-v2'
+const CONSENT_VERSION = 'permissions-v3'
 
 type PermissionRow = {
   key: keyof UserPermissionFlags
@@ -64,7 +65,7 @@ const OPTIONAL_PERMISSION_ROWS: PermissionRow[] = [
   {
     key: 'steward_coordination',
     label: 'Narrative Steward coordination',
-    hint: 'Can Zenaf share derived observations across branches (conversation lines), so a pattern recognized in one place can inform another? (Slice 1 repair: this flag can now persist; Slice 2 adds the row.)',
+    hint: 'Can Zenaf share derived observations across branches (conversation lines), so a pattern recognized in one place can inform another?',
   },
 ]
 
@@ -122,10 +123,22 @@ export function PermissionsSection({ onOpenToday }: { onOpenToday?: () => void }
     setMessage(null)
     setSaving(true)
     try {
+      // Transition off -> on is the authorization act (PR-1,
+      // founder ruling 2026-12-07): apply the development
+      // authorization grant to the form's flags (in-purpose on)
+      // before saving. On -> off keeps the reset-to-defaults
+      // behaviour. Re-saves while already consented go through
+      // `commit`, which keeps the flags exactly as shown.
+      const wasConsentGiven = consentGiven
+      const nextPermissions = !nextConsent
+        ? USER_PERMISSION_DEFAULTS
+        : !wasConsentGiven
+          ? applyDevelopmentAuthorization(permissions)
+          : permissions
       const data = await saveUserPermissionsSettings({
         consent_acknowledged: nextConsent,
         consent_version: nextConsent ? CONSENT_VERSION : '',
-        permissions: nextConsent ? permissions : USER_PERMISSION_DEFAULTS,
+        permissions: nextPermissions,
       })
       setPermissions(data.permissions)
       setConsentGiven(data.consent_given)
@@ -145,6 +158,25 @@ export function PermissionsSection({ onOpenToday }: { onOpenToday?: () => void }
         <p className="text-sm text-slate-400 mt-1">
           Control what learning, tracking, and personalization systems can use from your activity.
         </p>
+        <div className="mt-3 rounded-lg border border-slate-700 bg-slate-900/50 p-3 space-y-2">
+          <p className="text-xs uppercase tracking-wide text-slate-500">
+            Authorization for personalized intelligence development
+          </p>
+          <p className="text-sm text-slate-300">
+            When consent is on, Zenaf retains your conversations, meetings, and the records created
+            in them; derives an ongoing narrative record — threads, readings, and patterns — kept in
+            your record and erasable with it; associates material across your conversations;
+            interprets it provisionally, with provenance and uncertainty carried, revisable, and
+            never established by silence or time; synthesizes encounter summaries and longer
+            syntheses; and personalizes seat guidance, follow-through, and a personality profile
+            used in conversation, prepared from your material. Zenaf never trains model weights
+            under this authorization (training is always separate, per claim, never bulk), never
+            shares your material outside your account, and never spends money, publishes as you, or
+            acts outside Zenaf. You can inspect, correct, restrict, export, erase, or withdraw at
+            any time here in Settings, effective going forward, with no obligation to administer.
+            Turning a switch below off restricts that part at any time.
+          </p>
+        </div>
         <div className="mt-3 rounded-lg border border-slate-700 bg-slate-900/50 p-3">
           <p className="text-xs uppercase tracking-wide text-slate-500">Data used by optional permissions</p>
           <ul className="mt-1 text-xs text-slate-400 space-y-1 list-disc pl-4">

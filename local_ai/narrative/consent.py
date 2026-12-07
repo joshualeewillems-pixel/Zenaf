@@ -43,13 +43,30 @@ switch alone never captures for a visitor whose consent is
 closed. The reader is wired into the service by the routes, in
 the same injection pattern as the noting writer.
 
+Revision note (2026-12-07, founder ruling "Autonomy Without
+Administrative Burden", PR-1): the consent version became
+"permissions-v3". The v3 entry authorization is the single
+informed authorization for personalized intelligence
+development: it discloses retains / derives / associates /
+interprets / synthesizes / personalizes, plus its limitations
+(never model-weight training, never sharing outside the
+account, never spending, publishing as the visitor, or acting
+outside Zenaf), and carries the permissions-v2 steward
+paragraph verbatim — so every v2 disclosure, including
+candidate name retention, remains true under v3. Candidate
+capture therefore accepts both disclosure-carrying versions
+(``CANDIDATE_DISCLOSURE_VERSIONS``); "permissions-v1" stays
+excluded, per Q3. Consent text changes by explicit revision,
+never by reinterpretation — this paragraph records that
+revision.
+
 Candidate capture is gated on this disclosure standing FOR THE
 CONSENTING USER (D1 packet §§8.1/15.5): a consent recorded under
 an earlier consent version was given under wording that did not
 disclose name retention, and is not read as covering it — no
 grandfathering. ``candidate_capture_disclosed`` below is that
-gate: the derivation flag AND a stored ``consent_version`` equal
-to ``DISCLOSURE_CONSENT_VERSION``. It is read-only and fail-closed
+gate: the derivation flag AND a stored ``consent_version`` in
+``CANDIDATE_DISCLOSURE_VERSIONS``. It is read-only and fail-closed
 exactly like the flag reads, and never touches the settings
 helper.
 
@@ -96,7 +113,13 @@ STEWARD_PERMISSION_KEY = "steward_derivation"
 #: under wording that never mentioned name retention, and
 #: candidate capture must not run for that visitor until they
 #: consent under the revised text.
-DISCLOSURE_CONSENT_VERSION = "permissions-v2"
+DISCLOSURE_CONSENT_VERSION = "permissions-v3"
+
+#: Every consent version whose standing text carries the D1
+#: candidate-retention disclosure. v3 carries the v2 sentences
+#: verbatim (see the revision note in the module docstring), so
+#: both cover name retention; "permissions-v1" stays excluded.
+CANDIDATE_DISCLOSURE_VERSIONS = ("permissions-v2", "permissions-v3")
 
 #: permissions-v1 flag key for Narrative Steward cross-branch
 #: coordination (Phase 1, addendum §4.5 / §7(c)). Distinct from
@@ -235,9 +258,9 @@ def candidate_capture_disclosed(
     standing text discloses name retention, and a consent given
     under the pre-disclosure wording is not read as covering it.
     True exactly when the derivation flag is on AND the stored
-    ``consent_version`` equals ``DISCLOSURE_CONSENT_VERSION`` —
-    the version the frontend records when consent is given or
-    re-saved under the revised wording.
+    ``consent_version`` is one of ``CANDIDATE_DISCLOSURE_VERSIONS``
+    — the versions whose standing text carries the candidate-
+    retention disclosure (v3 carries the v2 sentences verbatim).
 
     Read-only and fail-closed, the leaf's standing discipline: a
     single SELECT, never the settings helper, and any failure —
@@ -270,7 +293,7 @@ def candidate_capture_disclosed(
             return False
         if parsed.get(STEWARD_PERMISSION_KEY) is not True:
             return False
-        return row[1] == DISCLOSURE_CONSENT_VERSION
+        return row[1] in CANDIDATE_DISCLOSURE_VERSIONS
     except Exception:
         logger.exception(
             "narrative: candidate disclosure check failed for user "

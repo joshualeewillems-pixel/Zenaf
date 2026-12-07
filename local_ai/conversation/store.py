@@ -43,6 +43,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from local_ai.identity.boundary import (
+    BoundaryState,
+    register_boundary_state,
+    unregister_boundary_state,
+)
+
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DATA_DIR = REPO_ROOT / "data" / "conversations"
 DEFAULT_DB_PATH = DATA_DIR / "conversations.db"
@@ -334,6 +340,77 @@ CREATE INDEX IF NOT EXISTS idx_upload_artifacts_user_doc
 """
 
 
+#: DEC-2 erasure classification (founder ruling 2026-12-07):
+#: every table in this store's schema, classified for selective
+#: erasure through the generation-manifest mechanism. All of this
+#: store's tables are ERASE — each is keyed to one user directly
+#: (``user_id``) or, for ``upload_extraction_job_calls``, to the
+#: user's extraction jobs through its parent job row. That
+#: includes the derivatives of conversation material that live in
+#: this database — rolling summaries (``thread_state``),
+#: suggestion runs, strand sources (incl. the compressed paste
+#: text), and the whole upload family (spans, observations,
+#: interpretations, outcomes, rounds, offers, extraction jobs and
+#: their calls, artifacts): under DEC-2 they are IN the erase set,
+#: never survivors of it, so erased personal intelligence cannot
+#: stay active through a surviving derivative in this store.
+CONV_ERASURE_USER_TABLES: tuple[str, ...] = (
+    "conversations",
+    "messages",
+    "conversation_write_fence",
+    "thread_state",
+    "suggestion_runs",
+    "conversation_subjects",
+    "invitations",
+    "round_parked_ids",
+    "round_reserved_ids",
+    "round_decline_cooldowns",
+    "strand_threads",
+    "strand_topic_boundaries",
+    "strand_sources",
+    "upload_spans",
+    "upload_observations",
+    "upload_interpretations",
+    "upload_outcomes",
+    "upload_rounds",
+    "upload_offers",
+    "upload_extraction_jobs",
+    "upload_extraction_job_calls",
+    "upload_artifacts",
+)
+
+#: Tables retained as global (non-user) material, with the reason
+#: recorded per table. NONE in this store: every schema table is
+#: per-user conversation material, so the retained-global set is
+#: empty by classification, not by omission. The governance test
+#: (tests/test_conversation_meeting_erasure_dec2.py) fails on any
+#: schema table named in neither this mapping nor
+#: ``CONV_ERASURE_USER_TABLES``.
+CONV_ERASURE_RETAINED_GLOBAL_TABLES: dict[str, str] = {}
+
+#: The user-key column per ERASE table: ``user_id`` everywhere it
+#: exists. ``upload_extraction_job_calls`` has no user column —
+#: its rows belong to a user through the parent extraction job
+#: (``job_id`` -> ``upload_extraction_jobs.job_id``, whose rows
+#: carry ``user_id``); it is the one parent-keyed table, named in
+#: ``CONV_ERASURE_PARENT_KEYED_TABLES``.
+CONV_USER_KEY_COLUMNS: dict[str, str | None] = {
+    table: "user_id" for table in CONV_ERASURE_USER_TABLES
+}
+CONV_USER_KEY_COLUMNS["upload_extraction_job_calls"] = None
+
+#: Parent-keyed ERASE tables: table -> (parent table, child key
+#: column, parent key column). Census, erase, recount and export
+#: all resolve the user's rows through the parent's ``user_id``.
+CONV_ERASURE_PARENT_KEYED_TABLES: dict[str, tuple[str, str, str]] = {
+    "upload_extraction_job_calls": (
+        "upload_extraction_jobs",
+        "job_id",
+        "job_id",
+    ),
+}
+
+
 def _utcnow() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -450,6 +527,13 @@ class ConversationStore:
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        #: DEC-2 boundary participation (mirrors the development /
+        #: narrative / provenance stores): the future erasure flow
+        #: stands a caller-owned boundary on this state for the
+        #: conversations step; with no boundary standing, the
+        #: state's commit passes through untouched.
+        self.boundary_state = BoundaryState("conversation")
+        register_boundary_state(self._conn, self.boundary_state)
         with self._lock:
             self._conn.executescript(_SCHEMA)
             self._migrate_paste_text_columns()
@@ -460,6 +544,7 @@ class ConversationStore:
 
     def close(self) -> None:
         with self._lock:
+            unregister_boundary_state(self._conn)
             self._conn.close()
 
     def _migrate_paste_text_columns(self) -> None:
@@ -3738,6 +3823,132 @@ class ConversationStore:
             )
             self._conn.commit()
             return (cur.rowcount or 0) == 1
+
+    # -- DEC-2 erasure / takeout primitives --------------------------------
+    #
+    # Store-side primitives only (founder ruling DEC-2, 2026-12-07):
+    # the generation-manifest integration (a future /1.6 generation
+    # enumerating conversations + meetings) calls these; this store
+    # does not join any standing generation here. Every primitive
+    # is scoped to exactly one user; another user's rows are never
+    # read for export and never touched by erase.
+
+    def _erasure_where(self, table: str) -> tuple[str, str]:
+        """(WHERE clause, key description) selecting one user's rows
+        in ``table`` — direct ``user_id`` key, or through the parent
+        extraction job for the one parent-keyed table. Caller holds
+        the lock; the clause takes the user_id as its one parameter."""
+        parent = CONV_ERASURE_PARENT_KEYED_TABLES.get(table)
+        if parent is not None:
+            parent_table, child_key, parent_key = parent
+            return (
+                f"{child_key} IN (SELECT {parent_key} FROM {parent_table} "
+                "WHERE user_id = ?)",
+                f"{child_key} via {parent_table}.user_id",
+            )
+        return ("user_id = ?", "user_id")
+
+    def erasure_census(self, user_id: str) -> dict[str, Any]:
+        """Census of one user's material over
+        ``CONV_ERASURE_USER_TABLES`` (mirrors the development
+        store's census shape): per-table row counts, content-bearing
+        counts, and row ids (SQLite rowids, as strings). Every table
+        here is deleted outright on erasure — there are no tombstone
+        tables in this store — so content == tables for every table
+        and ``actionable`` is the total row count. READ-ONLY."""
+        tables: dict[str, int] = {}
+        content: dict[str, int] = {}
+        ids: dict[str, list[str]] = {}
+        with self._lock:
+            for table in CONV_ERASURE_USER_TABLES:
+                where, _ = self._erasure_where(table)
+                rows = self._conn.execute(
+                    f"SELECT rowid AS rid FROM {table} WHERE {where} "
+                    "ORDER BY rid",
+                    (user_id,),
+                ).fetchall()
+                tables[table] = len(rows)
+                content[table] = len(rows)
+                ids[table] = [str(r["rid"]) for r in rows]
+        return {
+            "tables": tables,
+            "content": content,
+            "ids": ids,
+            "actionable": sum(tables.values()),
+        }
+
+    def erase_user_material(self, user_id: str) -> dict[str, int]:
+        """Delete ALL of one user's classified material in this
+        store (DEC-2): every table in ``CONV_ERASURE_USER_TABLES``,
+        parent-keyed job calls first (through their parent jobs,
+        before the jobs themselves go). Outright deletion — no
+        tombstones in this store. Returns per-table deleted counts.
+        The closing commit routes through the store's boundary
+        state, so under a caller-owned erasure boundary the commit
+        is suppressed into the flow's transaction; outside it, it
+        commits exactly as the store's other writes do."""
+        counts: dict[str, int] = {}
+        with self._lock:
+            ordered = sorted(
+                CONV_ERASURE_USER_TABLES,
+                key=lambda t: 0 if t in CONV_ERASURE_PARENT_KEYED_TABLES else 1,
+            )
+            for table in ordered:
+                where, _ = self._erasure_where(table)
+                cur = self._conn.execute(
+                    f"DELETE FROM {table} WHERE {where}", (user_id,)
+                )
+                counts[table] = cur.rowcount or 0
+            self.boundary_state.commit(self._conn)
+        return counts
+
+    def erasure_recount(self, user_id: str) -> dict[str, int]:
+        """Independent recount of everything the erase covers
+        (mirrors the narrative store's recount shape): per-table
+        counts over ``CONV_ERASURE_USER_TABLES`` plus ``total``.
+        A fully executed erase recounts zero everywhere."""
+        counts: dict[str, int] = {}
+        with self._lock:
+            for table in CONV_ERASURE_USER_TABLES:
+                where, _ = self._erasure_where(table)
+                counts[table] = int(
+                    self._conn.execute(
+                        f"SELECT COUNT(*) AS n FROM {table} WHERE {where}",
+                        (user_id,),
+                    ).fetchone()["n"]
+                )
+        counts["total"] = sum(counts.values())
+        return counts
+
+    def vacuum(self) -> None:
+        """File hygiene after erasure (mirrors the development and
+        narrative stores): reclaimed pages stop carrying deleted
+        bytes in THIS file."""
+        with self._lock:
+            self.boundary_state.commit(self._conn)
+            self._conn.execute("VACUUM")
+
+    def export_user_material(
+        self, user_id: str
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Every classified record family this store holds for one
+        user, in shaped form (the future takeout conversations
+        section's source): full rows as dicts, families following
+        ``CONV_ERASURE_USER_TABLES`` order, so the export's coverage
+        and the erasure enumeration are the same list by
+        construction. The parent-keyed job calls are the calls on
+        the user's own extraction jobs. Another user's rows are
+        never read."""
+        out: dict[str, list[dict[str, Any]]] = {}
+        with self._lock:
+            for table in CONV_ERASURE_USER_TABLES:
+                where, _ = self._erasure_where(table)
+                rows = self._conn.execute(
+                    f"SELECT * FROM {table} WHERE {where} ORDER BY rowid",
+                    (user_id,),
+                ).fetchall()
+                out[table] = [dict(r) for r in rows]
+        return out
 
 
 # -- upload helpers (module-level, pure) --------------------------------------

@@ -50,7 +50,11 @@ Rules the service enforces (Joshua's design, not preferences):
     stands.
   - A COMPLETED meeting can be met again (restart): the prior run —
     transcript plus the verbatim read-back impression — is
-    archived in the meeting store, never deleted; the meeting resets to
+    archived in the meeting store, never deleted by ordinary
+    operation (the sole exception is authorized erasure under the
+    founder's DEC-2 ruling, 2026-12-07, through
+    MeetingStore.erase_user_material — archival immutability does
+    not prohibit authorized erasure); the meeting resets to
     not-started and the seat's keystone task returns to its seeded
     status, so the face the meeting revealed re-locks until the new run
     completes. An in-progress meeting is never restartable — it can be
@@ -82,6 +86,12 @@ from local_ai.council.archetypes import PLAIN_TO_KEY, stock_archetype_ids
 from local_ai.vision_execution import keystone_seeding
 from local_ai.vision_execution import models as ve_models
 from local_ai.vision_execution import service as ve
+
+from local_ai.identity.boundary import (
+    BoundaryState,
+    register_boundary_state,
+    unregister_boundary_state,
+)
 
 from . import encounter as ENC
 from .encounter import (
@@ -203,6 +213,39 @@ CREATE TABLE IF NOT EXISTS meet_again_requests (
 CREATE INDEX IF NOT EXISTS idx_meet_again_requests_predecessor
   ON meet_again_requests (user_id, predecessor_run_id);
 """
+
+#: DEC-2 erasure classification (founder ruling 2026-12-07):
+#: every table in this store's schema, classified for selective
+#: erasure through the generation-manifest mechanism. All four
+#: tables are ERASE — each is keyed directly to one user
+#: (``user_id``) — and ``meeting_archives`` is explicitly IN the
+#: erase set: under DEC-2, ordinary archival immutability does
+#: not prohibit authorized erasure, so an archived prior run is
+#: erased with the rest of the user's meeting material, never
+#: left standing as a survivor of it.
+MEETING_ERASURE_USER_TABLES: tuple[str, ...] = (
+    "meetings",
+    "meeting_archives",
+    "meeting_encounters",
+    "meet_again_requests",
+)
+
+#: Tables retained as global (non-user) material, with the reason
+#: recorded per table. NONE in this store: every schema table is
+#: per-user meeting material, so the retained-global set is empty
+#: by classification, not by omission. The governance test
+#: (tests/test_conversation_meeting_erasure_dec2.py) fails on any
+#: schema table named in neither this mapping nor
+#: ``MEETING_ERASURE_USER_TABLES``. (SQLite's internal
+#: ``sqlite_sequence``, created by meeting_archives'
+#: AUTOINCREMENT, is engine bookkeeping, not a schema table of
+#: this store, and is not classified.)
+MEETING_ERASURE_RETAINED_GLOBAL_TABLES: dict[str, str] = {}
+
+#: The user-key column per ERASE table — ``user_id`` in all four.
+MEETING_USER_KEY_COLUMNS: dict[str, str] = {
+    table: "user_id" for table in MEETING_ERASURE_USER_TABLES
+}
 
 #: The deterministic heuristics that guard the state-critical
 #: transitions (read-back reply classification, acknowledgment and
@@ -387,6 +430,13 @@ class MeetingStore:
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        #: DEC-2 boundary participation (mirrors the development /
+        #: narrative / provenance stores): the future erasure flow
+        #: stands a caller-owned boundary on this state for the
+        #: meetings step; with no boundary standing, the state's
+        #: commit passes through untouched.
+        self.boundary_state = BoundaryState("meeting")
+        register_boundary_state(self._conn, self.boundary_state)
         with self._lock:
             self._conn.executescript(_SCHEMA)
             # Additive migrations for stores created before later
@@ -444,6 +494,7 @@ class MeetingStore:
 
     def close(self) -> None:
         with self._lock:
+            unregister_boundary_state(self._conn)
             self._conn.close()
 
     def get(self, user_id: str, archetype_id: str, keystone_index: int) -> dict[str, Any] | None:
@@ -1287,6 +1338,109 @@ class MeetingStore:
                         pass
                 raise
         return self.get_encounter(user_id, run_id)
+
+    # -- DEC-2 erasure / takeout primitives --------------------------------
+    #
+    # Store-side primitives only (founder ruling DEC-2, 2026-12-07):
+    # the generation-manifest integration (a future /1.6 generation
+    # enumerating conversations + meetings) calls these; this store
+    # does not join any standing generation here. Every primitive
+    # is scoped to exactly one user; another user's rows are never
+    # read for export and never touched by erase. Archives are in
+    # the erase set (DEC-2: archival immutability does not prohibit
+    # authorized erasure).
+
+    def erasure_census(self, user_id: str) -> dict[str, Any]:
+        """Census of one user's material over
+        ``MEETING_ERASURE_USER_TABLES`` (mirrors the development
+        store's census shape): per-table row counts, content-bearing
+        counts, and row ids (SQLite rowids, as strings). Every table
+        here is deleted outright on erasure — no tombstone tables —
+        so content == tables and ``actionable`` is the total.
+        READ-ONLY."""
+        tables: dict[str, int] = {}
+        content: dict[str, int] = {}
+        ids: dict[str, list[str]] = {}
+        with self._lock:
+            for table in MEETING_ERASURE_USER_TABLES:
+                rows = self._conn.execute(
+                    f"SELECT rowid AS rid FROM {table} WHERE user_id = ? "
+                    "ORDER BY rid",
+                    (user_id,),
+                ).fetchall()
+                tables[table] = len(rows)
+                content[table] = len(rows)
+                ids[table] = [str(r["rid"]) for r in rows]
+        return {
+            "tables": tables,
+            "content": content,
+            "ids": ids,
+            "actionable": sum(tables.values()),
+        }
+
+    def erase_user_material(self, user_id: str) -> dict[str, int]:
+        """Delete ALL of one user's classified material in this
+        store (DEC-2): every table in
+        ``MEETING_ERASURE_USER_TABLES``, meeting archives included.
+        Outright deletion — no tombstones in this store. Returns
+        per-table deleted counts. The closing commit routes
+        through the store's boundary state, so under a caller-owned
+        erasure boundary the commit is suppressed into the flow's
+        transaction; outside it, it commits as usual."""
+        counts: dict[str, int] = {}
+        with self._lock:
+            for table in MEETING_ERASURE_USER_TABLES:
+                cur = self._conn.execute(
+                    f"DELETE FROM {table} WHERE user_id = ?", (user_id,)
+                )
+                counts[table] = cur.rowcount or 0
+            self.boundary_state.commit(self._conn)
+        return counts
+
+    def erasure_recount(self, user_id: str) -> dict[str, int]:
+        """Independent recount of everything the erase covers
+        (mirrors the narrative store's recount shape): per-table
+        counts over ``MEETING_ERASURE_USER_TABLES`` plus ``total``.
+        A fully executed erase recounts zero everywhere."""
+        counts: dict[str, int] = {}
+        with self._lock:
+            for table in MEETING_ERASURE_USER_TABLES:
+                counts[table] = int(
+                    self._conn.execute(
+                        f"SELECT COUNT(*) AS n FROM {table} "
+                        "WHERE user_id = ?",
+                        (user_id,),
+                    ).fetchone()["n"]
+                )
+        counts["total"] = sum(counts.values())
+        return counts
+
+    def vacuum(self) -> None:
+        """File hygiene after erasure (mirrors the development and
+        narrative stores)."""
+        with self._lock:
+            self.boundary_state.commit(self._conn)
+            self._conn.execute("VACUUM")
+
+    def export_user_material(
+        self, user_id: str
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Every classified record family this store holds for one
+        user, in shaped form (the future takeout meetings section's
+        source): full rows as dicts, families following
+        ``MEETING_ERASURE_USER_TABLES`` order, so the export's
+        coverage and the erasure enumeration are the same list by
+        construction. Another user's rows are never read."""
+        out: dict[str, list[dict[str, Any]]] = {}
+        with self._lock:
+            for table in MEETING_ERASURE_USER_TABLES:
+                rows = self._conn.execute(
+                    f"SELECT * FROM {table} WHERE user_id = ? "
+                    "ORDER BY rowid",
+                    (user_id,),
+                ).fetchall()
+                out[table] = [dict(r) for r in rows]
+        return out
 
 
 def _serialize_encounter_lists(fields: dict[str, Any]) -> dict[str, Any]:

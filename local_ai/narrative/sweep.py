@@ -67,6 +67,7 @@ from .consent import steward_consent_allowed
 from .derivation import (
     STEWARD_DEFERRED_LEASE_SECONDS,
     DeferredWorkResult,
+    _resolve_generate_fn,
     derive_batch,
     event_to_item,
     work_deferred_prose,
@@ -242,6 +243,45 @@ def _read_complete_lines(
             parsed = None
         out.append((pos, parsed))
     return out, has_partial
+
+
+def _recognition_generate_fn(
+    generate_fn: Callable | None,
+) -> Callable | None:
+    """The recognition generation hand-off (founder ruling
+    2026-12-07, accumulation §3).
+
+    Derivation resolves its own backend when the sweep's injected
+    ``generate_fn`` is None (``derivation._resolve_generate_fn``);
+    recognition, by its module boundary, resolves none and simply
+    abstains — so in production its generation outlets starved
+    while derivation generated beside them. The hand-off belongs
+    to the caller: an injected function wins untouched; otherwise
+    derivation's resolver supplies the production backend (or None
+    when no backend is available, in which case the outlets
+    abstain exactly as before). Resolution happens only inside
+    the recognition block below — master switch on, consent gate
+    open — so no backend is resolved for a visitor the pass will
+    not run for.
+
+    Expenditure discipline (named, and binding on this hand-off):
+    **gates first, signature-deduped, per-pass capped.** The
+    deterministic gates (progression G1–G4, correspondence C1,
+    card-section S1–S3) run every pass for free and abstain before
+    any spend; G4's window signature means a progression already
+    proposed, standing, or rejected on a thread's evidence is
+    never re-spent on that window — new evidence changes the
+    signature and re-opens eligibility; and
+    ``run_recognition_pass`` caps generation calls per pass
+    (progressions ≤2, correspondences ≤1, card sections ≤1, the
+    latter two additionally behind their own switches). A sweep
+    is an opportunity to process eligible material, not an
+    obligation to generate on every interval: a pass with no
+    newly eligible material spends nothing.
+    """
+    if generate_fn is not None:
+        return generate_fn
+    return _resolve_generate_fn(None)
 
 
 def _gate_open(
@@ -467,13 +507,21 @@ def run_sweep_for_user(
             # rationale. Gated on the ZENAF_RECOGNITION master
             # switch AND this pass's consent state; failure-isolated
             # like the friction pass, because recognition can never
-            # break the sweep that produced its evidence.
+            # break the sweep that produced its evidence. The
+            # generation hand-off (accumulation §3, 2026-12-07)
+            # resolves the backend here, at the caller — see
+            # _recognition_generate_fn for the discipline that
+            # keeps the spend opportunistic rather than per-sweep.
             if recognition_enabled() and _gate_open(
                 user_id, consent_reader
             ):
                 try:
                     result.recognition = run_recognition_pass(
-                        store, user_id, generate_fn=generate_fn
+                        store,
+                        user_id,
+                        generate_fn=_recognition_generate_fn(
+                            generate_fn
+                        ),
                     ).to_dict()
                 except Exception:
                     logger.exception(

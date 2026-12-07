@@ -716,9 +716,15 @@ class ReviewVerdict:
     item_id: str
     verdict: str  # accepted | rejected | unresolved
     created_at: str = ""
+    # A6 (2026-12-07): where the verdict was delivered, when the
+    # delivery channel carries provenance worth auditing — a
+    # conversational verdict records {"source": "conversation",
+    # "conversation_id", "turn_message_id", "via"}. Rows recorded
+    # by the review routes carry None, exactly as before.
+    provenance: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "id": self.id,
             "user_id": self.user_id,
             "item_kind": self.item_kind,
@@ -726,6 +732,9 @@ class ReviewVerdict:
             "verdict": self.verdict,
             "created_at": self.created_at,
         }
+        if self.provenance is not None:
+            out["provenance"] = self.provenance
+        return out
 
 
 # -- Phase 6 (diffusion schedule, literal) ---------------------------------

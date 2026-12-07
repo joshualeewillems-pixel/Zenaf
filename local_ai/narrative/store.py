@@ -433,7 +433,8 @@ CREATE TABLE IF NOT EXISTS steward_review_verdicts (
   item_kind TEXT NOT NULL,
   item_id TEXT NOT NULL,
   verdict TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  provenance_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_verdicts_user_kind
   ON steward_review_verdicts (user_id, item_kind, created_at);
@@ -1678,6 +1679,23 @@ class NarrativeStore:
                         f"ALTER TABLE thread_changes "
                         f"ADD COLUMN {_col} {_type}"
                     )
+            # A6 migration (2026-12-07): databases created before
+            # A6 have no provenance column on the verdict log
+            # (CREATE TABLE IF NOT EXISTS does not add one).
+            # Additive only; NULL reads back as "no provenance
+            # recorded" — every pre-A6 row, and every review-route
+            # verdict since, which is exactly their truth.
+            vrd_columns = {
+                row[1]
+                for row in self._conn.execute(
+                    "PRAGMA table_info(steward_review_verdicts)"
+                ).fetchall()
+            }
+            if "provenance_json" not in vrd_columns:
+                self._conn.execute(
+                    "ALTER TABLE steward_review_verdicts "
+                    "ADD COLUMN provenance_json TEXT"
+                )
             self._conn.commit()
 
     def close(self) -> None:
@@ -6404,6 +6422,8 @@ class NarrativeStore:
         item_kind: str,
         item_id: str,
         verdict: str,
+        *,
+        provenance: dict[str, Any] | None = None,
     ) -> ReviewVerdict:
         """Append one review verdict to the log.
 
@@ -6411,6 +6431,12 @@ class NarrativeStore:
         rejected, or unresolved (explicit not-deciding, recorded
         rather than silently skipped). Unresolved never transitions
         proposal state — review.py records it and stops there.
+
+        ``provenance`` (A6, 2026-12-07) records where the verdict
+        was delivered when the channel carries it — a conversational
+        verdict passes {"source": "conversation", ...}; the review
+        routes pass nothing and their rows keep NULL, exactly as
+        every pre-A6 row reads.
         """
         if item_kind not in (
             "birth", "reading", "change", "fitting", "revision",
@@ -6437,12 +6463,14 @@ class NarrativeStore:
             item_id=item_id,
             verdict=verdict,
             created_at=now,
+            provenance=provenance,
         )
         with self._lock:
             self._conn.execute(
                 "INSERT INTO steward_review_verdicts "
-                "(id, user_id, item_kind, item_id, verdict, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
+                "(id, user_id, item_kind, item_id, verdict, created_at, "
+                "provenance_json) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
                     record.id,
                     user_id,
@@ -6450,6 +6478,11 @@ class NarrativeStore:
                     item_id,
                     verdict,
                     now,
+                    (
+                        json.dumps(provenance, sort_keys=True)
+                        if provenance is not None
+                        else None
+                    ),
                 ),
             )
             self._conn.commit()
@@ -6482,6 +6515,11 @@ class NarrativeStore:
                 item_id=row["item_id"],
                 verdict=row["verdict"],
                 created_at=row["created_at"],
+                provenance=(
+                    json.loads(row["provenance_json"])
+                    if row["provenance_json"]
+                    else None
+                ),
             )
             for row in rows
         ]

@@ -43,6 +43,9 @@ from local_ai.conversation.meeting import (
     MeetingStore,
     MeetingValidationError,
 )
+from local_ai.conversation.conversational_verdicts import (
+    default_conversational_verdict_executor,
+)
 from local_ai.conversation.palace_tails import (
     default_palace_verdict_executor,
     default_palace_weighing_executor,
@@ -163,6 +166,17 @@ def _service() -> ConversationService:
         # touch the narrative DB through this path.
         palace_verdict_executor=default_palace_verdict_executor(),
         palace_weighing_executor=default_palace_weighing_executor(),
+        # A6 conversational verdicts (founder ruling 2026-12-07):
+        # a visitor's explicit spoken verdict on an identifiable
+        # pending proposal executes through the governed review
+        # mechanism (review.apply_verdict), at the turn's tail.
+        # The executor is a process-wide singleton — its armed
+        # confirmations must survive this per-request service
+        # construction — and its NarrativeStore builds lazily on
+        # first execution, so a turn whose message carries no
+        # verdict lexicon never touches the narrative DB through
+        # this path.
+        conversational_verdict_executor=default_conversational_verdict_executor(),
     )
 
 

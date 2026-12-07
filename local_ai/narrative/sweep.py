@@ -76,6 +76,7 @@ from .eligibility import check_barrier_integrity, resolver_from_verdict
 from .friction import run_friction_pass
 from .recognition import recognition_enabled, run_recognition_pass
 from .store import NarrativeStore
+from .synopsis import SpanMessages, run_synopsis_pass
 
 logger = logging.getLogger(__name__)
 
@@ -178,6 +179,7 @@ class SweepResult:
     friction: dict | None = None
     recognition: dict | None = None
     discovery: dict | None = None
+    synopsis: dict | None = None
     pruned: list[str] = field(default_factory=list)
     error: str | None = None
 
@@ -200,6 +202,7 @@ class SweepResult:
             "friction": self.friction,
             "recognition": self.recognition,
             "discovery": self.discovery,
+            "synopsis": self.synopsis,
             "pruned": list(self.pruned),
             "error": self.error,
         }
@@ -268,6 +271,7 @@ def run_sweep_for_user(
     claims_provider: Callable[[str], Any] | None = None,
     operation_reader: Callable[[str], Any] | None = None,
     observation_store: Any = None,
+    conversation_span_provider: Callable[[str], Any] | None = None,
 ) -> SweepResult:
     """Sweep the activity log for one user (increment A §3.2/§4).
 
@@ -505,6 +509,39 @@ def run_sweep_for_user(
                     result.discovery = {
                         "error": "discovery pass failed"
                     }
+            # Synopsis pass (governing §4): after discovery (it
+            # pairs what earlier passes settled; the synopsis stage
+            # consumes its own records the same way), before prune.
+            # Gated on this pass's consent state exactly like the
+            # passes above: synopsis generation rides
+            # steward_derivation (Tier 2 ruling), so withdrawal
+            # pauses generation, marker refresh, and consumption
+            # alike. The stage discharges owed synopses and reads
+            # retained conversations only when the assembly supplied
+            # a span provider; consumption of standing records runs
+            # regardless. Failure-isolated like the passes above:
+            # the synopsis stage can never break the sweep.
+            if _gate_open(user_id, consent_reader):
+                try:
+                    span_messages: SpanMessages | None = None
+                    if conversation_span_provider is not None:
+                        span_messages = conversation_span_provider(
+                            user_id
+                        )
+                    result.synopsis = run_synopsis_pass(
+                        store,
+                        user_id,
+                        span_messages=span_messages,
+                        generate_fn=generate_fn,
+                    ).to_dict()
+                except Exception:
+                    logger.exception(
+                        "steward sweep: synopsis pass failed for %r",
+                        user_id,
+                    )
+                    result.synopsis = {
+                        "error": "synopsis pass failed"
+                    }
             # Ignored-retention prune (standing policy, ungated).
             try:
                 result.pruned = prune_ignored_threads(store, user_id)
@@ -710,6 +747,7 @@ def run_sweep(
     claims_provider: Callable[[str], Any] | None = None,
     operation_reader: Callable[[str], Any] | None = None,
     observation_store: Any = None,
+    conversation_span_provider: Callable[[str], Any] | None = None,
 ) -> dict[str, SweepResult]:
     """One sweep pass over users (shared store instance, §3.3)."""
     if user_ids is None:
@@ -727,6 +765,7 @@ def run_sweep(
             claims_provider=claims_provider,
             operation_reader=operation_reader,
             observation_store=observation_store,
+            conversation_span_provider=conversation_span_provider,
         )
     return results
 
@@ -743,6 +782,7 @@ def start_sweep_loop(
     claims_provider: Callable[[str], Any] | None = None,
     operation_reader: Callable[[str], Any] | None = None,
     observation_store: Any = None,
+    conversation_span_provider: Callable[[str], Any] | None = None,
 ) -> tuple[threading.Thread, threading.Event]:
     """Start the daemon sweep loop (app assembly, guarded).
 
@@ -766,6 +806,7 @@ def start_sweep_loop(
                     claims_provider=claims_provider,
                     operation_reader=operation_reader,
                     observation_store=observation_store,
+                    conversation_span_provider=conversation_span_provider,
                 )
             except Exception:
                 logger.exception("steward sweep: pass failed")

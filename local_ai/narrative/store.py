@@ -96,7 +96,11 @@ from .models import (
     ThreadLink,
     ThreadReading,
 )
-from .refs import SourceRef, require_evidence_tier
+from .refs import (
+    SourceRef,
+    require_admissible_evidence,
+    require_evidence_tier,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DATA_DIR = REPO_ROOT / "data" / "narrative"
@@ -183,6 +187,12 @@ _ERASURE_USER_TABLES: tuple[str, ...] = (
     # through the same tuple).
     "encounter_scopes",
     "held_notes",
+    # Synopsis floor (governing direction §4): the encounter
+    # synopsis family joins Scope S coverage WITH its landing —
+    # housing inside this store is what keeps synopses inside
+    # erasure reach (deletion here, the recount through the same
+    # tuple, takeout through NARRATIVE_EXPORT_TABLES below).
+    "encounter_synopses",
 )
 
 #: Takeout export families (Governance Completion Plan Step 1):
@@ -1077,6 +1087,48 @@ CREATE INDEX IF NOT EXISTS idx_held_notes_thread
   ON held_notes (thread_id, status, created_at);
 CREATE INDEX IF NOT EXISTS idx_held_notes_user
   ON held_notes (user_id, status, expires_at);
+
+-- Synopsis floor (governing direction §4): the encounter synopsis
+-- record — a compact generated account of one encounter, retained
+-- even where the verbatim conversation is not. It is not an arc
+-- and not a reading: it carries no interpretation standing and
+-- requires no visitor review; its office is to evidence its
+-- encounter at the derivative grade (refs.py Tier V). Written once
+-- per encounter and never overwritten (UNIQUE on the encounter
+-- key). Keying follows §4 as corrected: a Talk encounter keys by
+-- its encounter-scope row (encounter_key = the scope's thread_id;
+-- the scope row carries the container key + message span, and the
+-- span is repeated here as source references so the derivation
+-- always points at its source); a meeting encounter keys by its
+-- run_id (encounter_kind = 'meeting', feed not yet built).
+-- source_retained is a live property: whether the verbatim
+-- conversation remains available; when that changes, the flip is
+-- dated in source_retained_changed_at so the loss of the original
+-- source remains identifiable from the record itself, permanently.
+-- Generation provenance rides the record (governing §13 T-2): the
+-- generating model label and the synopsis instruction version.
+CREATE TABLE IF NOT EXISTS encounter_synopses (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  encounter_kind TEXT NOT NULL DEFAULT 'talk',
+  encounter_key TEXT NOT NULL,
+  thread_id TEXT,
+  conversation_id TEXT NOT NULL DEFAULT '',
+  archetype_id TEXT NOT NULL DEFAULT '',
+  span_start_message_id TEXT NOT NULL DEFAULT '',
+  span_end_message_id TEXT NOT NULL DEFAULT '',
+  synopsis_text TEXT NOT NULL DEFAULT '',
+  entity_refs_json TEXT NOT NULL DEFAULT '[]',
+  source_retained INTEGER NOT NULL DEFAULT 1,
+  source_retained_changed_at TEXT,
+  generation_model TEXT NOT NULL DEFAULT '',
+  instruction_version TEXT NOT NULL DEFAULT '',
+  consent_basis TEXT NOT NULL DEFAULT 'steward_derivation',
+  created_at TEXT NOT NULL,
+  UNIQUE (user_id, encounter_kind, encounter_key)
+);
+CREATE INDEX IF NOT EXISTS idx_encounter_synopses_user
+  ON encounter_synopses (user_id, created_at);
 """
 
 
@@ -1767,15 +1819,24 @@ class NarrativeStore:
         refs: Iterable[SourceRef | str],
         *,
         note: str = "",
+        admit_derivative: bool = False,
     ) -> tuple[list[str], set[str]]:
         """Resolve refs to thread_evidence ids, attaching what's new.
 
-        Every SourceRef passes the tier gate (refs.require_evidence_
-        tier): Tier I / Tier D refs raise InadmissibleEvidenceError
-        here, so no caller can attach a dramatization as evidence by
-        any path. A plain string is accepted only as the id of an
-        evidence row ALREADY attached to this thread (so readings can
-        cite what a thread's birth attached); unknown ids raise.
+        Every SourceRef passes the tier gate: by default the strict
+        gate (refs.require_evidence_tier) — Tier V / Tier I / Tier D
+        refs raise InadmissibleEvidenceError here, so no caller can
+        attach a dramatization, an interpretation, or a derivative
+        account as direct evidence by any path. With
+        ``admit_derivative=True`` the graded gate applies instead
+        (refs.require_admissible_evidence): Tier V refs are admitted
+        AS DERIVATIVE — the grade is a property of the kind and is
+        resolved at read time, never upgraded by admission — while
+        Tier I / Tier D still raise. Only the synopsis citation path
+        (``attach_synopsis_evidence``) passes True. A plain string
+        is accepted only as the id of an evidence row ALREADY
+        attached to this thread (so readings can cite what a
+        thread's birth attached); unknown ids raise.
 
         Returns (resolved ids in caller order, deduped; ids newly
         attached by this call). Caller must hold the lock.
@@ -1799,7 +1860,10 @@ class NarrativeStore:
                     )
                 row_id = ref
             elif isinstance(ref, SourceRef):
-                require_evidence_tier(ref)
+                if admit_derivative:
+                    require_admissible_evidence(ref)
+                else:
+                    require_evidence_tier(ref)
                 key = (ref.kind, ref.ref_id)
                 row_id = existing.get(key)
                 if row_id is None:
@@ -3215,6 +3279,223 @@ class NarrativeStore:
                     (span_end_message_id, _utcnow(), thread_id),
                 )
         return self.encounter_scope_for(user_id, thread_id)
+
+    # -- Synopsis floor: encounter synopsis records ---------------------------
+    #
+    # Governing direction §4. The synopsis is a record kind of its
+    # own (not a thread, not a reading): a compact generated account
+    # of one encounter, written once and never overwritten, retained
+    # so the encounter stays retrospectively discoverable even where
+    # it warranted no structure of its own. These methods carry only
+    # the record bookkeeping; generation lives in synopsis.py and
+    # citation in attach_synopsis_evidence below.
+
+    def record_encounter_synopsis(
+        self,
+        user_id: str,
+        *,
+        encounter_kind: str = "talk",
+        encounter_key: str,
+        thread_id: str | None = None,
+        conversation_id: str = "",
+        archetype_id: str = "",
+        span_start_message_id: str = "",
+        span_end_message_id: str = "",
+        synopsis_text: str,
+        entity_refs: Iterable[str] = (),
+        source_retained: bool = True,
+        generation_model: str = "",
+        instruction_version: str = "",
+        consent_basis: str = "steward_derivation",
+    ) -> dict[str, Any]:
+        """Write one encounter's synopsis record, once.
+
+        Idempotent on the encounter key: a standing record is
+        returned unchanged — a synopsis is written once per
+        encounter and never overwritten (governing §4), so a second
+        generation for the same encounter is a no-op, never a
+        replacement.
+        """
+        user_id = _require_user_id(user_id)
+        existing = self.synopsis_for_encounter(
+            user_id, encounter_kind, encounter_key
+        )
+        if existing is not None:
+            return existing
+        now = _utcnow()
+        synopsis_id = _new_id("syn")
+        refs = sorted({str(r) for r in entity_refs if str(r or "").strip()})
+        with self._lock, _atomic(self._conn):
+            self._conn.execute(
+                "INSERT INTO encounter_synopses (id, user_id, "
+                "encounter_kind, encounter_key, thread_id, "
+                "conversation_id, archetype_id, span_start_message_id, "
+                "span_end_message_id, synopsis_text, entity_refs_json, "
+                "source_retained, source_retained_changed_at, "
+                "generation_model, instruction_version, consent_basis, "
+                "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+                "?, ?, ?, ?, ?, ?, ?)",
+                (
+                    synopsis_id, user_id, encounter_kind, encounter_key,
+                    thread_id, conversation_id, archetype_id,
+                    span_start_message_id, span_end_message_id,
+                    synopsis_text, json.dumps(refs),
+                    1 if source_retained else 0, now,
+                    generation_model, instruction_version, consent_basis,
+                    now,
+                ),
+            )
+        return self.synopsis_for_encounter(
+            user_id, encounter_kind, encounter_key
+        ) or {}
+
+    def synopsis_for_encounter(
+        self,
+        user_id: str,
+        encounter_kind: str,
+        encounter_key: str,
+    ) -> dict[str, Any] | None:
+        user_id = _require_user_id(user_id)
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM encounter_synopses WHERE user_id = ? "
+                "AND encounter_kind = ? AND encounter_key = ?",
+                (user_id, encounter_kind, encounter_key),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def encounter_synopses_for(
+        self, user_id: str
+    ) -> list[dict[str, Any]]:
+        """All of a user's synopsis records, oldest first."""
+        user_id = _require_user_id(user_id)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM encounter_synopses WHERE user_id = ? "
+                "ORDER BY created_at, id",
+                (user_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def closed_scopes_without_synopsis(
+        self, user_id: str
+    ) -> list[dict[str, Any]]:
+        """Closed Talk encounter scopes that still owe a synopsis.
+
+        This standing query IS the deferred obligation (§4: a
+        close-out that cannot generate owes the synopsis to the
+        sweep): the owed set is re-derived from the records each
+        pass, discharged by writing the record, and an encounter
+        whose scope row is gone (erasure) owes nothing. Oldest
+        first, so a bounded pass discharges the oldest debts first.
+        """
+        user_id = _require_user_id(user_id)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT s.* FROM encounter_scopes s "
+                "LEFT JOIN encounter_synopses y "
+                "ON y.user_id = s.user_id "
+                "AND y.encounter_kind = 'talk' "
+                "AND y.encounter_key = s.thread_id "
+                "WHERE s.user_id = ? AND s.state = 'closed' "
+                "AND y.id IS NULL "
+                "ORDER BY s.closed_at, s.thread_id",
+                (user_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def set_synopsis_source_retained(
+        self, user_id: str, synopsis_id: str, *, retained: bool
+    ) -> dict[str, Any] | None:
+        """Maintain a synopsis record's source-retained marker.
+
+        The marker is a live property (§4): when the verbatim
+        conversation ceases to be available the marker flips and
+        the flip is dated on the record, so the loss of the
+        original source remains identifiable permanently. A call
+        that changes nothing writes nothing (the standing date is
+        the date of the flip, not of the latest check).
+        """
+        user_id = _require_user_id(user_id)
+        with self._lock, _atomic(self._conn):
+            row = self._conn.execute(
+                "SELECT * FROM encounter_synopses WHERE id = ? "
+                "AND user_id = ?",
+                (synopsis_id, user_id),
+            ).fetchone()
+            if row is None:
+                return None
+            if bool(row["source_retained"]) != bool(retained):
+                self._conn.execute(
+                    "UPDATE encounter_synopses SET source_retained "
+                    "= ?, source_retained_changed_at = ? WHERE id = ?",
+                    (1 if retained else 0, _utcnow(), synopsis_id),
+                )
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM encounter_synopses WHERE id = ? "
+                "AND user_id = ?",
+                (synopsis_id, user_id),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def attach_synopsis_evidence(
+        self,
+        user_id: str,
+        thread_id: str,
+        *,
+        synopsis_id: str,
+        entity_ref: str = "",
+        note: str = "",
+    ) -> str:
+        """Cite a synopsis record as a thread's derivative evidence.
+
+        The citation is an ordinary thread_evidence row whose kind
+        is "synopsis" (governing §5.2): the lineage chain — reading
+        → derivative row → synopsis record → the conversation it
+        summarizes — is the pointer chain itself. Admission is
+        graded (refs.require_admissible_evidence): the row is
+        evidence at the DERIVATIVE grade, resolved as such wherever
+        it surfaces, and the strict gate keeps it out of every
+        direct-evidence path. Both the thread and the synopsis
+        record must belong to the user; a foreign synopsis id is
+        indistinguishable from a missing one. Idempotent: citing
+        the same synopsis into the same thread twice resolves to
+        the standing row. Returns the evidence row id.
+        """
+        user_id = _require_user_id(user_id)
+        with self._lock, _atomic(self._conn):
+            self._require_thread(user_id, thread_id)
+            synopsis = self._conn.execute(
+                "SELECT id FROM encounter_synopses WHERE id = ? "
+                "AND user_id = ?",
+                (synopsis_id, user_id),
+            ).fetchone()
+            if synopsis is None:
+                raise ValueError(
+                    f"unknown encounter synopsis for this user: "
+                    f"{synopsis_id!r}"
+                )
+            resolved, _newly = self._attach_evidence(
+                thread_id,
+                [
+                    SourceRef(
+                        kind="synopsis",
+                        ref_id=synopsis_id,
+                        evidence_kind="entity_ref",
+                    )
+                ],
+                note=note,
+                admit_derivative=True,
+            )
+            row_id = resolved[0]
+            if entity_ref:
+                self._conn.execute(
+                    "UPDATE thread_evidence SET entity_ref = ? "
+                    "WHERE id = ?",
+                    (entity_ref, row_id),
+                )
+        return row_id
 
     def add_held_note(
         self,

@@ -30,7 +30,6 @@ from local_ai.identity.erasure import (
     ErasureRefused,
     _save_operation_row,
 )
-from local_ai.identity.service import ScopeDenied, grant_scope
 from local_ai.identity.store import IdentityStore
 from local_ai.narrative.eligibility import (
     ProvenanceResolver,
@@ -82,13 +81,11 @@ class Env:
     """One hermetic installation: identity + narrative +
     observations + presence stores on temp files."""
 
-    def __init__(self, tmp_path, *, grant: bool = True):
+    def __init__(self, tmp_path):
         self.dir = tmp_path
         tmp_path.mkdir(parents=True, exist_ok=True)
         self.istore = IdentityStore(db_path=tmp_path / "identity.db")
         identity_service.issue_license(owner_id=USER, store=self.istore)
-        if grant:
-            grant_scope("delete:execute", store=self.istore)
         self.license_id = self.istore.get_license().license_id
         self.nstore = NarrativeStore(db_path=tmp_path / "narrative.db")
         self.ostore = ObservationStore(db_path=tmp_path / "observations.db")
@@ -413,10 +410,12 @@ def test_04_file_level_byte_scan(env):
     assert thread.id.encode() not in narrative_bytes
 
 
-def test_05_fail_closed_paths(env):
-    """§6.5 test 5 + §9.1: wrong session user, missing scope, and a
-    terminated license with no record all refuse and delete
-    nothing."""
+def test_05_fail_closed_paths(env, tmp_path):
+    """§6.5 test 5 + §9.1: a wrong session user and a terminated
+    license with no record both refuse and delete nothing. A
+    missing delete:execute grant no longer refuses: the standing
+    pre-grant was retired (founder ruling 2026-12-07, Autonomy
+    Q1) — the typed act alone authorizes the owner's erasure."""
     _thread_with_material(env.nstore)
     env.add_observation()
     before = env.nstore.erasure_recount(USER)["total"]
@@ -426,17 +425,44 @@ def test_05_fail_closed_paths(env):
     assert env.nstore.erasure_recount(USER)["total"] == before
     assert env.ostore.count_for_user(USER) == 1
 
-    second = env.dir / "second"
-    second.mkdir(exist_ok=True)
-    env2 = Env(second, grant=False)
-    with pytest.raises(ScopeDenied):
-        env2.delete()
+    # No grant of any kind was ever made in this Env (the retired
+    # scope is not even grantable), yet the owner's own act runs.
+    second = tmp_path / "second"
+    env2 = Env(second)
+    assert env2.istore.active_scopes() == set()
+    receipt = env2.delete()
+    assert receipt is not None
 
     # Terminated license, no operation record, no completion.
     env.istore.terminate_license()
     with pytest.raises(ErasureRefused):
         env.delete()
     assert env.nstore.erasure_recount(USER)["total"] == before
+
+
+def test_historical_pregrant_event_is_inert_history(env):
+    """Autonomy Q1 (founder ruling 2026-12-07): a historical
+    delete:execute grant event standing in the ledger (written
+    directly, exactly as the retired code wrote it) is neither
+    required nor consumed as authority — the owner's typed act
+    reaches the operation identically with it standing, and the
+    outcome matches the no-grant happy path store for store."""
+    from datetime import datetime, timezone
+
+    from local_ai.identity.models import ScopeEvent
+
+    env.istore.append_scope_event(
+        ScopeEvent(
+            event_id="se-historical-delete-grant",
+            scope="delete:execute",
+            action="grant",
+            ts=datetime.now(timezone.utc),
+            user_id="",
+        )
+    )
+    assert env.istore.active_scopes() == {"delete:execute"}
+    receipt = env.delete()
+    assert set(receipt.summary["stores"].values()) == {"verified"}
 
 
 # ---------------------------------------------------------------------
@@ -715,8 +741,10 @@ def test_19_resume_after_license_termination(env, monkeypatch):
     """§9.5 test 19 / §9.1 Rev 3: the first attempt terminates the
     license and clears the ledger but leaves narrative incomplete;
     the resume runs with the license terminated, does not resurrect
-    it, does not re-draw on the consumed grant, and completes under
-    the original boundary against the terminated license's id."""
+    it, draws on no standing grant (the delete:execute pre-grant
+    was retired, founder ruling 2026-12-07 — the standing record
+    is the resume's authority), and completes under the original
+    boundary against the terminated license's id."""
     _thread_with_material(env.nstore)
     state = {"fail": True}
     real_erase = NarrativeStore.erase_user_material
@@ -731,7 +759,7 @@ def test_19_resume_after_license_termination(env, monkeypatch):
     assert first.summary["stores"]["narrative"] == "incomplete"
     assert first.summary["stores"]["identity"] == "verified"
     assert env.istore.get_license().status == "terminated"
-    assert env.istore.list_scope_events() == []  # grant consumed
+    assert env.istore.list_scope_events() == []  # ledger cleared
 
     state["fail"] = False
     second = env.delete()

@@ -463,7 +463,6 @@ def test_k9_5_preservation_inherits_conversation_lifecycle(
     from local_ai.fellowship.observations import ObservationStore
     from local_ai.identity import erasure as erasure_mod
     from local_ai.identity import service as identity_service
-    from local_ai.identity.service import grant_scope
     from local_ai.identity.store import IdentityStore
     from local_ai.narrative.store import NarrativeStore
     from local_ai.presence_ingest.store import PresenceStore
@@ -471,7 +470,6 @@ def test_k9_5_preservation_inherits_conversation_lifecycle(
     # A hermetic installation (mirrors the S4 governance Env).
     istore = IdentityStore(db_path=tmp_path / "identity.db")
     identity_service.issue_license(owner_id=GOV_USER, store=istore)
-    grant_scope("delete:execute", store=istore)
     nstore = NarrativeStore(db_path=tmp_path / "narrative.db")
     ostore = ObservationStore(db_path=tmp_path / "observations.db")
     pdb = tmp_path / "signals.db"

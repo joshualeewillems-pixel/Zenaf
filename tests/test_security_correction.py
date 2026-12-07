@@ -277,7 +277,9 @@ def test_legacy_global_tier_preserved_for_owner_only(client, env):
         # Historical global grant (pre-correction provenance) + an
         # owner-keyed grant.
         ident.grant_scope("rent:zone:*", store=store)  # user_id="" legacy
-        ident.grant_scope("delete:execute", store=store, user_id=OWNER_ID)
+        ident.grant_scope(
+            "designate:native_development", store=store, user_id=OWNER_ID
+        )
 
         # Another account: neither the legacy grant nor the owner's
         # own grant confers anything.

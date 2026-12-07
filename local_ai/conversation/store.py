@@ -1267,6 +1267,66 @@ class ConversationStore:
             ).fetchall()
         return _message_dicts(rows)
 
+    def messages_in_span(
+        self,
+        user_id: str,
+        conversation_id: str,
+        span_start_id: str,
+        span_end_id: str = "",
+    ) -> list[dict[str, Any]]:
+        """A message span's messages, oldest first, both ends inclusive.
+
+        The span is addressed by the (created_at, id) pair of its
+        boundary messages — the same ordering pair ``history_before``
+        pages on, since message ids are random and non-ordering
+        (governing direction §4: an encounter's span, captured when
+        its boundary was decided, is its identity within the
+        container). An unknown start — including another user's or
+        conversation's id, since the lookup is scoped — fails
+        closed to an empty list. An empty or unknown end reads
+        through the conversation's latest message. No count cap:
+        the span is the caller's unit (an encounter), and a silent
+        truncation would falsify any account built on it.
+        """
+        if not span_start_id:
+            return []
+        with self._lock:
+            start = self._conn.execute(
+                "SELECT created_at, id FROM messages WHERE user_id = ? "
+                "AND conversation_id = ? AND id = ?",
+                (user_id, conversation_id, span_start_id),
+            ).fetchone()
+            if start is None:
+                return []
+            end = None
+            if span_end_id:
+                end = self._conn.execute(
+                    "SELECT created_at, id FROM messages WHERE user_id = ? "
+                    "AND conversation_id = ? AND id = ?",
+                    (user_id, conversation_id, span_end_id),
+                ).fetchone()
+            sql = (
+                "SELECT id, user_id, conversation_id, archetype_id, role, body, "
+                "mode, context_json, created_at FROM messages "
+                "WHERE user_id = ? AND conversation_id = ? "
+                "AND (created_at > ? OR (created_at = ? AND id >= ?)) "
+            )
+            params: list[Any] = [
+                user_id, conversation_id,
+                start["created_at"], start["created_at"], start["id"],
+            ]
+            if end is not None:
+                sql += (
+                    "AND (created_at < ? OR (created_at = ? AND id <= ?)) "
+                )
+                params += [end["created_at"], end["created_at"], end["id"]]
+            # Newest-first into _message_dicts, whose contract is
+            # DESC rows in, oldest-first dicts out (the history
+            # readers' shared convention).
+            sql += "ORDER BY created_at DESC, id DESC"
+            rows = self._conn.execute(sql, params).fetchall()
+        return _message_dicts(rows)
+
     def message_ids(self, user_id: str, conversation_id: str) -> list[str]:
         """Live message ids in original order. Read-only, ids only."""
         with self._lock:

@@ -1,14 +1,28 @@
-"""Typed source references and the three evidence tiers (Steward S0).
+"""Typed source references and the evidence tiers (Steward S0).
 
 Every fact the Narrative Steward keeps hangs off a *reference* to a
 record owned by another store: a fellowship event, a review claim, a
 journal entry, a commitment, a pipeline artifact. References are typed
-by *kind*, and every kind belongs to exactly one of the three evidence
-tiers (audit Part II §7):
+by *kind*, and every kind belongs to exactly one of the evidence
+tiers (audit Part II §7, extended by the governing direction of
+2026-11-23, §5.1):
 
   E — Evidence        the user's verbatim words; system records of
                       what happened. Never generated. The ONLY tier
-                      anything may cite as evidence.
+                      anything may cite as direct evidence.
+  V — Derivative      a generated account *of an encounter* (the
+                      encounter synopsis, governing §4/§5.1):
+                      evidences that the encounter occurred and what
+                      it contained at compressed fidelity. Admissible
+                      AS DERIVATIVE through graded admission
+                      (:func:`require_admissible_evidence`) — its
+                      grade travels with the citation, it is never
+                      direct evidence, and it may never be quoted as
+                      the visitor's words. It is NOT interpretation:
+                      its purpose is an account of an encounter, not
+                      a claim about significance, and its jurisdiction
+                      is evidentiary, which is exactly what the
+                      interpretation tier's bar would deny it.
   I — Interpretation  attributable readings of evidence (a thread
                       reading, an observation, an inference). Citable
                       as context, never as evidence: an interpretation
@@ -17,12 +31,16 @@ tiers (audit Part II §7):
                       shaped for effect. Inadmissible as evidence,
                       mechanically, not by convention.
 
-The store (store.py) resolves every evidence citation through
-:func:`require_evidence_tier`. A caller holding a dramatization ref
-and asking to attach it as evidence gets a refusal from this module —
-there is no ref kind a story artifact can wear that the evidence path
-accepts, so the tier boundary cannot be crossed by prompt wording,
-surface code, or a future caller being careless.
+The store (store.py) resolves every evidence citation through the
+choke points in this module: :func:`require_evidence_tier` admits
+Tier E only (the strict, original gate — derivation's evidence and
+every claim about what someone actually said pass through it), and
+:func:`require_admissible_evidence` admits Tier E and Tier V at
+their grades (the graded gate the synopsis floor cites through).
+A caller holding a dramatization or interpretation ref and asking
+to attach it as evidence gets a refusal from this module under
+either gate, so the tier boundary cannot be crossed by prompt
+wording, surface code, or a future caller being careless.
 
 Kinds are deliberately a closed vocabulary. An unknown kind is a
 programming error and raises, mirroring the fellowship event
@@ -36,9 +54,11 @@ from enum import Enum
 
 
 class RefTier(str, Enum):
-    """The three evidence tiers (audit Part II §7)."""
+    """The evidence tiers (audit Part II §7; the derivative grade
+    added by the governing direction of 2026-11-23, §5.1)."""
 
     EVIDENCE = "evidence"
+    DERIVATIVE = "derivative"
     INTERPRETATION = "interpretation"
     DRAMATIZATION = "dramatization"
 
@@ -65,6 +85,18 @@ EVIDENCE_REF_KINDS: tuple[str, ...] = (
     "commitment",     # follow-through commitment (carries source_quote)
 )
 
+#: Ref kinds whose records are Tier V — derivative evidence
+#: (governing direction §5.1): generated accounts *of an encounter*,
+#: admissible as evidence at the derivative grade only, through
+#: graded admission. The encounter synopsis is the first and, for
+#: now, only kind: the synopsis record lives in this package's
+#: store (encounter_synopses), and an evidence row citing one is an
+#: ordinary evidence row whose lineage resolves through the record
+#: to the conversation it summarizes (governing §5.2).
+DERIVATIVE_REF_KINDS: tuple[str, ...] = (
+    "synopsis",       # encounter synopsis record (governing §4)
+)
+
 #: Ref kinds whose records are Tier I — interpretations. A reading may
 #: be *referenced* (a change can supersede one, a fitting can answer
 #: one) but can never serve as the evidence for another reading.
@@ -84,6 +116,7 @@ DRAMATIZATION_REF_KINDS: tuple[str, ...] = (
 
 REF_KIND_TIERS: dict[str, RefTier] = {
     **{kind: RefTier.EVIDENCE for kind in EVIDENCE_REF_KINDS},
+    **{kind: RefTier.DERIVATIVE for kind in DERIVATIVE_REF_KINDS},
     **{kind: RefTier.INTERPRETATION for kind in INTERPRETATION_REF_KINDS},
     **{kind: RefTier.DRAMATIZATION for kind in DRAMATIZATION_REF_KINDS},
 }
@@ -145,16 +178,43 @@ class SourceRef:
 
 
 def require_evidence_tier(ref: SourceRef) -> SourceRef:
-    """Return ``ref`` if it may serve as evidence; refuse otherwise.
+    """Return ``ref`` if it may serve as DIRECT evidence; refuse
+    otherwise.
 
-    This is the tier boundary made mechanical: Tier I and Tier D refs
-    raise :class:`InadmissibleEvidenceError` here, at the single choke
-    point every evidence citation in the store passes through.
+    This is the tier boundary made mechanical: Tier V, Tier I, and
+    Tier D refs raise :class:`InadmissibleEvidenceError` here.
+    Callers that require direct evidence — derivation's evidence
+    items, and anything grounding a claim about what the visitor or
+    a seat actually said — pass through this strict gate, so a
+    derivative account can never be silently elevated to direct
+    evidence by any path (governing §5.1, §5.4).
     """
     if ref.tier is not RefTier.EVIDENCE:
         raise InadmissibleEvidenceError(
             f"ref kind {ref.kind!r} is tier {ref.tier.value!r}; only "
             f"evidence-tier refs {list(EVIDENCE_REF_KINDS)} may be "
-            "cited as evidence"
+            "cited as direct evidence"
+        )
+    return ref
+
+
+def require_admissible_evidence(ref: SourceRef) -> SourceRef:
+    """Return ``ref`` if it is admissible as evidence at its grade.
+
+    Graded admission (governing §5.1): Tier E refs are admitted as
+    direct evidence and Tier V (derivative) refs are admitted AS
+    DERIVATIVE — the grade is a property of the kind, resolved at
+    read time wherever the citation surfaces, never upgraded by
+    admission. Tier I and Tier D refs raise
+    :class:`InadmissibleEvidenceError`: an interpretation cannot
+    ground another interpretation, and a dramatization is
+    inadmissible, under either gate.
+    """
+    if ref.tier not in (RefTier.EVIDENCE, RefTier.DERIVATIVE):
+        raise InadmissibleEvidenceError(
+            f"ref kind {ref.kind!r} is tier {ref.tier.value!r}; only "
+            f"evidence-tier refs {list(EVIDENCE_REF_KINDS)} and "
+            f"derivative-tier refs {list(DERIVATIVE_REF_KINDS)} are "
+            "admissible as evidence"
         )
     return ref

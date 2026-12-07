@@ -123,6 +123,28 @@ def _steward_claims_provider(user_id):
         agents.close()
 
 
+def _steward_conversation_span_provider(user_id):
+    """Synopsis-pass span reader for one user (governing §4).
+
+    A fresh ConversationStore is constructed per user per pass
+    (the meeting provider's per-call discipline, adapted: the
+    reader must outlive this call because the sweep invokes it
+    through the pass — for the owed set and the retention
+    re-check — so it is a closure over the pass's store, and the
+    store is released with the closure when the pass ends).
+    """
+    from local_ai.conversation.store import ConversationStore
+
+    conversations = ConversationStore()
+
+    def _read(_user_id, conversation_id, span_start_id, span_end_id):
+        return conversations.messages_in_span(
+            _user_id, conversation_id, span_start_id, span_end_id
+        )
+
+    return _read
+
+
 try:
     from local_ai.narrative.derivation import install_default_pipeline as _install_steward
     from local_ai.narrative.sweep import start_sweep_loop as _start_steward_sweep
@@ -134,6 +156,7 @@ try:
         store=_steward_pipeline.store,
         meeting_provider=_steward_meeting_provider,
         claims_provider=_steward_claims_provider,
+        conversation_span_provider=_steward_conversation_span_provider,
     )
 except Exception as e:  # noqa: BLE001 — app boot outranks derivation
     print(f"Steward pipeline/sweep not installed: {e}")

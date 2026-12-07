@@ -30,6 +30,18 @@ no grandfathering).
 These tests pin the served wording (the OpenAPI document is what
 the API presents) and every carrier of the consent sentence, so
 the promise and the deployed behavior cannot drift apart silently.
+
+Re-pin note (Workstream B baseline, 2026-12-07): the three
+delete-surface pins below were re-based from the four-store
+coverage/1 statement to the seven-store coverage/4 statement.
+Live coverage expanded in three founder-ruled steps after these
+pins were written — PR #509 (2026-11-28, vision-execution record,
+coverage/2), PR #529 (2026-11-29, activity record, coverage/3),
+PR #536 (2026-11-29, character-development record, coverage/4) —
+each updating the served route/service text but not these pins.
+The anti-overclaim substance is unchanged: no "everything" claim,
+the explicit not-erased list, a receipt composed from verified
+counts.
 """
 from __future__ import annotations
 
@@ -71,32 +83,47 @@ def _delete_operation() -> dict:
 
 def test_delete_endpoint_summary_no_longer_claims_everything():
     op = _delete_operation()
+    # Seven-store coverage/4 summary (expansions: PR #509 coverage/2,
+    # PR #529 coverage/3, PR #536 coverage/4; re-pinned 2026-12-07).
     assert op["summary"] == (
-        "Delete presence data, your narrative steward record, and "
-        "fellowship observations (signed receipt)"
+        "Delete presence data, your narrative steward record, "
+        "fellowship observations, your vision execution record, "
+        "your activity record, and your character development "
+        "record (signed receipt)"
     )
     assert "everything" not in op["summary"].lower()
 
 
 def test_delete_endpoint_description_discloses_coverage():
-    from local_ai.identity.erasure import COVERAGE_STATEMENT
+    from local_ai.identity.erasure import COVERAGE_ID, COVERAGE_STATEMENTS
 
     description = _norm(_delete_operation()["description"])
-    # The served description IS the §8.5 post-build statement — the
-    # same words the receipt carries as its coverage.
-    assert description == _norm(COVERAGE_STATEMENT)
-    # What it erases (post-build statement, verbatim substance).
+    # The served description IS the current coverage statement — the
+    # same words the receipt carries as its coverage (COVERAGE_ID is
+    # "coverage/4", the seven-store generation; the coverage/1
+    # COVERAGE_STATEMENT text is preserved for earlier receipts).
+    assert description == _norm(COVERAGE_STATEMENTS[COVERAGE_ID])
+    # What it erases (current statement, verbatim substance).
     assert "Erased: your narrative record" in description
     assert "your fellowship observations" in description
+    assert "your vision execution record" in description
+    assert "your activity record" in description
+    assert "your character development record" in description
     assert (
         "verified by recount and by a provenance check of the "
         "records that remain" in description
     )
     assert "A content-free marker remains" in description
     # What it does not erase — the disclosure that must not go missing.
+    # (The coverage/1-era "activity log's contents (under separate
+    # review)" exclusion is gone: PR #529 erased the activity record
+    # itself, so the exclusion would now be false.)
     assert "Not erased by this action:" in description
-    assert "the activity log's contents (under separate review)" in description
-    assert "your conversations, meetings, projects, and claims" in description
+    assert (
+        "your account infrastructure (sessions, credentials, and "
+        "settings, which remain until account closure)" in description
+    )
+    assert "your conversations, meetings, and claims" in description
     assert (
         "anything held in backups or snapshots, which this action "
         "cannot reach" in description
@@ -112,10 +139,15 @@ def test_delete_all_service_docstring_is_scoped():
     doc = _norm(service.delete_all.__doc__ or "")
     assert "Delete everything derived from the owner" not in doc
     assert "Delete the owner's deletable footprint" in doc
+    # The wired path's erasure order, across the three coverage
+    # generations the docstring narrates (coverage/2, /3, /4).
     assert (
-        "presence data, the narrative steward record, and "
-        "fellowship observations are erased" in doc
+        "presence data, the narrative steward record, fellowship "
+        "observations" in doc
     )
+    assert "the owner's vision execution record are erased in that order" in doc
+    assert "the owner's activity record is erased after it" in doc
+    assert "the owner's character development record after that" in doc
     assert "the receipt is composed from those verifications" in doc
     assert "What persists after deletion" in doc
 

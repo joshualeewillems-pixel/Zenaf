@@ -389,7 +389,7 @@ const SEAT_NAV_ITEMS: Record<string, Array<{ id: string; title: string; desc: st
   skeptic: [
     { id: 'bench', title: 'The Bench', desc: 'Your work as bonsai — grown from the record, examined branch by branch.', nav: 'bench' },
     { id: 'signal_review', title: 'Signal review', desc: 'Distilled signals from your imports, awaiting your verdict.', nav: 'signal_review' },
-    { id: 'steward_review', title: 'Steward review', desc: 'Steward proposals awaiting your verdict — accept, reject, or leave unresolved.', nav: 'steward_review' },
+    { id: 'steward_review', title: 'Steward review', desc: 'Steward proposals from your conversations — inspect or rule on them whenever you like.', nav: 'steward_review' },
   ],
   conductor: [
     { id: 'workspace', title: 'Workspace Organizer', desc: 'Plan and preview a folder tidy-up — the moves stay yours to make.', nav: 'workspace' },

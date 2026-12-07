@@ -5,8 +5,10 @@ POST /personality/publish (or reject). Nothing becomes a profile version
 without an explicit publish — propose() never writes versions.
 
 Writes (propose/publish/reject/seed, and native signal preparation)
-need the user's explicit train:self consent scope (default-deny).
-Reads need session auth only.
+need the user's development authorization (steward_derivation flag
+AND consent version "permissions-v3", fail-closed — founder
+directions 2026-12-07 13:20 + 13:28 PT, audit §6). Reads need
+session auth only.
 
 The aspirational defaults (BUILT_IN_PERSONA_DEFINITIONS) are never read,
 written, or referenced here.
@@ -67,17 +69,21 @@ def _uid(current_user: dict) -> str:
     return current_user["id"]
 
 
-def _require_train_self(user_id: str) -> None:
-    """Profile writes need the user's explicit train:self consent (default-deny)."""
-    from local_ai.identity import ScopeDenied
-    from local_ai.identity.scopes import require_scope
+def _require_development_authorization(user_id: str) -> None:
+    """Profile writes need the user's development authorization.
 
-    try:
-        require_scope("train:self", user_id=user_id)
-    except ScopeDenied:
+    Prompt-layer personalization eligibility = development
+    authorization (property (1)) + evidential support (property
+    (2)) — NOT per-signal visitor confirmation (property (3)), and
+    never the ``train:self`` scope, which remains the standing
+    property-(5) weight-training authorization. Fail-closed.
+    """
+    from local_ai.narrative.consent import development_authorization_allowed
+
+    if not development_authorization_allowed(user_id):
         raise HTTPException(
             status_code=403,
-            detail="Personality profile writes need your 'train:self' consent scope. Grant it in Settings → Identity.",
+            detail="Personality profile writes need your development authorization — grant it in Settings → Data permissions.",
         )
 
 
@@ -85,7 +91,7 @@ def _require_train_self(user_id: str) -> None:
 def propose_candidate(body: ProposeBody, current_user: dict = Depends(get_current_user)):
     """Queue a candidate diff for review. Creates no profile version."""
     uid = _uid(current_user)
-    _require_train_self(uid)
+    _require_development_authorization(uid)
     try:
         cand = ProfileCandidate(
             candidate_id=f"pc_{uuid.uuid4().hex[:12]}",
@@ -114,7 +120,7 @@ def list_candidates(
 @router.post("/candidates/reject")
 def reject_candidates(body: IdsBody, current_user: dict = Depends(get_current_user)):
     uid = _uid(current_user)
-    _require_train_self(uid)
+    _require_development_authorization(uid)
     n = _store(uid).reject(body.candidate_ids)
     return {"rejected": n}
 
@@ -126,7 +132,7 @@ def publish_profile(body: PublishBody, current_user: dict = Depends(get_current_
     This is the ONLY path that creates profile versions.
     """
     uid = _uid(current_user)
-    _require_train_self(uid)
+    _require_development_authorization(uid)
     try:
         profile = _store(uid).publish(
             body.candidate_ids,
@@ -166,12 +172,12 @@ def prepare_native_signals_route(current_user: dict = Depends(get_current_user))
     signal-preparation mechanism the import path feeds. Preparation
     lands PENDING signals in the canonical store; it approves
     nothing, proposes no candidates, trains nothing, publishes
-    nothing. Both consent gates fail closed: the train:self scope
-    (403, as every write here) and the steward_derivation flag the
-    narrative material was derived under (403, nothing read).
+    nothing. The development authorization fails closed (403,
+    nothing read): steward_derivation flag AND consent version
+    "permissions-v3", the authorization whose disclosure covers
+    preparation from native material.
     """
     uid = _uid(current_user)
-    from local_ai.identity import ScopeDenied
     from local_ai.presence_ingest.native_signals import (
         NativePreparationRefused,
         prepare_native_signals,
@@ -179,13 +185,11 @@ def prepare_native_signals_route(current_user: dict = Depends(get_current_user))
 
     try:
         result = prepare_native_signals(uid)
-    except ScopeDenied:
+    except NativePreparationRefused:
         raise HTTPException(
             status_code=403,
-            detail="Native signal preparation needs your 'train:self' consent scope. Grant it in Settings → Identity.",
+            detail="Native signal preparation needs your development authorization — grant it in Settings → Data permissions.",
         )
-    except NativePreparationRefused as exc:
-        raise HTTPException(status_code=403, detail=str(exc))
     return {
         "prepared": len(result.prepared),
         "signal_ids": result.prepared,
@@ -196,12 +200,15 @@ def prepare_native_signals_route(current_user: dict = Depends(get_current_user))
 
 @router.post("/seed")
 def seed_from_approved_signals(current_user: dict = Depends(get_current_user)):
-    """Propose candidates from approved training signals. Never publishes.
+    """Propose candidates from eligible training signals. Never publishes.
 
-    Scoped to import sessions re-anchored under the user's active license.
+    Eligible = pending or approved signals passing the derivation
+    structural bars (visitor confirmation is a record, not a gate on
+    prompt-layer eligibility). Scoped to import sessions re-anchored
+    under the user's active license.
     """
     uid = _uid(current_user)
-    _require_train_self(uid)
+    _require_development_authorization(uid)
     from local_ai.identity.service import get_license
     from local_ai.personality.seed import seed_from_signals
     from local_ai.presence_ingest.store import PresenceStore
@@ -277,11 +284,12 @@ def get_seat_weights(current_user: dict = Depends(get_current_user)):
 def set_seat_weights(body: WeightsBody, current_user: dict = Depends(get_current_user)):
     """Set per-strand user-side blend weight overrides (null = back to auto).
 
-    Gated on train:self like other personality writes — these weights shape
-    how much of the user's trained self appears in council seats.
+    Gated on the development authorization like other personality
+    writes — these weights shape how much of the user's trained self
+    appears in council seats.
     """
     uid = _uid(current_user)
-    _require_train_self(uid)
+    _require_development_authorization(uid)
     store = _store(uid)
     try:
         try:
@@ -321,7 +329,7 @@ def set_council_mode(body: CouncilModeBody, current_user: dict = Depends(get_cur
 
     This is a display preference, not training: session auth is enough.
     (Unlike profile publishes, choosing which seat version to *view* never
-    trains anything, so it is not gated on the train:self consent scope.)
+    trains anything, so it is not gated on the development authorization.)
     """
     uid = _uid(current_user)
     store = _store(uid)
@@ -375,13 +383,14 @@ def get_context_dimensions(current_user: dict = Depends(get_current_user)):
 def seed_contextual_fingerprints(current_user: dict = Depends(get_current_user)):
     """Propose context-conditional fingerprint candidates from decision signals.
 
-    Groups approved decision-layer signals carrying a decision_context
+    Groups eligible (pending or approved) decision-layer signals
+    carrying a decision_context
     envelope by (strand, envelope) and proposes one candidate per group.
     Never publishes. Scoped to import sessions re-anchored under the
     user's active license.
     """
     uid = _uid(current_user)
-    _require_train_self(uid)
+    _require_development_authorization(uid)
     from local_ai.identity.service import get_license
     from local_ai.personality.seed import seed_contextual_fingerprints as _seed_ctx
     from local_ai.presence_ingest.store import PresenceStore

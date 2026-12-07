@@ -33,35 +33,47 @@ What this module is NOT:
   SourceRefs, the note's evidence ref and cited message), never
   copied into a parallel store.
 - Not establishment. Every prepared signal lands ``pending`` — the
-  canonical review gate is untouched. Preparation requires and
-  confers none of the four independent gates the ruling names:
-  retention (the material was already retained by the narrative
-  store), establishment (a reading's standing is whatever the
-  review lifecycle says it is; preparing a signal from a merely
-  proposed reading changes nothing), prompt-layer development
-  (candidates are proposed only from APPROVED signals by the
-  existing seed mechanism, which this module never calls), and
-  weight-training eligibility (a separate downstream determination
-  this code does not make or mark anywhere).
+  canonical review record is untouched. The machinery models five
+  INDEPENDENT properties, never collapsed (founder directions
+  2026-12-07 13:20 + 13:28 PT, autonomy-gates audit §6):
+  (1) authorization to prepare/use material for personal
+  development — the development authorization this module checks;
+  (2) evidential support & provisional usefulness — the machinery's
+  own structural bars; (3) explicit visitor confirmation — the
+  per-signal pending/approved/rejected RECORD, not a gate on (4);
+  (4) prompt-layer personalization eligibility = (1) + (2), NOT
+  (3) — candidates may be proposed from pending or approved signals
+  by the seed mechanism, which this module never calls; and
+  (5) model-weight-training eligibility — separately authorized,
+  conferred/marked by NOTHING here. Preparation itself requires
+  only (1) and confers none of the others: retention (the material
+  was already retained by the narrative store) and establishment
+  (a reading's standing is whatever the review lifecycle says it
+  is; preparing a signal from a merely proposed reading changes
+  nothing) are likewise untouched.
 - Not training, not publishing. Nothing here trains weights,
   proposes personality candidates, or publishes a profile. The
   signal -> candidate -> publish chain's later stages are governed
   separately and are not touched.
 
-Consent, as it exists — both gates are read through the machinery's
-own readers and fail closed identically:
+Consent — the development authorization (property (1) of the
+five-property model above), read through the machinery's own
+reader and failing closed:
 
-- ``train:self`` (identity scope ledger, default-deny) — the scope
-  that gates signal preparation (``run_distill`` requires it the
-  same way). Checked per user via ``require_scope``; a missing
-  grant raises ``ScopeDenied`` and nothing is read or written.
-- ``steward_derivation`` (permissions flag) — the consent under
-  which the narrative material was derived at all. Read via
-  ``steward_consent_allowed`` (read-only, fail-closed); a closed
-  flag raises :class:`NativePreparationRefused` before any
-  narrative record is read. No consent is presumed, widened, or
-  backfilled: preparation covers only the material the standing
-  consents already govern.
+- ``development_authorization_allowed`` (narrative consent leaf) —
+  the ``steward_derivation`` flag AND a stored consent version of
+  "permissions-v3", the revised authorization whose disclosure
+  expressly covers preparation and prompt-layer personalization
+  from native material. Grants recorded under permissions-v1/v2
+  do NOT unlock preparation — fail-closed, never stretch an old
+  grant by code alone. A closed authorization raises
+  :class:`NativePreparationRefused` before any narrative record
+  is read, and nothing is written. No consent is presumed,
+  widened, or backfilled. (Before the 13:28 reconciliation this
+  gate was the ``train:self`` identity scope; that scope remains
+  the standing authorization for property (5), model-weight
+  training eligibility, which preparation neither confers nor
+  marks.)
 
 Developmental events prepared, per thread (the ruling's fidelity
 list, mapped onto the records that carry them):
@@ -118,9 +130,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-from local_ai.identity.scopes import require_scope
 from local_ai.identity.store import IdentityStore
-from local_ai.narrative.consent import steward_consent_allowed
+from local_ai.narrative.consent import development_authorization_allowed
 from local_ai.narrative.refs import SourceRef
 from local_ai.narrative.store import NarrativeStore
 
@@ -137,12 +148,10 @@ _PAYLOAD_CAP = 2000  # distill.py's detail discipline
 
 
 class NativePreparationRefused(RuntimeError):
-    """A consent gate for native preparation is closed.
+    """The development authorization for native preparation is closed.
 
     Raised before any narrative material is read: the preparation
-    fails closed and writes nothing. (The train:self scope raises
-    the identity layer's own ScopeDenied, exactly as run_distill
-    surfaces it.)
+    fails closed and writes nothing.
     """
 
 
@@ -329,7 +338,10 @@ def _thread_events(
             "author": author,
             "author_role": _author_role(author),
             "developmental_event": event,
-            "gates": {"train_self": True, "steward_derivation": True},
+            "gates": {
+                "development_authorization": True,
+                "steward_derivation": True,
+            },
             "prepared_at_ms": now_ms,
         }
 
@@ -664,30 +676,36 @@ def prepare_native_signals(
 ) -> NativePreparationResult:
     """Prepare TrainingSignals from one user's native narrative record.
 
-    Gates, in order, both fail-closed through the machinery's own
-    readers: the ``train:self`` scope (ScopeDenied, as run_distill
-    raises it), then the ``steward_derivation`` flag
-    (NativePreparationRefused). Only then is any narrative record
-    read. Prepared signals land ``pending`` in the canonical store;
-    ids already present (any status) are never rewritten.
+    Gate: the development authorization (property (1)), fail-closed
+    through the consent leaf's own reader
+    (``development_authorization_allowed`` — steward_derivation flag
+    AND consent version "permissions-v3", account not closing).
+    Closed raises NativePreparationRefused before any narrative
+    record is read, and nothing is written. Prepared signals land
+    ``pending`` in the canonical store; ids already present (any
+    status) are never rewritten.
 
     ``consent_connection`` is the injectable permissions connection
-    ``steward_consent_allowed`` already accepts (tests pass a tmp
-    permissions database); production omits it and the reader uses
-    the vision-execution connection, exactly as everywhere else.
+    the consent readers accept (tests pass a tmp permissions
+    database); production omits it and the reader uses the
+    vision-execution connection, exactly as everywhere else.
+    ``identity_store`` is accepted for signature compatibility with
+    pre-reconciliation callers and is no longer consulted: the
+    ``train:self`` scope no longer gates preparation (it remains
+    the property-(5) weight-training authorization).
     """
     if not user_id:
         raise NativePreparationRefused("native preparation needs a user id")
 
-    # Gate 1 — the signal-preparation scope, the same reader and the
-    # same failure run_distill surfaces. Default-deny.
-    require_scope("train:self", store=identity_store, user_id=user_id)
-
-    # Gate 2 — the derivation consent the narrative material exists
-    # under. Read-only, fail-closed; closed means no read at all.
-    if not steward_consent_allowed(user_id, connection=consent_connection):
+    # The development authorization — the consent under which the
+    # narrative material was derived AND whose v3 disclosure covers
+    # preparing it into signals. Read-only, fail-closed; closed
+    # means no read at all.
+    if not development_authorization_allowed(
+        user_id, connection=consent_connection
+    ):
         raise NativePreparationRefused(
-            "steward_derivation consent is closed for this user; "
+            "development authorization is closed for this user; "
             "native preparation reads no narrative material"
         )
 
@@ -697,7 +715,10 @@ def prepare_native_signals(
 
     result = NativePreparationResult(
         user_id=user_id,
-        gates={"train_self": True, "steward_derivation": True},
+        gates={
+            "development_authorization": True,
+            "steward_derivation": True,
+        },
     )
     fresh: list[TrainingSignal] = []
     for thread in nstore.threads_for(user_id, limit=None):

@@ -235,6 +235,9 @@ def test_writer_raises_on_persistent_failure(writer_store, monkeypatch):
 
 @pytest.fixture()
 def a4_env(tmp_path: Path):
+    import json
+    import sqlite3
+
     from local_ai.identity import service as ident
     from local_ai.identity.store import IdentityStore
     from local_ai.personality.store import PersonalityStore
@@ -242,20 +245,39 @@ def a4_env(tmp_path: Path):
     identity = IdentityStore(db_path=tmp_path / "identity.db")
     signals = PresenceStore(tmp_path / "signals.db")
     personality = PersonalityStore(db_path=tmp_path / "profiles.db", user_id=USER)
+    # Development authorization fixture: steward_derivation flag +
+    # consent version permissions-v3 on a tmp permissions row.
+    consent_conn = sqlite3.connect(str(tmp_path / "ve.db"))
+    consent_conn.execute(
+        "CREATE TABLE user_permissions_settings ("
+        "user_id TEXT PRIMARY KEY, consent_given INTEGER, "
+        "consent_version TEXT, consent_at TEXT, "
+        "permissions_json TEXT, updated_at TEXT)"
+    )
+    consent_conn.execute(
+        "INSERT INTO user_permissions_settings VALUES "
+        "(?, 1, 'permissions-v3', NULL, ?, '')",
+        (USER, json.dumps({"steward_derivation": True})),
+    )
+    consent_conn.commit()
     yield {
         "ident": ident,
         "identity": identity,
         "signals": signals,
         "personality": personality,
+        "consent_conn": consent_conn,
     }
     identity.close()
     signals.close()
     personality.close()
+    consent_conn.close()
 
 
 def _grant_all(env) -> str:
+    """License + development authorization (the a4_env fixture's
+    permissions row). train:self is deliberately NEVER granted:
+    the sweep no longer consults it."""
     lic = env["ident"].issue_license("tester", store=env["identity"])
-    env["ident"].grant_scope("train:self", store=env["identity"], user_id=USER)
     return lic.license_id
 
 
@@ -284,6 +306,7 @@ def _run_user_sweep(env):
         personality_store=env["personality"],
         signals_store=env["signals"],
         identity_store=env["identity"],
+        consent_connection=env["consent_conn"],
     )
 
 
@@ -376,15 +399,20 @@ def test_sweep_skips_rejected_claim_feedback(a4_env):
 def test_sweep_requires_consent(a4_env):
     lic = a4_env["ident"].issue_license("tester", store=a4_env["identity"])
     assert lic.status == "active"
+    # Close the development authorization: a v2 consent does not unlock it.
+    a4_env["consent_conn"].execute(
+        "UPDATE user_permissions_settings SET consent_version = 'permissions-v2'"
+    )
+    a4_env["consent_conn"].commit()
     a4_env["signals"].save_candidate_signals([_sig(signal_id="sig-ok")])
     result = _run_user_sweep(a4_env)
-    assert result.skipped_reason == "train_self_not_granted"
+    assert result.skipped_reason == "development_authorization_not_granted"
     assert result.proposed == 0
     assert a4_env["personality"].list_candidates() == []
 
 
 def test_sweep_requires_active_license(a4_env):
-    a4_env["ident"].grant_scope("train:self", store=a4_env["identity"], user_id=USER)
+    # Development authorization is held (fixture) but no license exists.
     a4_env["signals"].save_candidate_signals([_sig(signal_id="sig-ok")])
     result = _run_user_sweep(a4_env)
     assert result.skipped_reason == "no_active_license"
@@ -401,6 +429,7 @@ def test_full_pass_enumerates_users_with_material(a4_env):
         signals_store=a4_env["signals"],
         identity_store=a4_env["identity"],
         personality_store_factory=lambda uid: a4_env["personality"],
+        consent_connection=a4_env["consent_conn"],
     )
     assert [r.user_id for r in results] == [USER]
     assert results[0].proposed >= 1

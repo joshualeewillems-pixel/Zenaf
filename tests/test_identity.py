@@ -327,11 +327,34 @@ def test_import_requires_license(data_dir, tmp_path):
         pstore.close()
 
 
+def _dev_consent_conn(tmp_path, user_id, *, flag=True, version="permissions-v3"):
+    """A tmp permissions row carrying (or not) the development authorization."""
+    import sqlite3
+
+    conn = sqlite3.connect(
+        str(tmp_path / f"ve-{user_id}-{version}-{flag}.db")
+    )
+    conn.execute(
+        "CREATE TABLE user_permissions_settings ("
+        "user_id TEXT PRIMARY KEY, consent_given INTEGER, "
+        "consent_version TEXT, consent_at TEXT, "
+        "permissions_json TEXT, updated_at TEXT)"
+    )
+    conn.execute(
+        "INSERT INTO user_permissions_settings VALUES "
+        "(?, 1, ?, NULL, ?, '')",
+        (user_id, version, json.dumps({"steward_derivation": flag})),
+    )
+    conn.commit()
+    return conn
+
+
 def test_import_distill_gated_by_scope(data_dir, tmp_path, store):
     from local_ai.presence_ingest import service as ing
 
     ident.issue_license(store=store)
     pstore, upload_root = _presence_parts(tmp_path)
+    user_id = "distill-user"
     try:
         export = _write_chatgpt_export(tmp_path)
         session = ing.start_import(export, "conversations.json",
@@ -343,22 +366,29 @@ def test_import_distill_gated_by_scope(data_dir, tmp_path, store):
             e.provenance.get("license_id") == session.provenance["license_id"]
             for e in events
         )
-        # Distill without train:self -> denied.
+        # Distill without the development authorization -> denied,
+        # even with a legacy GLOBAL train:self grant (the old
+        # weakness: run_distill checked the scope without a user id).
+        ident.grant_scope("train:self", store=store)
+        no_auth = _dev_consent_conn(tmp_path, user_id, version="permissions-v2")
         with pytest.raises(ScopeDenied):
             ing.run_distill(session.session_id, complete_fn=_stub_complete,
-                            store=pstore)
-        # Grant -> proceeds.
-        ident.grant_scope("train:self", store=store)
+                            store=pstore, user_id=user_id,
+                            consent_connection=no_auth)
+        # The user's own development authorization -> proceeds.
+        auth = _dev_consent_conn(tmp_path, user_id)
         n = ing.run_distill(session.session_id, complete_fn=_stub_complete,
-                            store=pstore)
+                            store=pstore, user_id=user_id,
+                            consent_connection=auth)
         assert n == 1
         cands = pstore.list_candidates(session.session_id)
         assert len(cands) == 1 and cands[0].status == "pending"
-        # Revoke -> denied again.
-        ident.revoke_scope("train:self", store=store)
+        # Authorization closed (flag off) -> denied again.
+        closed = _dev_consent_conn(tmp_path, user_id, flag=False)
         with pytest.raises(ScopeDenied):
             ing.run_distill(session.session_id, complete_fn=_stub_complete,
-                            store=pstore)
+                            store=pstore, user_id=user_id,
+                            consent_connection=closed)
     finally:
         pstore.close()
 

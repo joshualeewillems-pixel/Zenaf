@@ -451,7 +451,6 @@ def test_service_full_flow(tmp_path, monkeypatch):
     from local_ai.identity.store import IdentityStore
 
     ident.issue_license(store=IdentityStore())
-    ident.grant_scope("train:self")
     store, uploads = _service_env(tmp_path)
     try:
         src = _write_chatgpt_export(tmp_path)
@@ -466,10 +465,28 @@ def test_service_full_flow(tmp_path, monkeypatch):
         assert not upload_dir.exists()
         assert not list(uploads.rglob("conversations.json"))
 
+        import json as _json
+        import sqlite3 as _sqlite3
+
+        _conn = _sqlite3.connect(str(tmp_path / "ve.db"))
+        _conn.execute(
+            "CREATE TABLE user_permissions_settings ("
+            "user_id TEXT PRIMARY KEY, consent_given INTEGER, "
+            "consent_version TEXT, consent_at TEXT, "
+            "permissions_json TEXT, updated_at TEXT)"
+        )
+        _conn.execute(
+            "INSERT INTO user_permissions_settings VALUES "
+            "('presence-user', 1, 'permissions-v3', NULL, ?, '')",
+            (_json.dumps({"steward_derivation": True}),),
+        )
+        _conn.commit()
         n = run_distill(
             session.session_id,
             complete_fn=_stub_complete_factory(),
             store=store,
+            user_id="presence-user",
+            consent_connection=_conn,
         )
         assert n == 2
         candidates = store.list_candidates(session.session_id)

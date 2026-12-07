@@ -395,10 +395,22 @@ class _MeetingGen:
         return "A plain reply."
 
 
+def _open_entry_gate(uid):
+    """Mark the ENTRY seat's keystone-1 task Done so another seat's first
+    meeting may begin (entry-seat correction, PR #520, 2026-11-29: the
+    Guardian is the entry seat). Mirrors tests/test_meetings.py."""
+    from local_ai.conversation.meeting import _seat_keystone_tasks
+
+    entry = keystone_seeding.ENTRY_SEAT_REF
+    tasks = _seat_keystone_tasks(uid, entry)
+    ve.update_task(tasks[0]["id"], ve_models.TaskUpdate(status="Done"), uid)
+
+
 def test_meeting_completion_emits_event(ve_ctx, tmp_path, activity_records):
     user = ve.create_user_account("meet@example.com", "pw", "Meet")
     uid = user["id"]
     keystone_seeding.seed_meet_your_council(uid)
+    _open_entry_gate(uid)
     svc = MeetingService(
         ConversationStore(tmp_path / "conv.db"),
         MeetingStore(tmp_path / "meetings.db"),
@@ -414,12 +426,21 @@ def test_meeting_completion_emits_event(ve_ctx, tmp_path, activity_records):
     readback_answer = "Mostly right — except I protect mornings first."
     svc.turn(uid, "conductor", readback_answer)
     state = svc.turn(uid, "conductor", "Got it.")
+    # Decoupled recognition (no-scripting build, PR #265, 2026-10-29):
+    # the answering turn completes the recognition, not the meeting —
+    # the close comes on the visitor's word via complete(), the same
+    # pattern tests/test_meetings.py pins for the Weaver's arc.
+    assert state["status"] == "active"
+    state = svc.complete(uid, "conductor")
     assert state["status"] == "complete"
 
     (record,) = [r for r in _fellowship_records(activity_records)
                  if r["type"] == "meeting_completed"]
     assert record["entity_type"] == "meeting"
-    assert record["entity_id"] == "meeting-conductor-1"
+    # The event names the meeting run's conversation_id, which carries
+    # a per-run suffix (meeting-<seat>-<keystone>-<run_id>); assert
+    # against the stored row rather than the retired bare form.
+    assert record["entity_id"] == svc.meetings.get(uid, "conductor", 1)["conversation_id"]
     detail = json.loads(record["detail"])
     # Evidence is the user's verbatim read-back answer.
     assert detail["evidence"] == readback_answer

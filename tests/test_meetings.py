@@ -323,10 +323,16 @@ def test_full_meeting_arc_completes_keystone(ve_ctx, tmp_path):
     assert row["readback_response"] == "Mostly right — except I protect mornings first."
     assert json.loads(row["readback_strands"]) == ["Compass", "Logic"]
 
-    # Attention moves on: every seat now invites a meeting.
+    # Attention moves on — one seat at a time (entry-seat correction,
+    # PR #520, 2026-11-29; pinned by test_keystone_attention.py): the
+    # "meet" marker lights only on the first post-entry seat whose K1
+    # is undone — the Champion. The Conductor is mid-chain (K1 Done,
+    # chain incomplete) and carries no marker until the recognition
+    # stage; the Mentor is not first in journey order.
     attention = keystone_seeding.keystone_attention(uid)
-    assert attention["markers"]["conductor"]["reason"] == "meet"  # K2 next in its chain
-    assert attention["markers"]["mentor"] == {"attention": True, "reason": "meet"}
+    assert attention["markers"]["champion"] == {"attention": True, "reason": "meet"}
+    assert attention["markers"]["conductor"] == {"attention": False, "reason": None}
+    assert attention["markers"]["mentor"] == {"attention": False, "reason": None}
 
 
 def test_pass_is_conversation_for_the_weaver(ve_ctx, tmp_path):

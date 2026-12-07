@@ -514,7 +514,13 @@ CAPABILITIES: tuple[Capability, ...] = (
             "kind via followthrough seat_role_for_kind "
             "(SEAT_ROLE_BY_KIND) instead of display-name "
             "literals — the same shared derivation the Today "
-            "ranking now uses."
+            "ranking now uses. Tranche 2 (Domain 1 D6): the "
+            "feed fetch also ripens live nudges into "
+            "invitations — one pending invitation per implicated "
+            "seat in the skeleton conversation, through the "
+            "conversation store's create_or_refresh_invitation "
+            "(ripen_nudge_invitations), the third §2 joint "
+            "PR #554 left unbuilt."
         ),
         prerequisites=("signed_in",),
         prerequisite_note="Signed-in account.",

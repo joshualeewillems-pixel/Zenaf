@@ -61,6 +61,7 @@ from local_ai.council.archetypes import (
 from local_ai.council.canonical.raven import RAVEN_RECORD
 from local_ai.council.render import (
     CHARACTER_CEILING,
+    _RAVEN_CHARACTER_CEILING,
     AssemblyError,
     eligible_field,
     eligible_fields,
@@ -410,23 +411,31 @@ def test_renderer_order_identity_personality_worldview_capability():
 
 def test_renderer_budgets_compact_and_fuller_exact():
     """Assembled blocks reproduce exemplar §2 exactly (same sentences,
-    same order): compact 1,240 chars, fuller 1,490 chars, both under
-    the 1,500 ceiling. Byte-length equality is the conformance check,
-    not a coincidence target — the unit texts are the exemplar texts.
-    NOTE (budget-separation fix, founder decision 2026-11-04): the
-    compact pin is updated to the true 1,240-char compact block, but
-    the fuller pin and development markers are INTENTIONALLY left at
-    the non-degraded values — the fuller character block overruns the
-    ceiling on its own and falls back, which is out of scope for the
-    signed-in voice fix (same class as Bear's fuller). This test
-    therefore still fails on the fuller assertions; that failure is
-    the known residual, not a regression. Do NOT update the fuller
-    pin to the degraded value (that would bless the degradation)."""
+    same order): compact 1,240 chars, fuller 1,788 chars. The compact
+    fits the shared 1,500 ceiling; the fuller is measured against
+    Raven's own threshold (_RAVEN_CHARACTER_CEILING, 1,872).
+    Byte-length equality is the conformance check, not a coincidence
+    target — the unit texts are the exemplar texts.
+    HISTORY: the fuller was 1,490 when the renderer landed (PR #302);
+    PR #316 (2026-11-04) then expanded the adopted warmth and
+    voice_and_humor texts (+298), taking the true fuller to 1,788 —
+    over the shared ceiling, so every fuller render silently
+    degraded to 1,316 (development block dropped whole). The
+    budget-separation fix (founder decision 2026-11-04) left that
+    residual out of scope and this pin was deliberately NOT updated
+    to the degraded value (that would have blessed the degradation).
+    Founder direction 2026-12-07 closed the residual through the
+    budget mechanism — a Raven-scoped threshold (the Firebrand
+    precedent), her characterization untouched — so this pin now
+    asserts the FULL render: 1,788 chars with the complete
+    development block and tempo close. Do NOT lower this pin to a
+    degraded value."""
     compact = render_raven_ordinary(RAVEN_RECORD, detail="compact")
     fuller = render_raven_ordinary(RAVEN_RECORD, detail="fuller")
     assert len(_joined(compact)) == 1240, len(_joined(compact))
-    assert len(_joined(fuller)) == 1490, len(_joined(fuller))
-    assert len(_joined(compact)) < len(_joined(fuller)) <= CHARACTER_CEILING
+    assert len(_joined(fuller)) == 1788, len(_joined(fuller))
+    assert len(_joined(compact)) <= CHARACTER_CEILING
+    assert len(_joined(compact)) < len(_joined(fuller)) <= _RAVEN_CHARACTER_CEILING
     # Ideal + defining question verbatim in both.
     assert IDEAL_VERBATIM in _joined(compact)
     assert IDEAL_VERBATIM in _joined(fuller)
@@ -447,6 +456,54 @@ def test_renderer_budgets_compact_and_fuller_exact():
     # Tempo close only in the fuller.
     assert TEMPO_CLOSE in _joined(fuller)
     assert TEMPO_CLOSE not in _joined(compact)
+
+
+def test_renderer_fuller_named_at_max_name_renders_full():
+    """The Raven threshold carries the full fuller block even with
+    the longest authorized name the store permits (60 chars,
+    MAX_PERSONAL_NAME_LEN): 1,788 + 84 = 1,872, exactly the
+    threshold. A name must never cost Severine her characterization:
+    the development block and the tempo close survive intact."""
+    named = render_raven_ordinary(
+        RAVEN_RECORD, authorized_name="N" * 60, detail="fuller"
+    )
+    assert len(_joined(named)) == 1872, len(_joined(named))
+    assert len(_joined(named)) <= _RAVEN_CHARACTER_CEILING
+    for marker in FULLER_DEVELOPMENT_MARKERS:
+        assert marker in _joined(named), marker
+    assert TEMPO_CLOSE in _joined(named)
+
+
+def test_renderer_degradation_is_logged_never_silent(caplog):
+    """If the record ever outgrows even the Raven threshold, the
+    ladder's degradation is VISIBLE: the lesser candidate is emitted
+    AND a warning naming the sizes is logged (founder direction
+    2026-12-07 — the silent fallback is the defect, not the ladder).
+    A normal full render logs no degradation warning."""
+    import logging
+
+    import local_ai.council.render as render_mod
+
+    with caplog.at_level(logging.WARNING, logger=render_mod.__name__):
+        render_raven_ordinary(RAVEN_RECORD, detail="fuller")
+    assert not [r for r in caplog.records if "degraded" in r.getMessage()]
+
+    caplog.clear()
+    saved = render_mod._RAVEN_CHARACTER_CEILING
+    render_mod._RAVEN_CHARACTER_CEILING = 1400
+    try:
+        with caplog.at_level(logging.WARNING, logger=render_mod.__name__):
+            degraded = render_raven_ordinary(RAVEN_RECORD, detail="fuller")
+    finally:
+        render_mod._RAVEN_CHARACTER_CEILING = saved
+    # The lesser candidate is the pre-fix degraded shape (compact
+    # personality + fuller voice close)...
+    assert len(_joined(degraded)) == 1316, len(_joined(degraded))
+    # ...and the degradation was surfaced, not silent.
+    warnings = [
+        r.getMessage() for r in caplog.records if "degraded" in r.getMessage()
+    ]
+    assert warnings and "1788" in warnings[0] and "1400" in warnings[0]
 
 
 def test_renderer_exclusions():
@@ -548,36 +605,39 @@ def test_renderer_budget_degrades_then_fails_validation():
     assert compact_typical[3] == signed
     assert WARMTH_ADOPTED in compact_typical[4]
 
-    # Fuller + typical guidance: fuller personality degrades to
-    # compact — a CHARACTER-only overrun, unchanged by separation —
-    # but the voice-close now SURVIVES in the fallback (compact
-    # 1,316 + guidance appended whole: total 1,871). (Reversal of
-    # the old voice-drop expectation; the development drop itself
-    # is unchanged.)
-    degraded = render_raven_ordinary(
+    # Fuller + typical guidance: the fuller now renders IN FULL —
+    # founder direction 2026-12-07 gave Raven her own threshold
+    # (_RAVEN_CHARACTER_CEILING), so her complete characterization
+    # (development block included) fits and NOTHING degrades; the
+    # guidance is appended whole under budget separation:
+    # total 1,788 + 1 + 554 = 2,343. INTENTIONAL EXPECTATION
+    # REVERSAL: this block previously asserted the degraded
+    # fallback (1,316 + guidance = 1,871, development dropped
+    # whole); that fallback was the defect, and continuing to
+    # assert it would bless the degradation.
+    fuller = render_raven_ordinary(
         RAVEN_RECORD, detail="fuller", resolved_capability=signed
     )
-    joined = _joined(degraded)
-    assert len(joined) == 1316 + 1 + len(signed) == 1871
+    joined = _joined(fuller)
+    assert len(joined) == 1788 + 1 + len(signed) == 2343
     for marker in FULLER_DEVELOPMENT_MARKERS:
-        assert marker not in joined, marker  # development dropped whole (character-only)
-    assert WARMTH_ADOPTED in joined  # voice survives in the fallback
+        assert marker in joined, marker  # development renders whole
+    assert WARMTH_ADOPTED in joined
     assert CANONICAL_MARKER in joined
     assert QUESTION_VERBATIM in joined
     assert signed in joined  # capability never truncated
+    assert fuller[3] == signed  # capability at index 3, voice-close last
 
-    # Fuller + maximal (unsigned) guidance: same fallback, voice
-    # present, unsigned guidance appended whole regardless of
-    # length. (Reversal of the old ceiling-capped expectation.)
-    degraded_max = render_raven_ordinary(
+    # Fuller + maximal (unsigned) guidance: same full render,
+    # unsigned guidance appended whole regardless of length.
+    fuller_max = render_raven_ordinary(
         RAVEN_RECORD, detail="fuller", resolved_capability=unsigned
     )
-    # 2,206 -> 2,264 post-security-merge (review-intake note +58).
-    assert len(_joined(degraded_max)) == 1316 + 1 + len(unsigned) == 2264
-    assert unsigned in _joined(degraded_max)
-    assert CANONICAL_MARKER in _joined(degraded_max)
-    assert QUESTION_VERBATIM in _joined(degraded_max)
-    assert WARMTH_ADOPTED in _joined(degraded_max)  # voice survives in the fallback
+    assert len(_joined(fuller_max)) == 1788 + 1 + len(unsigned) == 2736
+    assert unsigned in _joined(fuller_max)
+    assert CANONICAL_MARKER in _joined(fuller_max)
+    assert QUESTION_VERBATIM in _joined(fuller_max)
+    assert WARMTH_ADOPTED in _joined(fuller_max)
 
     # Compact + a huge capability: guidance-length independence
     # (design §(e) test 5) — a 2,000-char guidance string no longer
@@ -593,7 +653,7 @@ def test_renderer_budget_degrades_then_fails_validation():
     assert WARMTH_ADOPTED in _joined(huge)
     # No unit is ever truncated mid-thought: every character unit ends
     # with terminal punctuation.
-    for line in degraded:
+    for line in fuller:
         if line.strip() == signed:
             continue  # resolver text is appended whole, not a unit
         assert line.rstrip().endswith((".", '"', "!", "?")), line

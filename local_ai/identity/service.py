@@ -277,6 +277,13 @@ def _empty_ve_takeout_section(owner_id: str | None) -> dict[str, Any]:
     }
     for _table in VE_TAKEOUT_EXPORT_TABLES:
         section[_table] = []
+    # The takeout accommodation's preserved family (DEC-1 consent
+    # preservation): the current permission state as one object
+    # (None when absent) and the stance-history receipts as a
+    # list. Present in the empty shape too — the shape is stable
+    # whether or not a VE database exists.
+    section["permission_state"] = None
+    section["permission_receipts"] = []
     return section
 
 
@@ -442,9 +449,21 @@ def _ve_takeout_section(owner_id: str) -> dict[str, Any]:
     # store's own export primitive — scoped by the erasure closure,
     # so another user's rows never appear. The held-out
     # ``user_permissions_settings`` family (DEC-1) is not in
-    # VE_TAKEOUT_EXPORT_TABLES and stays out; the excluded
-    # account/global families are likewise never exported.
+    # VE_TAKEOUT_EXPORT_TABLES and stays out of the covered export;
+    # the excluded account/global families are likewise never
+    # exported.
     section.update(ve_storage.export_user_material(owner_id, conn))
+    # The takeout accommodation (DEC-1 consent preservation,
+    # founder's ruling 2026-12-07): preservation and exportability
+    # are independent properties. The permission state and the
+    # stance-history receipts ride as their own two families,
+    # composed by the VE store directly from the tables — the
+    # current state under ``permission_state``, the historical
+    # events under ``permission_receipts`` — so the visitor can
+    # obtain what is held about them whatever the tables' erasure
+    # classification is. Exporting either family grants, restores,
+    # and expands nothing.
+    section.update(ve_storage.export_permission_material(owner_id, conn))
     return section
 
 
@@ -998,7 +1017,11 @@ def build_takeout(
     ``contribution_claims`` keys alongside the v1 keys; and
     completes the ``vision_execution`` section with the 27
     covered families its v2 form did not reach (the held-out
-    ``user_permissions_settings`` family, DEC-1, stays out).
+    ``user_permissions_settings`` family, DEC-1, stays out of the
+    covered families; the takeout accommodation adds the current
+    permission state and the stance-history receipts as the
+    section's ``permission_state`` / ``permission_receipts``
+    families, composed directly from the tables).
     Every new section is composed for the resolved owner only
     from its store's own export, an export never creates a
     database, and every new section carries a ``counts`` entry.

@@ -11193,6 +11193,78 @@ def export_user_material(
     return out
 
 
+# ======================================================================
+# Takeout accommodation — the visitor's permission state and
+# stance-history receipts (DEC-1 consent preservation, founder's
+# ruling 2026-12-07: preservation and exportability are
+# independent properties).
+#
+# The covered export above routes around these two tables
+# (TAKEOUT_HELD_OUT_TABLES); the consent-preservation amendment
+# preserves them through selective erasure. Neither fact may cost
+# the visitor the ability to OBTAIN them: this primitive composes
+# the two families directly from the tables themselves — never
+# from any erasure classification — so the export reads them
+# whatever their erasure disposition is, before the amendment
+# and after it. Exporting grants, restores, and expands nothing:
+# the reads below are raw SELECTs of the owner's own rows, and
+# this primitive writes nothing.
+# ======================================================================
+
+#: The tables :func:`export_permission_material` reads, directly.
+TAKEOUT_PERMISSION_TABLES: tuple[str, ...] = (
+    "user_permissions_settings",
+    "user_permission_stance_history",
+)
+
+
+def export_permission_material(
+    user_id: str, conn: sqlite3.Connection | None = None
+) -> dict[str, Any]:
+    """The owner's permission state and receipts for takeout.
+
+    ``permission_state`` is the owner's single
+    ``user_permissions_settings`` row as stored, unedited — one
+    object, or ``None`` when no row exists (absence exports as
+    absence). It is read raw, never through
+    :func:`get_user_permissions_settings`, whose normalize-on-read
+    writes have no place in an export. ``permission_receipts`` is
+    the owner's ``user_permission_stance_history`` rows as a list
+    in stored order, each row as what it is: the record of a past
+    event, never a live permission reconstructed from receipts.
+
+    Owner-scoped: both tables are keyed by the owner's user id and
+    only the owner's rows are read. With ``conn=None`` the store's
+    own connection is used — but an export never creates a
+    database: when no VE database file exists the stable empty
+    shape (``None`` / ``[]``) is returned instead.
+    """
+    out: dict[str, Any] = {
+        "permission_state": None,
+        "permission_receipts": [],
+    }
+    if conn is None:
+        if not resolved_vision_execution_db_path().exists():
+            return out
+        conn = get_connection()
+    present = _erasure_columns_present(conn)
+    if "user_permissions_settings" in present:
+        row = conn.execute(
+            "SELECT * FROM user_permissions_settings WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        if row is not None:
+            out["permission_state"] = dict(row)
+    if "user_permission_stance_history" in present:
+        rows = conn.execute(
+            "SELECT * FROM user_permission_stance_history "
+            "WHERE user_id = ? ORDER BY rowid",
+            (user_id,),
+        ).fetchall()
+        out["permission_receipts"] = [dict(r) for r in rows]
+    return out
+
+
 def ve_erasure_wipe(
     conn: sqlite3.Connection, user_id: str
 ) -> dict[str, int]:

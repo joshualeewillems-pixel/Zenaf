@@ -30,9 +30,23 @@ both threads, states the shared refs and the two alternative
 explanations (shared underlying pattern vs coincidence) in its
 scope note, and stays provisional until the user verdicts it.
 Discovery never cites itself as evidence, never becomes evidence
-for a later discovery (proposal threads are nascent, and nascent
-threads are excluded from pairing), and never triggers a
-correspondence.
+for a later discovery, and never triggers a correspondence.
+
+Pairing eligibility (founder ruling, 2026-12-07): discovery does
+not require prior establishment. Nascent material IS pairable —
+derivation-born nascent threads (origin ``steward_proposal``
+without the discovery scope marker), user-declared threads, and
+noting encounter threads pair alongside active/dormant threads,
+with their standing carried through unchanged: a relationship
+derived from provisional interpretations remains provisional,
+and pairing upgrades nothing. The one nascent exclusion is
+discovery's OWN proposals, identified by the discovery scope
+marker (scope begins "discovery: threads share"): their cited
+evidence is borrowed from their parents, so pairing them would
+double-count it and let a recursive association manufacture
+support. Finished statuses (resolved / retired / archived — a
+rejected birth archives, so rejection is preserved) stay out,
+and erased material is simply absent.
 
 Production wiring: the steward sweep runs
 :func:`run_discovery_pass` once per user per pass, inside the
@@ -48,14 +62,24 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .currency import PLACEMENT_CURRENT, derive_currency
+from .derivation import birth_signature_from_keys
 from .models import NarrativeThread
 from .refs import SourceRef
 from .store import NarrativeStore
 
-#: Thread statuses eligible for discovery pairing. Nascent threads
-#: are proposals themselves (including prior discovery proposals);
-#: resolved/retired/archived threads are finished business.
-_PAIRABLE_STATUSES = ("active", "dormant")
+#: Thread statuses eligible for discovery pairing (founder ruling
+#: 2026-12-07): nascent threads pair alongside active/dormant —
+#: establishment is not a prerequisite for discovery. Within the
+#: nascent set, discovery's own proposals are still never inputs
+#: (see :func:`_is_discovery_proposal`); resolved/retired/archived
+#: threads are finished business.
+_PAIRABLE_STATUSES = ("active", "dormant", "nascent")
+
+#: The scope prefix :func:`propose` writes on every discovery
+#: proposal thread. It is the marker that identifies a thread as
+#: discovery's own output — and therefore never a pairing input.
+DISCOVERY_SCOPE_PREFIX = "discovery: threads share"
 
 #: Default gate: one ref unique to the pair scores exactly 1.0.
 DEFAULT_MIN_SCORE = 1.0
@@ -80,6 +104,32 @@ class DiscoveryCandidate:
         "a shared underlying pattern across both stories",
         "coincidence — the shared refs do not indicate a pattern",
     )
+    #: Standing carried through, exactly as the store records it:
+    #: each input thread's lifecycle status, and whether it holds
+    #: a standing (accepted) reading — its ``standing_reading_id``
+    #: — versus only proposed readings. No grade scale is invented:
+    #: status + the standing pointer are the store's own facts.
+    thread_a_status: str = ""
+    thread_b_status: str = ""
+    thread_a_standing_reading_id: str | None = None
+    thread_b_standing_reading_id: str | None = None
+    #: Ids of CURRENT proposed readings on the two inputs (currency
+    #: per currency.py: superseded/rejected readings are history
+    #: and never appear), carried as context only when BOTH inputs
+    #: carry such a reading. Interpretations held about the inputs
+    #: — explicitly NOT evidence: they never enter ``evidence_keys``
+    #: and never affect the score.
+    context_reading_ids: tuple[str, ...] = ()
+
+    @property
+    def provisional(self) -> bool:
+        """True when any input is nascent (unverdicted).
+
+        A relationship derived from provisional material remains
+        provisional: the flag describes the inputs' standing, and
+        pairing itself establishes nothing.
+        """
+        return "nascent" in (self.thread_a_status, self.thread_b_status)
 
 
 @dataclass
@@ -97,11 +147,68 @@ class DiscoveryResult:
 def _live_threads(
     store: NarrativeStore, user_id: str
 ) -> list[NarrativeThread]:
+    """Established threads (active/dormant).
+
+    Kept at its original width for its other consumer — the
+    recognition pass's correspondence pairing, which this ruling
+    does not widen. Discovery itself pairs through
+    :func:`_pairable_threads`.
+    """
+    return [
+        thread
+        for thread in store.threads_for(user_id, limit=None)
+        if thread.status in ("active", "dormant")
+    ]
+
+
+def _is_discovery_proposal(thread: NarrativeThread) -> bool:
+    """Is this thread discovery's own proposal output?
+
+    Identified by the scope marker :func:`propose` writes. Such a
+    thread's cited evidence is borrowed from its parents; pairing
+    it would double-count that evidence (recursion discipline).
+    """
+    return bool(
+        thread.scope and thread.scope.startswith(DISCOVERY_SCOPE_PREFIX)
+    )
+
+
+def _pairable_threads(
+    store: NarrativeStore, user_id: str
+) -> list[NarrativeThread]:
+    """Threads discovery may pair: pairable statuses, minus
+    discovery's own proposals (any status)."""
     return [
         thread
         for thread in store.threads_for(user_id, limit=None)
         if thread.status in _PAIRABLE_STATUSES
+        and not _is_discovery_proposal(thread)
     ]
+
+
+def _current_proposed_reading_ids(
+    store: NarrativeStore, user_id: str, thread: NarrativeThread
+) -> tuple[str, ...]:
+    """Ids of the thread's CURRENT proposed readings.
+
+    Currency is derived by currency.py over the thread's readings
+    and change records — never read off raw status alone — so a
+    reading organically superseded by a change record is history
+    here even while its stored status still says ``proposed``,
+    and stored superseded/rejected readings are history too.
+    """
+    readings = store.readings_for(user_id, thread.id)
+    if not readings:
+        return ()
+    currency = derive_currency(
+        thread, readings, store.changes_for(user_id, thread.id)
+    )
+    return tuple(
+        reading.id
+        for reading in readings
+        if reading.status == "proposed"
+        and currency[reading.id].placement == PLACEMENT_CURRENT
+    )
 
 
 def _thread_ref_map(
@@ -130,11 +237,18 @@ def discover(
     their shared refs (any status — a settled story is not
     re-proposed as a discovery).
     """
-    threads = _live_threads(store, user_id)
+    threads = _pairable_threads(store, user_id)
     ref_maps = {
         thread.id: _thread_ref_map(store, user_id, thread.id)
         for thread in threads
     }
+    # Rarity denominator: ref_thread_count counts the WIDENED
+    # pairable set (nascent material included, discovery's own
+    # proposals excluded). A ref shared with provisional material
+    # therefore counts more carriers and scores LOWER than it did
+    # when only established threads counted — the widened
+    # denominator makes scores stricter, never looser. That is
+    # the conservative direction, and it is intended.
     ref_thread_count: dict[str, int] = {}
     for mapping in ref_maps.values():
         for ref in mapping:
@@ -179,6 +293,33 @@ def discover(
             )
             if covered_elsewhere:
                 continue
+            # Dismissal memory, consulted before the candidate is
+            # returned: the same thread_birth regime derivation
+            # births obey. The signature is content-addressed over
+            # the candidate's evidence keys, so a dismissed pair is
+            # skipped on the same evidence while genuinely new
+            # evidence produces a new signature and may surface.
+            signature = birth_signature_from_keys(
+                f"{kind}:{ref_id}" for kind, ref_id, _ in evidence_keys
+            )
+            if store.is_dismissed(
+                user_id, kind="thread_birth", signature=signature
+            ):
+                continue
+            # Provisional readings as context only: carried when
+            # BOTH inputs hold a current proposed reading. They
+            # never enter evidence_keys and never affect the score
+            # — pairing remains evidence-row-based, so a pair can
+            # never surface on reading overlap alone.
+            context_a = _current_proposed_reading_ids(
+                store, user_id, thread_a
+            )
+            context_b = _current_proposed_reading_ids(
+                store, user_id, thread_b
+            )
+            context_reading_ids = (
+                context_a + context_b if context_a and context_b else ()
+            )
             candidates.append(
                 DiscoveryCandidate(
                     thread_a_id=thread_a.id,
@@ -186,6 +327,15 @@ def discover(
                     shared_entity_refs=tuple(shared),
                     score=score,
                     evidence_keys=tuple(evidence_keys),
+                    thread_a_status=thread_a.status,
+                    thread_b_status=thread_b.status,
+                    thread_a_standing_reading_id=(
+                        thread_a.standing_reading_id
+                    ),
+                    thread_b_standing_reading_id=(
+                        thread_b.standing_reading_id
+                    ),
+                    context_reading_ids=context_reading_ids,
                 )
             )
     return DiscoveryResult(
@@ -216,6 +366,55 @@ def _mean_parent_weights(
     if total <= 0:
         return {}
     return {key: value / total for key, value in mean.items() if value > 0}
+
+
+def _input_standing_label(thread: NarrativeThread | None, status: str) -> str:
+    """One input's standing in plain words, from the store's facts."""
+    if status == "nascent":
+        return "provisional (nascent, unverdicted)"
+    standing = thread.standing_reading_id if thread is not None else None
+    if standing:
+        return f"established ({status}, standing reading held)"
+    return f"established ({status}, no standing reading)"
+
+
+def _standing_note(
+    candidate: DiscoveryCandidate,
+    thread_a: NarrativeThread | None,
+    thread_b: NarrativeThread | None,
+) -> str:
+    """The inputs' standing for a proposal's scope note.
+
+    Statuses come from the candidate when discover() recorded
+    them, falling back to the fetched thread rows (a hand-built
+    candidate carries none). The summary uses the founder's
+    plain-words shapes: both provisional / one established, one
+    provisional / both established, followed by each input's own
+    standing in parentheses.
+    """
+    status_a = candidate.thread_a_status or (
+        thread_a.status if thread_a is not None else ""
+    )
+    status_b = candidate.thread_b_status or (
+        thread_b.status if thread_b is not None else ""
+    )
+    label_a = _input_standing_label(thread_a, status_a)
+    label_b = _input_standing_label(thread_b, status_b)
+    nascent_count = sum(1 for s in (status_a, status_b) if s == "nascent")
+    if nascent_count == 2:
+        summary = "both provisional (nascent, unverdicted)"
+    elif nascent_count == 1:
+        summary = "one established, one provisional"
+    else:
+        summary = "both established"
+    note = f"inputs: {summary} ({label_a}; {label_b})"
+    if candidate.context_reading_ids:
+        note += (
+            "; current proposed readings held about the inputs "
+            f"({', '.join(candidate.context_reading_ids)}) are "
+            "interpretations cited as context only, not evidence"
+        )
+    return note
 
 
 def propose(
@@ -251,7 +450,8 @@ def propose(
                 "discovery: threads share "
                 + ", ".join(candidate.shared_entity_refs)
                 + "; either a shared underlying pattern or "
-                "coincidence — provisional until verdict"
+                "coincidence — provisional until verdict; "
+                + _standing_note(candidate, title_a, title_b)
             ),
             evidence_refs=refs,
             strand_weights=_mean_parent_weights(

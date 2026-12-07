@@ -454,9 +454,16 @@ def test_discovery_no_duplicate_after_proposal(store):
     assert second.candidates == []
 
 
-def test_discovery_ignores_nascent_threads(store):
-    thread_a, _ = _pair_with_shared_ref(store)
-    # A nascent thread sharing the ref must not pair.
+def test_discovery_pairs_nascent_non_discovery_threads(store):
+    # SUPERSEDED RULE (founder ruling 2026-12-07): this test was
+    # test_discovery_ignores_nascent_threads — nascent threads are
+    # no longer excluded from pairing. A nascent thread that is
+    # not discovery's own proposal (no discovery scope marker)
+    # pairs with an established thread, and the candidate carries
+    # its provisional standing.
+    a_ref = SourceRef(kind="event", ref_id="evt-a", evidence_kind="entity_ref")
+    thread_a = _thread(store, "active", "Story A", [a_ref])
+    _annotate(store, thread_a.id, {("event", "evt-a"): "project:alpha"})
     nascent_ref = SourceRef(
         kind="event", ref_id="evt-n", evidence_kind="entity_ref"
     )
@@ -469,10 +476,12 @@ def test_discovery_ignores_nascent_threads(store):
     _annotate(store, nascent.id, {("event", "evt-n"): "project:alpha"})
     result = discover(store, USER)
     assert len(result.candidates) == 1
-    assert thread_a.id in (
-        result.candidates[0].thread_a_id,
-        result.candidates[0].thread_b_id,
-    )
+    candidate = result.candidates[0]
+    assert {candidate.thread_a_id, candidate.thread_b_id} == {
+        thread_a.id,
+        nascent.id,
+    }
+    assert candidate.provisional is True
 
 
 # ---------------------------------------------------------------- P3-G: links

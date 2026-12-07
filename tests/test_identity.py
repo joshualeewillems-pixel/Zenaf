@@ -137,6 +137,66 @@ def test_takeout_without_license_raises(store):
         ident.build_takeout(store=store)
 
 
+def test_export_scope_removed_and_takeout_needs_no_export_grant(store):
+    """PR-5 (founder ruling 2026-12-07): the dead `export` scope is
+    removed — takeout is a right, not a privilege, and no code ever
+    checked the scope. It must not be grantable or listed, and an
+    owner who never held any export grant must still get takeout."""
+    from local_ai.identity.scopes import KNOWN_SCOPES
+
+    assert "export" not in KNOWN_SCOPES
+    with pytest.raises(ValueError):
+        ident.grant_scope("export", store=store)
+    with pytest.raises(ValueError):
+        ident.revoke_scope("export", store=store)
+    # No scope of any kind granted: takeout succeeds on ownership /
+    # license alone (re-pins the pre-existing no-scope behaviour).
+    lic = ident.issue_license(store=store)
+    assert store.active_scopes() == set()
+    bundle = ident.build_takeout(store=store)
+    assert bundle["license"]["license_id"] == lic.license_id
+    assert bundle["scope_ledger"] == []
+
+
+def test_historical_export_ledger_events_fold_and_takeout(store):
+    """Historical `export` grant/revoke events (written while the
+    scope existed) remain readable history: the append-only ledger
+    folds them without validating against KNOWN_SCOPES, and the
+    takeout bundle — which exports the full scope ledger — succeeds
+    without error."""
+    from datetime import datetime, timezone
+
+    from local_ai.identity.models import ScopeEvent
+
+    ident.issue_license(store=store)
+    # Bypass grant_scope (which now rightly rejects `export`) and
+    # write the historical events exactly as the old code did.
+    store.append_scope_event(
+        ScopeEvent(
+            event_id="se-historical-export-grant",
+            scope="export",
+            action="grant",
+            ts=datetime.now(timezone.utc),
+            user_id="",
+        )
+    )
+    assert store.active_scopes() == {"export"}
+    store.append_scope_event(
+        ScopeEvent(
+            event_id="se-historical-export-revoke",
+            scope="export",
+            action="revoke",
+            ts=datetime.now(timezone.utc),
+            user_id="",
+        )
+    )
+    assert store.active_scopes() == set()
+    bundle = ident.build_takeout(store=store)
+    assert [e["scope"] for e in bundle["scope_ledger"]] == ["export", "export"]
+    assert [e["action"] for e in bundle["scope_ledger"]] == ["grant", "revoke"]
+    assert bundle["counts"]["scope_events"] == 2
+
+
 # ---------------------------------------------------------------- deletion
 
 
@@ -315,19 +375,19 @@ def test_global_tier_folds_only_for_resolved_owner(tmp_path, monkeypatch):
     store = IdentityStore(db_path=tmp_path / "identity.db")
     try:
         ident.grant_scope("train:self", store=store)  # legacy global
-        ident.grant_scope("export", store=store, user_id="owner-1")
+        ident.grant_scope("delete:execute", store=store, user_id="owner-1")
         monkeypatch.setattr(
             store_mod, "_resolve_installation_owner_id", lambda: "owner-1"
         )
-        assert store.active_scopes(user_id="owner-1") == {"train:self", "export"}
+        assert store.active_scopes(user_id="owner-1") == {"train:self", "delete:execute"}
         assert store.active_scopes(user_id="someone-else") == set()
-        assert store.active_scopes() == {"train:self", "export"}
+        assert store.active_scopes() == {"train:self", "delete:execute"}
         assert store.legacy_global_scopes("owner-1") == {"train:self"}
         assert store.legacy_global_scopes("someone-else") == set()
         # An owner-keyed revoke of the legacy scope removes it for
         # the owner too (fold order is preserved across tiers).
         ident.revoke_scope("train:self", store=store, user_id="owner-1")
-        assert store.active_scopes(user_id="owner-1") == {"export"}
+        assert store.active_scopes(user_id="owner-1") == {"delete:execute"}
         assert store.legacy_global_scopes("owner-1") == set()
     finally:
         store.close()

@@ -45,7 +45,16 @@ def world(tmp_path, monkeypatch):
         narrative, event_resolver=lambda u, c, m: f"evt-{m}"
     )
     monkeypatch.setattr(conv_routes, "_store", lambda: conv)
-    monkeypatch.setattr(conv_routes, "default_noting_writer", lambda: writer)
+    # The factory double accepts (and ignores) the factory's keyword
+    # arguments: PR #604 extended default_noting_writer with the
+    # optional span_messages span reader, and the archive-close call
+    # site passes it. The double stands in for the factory, so it
+    # tracks the factory's signature; the writer it returns is the
+    # plain capture writer (no synopsis generator), which is exactly
+    # the close-out behaviour these tests pin.
+    monkeypatch.setattr(
+        conv_routes, "default_noting_writer", lambda **_kwargs: writer
+    )
     app = FastAPI()
     app.include_router(conv_routes.router)
     app.dependency_overrides[get_current_user] = lambda: ALICE
@@ -56,7 +65,9 @@ def world(tmp_path, monkeypatch):
 
 def _client_for(tmp_path, monkeypatch, conv, narrative, writer, user):
     monkeypatch.setattr(conv_routes, "_store", lambda: conv)
-    monkeypatch.setattr(conv_routes, "default_noting_writer", lambda: writer)
+    monkeypatch.setattr(
+        conv_routes, "default_noting_writer", lambda **_kwargs: writer
+    )
     app = FastAPI()
     app.include_router(conv_routes.router)
     app.dependency_overrides[get_current_user] = lambda: user

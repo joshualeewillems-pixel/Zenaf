@@ -9,11 +9,14 @@ amendment variants are shipped as skipped tests (T-P03a/b/c,
 T-P07a/b), each naming the ruling that would activate it.
 
 Generation vocabulary follows the landed ladder: the registry
-generation is ``delete:execute/1.5`` under coverage/5 — the
+generation is ``delete:execute/1.6`` under coverage/6 — the
 EIGHT-store composition of the landed ladder (/1.3 +
 coverage/3, six stores with activity; /1.4 + coverage/4, seven
 stores with the character-development store) with the
-provenance registry; one token never names two manifests, and
+provenance registry, bound by /1.5 under coverage/5 at
+Foundation A and re-bound by the consent-preservation
+amendment (founder's ruling 2026-12-07) over the same
+manifest; one token never names two manifests, and
 each earlier generation keeps its own binding for its records. T-P23/T-P26 are written
 against the landed generation map, with the pre-change rule
 bound textually inside the test.
@@ -44,6 +47,8 @@ from local_ai.identity.erasure import (
     COVERAGE_STATEMENT_V5,
     COVERAGE_STATEMENT_V6,
     COVERAGE_STATEMENT_V7,
+    COVERAGE_STATEMENT_V8,
+
     ErasureRefused,
     run_erasure_flow,
 )
@@ -218,7 +223,8 @@ def test_p01_determinate_core_erased_and_receipt_counts(env):
     receipt = env.delete()
     summary = receipt.summary
     assert summary["stores"] == {name: "verified" for name in TWELVE_STORES}
-    assert summary["coverage"] == COVERAGE_STATEMENT_V7
+    assert summary["coverage"] == COVERAGE_STATEMENT_V8
+
     assert summary["provenance_artifacts"] == 2
     assert summary["provenance_links"] == 1
     assert summary["provenance_events"] == 2
@@ -885,11 +891,14 @@ def test_p16_tampered_record_refuses_nothing_deleted(env):
 
 
 def test_p17r_coverage_text_and_hold_clause(env):
-    # The current generation's statement (coverage/7 since the
-    # DEC-2 derivative closure; every phrase asserted below is
-    # carried verbatim from coverage/6, which coverage/7 extends
-    # only on its erased side).
-    text = COVERAGE_STATEMENT_V7
+    # The current generation's statement (coverage/8 since the
+    # consent-preservation amendment; every phrase asserted
+    # below is carried verbatim from coverage/7, which
+    # coverage/8 extends only in its not-erased sentence, by
+    # the amendment's permission-state clause).
+    text = COVERAGE_STATEMENT_V8
+    assert "this action grants no permission and restores none" in text
+
     assert "provenance registry" in text
     assert "your engagement on other people's works is erased" in text
     assert "links from your erased works into theirs are severed" in text
@@ -1362,7 +1371,7 @@ def test_p25_unknown_context_payloads(env):
 
 
 # ---------------------------------------------------------------------
-# T-P26 — the pre-change reader rule fails closed on a /1.5 record
+# T-P26 — the pre-change reader rule fails closed on a /1.6 record
 # ---------------------------------------------------------------------
 
 
@@ -1374,13 +1383,13 @@ def test_p26_pre_change_rule_fails_closed_new_reader_accepts(env):
     assert records.conflict is None
     completed = records.completed
     assert completed is not None
-    assert completed.scope == "delete:execute/1.7"
+    assert completed.scope == "delete:execute/1.8"
+
     # The pre-change generation map, bound textually from the
-    # pre-Foundation-A reader (narrative/eligibility.py on main
-    # at the rebase base 358d0c9, after A2 and the development
-    # join merged): five tokens, no /1.5. Under that rule this
-    # record is unbound — the old binary's conflict, by
-    # construction.
+    # pre-amendment reader (narrative/eligibility.py on main
+    # after Foundation A merged): six tokens, no /1.6. Under
+    # that rule this record is unbound — the old binary's
+    # conflict, by construction.
     pre_change_tokens = {
         "delete:execute": {"scope_version": None},
         "delete:execute/1.1": {"scope_version": "1.1"},

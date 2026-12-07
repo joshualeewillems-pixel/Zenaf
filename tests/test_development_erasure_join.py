@@ -37,6 +37,8 @@ from local_ai.identity.erasure import (
     COVERAGE_STATEMENT_V5,
     COVERAGE_STATEMENT_V6,
     COVERAGE_STATEMENT_V7,
+    COVERAGE_STATEMENT_V8,
+
 )
 from local_ai.identity.service import grant_scope
 from local_ai.identity.store import IdentityStore
@@ -211,19 +213,22 @@ def test_erasure_covers_development_and_spares_the_other_user(env):
 
     receipt = env.delete()
 
-    # The operation is the current generation (/1.7,
-    # fifteen-store, since the DEC-2 derivative closure landed
-    # on top of /1.6's twelve), and the development step
+    # The operation is the current generation (/1.8,
+    # fifteen-store: the DEC-2 derivative closure landed /1.7's
+    # fifteen on top of /1.6's twelve, and the
+    # consent-preservation amendment binds the same manifest as
+    # /1.8 under coverage/8), and the development step
     # verified.
     assert receipt.summary["stores"]["development"] == "verified"
     assert set(receipt.summary["stores"]) == set(erasure_mod.SCOPE_S_STORES)
     assert receipt.summary["development_rows"] == expected_rows
-    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V7
+    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V8
     completed = env.reader().completed
     assert completed is not None
-    assert completed.scope == "delete:execute/1.7"
-    assert completed.scope_version == "1.7"
-    assert completed.coverage_id == "coverage/7"
+    assert completed.scope == "delete:execute/1.8"
+    assert completed.scope_version == "1.8"
+    assert completed.coverage_id == "coverage/8"
+
 
     # The covered user's developmental content is gone: nothing
     # actionable remains, delete-table rows are removed, and
@@ -326,23 +331,28 @@ def test_earlier_generations_do_not_gain_the_development_store():
     )
 
 
-def test_coverage_registry_and_route_speak_coverage_6():
+def test_coverage_registry_and_route_speak_coverage_8():
     """The receipt's coverage surface names the development store
     truthfully, and the route's pre-act description is the same
     registered text a fresh operation binds (T-X19 discipline).
-    The coverage/4 entry remains the join generation's preserved
-    statement, byte-identical. (The current-generation pointers
-    below were advanced openly at the /1.7 landing: a fresh
-    operation now binds coverage/7.)"""
-    assert erasure_mod.COVERAGE_ID == "coverage/7"
+    The coverage/5 entry remains the Foundation A generation's
+    preserved statement, byte-identical, as does coverage/4 for
+    the join generation. (The current-generation pointers
+    below were advanced openly at the /1.8 landing: a fresh
+    operation now binds coverage/8.)"""
+    assert erasure_mod.COVERAGE_ID == "coverage/8"
+    assert erasure_mod.COVERAGE_STATEMENTS["coverage/5"] == COVERAGE_STATEMENT_V5
+
     assert erasure_mod.COVERAGE_STATEMENTS["coverage/4"] == COVERAGE_STATEMENT_V4
     assert "character development record" in COVERAGE_STATEMENT_V4
     assert "character development record" in COVERAGE_STATEMENT_V5
+    assert "character development record" in COVERAGE_STATEMENT_V6
     cov_id, cov_sha = erasure_mod._coverage_binding()
-    assert cov_id == "coverage/7"
+    assert cov_id == "coverage/8"
     from local_ai.narrative.eligibility import render_bound_coverage
 
-    assert render_bound_coverage(cov_id, cov_sha) == COVERAGE_STATEMENT_V7
+    assert render_bound_coverage(cov_id, cov_sha) == COVERAGE_STATEMENT_V8
+
     # Earlier entries are preserved verbatim (append-only).
     assert (
         erasure_mod.COVERAGE_STATEMENTS["coverage/3"]
@@ -359,7 +369,8 @@ def test_coverage_registry_and_route_speak_coverage_6():
     from api.routes.identity_routes import router
 
     delete_route = next(r for r in router.routes if r.path == "/identity/delete")
-    assert delete_route.description == COVERAGE_STATEMENT_V7
+    assert delete_route.description == COVERAGE_STATEMENT_V8
+
 
 
 # ---------------------------------------------------------------------

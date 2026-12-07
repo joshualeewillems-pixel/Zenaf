@@ -14,7 +14,10 @@ Ownership model:
   character development record (seven-store generation, the
   character-development join, coverage/4), and the owner's
   registered works in the provenance registry (eight-store
-  generation, Foundation A, coverage/5), each verified by
+  generation, Foundation A, coverage/5; the amended
+  fifteen-store generation — consent-preservation amendment,
+  coverage/8 — preserves the owner's current permission state
+  and permission receipts through the erasure), each verified by
   recount and — where the store keeps provenance — a provenance
   check. Scope S is a partial-footprint
   erasure: it does not reach conversations, meetings, claims,
@@ -440,10 +443,14 @@ def _ve_takeout_section(owner_id: str) -> dict[str, Any]:
     # Completion (Governance Completion Plan Step 1): the covered
     # families the v2 section above does not reach, from the VE
     # store's own export primitive — scoped by the erasure closure,
-    # so another user's rows never appear. The held-out
-    # ``user_permissions_settings`` family (DEC-1) is not in
-    # VE_TAKEOUT_EXPORT_TABLES and stays out; the excluded
-    # account/global families are likewise never exported.
+    # so another user's rows never appear. The
+    # ``user_permissions_settings`` family is not in
+    # VE_TAKEOUT_EXPORT_TABLES and stays out: under the
+    # consent-preservation amendment it stands in the
+    # preserved-permission class, outside the covered set the
+    # export composes from (DEC-1, resolved by the amendment);
+    # the excluded account/global families are likewise never
+    # exported.
     section.update(ve_storage.export_user_material(owner_id, conn))
     return section
 
@@ -997,8 +1004,10 @@ def build_takeout(
     presence material with flat ``presence_events`` /
     ``contribution_claims`` keys alongside the v1 keys; and
     completes the ``vision_execution`` section with the 27
-    covered families its v2 form did not reach (the held-out
-    ``user_permissions_settings`` family, DEC-1, stays out).
+    covered families its v2 form did not reach (the
+    ``user_permissions_settings`` family stays out — the
+    preserved-permission class under the consent-preservation
+    amendment, DEC-1 resolved).
     Every new section is composed for the resolved owner only
     from its store's own export, an export never creates a
     database, and every new section carries a ``counts`` entry.
@@ -1384,7 +1393,12 @@ def delete_all(
       eight-store generation (Foundation A, coverage/5) the
       owner's registered works in the provenance registry after
       that, then the consent
-      ledger is cleared and the license tombstoned; each store is
+      ledger is cleared and the license tombstoned; under the
+      amended fifteen-store generation (consent-preservation
+      amendment, coverage/8) the same stores are erased in the
+      same order, and the owner's current permission state and
+      permission receipts are preserved through the erasure,
+      exactly as found; each store is
       verified by independent recount and — where the store keeps
       provenance — by a provenance check of what remains, and the
       receipt is composed from those verifications. Partial failure
@@ -1396,6 +1410,15 @@ def delete_all(
       always had, preserved for its existing callers.
 
     What persists after deletion, and why:
+    - On the wired path under the amended generation (coverage/8),
+      the owner's current permission state and the permission
+      stance-history receipts: they are the visitor's own grants,
+      denials, and standing instructions — not accumulated
+      intelligence — and erasure must neither manufacture nor
+      restore consent, so the state is carried exactly as found
+      (a withdrawn consent stays withdrawn; an absent row is
+      never created). Their horizon is account closure, a
+      distinct act.
     - The tombstoned license row (status='terminated'): proof a license existed
       and was ended — prevents silent re-issuance confusion and keeps the audit
       trail coherent.

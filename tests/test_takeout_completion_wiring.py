@@ -402,19 +402,27 @@ def test_bundle_contains_every_new_section_seeded(tmp_path, monkeypatch):
     assert held_artifact not in blob
     assert "jointly held secret title" not in blob
 
-    # VE completion: the 27 families ride along; exclusions stand.
+    # VE completion: the 26 families ride along; exclusions stand.
+    # (27 before the consent-preservation amendment: the
+    # stance-history receipts rode along as an ordinary covered
+    # family. The amendment — DEC-1's resolution — moves both
+    # permission tables into the preserved class, outside the
+    # covered set this export composes from; the settings row
+    # itself was already held out by name. Neither permission
+    # family is exported.)
     from local_ai.vision_execution.storage import (
         ERASURE_EXCLUDED_ACCOUNT_TABLES,
         ERASURE_EXCLUDED_GLOBAL_TABLES,
         VE_TAKEOUT_EXPORT_TABLES,
     )
 
-    assert len(VE_TAKEOUT_EXPORT_TABLES) == 27
+    assert len(VE_TAKEOUT_EXPORT_TABLES) == 26
     ve = bundle["vision_execution"]
     for family in VE_TAKEOUT_EXPORT_TABLES:
         assert family in ve, family
     assert [r["id"] for r in ve["signals"]] == ["sig-own"]
     assert "user_permissions_settings" not in ve
+    assert "user_permission_stance_history" not in ve
     for excluded in (*ERASURE_EXCLUDED_ACCOUNT_TABLES, *ERASURE_EXCLUDED_GLOBAL_TABLES):
         assert excluded not in ve
 

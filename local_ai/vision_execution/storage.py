@@ -10731,11 +10731,16 @@ def count_unread_workspace_messages(user_id: str) -> int:
 # named account-infrastructure EXCLUSION (governed by account
 # closure, not by this operation — wiping sessions or credentials
 # mid-operation would destroy the authenticated context the
-# operation's own resumption depends on), or a named
+# operation's own resumption depends on), a named
 # installation-global EXCLUSION (operational state with no
-# owner-scoped rows at all). The governance-completion tests assert
-# this classification against sqlite_master on a fresh database, so
-# a future table cannot silently become an ungoverned copy.
+# owner-scoped rows at all), or — under the consent-preservation
+# amendment (2026-12-07) — a PRESERVED permission table (the
+# visitor's current permission state and its receipts, which a
+# selective erasure carries untouched; see
+# ERASURE_PRESERVED_PERMISSION_TABLES). The governance-completion
+# tests assert this classification against sqlite_master on a
+# fresh database, so a future table cannot silently become an
+# ungoverned copy.
 # ======================================================================
 
 #: Account infrastructure: excluded from the VE erasure step and
@@ -10757,11 +10762,45 @@ ERASURE_EXCLUDED_GLOBAL_TABLES: tuple[str, ...] = (
     "studio_system_settings",
 )
 
+#: The visitor's permission state, PRESERVED through a selective
+#: erasure (consent-preservation erasure amendment, founder's
+#: ruling 2026-12-07: selective erasure of accumulated
+#: intelligence and withdrawal of future derivation consent are
+#: distinct acts). Two tables, two natures:
+#:
+#: - ``user_permissions_settings`` is the CURRENT permission
+#:   state: the user's one row — consent fact and version, the
+#:   permission flags, standing stances, and any live pause.
+#:   Every column is a live fact a fail-closed reader consults
+#:   to decide what the system may and may not do; nothing in
+#:   the row is accumulated intelligence about the visitor.
+#: - ``user_permission_stance_history`` holds the applicable
+#:   RECEIPTS: append-only records of past stance-change events.
+#:   A receipt proves a past grant, denial, or change; it is not
+#:   itself a permission, and no authorization path reads it.
+#:
+#: Preservation is the absence of statements: these tables are
+#: never census targets, never wipe targets, and never
+#: survivor-audit subjects, and the erasure flow issues no INSERT
+#: or UPDATE against them — the row that survives is the very
+#: row that existed at classification, carried untouched, so
+#: erasure can neither manufacture a grant that was absent nor
+#: restore one that was withdrawn. The records' horizon is
+#: account closure (and consent withdrawal acts on the state
+#: itself); both are distinct acts with their own dispositions,
+#: not this operation's.
+ERASURE_PRESERVED_PERMISSION_TABLES: tuple[str, ...] = (
+    "user_permission_stance_history",
+    "user_permissions_settings",
+)
+
 #: The covered record architecture: every remaining table in the
 #: live schema, including the analytic/derivative tables (a
 #: derivative left behind would be an ungoverned copy of the erased
 #: material) and the C1a node store + migration lineage tables
-#: (wiped by erased-subtree reference).
+#: (wiped by erased-subtree reference). The named exclusions and
+#: the preserved permission tables above are the only tables
+#: outside this list.
 ERASURE_COVERED_TABLES: tuple[str, ...] = (
     "arc_detection_candidates",
     "aspiration_inference_log",
@@ -10804,8 +10843,6 @@ ERASURE_COVERED_TABLES: tuple[str, ...] = (
     "tasks",
     "upload_outcome_creations",
     "user_council_workspace",
-    "user_permission_stance_history",
-    "user_permissions_settings",
     "workspace_messages",
     "capacity_profiles",
 )
@@ -10864,8 +10901,6 @@ _ERASURE_REF_COLUMNS: dict[str, tuple[str, ...]] = {
     "tasks": ("project_id", "parent_task_id", "assignee_id", "origin_decision_id"),
     "upload_outcome_creations": ("ve_id", "node_id"),
     "user_council_workspace": (),
-    "user_permission_stance_history": (),
-    "user_permissions_settings": (),
     "workspace_messages": (),
     "capacity_profiles": ("person_id",),
 }
@@ -10911,8 +10946,6 @@ _ERASURE_WIPE_ORDER: tuple[str, ...] = (
     "aspiration_proposals",
     "aspiration_profile",
     "seat_unlocks",
-    "user_permissions_settings",
-    "user_permission_stance_history",
     "workspace_messages",
     "flip_attempts",
     "ledger_exceptions",
@@ -10926,9 +10959,12 @@ _ERASURE_KEY_SEP = "\x1f"
 
 def erasure_table_classification(conn: sqlite3.Connection) -> dict[str, str]:
     """Every live table in this database, classified: ``covered``,
-    ``excluded_account``, ``excluded_global``, or ``unclassified``
-    (a table no classification names — the governance tests treat
-    any appearance of it as a failure)."""
+    ``excluded_account``, ``excluded_global``,
+    ``preserved_permission`` (the consent-preservation
+    amendment's class: carried untouched through a selective
+    erasure), or ``unclassified`` (a table no classification
+    names — the governance tests treat any appearance of it as
+    a failure)."""
     live = {
         str(r[0])
         for r in conn.execute(
@@ -10944,6 +10980,8 @@ def erasure_table_classification(conn: sqlite3.Connection) -> dict[str, str]:
             out[table] = "excluded_account"
         elif table in ERASURE_EXCLUDED_GLOBAL_TABLES:
             out[table] = "excluded_global"
+        elif table in ERASURE_PRESERVED_PERMISSION_TABLES:
+            out[table] = "preserved_permission"
         else:
             out[table] = "unclassified"
     return out
@@ -11105,10 +11143,16 @@ def ve_erasure_recount(
 # (``ve_erasure_targets``): a row joins the export exactly when it
 # would join an erasure target set for this user — owner-scoped
 # rows plus the owner's unscoped constituents, never another
-# user's rows. ONE deliberate hold-out: ``user_permissions_settings``
-# is classified covered, but its disposition is a separate open
-# workstream (DEC-1); export routes around it and does not read it
-# here, exactly as this module's classification is left untouched.
+# user's rows. While DEC-1 stood open, ``user_permissions_settings``
+# was additionally held out of this export by name (see
+# TAKEOUT_HELD_OUT_TABLES, now empty): it was classified covered,
+# but its disposition was a separate open workstream, so the
+# export routed around it without touching the classification.
+# The consent-preservation amendment resolves DEC-1 by
+# reclassifying the permission tables as preserved, so the
+# family now stands outside this export by the composition rule
+# itself — it is not in ERASURE_COVERED_TABLES — and the named
+# hold-out is removed.
 # ======================================================================
 
 #: Families the takeout v2 VE section already exports (named here
@@ -11134,11 +11178,15 @@ TAKEOUT_SECTION_EXPORTED_TABLES: tuple[str, ...] = (
 )
 
 #: Covered families deliberately held out of this export pending
-#: their own disposition ruling (DEC-1) — routed around, not
-#: reclassified.
-TAKEOUT_HELD_OUT_TABLES: tuple[str, ...] = (
-    "user_permissions_settings",
-)
+#: their own disposition ruling — routed around, not
+#: reclassified. Empty: the one entry this carried,
+#: ``user_permissions_settings`` (DEC-1), is resolved by the
+#: consent-preservation amendment, which reclassifies the
+#: permission tables as preserved; the family leaves the
+#: covered set this export composes from, so no hold-out entry
+#: remains for it. The constant and the composition filter
+#: stay, so a future ruled hold-out has its named place.
+TAKEOUT_HELD_OUT_TABLES: tuple[str, ...] = ()
 
 #: The families :func:`export_user_material` returns, in
 #: ERASURE_COVERED_TABLES order.

@@ -71,6 +71,7 @@ from local_ai.identity.erasure import (
     COVERAGE_STATEMENT_V5,
     COVERAGE_STATEMENT_V6,
     COVERAGE_STATEMENT_V7,
+    COVERAGE_STATEMENT_V8,
     run_erasure_flow,
 )
 from local_ai.identity.service import grant_scope
@@ -122,7 +123,7 @@ TWELVE_STORES = (
     "identity",
 )
 
-# Digests of the preserved coverage texts (coverage/1–/6),
+# Digests of the preserved coverage texts (coverage/1–/7),
 # computed from the landed statements: a wording change to any
 # earlier statement breaks these pins, as the registry's
 # append-only rule requires.
@@ -133,6 +134,7 @@ _PRESERVED_COVERAGE_SHA256 = {
     "coverage/4": "4f10e550fc845234739cac6530df38b9e58a0f60e6bc0ce5863401514b283850",
     "coverage/5": "c4eb1726684750ae82b07d7351b309a56ab3782ec47eef10c6933dfad586a22e",
     "coverage/6": "c1d1d6fc1a11c8b35a083e2756d6a364c415be7d38741f3184ce93fcf7f7d4be",
+    "coverage/7": "3ab7cf13f9ab654560e0f7d205a0d0b59991230eae1414d286268b6bbb74a7a1",
 }
 
 
@@ -376,12 +378,13 @@ def test_prior_coverage_texts_byte_preserved():
         "coverage/4": COVERAGE_STATEMENT_V4,
         "coverage/5": COVERAGE_STATEMENT_V5,
         "coverage/6": COVERAGE_STATEMENT_V6,
+        "coverage/7": COVERAGE_STATEMENT_V7,
     }
     for cid, expected_sha in _PRESERVED_COVERAGE_SHA256.items():
         digest = hashlib.sha256(texts[cid].encode("utf-8")).hexdigest()
         assert digest == expected_sha, cid
         assert erasure_mod.COVERAGE_STATEMENTS[cid] == texts[cid]
-    assert erasure_mod.COVERAGE_STATEMENTS["coverage/7"] == COVERAGE_STATEMENT_V7
+    assert erasure_mod.COVERAGE_STATEMENTS["coverage/8"] == COVERAGE_STATEMENT_V8
 
 
 def test_earlier_manifests_preserved():
@@ -417,8 +420,14 @@ def test_earlier_manifests_preserved():
     assert gens["delete:execute/1.7"] == (
         "1.7", erasure_mod.SCOPE_S_STORES, "coverage/7",
     )
-    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.7"
-    assert erasure_mod.COVERAGE_ID == "coverage/7"
+    assert gens["delete:execute/1.8"] == (
+        "1.8", erasure_mod.SCOPE_S_STORES, "coverage/8",
+    )
+    # Current-generation pointers, advanced at the /1.8 landing
+    # (consent-preservation amendment): fresh operations bind
+    # the amended fifteen-store generation under coverage/8.
+    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.8"
+    assert erasure_mod.COVERAGE_ID == "coverage/8"
 
 
 def test_coverage7_dispositions():
@@ -566,12 +575,12 @@ def test_full_1_7_end_to_end(env):
     stores = receipt.summary["stores"]
     assert tuple(stores) == FIFTEEN_STORES
     assert all(status == "verified" for status in stores.values()), stores
-    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V7
+    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V8
     records = read_operation_records(env.istore, USER)
     assert records.completed is not None
-    assert records.completed.scope == "delete:execute/1.7"
-    assert records.completed.scope_version == "1.7"
-    assert records.completed.coverage_id == "coverage/7"
+    assert records.completed.scope == "delete:execute/1.8"
+    assert records.completed.scope_version == "1.8"
+    assert records.completed.coverage_id == "coverage/8"
     # Recounts zero in the three derivative stores for the owner;
     # the other user's rows stand untouched.
     assert env.chalk.erasure_recount(USER)["total"] == 0

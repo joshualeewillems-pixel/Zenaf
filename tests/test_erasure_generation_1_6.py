@@ -486,10 +486,11 @@ def test_earlier_manifests_preserved():
         "1.6", erasure_mod.SCOPE_S_STORES_V6, "coverage/6",
     )
     # Current-generation pointers, advanced at the /1.7 landing
-    # (DEC-2 derivative closure): fresh operations bind the
-    # fifteen-store generation under coverage/7.
-    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.7"
-    assert erasure_mod.COVERAGE_ID == "coverage/7"
+    # (DEC-2 derivative closure) and again at the /1.8 landing
+    # (consent-preservation amendment): fresh operations bind
+    # the amended fifteen-store generation under coverage/8.
+    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.8"
+    assert erasure_mod.COVERAGE_ID == "coverage/8"
 
 
 def test_coverage6_dispositions():
@@ -610,12 +611,12 @@ def test_full_1_6_end_to_end(env):
         "personality", "agent_intake", "provenance", "identity",
     )
     assert all(status == "verified" for status in stores.values()), stores
-    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V7
+    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V8
     records = read_operation_records(env.istore, USER)
     assert records.completed is not None
-    assert records.completed.scope == "delete:execute/1.7"
-    assert records.completed.scope_version == "1.7"
-    assert records.completed.coverage_id == "coverage/7"
+    assert records.completed.scope == "delete:execute/1.8"
+    assert records.completed.scope_version == "1.8"
+    assert records.completed.coverage_id == "coverage/8"
     # Recounts zero in every newly covered store.
     assert env.cstore.erasure_recount(USER)["total"] == 0
     assert env.mstore.erasure_recount(USER)["total"] == 0
@@ -815,10 +816,15 @@ def test_dec4_intake_field_grain(env):
 # ---------------------------------------------------------------------
 
 
-def test_dec1_ve_classification_unchanged():
-    """DEC-1 is a separate workstream: this generation binds the
-    landed VE erasure classification exactly — the covered-table
-    tuple in the VE storage module is the pre-/1.6 one."""
+def test_dec1_ve_classification_as_amended():
+    """DEC-1 stood open at the /1.6 landing, and this pin
+    recorded the landed covered-table tuple exactly, so no VE
+    classification change could ever ride along silently. The
+    consent-preservation amendment (founder's ruling
+    2026-12-07) is the ruled DEC-1 change: the two permission
+    tables leave the covered tuple for the preserved class.
+    The pin now records the amended tuple, on the same
+    discipline — any further silent change breaks it."""
     import subprocess
     import sys
 
@@ -830,14 +836,16 @@ def test_dec1_ve_classification_unchanged():
         cwd=str(Path(__file__).resolve().parent.parent),
     )
     assert out.returncode == 0
-    # The landed tuple's size at origin/main (66b6d7f) — if a VE
-    # classification change ever rides along, this pin fails.
-    assert int(out.stdout.strip()) == VE_COVERED_TABLES_LANDED_COUNT
+    # The tuple's size as amended (the pre-amendment landed
+    # tuple had 45 entries; the amendment removes exactly the
+    # two permission tables) — if a VE classification change
+    # ever rides along, this pin fails.
+    assert int(out.stdout.strip()) == VE_COVERED_TABLES_AMENDED_COUNT
     digest = hashlib.sha256(
         json.dumps(list(ve_storage.ERASURE_COVERED_TABLES)).encode("utf-8")
     ).hexdigest()
-    assert digest == VE_COVERED_TABLES_LANDED_SHA256
+    assert digest == VE_COVERED_TABLES_AMENDED_SHA256
 
 
-VE_COVERED_TABLES_LANDED_COUNT = 45
-VE_COVERED_TABLES_LANDED_SHA256 = "2da48fe12352bfe1267e8e992be537fe5b71b86b25a2c8523832fc0dec61af39"
+VE_COVERED_TABLES_AMENDED_COUNT = 43
+VE_COVERED_TABLES_AMENDED_SHA256 = "70ad7e27f10126bcaa1686f2f339abdc46508e7236ab30470c4b201f42bce2f0"

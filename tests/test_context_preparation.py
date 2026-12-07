@@ -773,3 +773,145 @@ def test_preparation_palace_no_selection_carries_the_advertisement(
     assert block is not None
     assert block.startswith(CP.BEGIN_FENCE)
     assert "[[invoke: temporal.standing {}]]" in block
+
+
+# ---------------------------------------------------------------------------
+# capability-section protection — audit Domain 6 B2 / consensus plan
+# Tranche 1 item 1: the capability section is never silently cut
+# ---------------------------------------------------------------------------
+
+import logging
+
+from local_ai.conversation import capability_access as CA
+
+
+def _max_populated_project_block(ve_conn, conv_store):
+    """A project subject populated past the old flat 4,000 cap on
+    every conversational source (the test_total_cap fixture shape,
+    which the audit's arithmetic shows guarantees the old cap
+    bites into the capability section at the tail)."""
+    project = _make_project(ALICE, "Everything project", status="Active")
+    _make_task(ALICE, "Child task", project_id=project["id"], status="Todo")
+    for i in range(6):
+        _insert_message(
+            conv_store, ALICE, f"conv-{i}", "guardian", "user",
+            ("long reflection " * 30) + f" number {i}",
+            _subject_ctx("project", project["id"]), f"2026-11-1{i}T10:00:00+00:00",
+        )
+        conv_store.update_thread_state(
+            ALICE, f"conv-{i}", "guardian", summary="summary " * 100,
+        )
+    return _prepare(conv_store, ALICE, "project", project["id"], conversation_id="live")
+
+
+def test_capability_section_survives_a_well_populated_subject(
+    ve_conn, conv_store
+):
+    """(a) Preparation exceeds the old 4,000-char cap, yet BOTH
+    capability advertisements ride FULL and intact — contiguous,
+    tails included — and the block stays within the (derived)
+    preparation cap with no truncation marker."""
+    block = _max_populated_project_block(ve_conn, conv_store)
+    assert block is not None
+    body = block[len(CP.BEGIN_FENCE) + 1 : -len(CP.END_FENCE) - 1]
+    assert len(body) > 4000  # the old cap would have bitten here
+    assert len(body) <= CP.PREPARATION_CHAR_CAP
+    assert CA.CAPABILITY_ADVERTISEMENT in body
+    assert CA.DIAGNOSIS_WRITE_ADVERTISEMENT in body
+    # (A "[…truncated]" marker from a per-section sub-cap — e.g.
+    # own-words at its 1,500-char budget — is pre-existing section
+    # discipline and may appear; what may NOT happen is the total
+    # cap severing the capability section, proven above.)
+
+
+def test_overflow_is_visible_and_capability_still_intact(
+    ve_conn, conv_store, monkeypatch, caplog
+):
+    """(b) When content genuinely cannot fit — here the cap is
+    pinned far below header + capability — the overflow is
+    surfaced at warning level naming it, and the capability
+    section is STILL returned intact rather than silently severed."""
+    project = _make_project(ALICE, "Overflow project", status="Active")
+    monkeypatch.setattr(CP, "PREPARATION_CHAR_CAP", 500)
+    with caplog.at_level(logging.WARNING, logger=CP.logger.name):
+        block = _prepare(
+            conv_store, ALICE, "project", project["id"], conversation_id="live"
+        )
+    assert block is not None
+    assert CA.CAPABILITY_ADVERTISEMENT in block
+    assert CA.DIAGNOSIS_WRITE_ADVERTISEMENT in block
+    warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert warnings, "overflow must be logged at warning level or above"
+    assert any(
+        "capability" in r.getMessage() and "overflow" in r.getMessage()
+        for r in warnings
+    )
+
+
+def test_truncation_falls_on_non_capability_sections_and_is_logged(
+    ve_conn, conv_store, monkeypatch, caplog
+):
+    """(b, second form) With the cap pinned between header +
+    capability and the full body, the non-capability sections are
+    truncated with the visible marker, a warning is logged, and
+    the capability section rides intact within the cap."""
+    project = _make_project(ALICE, "Truncation project", status="Active")
+    for i in range(6):
+        _insert_message(
+            conv_store, ALICE, f"conv-{i}", "guardian", "user",
+            ("long reflection " * 30) + f" number {i}",
+            _subject_ctx("project", project["id"]), f"2026-11-1{i}T10:00:00+00:00",
+        )
+        conv_store.update_thread_state(
+            ALICE, f"conv-{i}", "guardian", summary="summary " * 100,
+        )
+    cap = (
+        len(CP._PREPARATION_HEADER)
+        + len(CA.CAPABILITY_ADVERTISEMENT)
+        + len(CA.DIAGNOSIS_WRITE_ADVERTISEMENT)
+        + 400
+    )
+    monkeypatch.setattr(CP, "PREPARATION_CHAR_CAP", cap)
+    with caplog.at_level(logging.WARNING, logger=CP.logger.name):
+        block = _prepare(
+            conv_store, ALICE, "project", project["id"], conversation_id="live"
+        )
+    assert block is not None
+    body = block[len(CP.BEGIN_FENCE) + 1 : -len(CP.END_FENCE) - 1]
+    assert len(body) <= cap
+    assert "[…truncated]" in body
+    assert CA.CAPABILITY_ADVERTISEMENT in body
+    assert CA.DIAGNOSIS_WRITE_ADVERTISEMENT in body
+    assert body.endswith(CA.DIAGNOSIS_WRITE_ADVERTISEMENT)
+    assert any(
+        r.levelno >= logging.WARNING and "capability" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+def test_under_cap_preparation_is_byte_identical(ve_conn, conv_store):
+    """(c) The common under-cap case assembles exactly as before:
+    header, the visitor's own words, then the capability section,
+    joined by single newlines inside the fences — no marker, no
+    reordering, no extra lines."""
+    task = _make_task(ALICE, "Order timber", status="Todo")
+    ctx = _subject_ctx("task", task["id"])
+    _insert_message(
+        conv_store, ALICE, "bench-talk-1", "guardian", "user",
+        "Before the first frost.",
+        ctx, "2026-11-20T10:00:00+00:00",
+    )
+    block = _prepare(conv_store, ALICE, "task", task["id"], conversation_id="live")
+    assert block is not None
+    expected_body = "\n".join(
+        [
+            CP._PREPARATION_HEADER,
+            "What you have said about this before, in your own words:",
+            '- You (to Guardian, 2026-11-20): "Before the first frost."',
+            "Other conversations about this:",
+            "- With Guardian — last active 2026-11-20.",
+            CA.CAPABILITY_ADVERTISEMENT,
+            CA.DIAGNOSIS_WRITE_ADVERTISEMENT,
+        ]
+    )
+    assert block == f"{CP.BEGIN_FENCE}\n{expected_body}\n{CP.END_FENCE}"

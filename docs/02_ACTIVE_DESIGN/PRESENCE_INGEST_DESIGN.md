@@ -1,7 +1,7 @@
 # Presence Ingestion — Design
 
 **Status:** Implemented (2026-10-12), branch `feature/presence-ingestion`
-**Context:** Zenaf re-centered on an economy of personally trained AI agents.
+**Context:** Zenaf re-centered on outsourced, personalized executive function.
 The doppelgänger trains on the owner's lived use first — but a brand-new user
 has no lived use yet. That's the cold-start problem.
 

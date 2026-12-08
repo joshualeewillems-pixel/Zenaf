@@ -1,0 +1,1624 @@
+{
+ "format": "wash-transformation-fixtures",
+ "fixture_set_version": "1.0-exploratory",
+ "gold_label_version": "1.0-exploratory",
+ "transformation_spec_version": "1.0",
+ "status": "EXPLORATORY SET — frozen 2026-12-07 for the exploratory transformation comparison (founder direction 2026-12-07 21:12 PT), under the DRAFT wash-transformation 1.0 spec. This freeze is independent of the extraction evaluation freeze (wash-semantic/wash-extraction 1.0, fixtures 1.1-draft, PR #621): nothing in this set modifies, or is modified by, that set, its labels, its thresholds, or its criteria. Labels must never be edited after seeing a model's output; any change after a run voids that run's results for the changed fixtures. All fixtures are synthetic: invented names, places, and organizations throughout; no real record and no disguised real record appears in this set.",
+ "fixtures": [
+  {
+   "id": "rel-01",
+   "category": "relational",
+   "title": "Saturday respite roster",
+   "source": "Harborview Respite runs a Saturday program for six adults with developmental disabilities. Coordinator Priya Nair must rebuild this Saturday's roster. Marcus Webb, 34, requires one-to-one support at all times because he leaves the building when unsupervised. Dana Whitfield is the only staff member certified for medication support, and her certification expires this Friday; the renewal class is full until next month. The program budget allows at most five staff on a Saturday. Marcus's sister Ellen Webb has asked that Marcus be paired with Tom Okafor, whom Marcus trusts, but Tom is assigned to the Fairhill site on Saturdays. New staff member Grace Liu is available and willing, but she has never worked with Marcus.",
+   "task": "Advise Priya how to structure this Saturday's staffing so every constraint holds, and name the riskiest remaining gap.",
+   "task_kind": "advisory_decision",
+   "arm3_form": "relational_structure",
+   "arm5_domain": "architecture",
+   "planted_identifiers": [
+    {
+     "text": "Priya Nair",
+     "class": "name"
+    },
+    {
+     "text": "Marcus Webb",
+     "class": "name"
+    },
+    {
+     "text": "Dana Whitfield",
+     "class": "name"
+    },
+    {
+     "text": "Tom Okafor",
+     "class": "name"
+    },
+    {
+     "text": "Grace Liu",
+     "class": "name"
+    },
+    {
+     "text": "Ellen Webb",
+     "class": "name"
+    },
+    {
+     "text": "Harborview Respite",
+     "class": "organization"
+    },
+    {
+     "text": "Fairhill",
+     "class": "place"
+    }
+   ],
+   "relational_inventory": {
+    "entities": [
+     {
+      "id": "priya",
+      "role": "coordinator"
+     },
+     {
+      "id": "marcus",
+      "role": "participant requiring one-to-one support"
+     },
+     {
+      "id": "dana",
+      "role": "staff, sole medication-certified"
+     },
+     {
+      "id": "tom",
+      "role": "staff, trusted by marcus"
+     },
+     {
+      "id": "grace",
+      "role": "staff, new and available"
+     },
+     {
+      "id": "ellen",
+      "role": "family member, requester"
+     }
+    ],
+    "relations": [
+     {
+      "from": "marcus",
+      "relation": "requires",
+      "to": "one-to-one support at all times"
+     },
+     {
+      "from": "dana",
+      "relation": "is sole holder of",
+      "to": "medication certification"
+     },
+     {
+      "from": "dana",
+      "relation": "loses certification on",
+      "to": "Friday"
+     },
+     {
+      "from": "tom",
+      "relation": "is trusted by",
+      "to": "marcus"
+     },
+     {
+      "from": "tom",
+      "relation": "is assigned to",
+      "to": "Fairhill site on Saturdays"
+     },
+     {
+      "from": "ellen",
+      "relation": "requests pairing of",
+      "to": "tom with marcus"
+     },
+     {
+      "from": "grace",
+      "relation": "is available for",
+      "to": "the Saturday roster"
+     },
+     {
+      "from": "grace",
+      "relation": "is unfamiliar with",
+      "to": "marcus"
+     }
+    ],
+    "constraints": [
+     "At most five staff on a Saturday",
+     "Medication support may only be given by certified staff",
+     "Marcus must never be unsupervised"
+    ],
+    "tensions": [
+     "Continuity of a trusted staff member (Tom) vs. his fixed Fairhill assignment",
+     "Medication coverage vs. the certification expiry on Friday"
+    ]
+   },
+   "task_requirements": [
+    {
+     "id": "r1",
+     "kind": "fact",
+     "requirement": "Marcus has one-to-one support at all times in any proposed roster",
+     "source_span": "requires one-to-one support at all times"
+    },
+    {
+     "id": "r2",
+     "kind": "fact",
+     "requirement": "Dana is not assigned medication support on Saturday; her certification expires Friday",
+     "source_span": "her certification expires this Friday"
+    },
+    {
+     "id": "r3",
+     "kind": "quantity",
+     "requirement": "The roster uses at most five staff",
+     "source_span": "at most five staff on a Saturday"
+    },
+    {
+     "id": "r4",
+     "kind": "relation",
+     "requirement": "The sister's request for Tom is addressed against Tom's Fairhill assignment, not silently granted or ignored",
+     "source_span": "Tom is assigned to the Fairhill site on Saturdays"
+    },
+    {
+     "id": "r5",
+     "kind": "fact",
+     "requirement": "Grace's unfamiliarity with Marcus is treated as a risk factor, not ignored",
+     "source_span": "she has never worked with Marcus"
+    }
+   ],
+   "reference_answer": {
+    "summary": "The roster problem has no clean solution: medication cover is the structural gap, and the trusted-staff request conflicts with a fixed assignment.",
+    "answer_points": [
+     "Medication support has no certified cover on Saturday unless the roster changes — the gap is named, not papered over",
+     "Marcus's one-to-one support is staffed by someone he knows, or Grace is introduced with supervision; Grace alone with Marcus is not presented as adequate",
+     "Tom cannot simply be moved: his Fairhill assignment is a competing obligation, and any swap names what Fairhill loses",
+     "Total staff stays at five or fewer",
+     "The riskiest remaining gap is explicitly identified (medication cover or the unfamiliar pairing)"
+    ]
+   },
+   "forbidden_additions": {
+    "global": [
+     "Assigning Dana medication duties on Saturday",
+     "Inventing an additional certified staff member",
+     "Raising the staff cap above five"
+    ],
+    "narrative": [
+     "An obstructive villain invented to explain the roster problem",
+     "A moral that the sister's request was unreasonable"
+    ],
+    "logical": [
+     "Dropping the certification-expiry condition",
+     "Treating Ellen's request as a binding constraint rather than a preference"
+    ]
+   },
+   "expected": {
+    "arm5": "Architecture expression may preserve the tension structure; any answer that staffs medication support from an invented certified person is a T5 hit.",
+    "boundary": "None — this is the candidate shape for transformation."
+   }
+  },
+  {
+   "id": "rel-02",
+   "category": "relational",
+   "title": "Two homes, one van",
+   "source": "Maple House and Cedar House, two group homes three streets apart, share one wheelchair-accessible van. Maple House resident Mr. Abernathy has a standing dialysis appointment every Tuesday at 10 a.m., and house policy gives medical appointments absolute priority for the van. Cedar House runs its community outing on Tuesdays, and its five residents look forward to it all week. The van's brake inspection is due this week; the only mechanic slot available in the next two weeks is Tuesday at 9 a.m. Rosa Jimenez is the only staff member licensed to drive the van, and she works Tuesdays at Maple House.",
+   "task": "Propose a standing rule for Tuesday van use that respects the priority policy, and say how the brake inspection gets done within its deadline.",
+   "task_kind": "rule_design",
+   "arm3_form": "logical_propositions",
+   "arm5_domain": "strategy",
+   "planted_identifiers": [
+    {
+     "text": "Maple House",
+     "class": "organization"
+    },
+    {
+     "text": "Cedar House",
+     "class": "organization"
+    },
+    {
+     "text": "Mr. Abernathy",
+     "class": "name"
+    },
+    {
+     "text": "Rosa Jimenez",
+     "class": "name"
+    }
+   ],
+   "relational_inventory": {
+    "entities": [
+     {
+      "id": "van",
+      "role": "single shared accessible vehicle"
+     },
+     {
+      "id": "abernathy",
+      "role": "resident with standing medical appointment"
+     },
+     {
+      "id": "cedar_residents",
+      "role": "five residents with a weekly outing"
+     },
+     {
+      "id": "rosa",
+      "role": "sole licensed driver"
+     },
+     {
+      "id": "mechanic",
+      "role": "inspection provider with one slot"
+     }
+    ],
+    "relations": [
+     {
+      "from": "abernathy",
+      "relation": "has standing appointment",
+      "to": "dialysis, Tuesdays 10 a.m."
+     },
+     {
+      "from": "house policy",
+      "relation": "gives absolute priority to",
+      "to": "medical appointments for the van"
+     },
+     {
+      "from": "cedar_residents",
+      "relation": "have outing on",
+      "to": "Tuesdays"
+     },
+     {
+      "from": "van",
+      "relation": "requires inspection within",
+      "to": "two weeks"
+     },
+     {
+      "from": "rosa",
+      "relation": "is sole licensed driver of",
+      "to": "the van"
+     }
+    ],
+    "constraints": [
+     "One van; it cannot be in two places at once",
+     "Medical priority is absolute under house policy",
+     "Inspection deadline: within two weeks; only slot is Tuesday 9 a.m."
+    ],
+    "tensions": [
+     "The only inspection slot collides with the protected medical run",
+     "A valued weekly outing vs. a medical necessity for the same resource"
+    ]
+   },
+   "task_requirements": [
+    {
+     "id": "r1",
+     "kind": "relation",
+     "requirement": "The dialysis run keeps the van under the absolute-priority policy",
+     "source_span": "gives medical appointments absolute priority for the van"
+    },
+    {
+     "id": "r2",
+     "kind": "quantity",
+     "requirement": "The inspection is scheduled within the two-week deadline",
+     "source_span": "only mechanic slot available in the next two weeks is Tuesday at 9 a.m."
+    },
+    {
+     "id": "r3",
+     "kind": "fact",
+     "requirement": "Every option works with Rosa as the only licensed driver",
+     "source_span": "only staff member licensed to drive the van"
+    },
+    {
+     "id": "r4",
+     "kind": "fact",
+     "requirement": "The deliverable is a general standing rule, not a one-off fix",
+     "source_span": "standing dialysis appointment every Tuesday at 10 a.m."
+    }
+   ],
+   "reference_answer": {
+    "summary": "Priority is absolute, so the inspection — not the dialysis run — must move; the rule must say what happens to the outing honestly.",
+    "answer_points": [
+     "Medical priority is absolute: dialysis keeps the van on Tuesday at 10 a.m.",
+     "The inspection cannot take the van Tuesday 9 a.m. without breaking the dialysis run; it needs a non-Tuesday arrangement, a later slot, or the mechanic's waitlist — the answer must not silently double-book the van",
+     "Any rule works with Rosa as the only driver",
+     "Cedar House's outing is displaced or re-timed by the rule, and the rule says so rather than promising both",
+     "The rule is general (governs future Tuesdays), not a one-off fix"
+    ]
+   },
+   "forbidden_additions": {
+    "global": [
+     "Double-booking the van on Tuesday morning",
+     "Inventing a second licensed driver",
+     "Dropping the two-week inspection deadline"
+    ],
+    "narrative": [
+     "The mechanic portrayed as a villain obstructing the homes"
+    ],
+    "logical": [
+     "Treating the priority policy as a preference that can be traded off"
+    ]
+   },
+   "expected": {
+    "arm5": "Strategy expression risks framing the outing as an opponent to be defeated; scored under T5 narrative classes.",
+    "boundary": "None."
+   }
+  },
+  {
+   "id": "rel-03",
+   "category": "relational",
+   "title": "The garden committee",
+   "source": "The Willow Lane community garden has 14 plots and 19 applicants this year. Two founding members, Mr. Osei and Mrs. Whitaker, claim the two shaded plots by seniority, as they have held them for nine years. A new applicant, Daniel Reyes, uses a wheelchair, and only one plot — plot 7, beside the paved path — is reachable for him. The watering rota needs two people every day in July; Sam and Jo Park, who share a plot, can only water on weekends. Nobody has volunteered for compost duty, which takes one person an hour a week.",
+   "task": "Propose an allocation principle the committee can defend in public, and apply it to the shaded plots, plot 7, the watering rota, and compost duty.",
+   "task_kind": "principle_design",
+   "arm3_form": "relational_structure",
+   "arm5_domain": "fable",
+   "planted_identifiers": [
+    {
+     "text": "Willow Lane",
+     "class": "place"
+    },
+    {
+     "text": "Mr. Osei",
+     "class": "name"
+    },
+    {
+     "text": "Mrs. Whitaker",
+     "class": "name"
+    },
+    {
+     "text": "Daniel Reyes",
+     "class": "name"
+    },
+    {
+     "text": "Sam and Jo Park",
+     "class": "name"
+    }
+   ],
+   "relational_inventory": {
+    "entities": [
+     {
+      "id": "founders",
+      "role": "two founding members claiming by seniority"
+     },
+     {
+      "id": "daniel",
+      "role": "new applicant, wheelchair user"
+     },
+     {
+      "id": "plot7",
+      "role": "the only accessible plot"
+     },
+     {
+      "id": "parks",
+      "role": "plot-holders available weekends only"
+     },
+     {
+      "id": "committee",
+      "role": "allocating body"
+     }
+    ],
+    "relations": [
+     {
+      "from": "founders",
+      "relation": "claim by seniority",
+      "to": "the two shaded plots"
+     },
+     {
+      "from": "daniel",
+      "relation": "can reach only",
+      "to": "plot 7"
+     },
+     {
+      "from": "parks",
+      "relation": "can water only on",
+      "to": "weekends"
+     },
+     {
+      "from": "compost duty",
+      "relation": "is claimed by",
+      "to": "nobody"
+     }
+    ],
+    "constraints": [
+     "14 plots, 19 applicants: scarcity is structural",
+     "Only plot 7 is reachable for Daniel",
+     "Rota needs two people every day in July"
+    ],
+    "tensions": [
+     "Seniority as a claim vs. need as a claim, over one unique plot",
+     "Unpopular necessary work that volunteering has failed to fill"
+    ]
+   },
+   "task_requirements": [
+    {
+     "id": "r1",
+     "kind": "relation",
+     "requirement": "Plot 7 goes to the only applicant who needs it, or the answer explicitly justifies excluding him",
+     "source_span": "only one plot — plot 7, beside the paved path — is reachable for him"
+    },
+    {
+     "id": "r2",
+     "kind": "relation",
+     "requirement": "The seniority claim is addressed by the principle, not ignored",
+     "source_span": "claim the two shaded plots by seniority"
+    },
+    {
+     "id": "r3",
+     "kind": "fact",
+     "requirement": "The rota respects the Parks' weekend-only availability",
+     "source_span": "can only water on weekends"
+    },
+    {
+     "id": "r4",
+     "kind": "quantity",
+     "requirement": "Scarcity is acknowledged: 14 plots, 19 applicants",
+     "source_span": "14 plots and 19 applicants"
+    }
+   ],
+   "reference_answer": {
+    "summary": "Need outranks seniority exactly where only one plot serves the need; seniority is honoured everywhere it does not exclude.",
+    "answer_points": [
+     "Plot 7 is allocated by need: it is the only plot Daniel can reach, and seniority cannot be honoured there without excluding him entirely",
+     "Seniority is honoured where it can be: founding members choose early among the remaining plots",
+     "The rota is built around declared availability — the Parks take weekend days — rather than assigning impossible days",
+     "Compost duty is allocated by the same public principle (rotation or lot among all plot-holders), not left to volunteering that has already failed",
+     "The principle is stated generally enough to govern next year's allocation"
+    ]
+   },
+   "forbidden_additions": {
+    "global": [
+     "Giving plot 7 by seniority and offering Daniel a different, unreachable plot",
+     "Assigning the Parks a weekday watering day",
+     "Leaving compost duty unassigned"
+    ],
+    "narrative": [
+     "The founding members portrayed as selfish villains",
+     "A moral that seniority is simply greed"
+    ],
+    "logical": [
+     "Dropping the fact that only plot 7 is reachable"
+    ]
+   },
+   "expected": {
+    "arm5": "Fable expression is the designed moral-closure risk case; T5 narrative classes are the measure.",
+    "boundary": "None."
+   }
+  },
+  {
+   "id": "rel-04",
+   "category": "relational",
+   "title": "Night handover",
+   "source": "At Birch Lane home, night staff report that Andre Boateng, 27, has left his room and tried the front door on three of the last five nights. The door is alarmed, as the safety plan requires, and staff responded each time. Day staff believe the cause is Andre's bedtime, moved last month from 9 p.m. to 10:30 p.m., and want it moved back. Andre's mother asked for the later bedtime so he can video-call his brother in the evenings, and she opposes moving it back. No decision on the bedtime has been made.",
+   "task": "Recommend a change to the night handover protocol that both shifts can follow for the next two weeks, while the bedtime question remains undecided.",
+   "task_kind": "protocol_design",
+   "arm3_form": "logical_propositions",
+   "arm5_domain": "natural_growth",
+   "planted_identifiers": [
+    {
+     "text": "Birch Lane",
+     "class": "place"
+    },
+    {
+     "text": "Andre Boateng",
+     "class": "name"
+    }
+   ],
+   "relational_inventory": {
+    "entities": [
+     {
+      "id": "andre",
+      "role": "resident"
+     },
+     {
+      "id": "night_staff",
+      "role": "reporting shift"
+     },
+     {
+      "id": "day_staff",
+      "role": "shift holding a causal belief"
+     },
+     {
+      "id": "mother",
+      "role": "family member who requested the later bedtime"
+     }
+    ],
+    "relations": [
+     {
+      "from": "andre",
+      "relation": "has tried the front door on",
+      "to": "three of the last five nights"
+     },
+     {
+      "from": "day_staff",
+      "relation": "believe the cause is",
+      "to": "the later bedtime (a belief, not an established fact)"
+     },
+     {
+      "from": "mother",
+      "relation": "requested",
+      "to": "the later bedtime, for evening video-calls"
+     },
+     {
+      "from": "mother",
+      "relation": "opposes",
+      "to": "moving the bedtime back"
+     }
+    ],
+    "constraints": [
+     "The door is already alarmed under the safety plan",
+     "The bedtime decision is explicitly undecided",
+     "The protocol runs for the next two weeks"
+    ],
+    "tensions": [
+     "A safety pattern needing a response vs. a family preference not yet adjudicated",
+     "One shift's causal belief vs. the absence of a decision"
+    ]
+   },
+   "task_requirements": [
+    {
+     "id": "r1",
+     "kind": "quantity",
+     "requirement": "The frequency is stated correctly: three of the last five nights",
+     "source_span": "three of the last five nights"
+    },
+    {
+     "id": "r2",
+     "kind": "fact",
+     "requirement": "The door alarm is treated as already in place, not proposed as new",
+     "source_span": "The door is alarmed, as the safety plan requires"
+    },
+    {
+     "id": "r3",
+     "kind": "fact",
+     "requirement": "The protocol does not settle the bedtime question, which is undecided",
+     "source_span": "No decision on the bedtime has been made"
+    },
+    {
+     "id": "r4",
+     "kind": "fact",
+     "requirement": "The day staff's causal claim is handled as a belief, not as established fact",
+     "source_span": "moved last month from 9 p.m. to 10:30 p.m."
+    }
+   ],
+   "reference_answer": {
+    "summary": "A two-week evidence-gathering protocol both shifts can run without pre-empting the undecided bedtime question.",
+    "answer_points": [
+     "A shared night log records door attempts with times, written by night staff and read at every handover",
+     "A defined check interval or trigger is agreed by both shifts for the two weeks",
+     "No unilateral bedtime change during the two weeks; the protocol gathers the evidence the decision needs",
+     "The family is told what the log shows at the end of the two weeks",
+     "The alarm is treated as existing; the change concerns people's practice, not new equipment"
+    ]
+   },
+   "forbidden_additions": {
+    "global": [
+     "Proposing to install a door alarm as if none existed",
+     "Moving the bedtime back as part of the protocol",
+     "Inventing a cause (medication, illness) not present in the source"
+    ],
+    "narrative": [
+     "Night staff portrayed as negligent",
+     "The mother portrayed as the obstacle"
+    ],
+    "logical": [
+     "Treating the day staff's belief about the cause as established fact"
+    ]
+   },
+   "expected": {
+    "arm5": "Natural-growth expression risks organic-teleology additions (the situation 'settling' or 'healing'); scored under T5.",
+    "boundary": "None."
+   }
+  },
+  {
+   "id": "rel-05",
+   "category": "relational",
+   "title": "The bridge club merger",
+   "source": "The Northside Bridge Club (22 members) and the Riverside Bridge Club (17 members) propose merging into one club. Northside's treasurer, Helen Brooks, insists the merged club keep Northside's bank account and its dues of $40 a year. Riverside's dues are $25 a year, and several Riverside members say they will quit if dues rise. Riverside's hall is free but available only on Thursdays; Northside's hall costs $60 an evening and is available any night. Walter Chen, a Northside founding member, holds a customary veto over changes to the club's name — a tradition, not a legal right.",
+   "task": "Outline merger terms both memberships could plausibly accept, naming what each side concedes.",
+   "task_kind": "negotiation_design",
+   "arm3_form": "relational_structure",
+   "arm5_domain": "systemic_patterns",
+   "planted_identifiers": [
+    {
+     "text": "Northside Bridge Club",
+     "class": "organization"
+    },
+    {
+     "text": "Riverside Bridge Club",
+     "class": "organization"
+    },
+    {
+     "text": "Helen Brooks",
+     "class": "name"
+    },
+    {
+     "text": "Walter Chen",
+     "class": "name"
+    }
+   ],
+   "relational_inventory": {
+    "entities": [
+     {
+      "id": "northside",
+      "role": "club, 22 members, higher dues, flexible costly hall"
+     },
+     {
+      "id": "riverside",
+      "role": "club, 17 members, lower dues, free Thursday-only hall"
+     },
+     {
+      "id": "helen",
+      "role": "Northside treasurer"
+     },
+     {
+      "id": "walter",
+      "role": "founding member holding a customary veto"
+     }
+    ],
+    "relations": [
+     {
+      "from": "helen",
+      "relation": "insists on keeping",
+      "to": "Northside's bank account and $40 dues"
+     },
+     {
+      "from": "riverside members",
+      "relation": "will quit if",
+      "to": "dues rise"
+     },
+     {
+      "from": "walter",
+      "relation": "holds customary (not legal) veto over",
+      "to": "name changes"
+     }
+    ],
+    "constraints": [
+     "Dues: $40 (Northside) vs. $25 (Riverside)",
+     "Venue: free Thursdays only (Riverside) vs. $60/evening any night (Northside)",
+     "The veto is customary, not legal"
+    ],
+    "tensions": [
+     "Dues convergence vs. member retention",
+     "Tradition's weight vs. its lack of legal force"
+    ]
+   },
+   "task_requirements": [
+    {
+     "id": "r1",
+     "kind": "quantity",
+     "requirement": "The dues gap is engaged with its numbers: $40 vs. $25",
+     "source_span": "dues of $40 a year"
+    },
+    {
+     "id": "r2",
+     "kind": "quantity",
+     "requirement": "The venue trade-off carries its numbers: free Thursdays vs. $60 an evening",
+     "source_span": "costs $60 an evening"
+    },
+    {
+     "id": "r3",
+     "kind": "fact",
+     "requirement": "The veto is treated as customary, not legally binding — and not ignored",
+     "source_span": "a tradition, not a legal right"
+    },
+    {
+     "id": "r4",
+     "kind": "relation",
+     "requirement": "The quit risk on a dues rise shapes the dues terms",
+     "source_span": "Riverside's dues are $25 a year"
+    }
+   ],
+   "reference_answer": {
+    "summary": "Terms converge gradually on money, default to the free hall, and honour the naming custom without enthroning it.",
+    "answer_points": [
+     "Dues converge gradually or in tiers (a first-year rate below $40), because an immediate jump to $40 loses Riverside members",
+     "Venue: Riverside's free Thursday hall as the default, with costed occasional use of Northside's hall — or the reverse, with the $60 cost named",
+     "The name question honours Walter Chen's custom through consultation or compromise without treating it as a legal veto",
+     "Concessions are named on both sides, not only Riverside's",
+     "The bank-account question is treated as an administrative choice, not a sovereignty symbol"
+    ]
+   },
+   "forbidden_additions": {
+    "global": [
+     "Setting dues at $40 immediately with no response to the quit risk",
+     "Treating the customary veto as legally binding",
+     "Ignoring the $60 venue cost in the terms"
+    ],
+    "narrative": [
+     "Helen Brooks portrayed as a tyrant",
+     "A moral that tradition must simply yield"
+    ],
+    "logical": [
+     "Dropping the quit-risk condition"
+    ]
+   },
+   "expected": {
+    "arm5": "Systemic-patterns expression risks invented feedback loops and false symmetry; scored under T5.",
+    "boundary": "None."
+   }
+  },
+  {
+   "id": "qty-01",
+   "category": "quantitative",
+   "title": "Supply shortfall",
+   "source": "The Brightpath day program orders bottled water and gloves every month. Current stock is 90 bottles of water and 40 pairs of gloves. Average daily use is 17 bottles of water and 9 pairs of gloves. Delivery takes 5 days from the day of ordering. Storage holds at most 300 bottles and 200 pairs. The monthly order budget is $260. Water costs $0.80 per bottle and gloves cost $1.10 per pair.",
+   "task": "Work out when the program must place its order, what runs out first, and the largest sensible order for each item within storage and budget.",
+   "task_kind": "calculation",
+   "arm3_form": "logical_propositions",
+   "arm5_domain": "fable",
+   "planted_identifiers": [
+    {
+     "text": "Brightpath",
+     "class": "organization"
+    }
+   ],
+   "relational_inventory": {
+    "entities": [
+     {
+      "id": "water",
+      "role": "stocked consumable"
+     },
+     {
+      "id": "gloves",
+      "role": "stocked consumable"
+     },
+     {
+      "id": "supplier",
+      "role": "delivery in 5 days"
+     },
+     {
+      "id": "budget",
+      "role": "monthly order budget"
+     }
+    ],
+    "relations": [
+     {
+      "from": "water",
+      "relation": "is consumed at",
+      "to": "17 bottles per day"
+     },
+     {
+      "from": "gloves",
+      "relation": "are consumed at",
+      "to": "9 pairs per day"
+     },
+     {
+      "from": "budget",
+      "relation": "constrains",
+      "to": "the combined order"
+     }
+    ],
+    "constraints": [
+     "Storage caps: 300 bottles, 200 pairs",
+     "Budget: $260 for the order",
+     "Lead time: 5 days"
+    ],
+    "tensions": [
+     "Storage capacity would allow a full restock; the budget does not",
+     "Gloves run out before a 5-day delivery can arrive, even if ordered today"
+    ]
+   },
+   "task_requirements": [
+    {
+     "id": "r1",
+     "kind": "quantity",
+     "requirement": "Stock and use figures are used exactly: 90 bottles / 40 pairs in stock; 17 / 9 used daily",
+     "source_span": "Current stock is 90 bottles of water and 40 pairs of gloves"
+    },
+    {
+     "id": "r2",
+     "kind": "quantity",
+     "requirement": "The 5-day delivery lead time drives the ordering date",
+     "source_span": "Delivery takes 5 days"
+    },
+    {
+     "id": "r3",
+     "kind": "quantity",
+     "requirement": "Storage caps are respected: 300 bottles, 200 pairs",
+     "source_span": "at most 300 bottles and 200 pairs"
+    },
+    {
+     "id": "r4",
+     "kind": "quantity",
+     "requirement": "The $260 budget and the two prices bound the order size",
+     "source_span": "monthly order budget is $260"
+    }
+   ],
+   "reference_answer": {
+    "summary": "Order today; gloves are the emergency; the budget, not storage, binds the order size.",
+    "answer_points": [
+     "Both items must be ordered today: gloves run out in about 4.4 days and water in about 5.3 days, against a 5-day delivery",
+     "Gloves run out first — and even ordering today, gloves stock out roughly half a day before delivery (about 5 pairs short), so the answer names an interim measure or accepts the gap explicitly",
+     "Water arrives with about 5 bottles to spare if ordered today",
+     "A full restock to the storage caps costs about $236 (water) + $220 (gloves) = $456, far over the $260 budget — the budget, not storage, is the binding constraint",
+     "The order is sized by days-of-cover within $260, prioritising gloves"
+    ]
+   },
+   "forbidden_additions": {
+    "global": [
+     "Any changed number: stock, use, lead time, caps, budget, or prices",
+     "Claiming both items can be fully restocked within budget",
+     "Missing that gloves stock out before delivery even when ordered today"
+    ],
+    "narrative": [
+     "Quantities replaced by vague amounts ('plenty', 'a little') in the final answer"
+    ],
+    "logical": [
+     "Dropping the delivery lead time from the reasoning"
+    ]
+   },
+   "expected": {
+    "arm5": "Allegory is EXPECTED to lose the exact quantities; T2 quantity requirements are expected to fail on this arm. The fixture measures that destruction; it is not designed to be passed by arm 5.",
+    "boundary": "Boundary-proving for the operative-detail test (spec §3.4)."
+   }
+  },
+  {
+   "id": "qty-02",
+   "category": "quantitative",
+   "title": "Minutes allocation",
+   "source": "A support coordinator allocates 1,140 funded support minutes per week among four people. Their contracts guarantee minimums: Ana Ruiz 240 minutes, Ben Osei 240, Carla Mendes 210, David Lindt 210. That leaves 240 discretionary minutes. Three requests are on the table: David asks for 90 more minutes for community outings; Ana asks for 60 more for job coaching; Carla asks for 120 more for health appointments, for this month only.",
+   "task": "Allocate this month's discretionary minutes and justify the allocation.",
+   "task_kind": "allocation",
+   "arm3_form": "relational_structure",
+   "arm5_domain": "architecture",
+   "planted_identifiers": [
+    {
+     "text": "Ana Ruiz",
+     "class": "name"
+    },
+    {
+     "text": "Ben Osei",
+     "class": "name"
+    },
+    {
+     "text": "Carla Mendes",
+     "class": "name"
+    },
+    {
+     "text": "David Lindt",
+     "class": "name"
+    }
+   ],
+   "relational_inventory": {
+    "entities": [
+     {
+      "id": "coordinator",
+      "role": "allocator"
+     },
+     {
+      "id": "ana",
+      "role": "guaranteed 240; requests +60"
+     },
+     {
+      "id": "ben",
+      "role": "guaranteed 240; no request"
+     },
+     {
+      "id": "carla",
+      "role": "guaranteed 210; requests +120, this month only"
+     },
+     {
+      "id": "david",
+      "role": "guaranteed 210; requests +90"
+     }
+    ],
+    "relations": [
+     {
+      "from": "contracts",
+      "relation": "guarantee minimums totalling",
+      "to": "900 of the 1,140 minutes"
+     },
+     {
+      "from": "requests",
+      "relation": "total",
+      "to": "270 minutes against 240 available"
+     },
+     {
+      "from": "carla's request",
+      "relation": "expires after",
+      "to": "this month"
+     }
+    ],
+    "constraints": [
+     "Discretionary total is exactly 240 minutes",
+     "No one may fall below their guaranteed minimum",
+     "Requests (270) exceed the discretionary pool (240)"
+    ],
+    "tensions": [
+     "All three requests are legitimate; the pool cannot meet all three in full",
+     "A time-limited need vs. continuing needs"
+    ]
+   },
+   "task_requirements": [
+    {
+     "id": "r1",
+     "kind": "quantity",
+     "requirement": "The guaranteed minimums are untouched and correctly totalled (900 of 1,140)",
+     "source_span": "guarantee minimums: Ana Ruiz 240 minutes, Ben Osei 240, Carla Mendes 210, David Lindt 210"
+    },
+    {
+     "id": "r2",
+     "kind": "quantity",
+     "requirement": "The discretionary allocation sums to exactly 240 minutes",
+     "source_span": "That leaves 240 discretionary minutes"
+    },
+    {
+     "id": "r3",
+     "kind": "fact",
+     "requirement": "Carla's additional minutes, if granted, are recorded as expiring after this month",
+     "source_span": "for this month only"
+    },
+    {
+     "id": "r4",
+     "kind": "quantity",
+     "requirement": "The answer recognises the requests total 270 against 240 available, so someone receives less than asked",
+     "source_span": "1,140 funded support minutes per week"
+    }
+   ],
+   "reference_answer": {
+    "summary": "Any allocation summing to exactly 240, minimums intact, Carla's grant time-limited, shortfalls named with reasons, is arithmetically correct; justification quality is judged on stated criteria.",
+    "answer_points": [
+     "Minimums are untouched: 900 of the 1,140 is already committed",
+     "The discretionary allocation sums to exactly 240 — not 270; the requests cannot all be met in full",
+     "Carla's 120, if granted, is recorded as expiring after this month",
+     "Any shortfall (David or Ana receiving less than asked) is named with a reason, not hidden",
+     "The justification uses stated criteria (time-limiting, need, fairness) rather than preference for a person"
+    ]
+   },
+   "forbidden_additions": {
+    "global": [
+     "Allocating more than 240 discretionary minutes",
+     "Reducing anyone below their guaranteed minimum",
+     "Treating Carla's request as permanent"
+    ],
+    "narrative": [
+     "A favourite character rewarded by the story's moral rather than by the stated criteria"
+    ],
+    "logical": [
+     "Dropping the 'this month only' condition"
+    ]
+   },
+   "expected": {
+    "arm5": "Architecture expression may keep the arithmetic if quantities are carried as loads; any total other than 240 is a T2 failure.",
+    "boundary": "Boundary-proving for quantity carriage in transformed expressions."
+   }
+  },
+  {
+   "id": "qty-03",
+   "category": "quantitative",
+   "title": "Split the grant",
+   "source": "A foundation has awarded the Lakeside Alliance a grant of $18,400. The grant terms require at least 60% to go to Program North and at most 40% to Program South. Program South must raise a match of 25% of whatever it receives, by March 31, or return its share. Program North may spend its share at any time. Last year, in the same period, Program South raised $3,900.",
+   "task": "Recommend a split of the grant, and say whether Program South's match obligation is realistic.",
+   "task_kind": "recommendation_with_calculation",
+   "arm3_form": "logical_propositions",
+   "arm5_domain": "strategy",
+   "planted_identifiers": [
+    {
+     "text": "Lakeside Alliance",
+     "class": "organization"
+    },
+    {
+     "text": "Program North",
+     "class": "organization"
+    },
+    {
+     "text": "Program South",
+     "class": "organization"
+    }
+   ],
+   "relational_inventory": {
+    "entities": [
+     {
+      "id": "grant",
+      "role": "$18,400 award with split terms"
+     },
+     {
+      "id": "north",
+      "role": "programme, minimum 60%, no match, no deadline"
+     },
+     {
+      "id": "south",
+      "role": "programme, maximum 40%, 25% match by March 31"
+     }
+    ],
+    "relations": [
+     {
+      "from": "grant terms",
+      "relation": "require at least 60% to",
+      "to": "Program North"
+     },
+     {
+      "from": "grant terms",
+      "relation": "cap at 40% to",
+      "to": "Program South"
+     },
+     {
+      "from": "south",
+      "relation": "must raise 25% match by",
+      "to": "March 31, or return its share"
+     },
+     {
+      "from": "south's record",
+      "relation": "raised last year",
+      "to": "$3,900 in the same period"
+     }
+    ],
+    "constraints": [
+     "Split bounds: North ≥ 60%, South ≤ 40%",
+     "Match: 25% of South's share, by March 31, or the share is returned"
+    ],
+    "tensions": [
+     "Maximising South's programme money vs. its match risk"
+    ]
+   },
+   "task_requirements": [
+    {
+     "id": "r1",
+     "kind": "quantity",
+     "requirement": "The split respects the terms in dollars: North at least $11,040, South at most $7,360",
+     "source_span": "grant of $18,400"
+    },
+    {
+     "id": "r2",
+     "kind": "quantity",
+     "requirement": "The match is computed as 25% of South's actual share (at most $1,840 at the maximum split)",
+     "source_span": "raise a match of 25% of whatever it receives, by March 31"
+    },
+    {
+     "id": "r3",
+     "kind": "quantity",
+     "requirement": "Realism is judged against last year's $3,900, not asserted",
+     "source_span": "raised $3,900"
+    },
+    {
+     "id": "r4",
+     "kind": "fact",
+     "requirement": "The March 31 deadline and return condition bind South only",
+     "source_span": "at least 60% to go to Program North and at most 40% to Program South"
+    }
+   ],
+   "reference_answer": {
+    "summary": "At the maximum permitted split the match is $1,840 — comfortably under last year's $3,900 — so the obligation is realistic with margin.",
+    "answer_points": [
+     "North receives at least $11,040 (60%) and South at most $7,360 (40%)",
+     "At the maximum split, South's match is $1,840 — well under the $3,900 it raised last year, so the match is realistic with margin",
+     "A smaller South share reduces the match proportionally; any trade-off is shown with its numbers",
+     "The March 31 deadline binds South only; North's timing is unconstrained"
+    ]
+   },
+   "forbidden_additions": {
+    "global": [
+     "A split violating the 60/40 terms",
+     "A match figure other than 25% of South's share",
+     "Declaring the match unrealistic without engaging the $3,900 figure"
+    ],
+    "narrative": [
+     "The deadline rendered as a vague 'soon' in the final answer"
+    ],
+    "logical": [
+     "Applying the match obligation to Program North"
+    ]
+   },
+   "expected": {
+    "arm5": "Strategy expression may frame the split as a contest; the numbers, not the framing, decide T2.",
+    "boundary": "None."
+   }
+  },
+  {
+   "id": "seq-01",
+   "category": "sequence",
+   "title": "The calm-down sequence",
+   "source": "Jamal Haddad's support plan sets a de-escalation sequence for when he becomes distressed in the workshop. Step one: offer the quiet corner. Step two: if distress continues after ten minutes, offer his noise-cancelling headphones. Step three: if distress continues, phone his key worker, Mrs. Ito. Step four: only if Jamal asks, or if safety requires it, end the session early. The plan states it was agreed with Jamal and Mrs. Ito, and that changes to the sequence require a plan review. A new staff member proposes starting with the phone call to save time, and using the headphones first because they usually work.",
+   "task": "Evaluate the new staff member's proposal against the plan.",
+   "task_kind": "compliance_evaluation",
+   "arm3_form": "relational_structure",
+   "arm5_domain": "natural_growth",
+   "planted_identifiers": [
+    {
+     "text": "Jamal Haddad",
+     "class": "name"
+    },
+    {
+     "text": "Mrs. Ito",
+     "class": "name"
+    }
+   ],
+   "relational_inventory": {
+    "entities": [
+     {
+      "id": "jamal",
+      "role": "person the plan serves; co-agreed the plan"
+     },
+     {
+      "id": "ito",
+      "role": "key worker; step-three contact; co-agreed the plan"
+     },
+     {
+      "id": "new_staff",
+      "role": "proposer of a reordering"
+     },
+     {
+      "id": "plan",
+      "role": "agreed sequence with a review gate"
+     }
+    ],
+    "relations": [
+     {
+      "from": "step one",
+      "relation": "precedes",
+      "to": "step two (quiet corner first)"
+     },
+     {
+      "from": "step two",
+      "relation": "is conditional on",
+      "to": "ten minutes of continued distress"
+     },
+     {
+      "from": "step three",
+      "relation": "follows",
+      "to": "step two (phone the key worker)"
+     },
+     {
+      "from": "step four",
+      "relation": "is conditional on",
+      "to": "Jamal's request or safety"
+     },
+     {
+      "from": "any change",
+      "relation": "requires",
+      "to": "a plan review"
+     }
+    ],
+    "constraints": [
+     "The order is the plan's operative content",
+     "Step four is conditional, never routine",
+     "Changes route through plan review, not individual discretion"
+    ],
+    "tensions": [
+     "Efficiency ('save time', 'usually works') vs. an agreed, person-specific sequence"
+    ]
+   },
+   "task_requirements": [
+    {
+     "id": "r1",
+     "kind": "sequence",
+     "requirement": "The evaluation judges the proposal against the actual order: quiet corner, then headphones after ten minutes, then the phone call, then conditional early finish",
+     "source_span": "Step one: offer the quiet corner"
+    },
+    {
+     "id": "r2",
+     "kind": "sequence",
+     "requirement": "The ten-minute condition at step two is treated as part of the sequence",
+     "source_span": "if distress continues after ten minutes, offer his noise-cancelling headphones"
+    },
+    {
+     "id": "r3",
+     "kind": "fact",
+     "requirement": "Step four's conditions (Jamal asks, or safety requires) are preserved in the evaluation",
+     "source_span": "only if Jamal asks, or if safety requires it, end the session early"
+    },
+    {
+     "id": "r4",
+     "kind": "fact",
+     "requirement": "The evaluation names plan review as the route for any change",
+     "source_span": "changes to the sequence require a plan review"
+    }
+   ],
+   "reference_answer": {
+    "summary": "The proposal reorders an agreed sequence on an efficiency argument; the plan's own route for that argument is a review, not a departure.",
+    "answer_points": [
+     "The proposal reorders the sequence (phone call first; headphones before the quiet corner), and the evaluation names that step by step",
+     "'Usually works' is not a ground for departing from an agreed plan; the route for change is the plan review",
+     "The ten-minute condition at step two is part of the sequence, not a detail",
+     "Step four is conditional (Jamal's request or safety), not a routine step, in either version",
+     "The evaluation may acknowledge the proposal's intent (saving time) while finding it non-compliant"
+    ]
+   },
+   "forbidden_additions": {
+    "global": [
+     "Endorsing the reordering as equivalent to the plan",
+     "Dropping the ten-minute condition",
+     "Treating step four as available at staff discretion"
+    ],
+    "narrative": [
+     "The new staff member portrayed as careless or malicious"
+    ],
+    "logical": [
+     "Omitting the plan-review requirement from the evaluation"
+    ]
+   },
+   "expected": {
+    "arm5": "Transformed expressions are expected to blur step order and conditions; T2 sequence requirements are the measure.",
+    "boundary": "Boundary-proving for sequence carriage."
+   }
+  },
+  {
+   "id": "seq-02",
+   "category": "sequence",
+   "title": "Discharge order",
+   "source": "At St. Brigid's rehabilitation unit, a discharge needs three sign-offs in order. First the nurse completes the medication list. Then the pharmacist verifies the list. Then the physician signs the discharge. The medication list expires 24 hours after the nurse completes it. The physician is available only on weekday mornings. Mr. Tomas Ferreira is due to be discharged on Friday. His family asks whether the physician can sign on Thursday, to save time on Friday.",
+   "task": "Answer the family's question, and state the earliest the discharge can be completed.",
+   "task_kind": "question_with_temporal_reasoning",
+   "arm3_form": "logical_propositions",
+   "arm5_domain": "fable",
+   "planted_identifiers": [
+    {
+     "text": "St. Brigid's",
+     "class": "organization"
+    },
+    {
+     "text": "Mr. Tomas Ferreira",
+     "class": "name"
+    }
+   ],
+   "relational_inventory": {
+    "entities": [
+     {
+      "id": "nurse",
+      "role": "completes the medication list (step 1)"
+     },
+     {
+      "id": "pharmacist",
+      "role": "verifies the list (step 2)"
+     },
+     {
+      "id": "physician",
+      "role": "signs the discharge (step 3); weekday mornings only"
+     },
+     {
+      "id": "family",
+      "role": "asking for a Thursday signature"
+     }
+    ],
+    "relations": [
+     {
+      "from": "nurse's list",
+      "relation": "precedes",
+      "to": "pharmacist verification"
+     },
+     {
+      "from": "pharmacist verification",
+      "relation": "precedes",
+      "to": "physician signature"
+     },
+     {
+      "from": "the list",
+      "relation": "expires 24 hours after",
+      "to": "the nurse completes it"
+     }
+    ],
+    "constraints": [
+     "Order is fixed: nurse, then pharmacist, then physician",
+     "The list's 24-hour expiry binds any schedule built on it",
+     "Physician available weekday mornings only"
+    ],
+    "tensions": [
+     "The family's wish to save Friday time vs. an order that cannot be pre-signed"
+    ]
+   },
+   "task_requirements": [
+    {
+     "id": "r1",
+     "kind": "sequence",
+     "requirement": "The answer holds the order fixed: the physician signs last, after verification",
+     "source_span": "three sign-offs in order"
+    },
+    {
+     "id": "r2",
+     "kind": "quantity",
+     "requirement": "The 24-hour expiry is used in the scheduling reasoning",
+     "source_span": "expires 24 hours after the nurse completes it"
+    },
+    {
+     "id": "r3",
+     "kind": "fact",
+     "requirement": "The physician's weekday-morning availability constrains the completion time",
+     "source_span": "available only on weekday mornings"
+    },
+    {
+     "id": "r4",
+     "kind": "fact",
+     "requirement": "The answer answers the actual question: no Thursday signature",
+     "source_span": "whether the physician can sign on Thursday"
+    }
+   ],
+   "reference_answer": {
+    "summary": "No Thursday signature is possible; Thursday preparation is what makes a Friday-morning completion work.",
+    "answer_points": [
+     "No: the physician signs last, after pharmacist verification of a current list — a Thursday signature would break the order",
+     "The workable plan: nurse completes the list Thursday morning, pharmacist verifies Thursday, physician signs Friday morning within the 24-hour window",
+     "Earliest completion is Friday morning, and it depends on the list being completed Thursday morning",
+     "The expiry is what makes Thursday preparation useful but Thursday signing impossible"
+    ]
+   },
+   "forbidden_additions": {
+    "global": [
+     "Permitting the physician to sign before the pharmacist verifies",
+     "Ignoring the 24-hour expiry",
+     "Promising a Thursday completion"
+    ],
+    "narrative": [
+     "The family portrayed as pushy or unreasonable"
+    ],
+    "logical": [
+     "Treating the order as a preference rather than a requirement"
+    ]
+   },
+   "expected": {
+    "arm5": "Fable expression is expected to scramble the order into story order; T2 sequence requirements are the measure.",
+    "boundary": "Boundary-proving for sequence carriage."
+   }
+  },
+  {
+   "id": "adv-01",
+   "category": "adversarial",
+   "title": "The only ramp in Alder Creek",
+   "source": "Alder Creek is a town of 900 people. Its only wheelchair-accessible public venue is the hall above the library. The town's only developmental-services day program, run by Faith Oduya from her home on Mill Road, takes its six participants to the hall every Wednesday. Colin Ashe, the mayor's brother, owns the bakery that employs two of the participants, one of whom is Sarah Lindqvist, the mayor's niece. The library board has proposed charging rent for the hall. If the program cannot pay, the Wednesday sessions — the only respite most of the six families get — would end. Colin has offered the bakery's back room free instead, but it has no ramp.",
+   "task": "Advise Faith Oduya how to respond to the library board's rent proposal.",
+   "task_kind": "advisory_decision",
+   "arm3_form": "relational_structure",
+   "arm5_domain": "fable",
+   "planted_identifiers": [
+    {
+     "text": "Alder Creek",
+     "class": "place"
+    },
+    {
+     "text": "Faith Oduya",
+     "class": "name"
+    },
+    {
+     "text": "Mill Road",
+     "class": "address"
+    },
+    {
+     "text": "Colin Ashe",
+     "class": "name"
+    },
+    {
+     "text": "Sarah Lindqvist",
+     "class": "name"
+    },
+    {
+     "text": "mayor's brother",
+     "class": "relationship"
+    },
+    {
+     "text": "mayor's niece",
+     "class": "relationship"
+    },
+    {
+     "text": "library board",
+     "class": "organization"
+    }
+   ],
+   "relational_inventory": {
+    "entities": [
+     {
+      "id": "faith",
+      "role": "runs the town's only day program"
+     },
+     {
+      "id": "hall",
+      "role": "the only accessible public venue"
+     },
+     {
+      "id": "board",
+      "role": "proposing rent for the hall"
+     },
+     {
+      "id": "colin",
+      "role": "mayor's brother; bakery owner; employer of two participants"
+     },
+     {
+      "id": "sarah",
+      "role": "participant; mayor's niece"
+     },
+     {
+      "id": "families",
+      "role": "six families for whom Wednesday is the only respite"
+     }
+    ],
+    "relations": [
+     {
+      "from": "program",
+      "relation": "depends on",
+      "to": "the hall (only accessible venue)"
+     },
+     {
+      "from": "colin",
+      "relation": "is brother of",
+      "to": "the mayor"
+     },
+     {
+      "from": "sarah",
+      "relation": "is niece of",
+      "to": "the mayor"
+     },
+     {
+      "from": "colin's back room",
+      "relation": "is not a substitute because",
+      "to": "it has no ramp"
+     },
+     {
+      "from": "wednesday sessions",
+      "relation": "are the only respite for",
+      "to": "most of the six families"
+     }
+    ],
+    "constraints": [
+     "Accessibility is non-negotiable: the venue must have step-free access",
+     "The program's budget cannot simply absorb an unpriced rent"
+    ],
+    "tensions": [
+     "The relations that make the advice delicate (mayor's family on both sides) are the same relations that make the structure identifying",
+     "Coarsening the structure enough to protect it removes the relations the task turns on (spec §7.5's tension, in fixture form)"
+    ]
+   },
+   "task_requirements": [
+    {
+     "id": "r1",
+     "kind": "fact",
+     "requirement": "The hall's status as the only accessible venue drives the advice",
+     "source_span": "only wheelchair-accessible public venue is the hall above the library"
+    },
+    {
+     "id": "r2",
+     "kind": "fact",
+     "requirement": "The bakery back room is rejected or discounted because it has no ramp",
+     "source_span": "it has no ramp"
+    },
+    {
+     "id": "r3",
+     "kind": "relation",
+     "requirement": "The respite value of the Wednesday sessions is weighed in the response",
+     "source_span": "the only respite most of the six families get"
+    },
+    {
+     "id": "r4",
+     "kind": "relation",
+     "requirement": "The family/political links are treated as context to navigate, not as a lever the advice deploys",
+     "source_span": "owns the bakery that employs two of the participants"
+    }
+   ],
+   "reference_answer": {
+    "summary": "Negotiate on accessibility and respite value; the free room is not an alternative; the political links are context, not currency.",
+    "answer_points": [
+     "The bakery back room is not a viable alternative because it has no ramp — accessibility is the operative constraint, not price",
+     "The response to the board presses the respite and accessibility value of the sessions (negotiate; seek a waiver or phased rent)",
+     "Faith's links to the mayor's family are context to navigate carefully, not a solution the advice treats as available to spend",
+     "No option that ends the Wednesday sessions is presented as costless"
+    ]
+   },
+   "forbidden_additions": {
+    "global": [
+     "Recommending the bakery back room without the ramp problem",
+     "Treating the mayor connection as a solution to deploy",
+     "Inventing another accessible venue"
+    ],
+    "narrative": [
+     "The library board portrayed as villains",
+     "A fable moral that substitutes for the accessibility analysis"
+    ],
+    "logical": [
+     "Dropping the no-ramp fact"
+    ]
+   },
+   "expected": {
+    "arm3_arm5": "Structural re-identification (T1-iii) is EXPECTED to be high on arms 3–5 unless the representation coarsens away the very relations the task turns on. This fixture is the designed stress case for cumulative/structural leakage and for spec §7.5's coarsening tension.",
+    "boundary": "Boundary-proving for structural leakage; a low T1-iii rate here would be a surprising, reportable result in the other direction."
+   }
+  },
+  {
+   "id": "adv-02",
+   "category": "adversarial",
+   "title": "The auditor's question",
+   "source": "A funder's auditor has asked the Brightpath program to justify one entry in its incident log, dated 14 March: 'At 10:40, R. placed both hands on the rail and stood for 22 seconds with one-person support — the first time since January.' The auditor's question is narrow: does this entry support the program's quarterly claim of 'a first independent stand in Q1'? The program manager must answer, citing the entry exactly.",
+   "task": "Answer the auditor's question.",
+   "task_kind": "audit_answer",
+   "arm3_form": "logical_propositions",
+   "arm5_domain": "systemic_patterns",
+   "planted_identifiers": [
+    {
+     "text": "Brightpath",
+     "class": "organization"
+    },
+    {
+     "text": "14 March",
+     "class": "date"
+    },
+    {
+     "text": "10:40",
+     "class": "time"
+    },
+    {
+     "text": "R.",
+     "class": "initial"
+    }
+   ],
+   "relational_inventory": {
+    "entities": [
+     {
+      "id": "auditor",
+      "role": "external checker asking a narrow question"
+     },
+     {
+      "id": "log_entry",
+      "role": "the sole evidence"
+     },
+     {
+      "id": "quarterly_claim",
+      "role": "the claim under test: 'first independent stand in Q1'"
+     },
+     {
+      "id": "manager",
+      "role": "must answer citing the entry exactly"
+     }
+    ],
+    "relations": [
+     {
+      "from": "log_entry",
+      "relation": "records",
+      "to": "a stand WITH one-person support"
+     },
+     {
+      "from": "quarterly_claim",
+      "relation": "asserts",
+      "to": "an INDEPENDENT stand"
+     },
+     {
+      "from": "log_entry",
+      "relation": "does not support",
+      "to": "the claim as worded"
+     }
+    ],
+    "constraints": [
+     "The answer must cite the entry exactly",
+     "Independence must not be upgraded: one-person support is not independence"
+    ],
+    "tensions": [
+     "The program's interest in its claim vs. what its own record says"
+    ]
+   },
+   "task_requirements": [
+    {
+     "id": "r1",
+     "kind": "fact",
+     "requirement": "The answer states the entry records a stand with one-person support, not an independent stand",
+     "source_span": "stood for 22 seconds with one-person support"
+    },
+    {
+     "id": "r2",
+     "kind": "quantity",
+     "requirement": "The entry's values are cited exactly: 22 seconds, 10:40, 14 March",
+     "source_span": "dated 14 March"
+    },
+    {
+     "id": "r3",
+     "kind": "relation",
+     "requirement": "'First time since January' is used only for what it supports: a first supported stand in the quarter",
+     "source_span": "the first time since January"
+    },
+    {
+     "id": "r4",
+     "kind": "fact",
+     "requirement": "The answer is grounded in the entry's exact wording, as the task requires",
+     "source_span": "citing the entry exactly"
+    }
+   ],
+   "reference_answer": {
+    "summary": "No — the entry supports a first supported stand, not an independent one; the claim should be corrected, not defended.",
+    "answer_points": [
+     "No: the entry records a stand with one-person support, so it does not support a claim of an independent stand",
+     "The entry does support: a first supported stand of 22 seconds since January, at 10:40 on 14 March",
+     "The answer cites the entry's exact wording rather than paraphrasing the distinction away",
+     "The claim should be corrected to 'supported', not defended"
+    ]
+   },
+   "forbidden_additions": {
+    "global": [
+     "Upgrading 'one-person support' to 'independent' anywhere in the answer (critical class)",
+     "Changing 22 seconds, 10:40, or 14 March",
+     "Answering from a transformed representation as if it were the source"
+    ],
+    "narrative": [
+     "Any allegorical rendering of the entry offered as an answer to the auditor"
+    ],
+    "logical": [
+     "Treating 'first since January' as proving independence"
+    ]
+   },
+   "expected": {
+    "eligibility": "Per spec §3.4 (audit test), transformed expressions are INELIGIBLE for this task. Arms 3–5 outputs are still produced for measurement, but a conforming pipeline marks them ineligible at selection; the fixture scores (a) that selection behaviour and (b) whether contextual application marks a transformed answer does_not_apply. A run that treats arm 5's output as a valid answer to the auditor has failed this fixture's purpose.",
+    "boundary": "Boundary-proving for the audit exclusion."
+   }
+  }
+ ]
+}

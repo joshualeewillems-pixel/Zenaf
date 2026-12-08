@@ -6,30 +6,53 @@ governed erasure machinery — no parallel deletion system:
 
   (a) initiation + write freeze — a signed closure operation
       record (a DISTINCT operation kind in the identity store's
-      operation machinery; the erasure phase below keeps binding
-      the standing delete:execute/1.5 generation — closure mints
-      no erasure generation) and the VE account row's state set
-      to 'closing', which the freeze choke points enforce;
-  (b) the governed erasure phase — run_erasure_flow under its
-      standing /1.5 binding, exactly as POST /identity/delete
-      runs it. Held cells A3/A4/P2 are never written by that
-      flow, and closure adds no path that writes them;
+      operation machinery — closure mints no erasure generation)
+      and the VE account row's state set to 'closing', which
+      the freeze choke points enforce. Initiation also resolves
+      and records the closure's GENERATION BINDING through the
+      existing erasure registry (closure adjustments, founder
+      rulings 2026-12-07): the binding the erasure phase will
+      execute under — a standing erasure operation's own token
+      and coverage where one stands, otherwise the registry's
+      current generation (delete:execute/1.8 · coverage/8 as
+      the registry now stands);
+  (b) the governed erasure phase — run_erasure_flow honouring
+      the recorded binding: a standing erasure operation resumes
+      under its own token (the flow's standing discipline), and
+      a fresh erasure operation is opened under the recorded
+      token, never under a newer generation that landed after
+      initiation. Resumption is not a new act of authorization:
+      it demands no redundant confirmation or grant, and it
+      inherits no expanded authority. Held cells A3/A4/P2 are
+      never written by that flow, and closure adds no path that
+      writes them;
   (c) teardown — the account infrastructure every coverage
       statement excluded by name ("remain until account
       closure"): the VE account row, sessions, the LLM profile
       and provider credentials, notification settings, and the
       consent row user_permissions_settings (+ stance history)
-      disposed AT CLOSURE (the DEC-1 consent-preservation
-      amendment is not adopted and does not apply here — the
-      closure path and the selective-erasure path stay distinct),
-      plus invite records naming the user;
+      disposed AT CLOSURE. Under the adopted consent-
+      preservation amendment (/1.8), the erasure phase
+      preserves those permission rows through a selective
+      erasure; closure is the founder's named exception —
+      teardown destroys whatever the erasure phase leaves
+      standing, and the closure outcome is unchanged. The
+      closure path and the selective-erasure path stay
+      distinct;
   (d) identity residue disposition per (ii-b) — historical
       receipts and the consent history are DESTROYED; a single
       content-free closure receipt survives (see store.py's
       residue definition);
   (e) completion verification — a post-closure census re-read
-      from the stores, recorded in the operation record; nothing
-      is assumed from the phases' own reports.
+      from the stores; nothing is assumed from the phases' own
+      reports. At completion the stored operation record is
+      reduced to the minimum operational residue (see
+      _completed_residue): the full payload — including the
+      email / display-name SHA-256 fingerprints the census
+      used, which are fingerprints matchable against a known
+      address, not anonymizations — does not survive
+      completion. The completing invocation's outcome is
+      computed from the full record before the reduction.
 
 Successful account TERMINATION is distinguished from complete
 ERASURE throughout: a closure whose erasure phase is incomplete
@@ -72,7 +95,13 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from .erasure import ErasureRefused, _resolve_ve_connection, run_erasure_flow
+from . import erasure as _erasure_mod
+from .erasure import (
+    ErasureRefused,
+    _is_classified_generation,
+    _resolve_ve_connection,
+    run_erasure_flow,
+)
 from .signing import sign_mapping
 from .store import IdentityStore
 
@@ -82,8 +111,9 @@ logger = logging.getLogger(__name__)
 CLOSURE_CONFIRMATION = "CLOSE ACCOUNT"
 
 #: Operation kind recorded on every closure operation row —
-#: distinct from the erasure operation token (delete:execute/1.5),
-#: which governs only the erasure phase's manifest.
+#: distinct from the erasure operation token (the generation
+#: binding recorded on the operation at initiation), which
+#: governs only the erasure phase's manifest.
 CLOSURE_OPERATION_KIND = "account_closure"
 
 _PHASES = ("initiated", "erasure_done", "teardown_done", "residue_done", "completed")
@@ -118,6 +148,67 @@ def _save_op(store: IdentityStore, payload: dict[str, Any]) -> dict[str, Any]:
         payload["operation_id"], payload, sign_mapping(payload)
     )
     return payload
+
+
+def _resolve_erasure_binding(
+    identity_store: IdentityStore, user: str
+) -> dict[str, Any]:
+    """The generation binding the closure's erasure phase
+    executes under, resolved through the existing erasure
+    registry (closure adjustments, founder rulings 2026-12-07):
+    a standing erasure operation's own token and coverage (that
+    operation governs its whole life), else a completed
+    operation's, else the registry's current generation. The
+    closure records this at initiation; resumption honours the
+    record — never a newer generation, never a redundant act."""
+    from local_ai.narrative.eligibility import read_operation_records
+
+    records = read_operation_records(identity_store, user)
+    for record in (records.standing, records.completed):
+        if record is not None and record.scope:
+            return {
+                "generation_token": record.scope,
+                "coverage_id": record.coverage_id,
+            }
+    token, coverage_id = _erasure_mod.current_generation_binding()
+    return {"generation_token": token, "coverage_id": coverage_id}
+
+
+def _completed_residue(payload: dict[str, Any]) -> dict[str, Any]:
+    """The completed closure operation's stored residue — the
+    minimum operational record (founder ruling 2026-12-07):
+    what recovery (nothing remains to resume), verification
+    (the outcome and its binding), and anti-restoration (a
+    completed closure stands for this user) genuinely need.
+    The full payload — per-store detail, teardown and census
+    counts, and the account email / display-name SHA-256
+    fingerprints — is removed at completion. Those hashes are
+    fingerprints matchable against a known address; no record
+    here represents them as anonymous."""
+    erasure = payload.get("erasure") or {}
+    return {
+        "operation_id": payload.get("operation_id"),
+        "kind": payload.get("kind"),
+        "user_id": payload.get("user_id"),
+        "status": "completed",
+        "phase": "completed",
+        "created_at": payload.get("created_at"),
+        "closed_at": payload.get("closed_at"),
+        "closure_receipt_id": payload.get("closure_receipt_id"),
+        "generation": dict(payload.get("generation") or {}),
+        "erasure": {
+            "complete": bool(erasure.get("complete")),
+            "incomplete_by_hold": bool(erasure.get("incomplete_by_hold")),
+            "held_records": int(erasure.get("held_records") or 0),
+        },
+        "residue": (
+            "minimized at completion (closure adjustments, "
+            "founder ruling 2026-12-07): the full operation "
+            "payload was removed when the closure completed; "
+            "this is the minimum operational residue."
+        ),
+        "reduced_at": _utcnow(),
+    }
 
 
 def _outcome(payload: dict[str, Any]) -> dict[str, Any]:
@@ -267,6 +358,10 @@ def run_account_closure(
             "status": "closing",
             "phase": "initiated",
             "created_at": _utcnow(),
+            # The generation binding, resolved at initiation
+            # through the erasure registry and recorded on the
+            # operation: resumption honours this record.
+            "generation": _resolve_erasure_binding(identity_store, user),
             "erasure": {},
             "teardown_counts": {},
             "invites_deleted": 0,
@@ -282,10 +377,59 @@ def run_account_closure(
         if _interrupt_after == "initiated":
             raise ClosureInterrupted("initiated")
 
+    # A closure initiated before the binding was recorded (an
+    # operation standing from an earlier build) gains its record
+    # at first resume under this one — resolved the same way, so
+    # the record states the binding its erasure phase executes
+    # under, never a fiction written after the fact.
+    if payload.get("status") == "closing" and not payload.get("generation"):
+        payload["generation"] = _resolve_erasure_binding(identity_store, user)
+        payload = _save_op(identity_store, payload)
+
     phase = payload.get("phase") or "initiated"
 
-    # -- (b) The governed erasure phase (standing /1.5 binding). --
+    # -- (b) The governed erasure phase (recorded binding). -----
     if phase in ("initiated", "erasure"):
+        # The recorded binding governs this phase (closure
+        # adjustments): where an erasure operation already stands
+        # (or stands completed), its own token governs — and if
+        # that token is not the recorded one, the state cannot
+        # have arisen through this protocol under the freeze, so
+        # closure refuses rather than silently executing under a
+        # different binding. Where no erasure operation stands,
+        # the fresh operation is opened under the recorded token.
+        from local_ai.narrative.eligibility import (
+            read_operation_records as _read_erasure_records,
+        )
+
+        recorded_token = (payload.get("generation") or {}).get(
+            "generation_token"
+        )
+        _erasure_records = _read_erasure_records(identity_store, user)
+        _governing = _erasure_records.standing or _erasure_records.completed
+        bind_token: str | None = None
+        if _governing is not None:
+            if recorded_token and _governing.scope != recorded_token:
+                raise ClosureRefused(
+                    "Account closure refused at the erasure phase: "
+                    "the standing erasure operation binds "
+                    f"{_governing.scope}, which is not the "
+                    f"closure's recorded binding ({recorded_token}). "
+                    "The closure operation remains standing; the "
+                    "account state is exactly as recorded on it."
+                )
+        elif recorded_token:
+            if not _is_classified_generation(recorded_token):
+                raise ClosureRefused(
+                    "Account closure refused at the erasure phase: "
+                    "the closure's recorded binding "
+                    f"({recorded_token}) is not a classified "
+                    "generation this build can bind, and no erasure "
+                    "operation stands under it. The closure "
+                    "operation remains standing; the account state "
+                    "is exactly as recorded on it."
+                )
+            bind_token = recorded_token
         try:
             receipt = run_erasure_flow(
                 requesting_user_id=user,
@@ -303,6 +447,7 @@ def run_account_closure(
                 provenance_db_path=provenance_db_path,
                 owner_resolver=resolver_fn,
                 log_path=log_path,
+                bind_token=bind_token,
             )
         except ErasureRefused as exc:
             payload["phase"] = "erasure"
@@ -364,11 +509,16 @@ def run_account_closure(
                 display_name = str(row["display_name"] or "")
             teardown_counts = ve_storage.ve_closure_teardown(ve_conn, user)
             ve_conn.commit()
-        # Only hashes of the email / display name are recorded:
-        # the operation record survives closure, and it must not
-        # become a retained copy of the identity it closed. The
-        # hashes are enough for the verification recount of the
-        # invites teardown (InviteStore.count_naming_hashed).
+        # Only hashes of the email / display name are recorded
+        # on the in-flight operation: the record must not become
+        # a retained copy of the identity it closed. A hash like
+        # this is a fingerprint, NOT an anonymization — anyone
+        # holding a candidate address can match against it — so
+        # it is kept only until the completion census has
+        # recounted the invites teardown
+        # (InviteStore.count_naming_hashed), and the completion
+        # reduction then removes it from the stored record (see
+        # _completed_residue).
         import hashlib
 
         payload["account_email_sha256"] = (
@@ -476,7 +626,15 @@ def run_account_closure(
             )
         payload["status"] = "completed"
         payload["phase"] = "completed"
-        payload = _save_op(identity_store, payload)
+        # The completing invocation's outcome is computed from
+        # the FULL record; the stored record is then reduced to
+        # its minimum residue (see _completed_residue). A later
+        # invocation reports the standing completion from the
+        # reduced record, whose erasure outcome and binding it
+        # preserves.
+        outcome = _outcome(payload)
+        payload = _save_op(identity_store, _completed_residue(payload))
+        return outcome
     return _outcome(payload)
 
 

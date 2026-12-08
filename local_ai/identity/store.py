@@ -442,8 +442,10 @@ class IdentityStore:
     # -- account closure operations (Governance Completion Step 6) --
     #
     # Closure is a DISTINCT operation kind from Scope S erasure
-    # (DEC-5 (i-a)): it runs the erasure flow under its standing
-    # /1.5 binding and then tears the account down. Its operation
+    # (DEC-5 (i-a)): it runs the erasure flow under the generation
+    # binding recorded on the closure operation at initiation
+    # (closure adjustments, founder rulings 2026-12-07) and then
+    # tears the account down. Its operation
     # records live in their own table, in the same signed-row style
     # as the erasure operation records (payload inside the HMAC,
     # latest row per operation is its current state — here one row
@@ -536,15 +538,23 @@ class IdentityStore:
     #     operation id, signed in the existing receipt style.
     #     Nothing else: no counts, no coverage text, no content,
     #     no consent history.
-    #   * the tombstoned license row (status='terminated') — the
-    #     anti-restoration safeguard's anchor: combined with the
-    #     closure receipt check in service.issue_license, the
-    #     closed identity cannot be silently re-issued a license;
-    #     re-provisioning requires deliberately destroying the
-    #     closure receipt first, a visible act.
-    #   * the closure operation rows above (the operation's own
-    #     recovery/verification record — counts and phase state,
-    #     no erased content).
+    #   * the tombstoned license row (status='terminated') — one
+    #     of the anti-restoration safeguard's INDEPENDENT
+    #     artefacts: service.issue_license refuses re-issue on
+    #     the receipt row, on the completed closure operation
+    #     record, and on this tombstone, each on its own — so
+    #     destroying or corrupting any one of them cannot read
+    #     as eligibility (closure adjustments, founder ruling
+    #     2026-12-07).
+    #   * the closure operation rows above — in flight, the
+    #     operation's own recovery/verification record; AT
+    #     COMPLETION the row is reduced to the minimum residue
+    #     (closure adjustments, founder ruling 2026-12-07):
+    #     operation/kind/user/status, the timestamps, the receipt
+    #     id, the recorded generation binding, and the erasure
+    #     outcome. The full payload — including the email /
+    #     display-name hash fingerprints the completion census
+    #     used — does not survive completion.
     # DESTROYED at closure: every historical DeletionReceipt
     # (user receipts AND erasure operation rows in
     # deletion_receipts), the whole consent/scope ledger, and any
@@ -571,11 +581,16 @@ class IdentityStore:
             )
             self.boundary_state.commit(self._conn)
 
-    def get_closure_receipt(self, user_id: str) -> dict[str, Any] | None:
-        """The surviving content-free closure receipt for a user,
-        or None. The signature is verified on read; a receipt whose
-        signature fails is reported as absent AND the failure is
-        the caller's conflict to surface (see closure flow)."""
+    def load_closure_receipt_row(
+        self, user_id: str
+    ) -> tuple[dict[str, Any] | None, bool]:
+        """The closure receipt ROW for a user, with its
+        verification flag — the existence-aware companion to
+        get_closure_receipt: ``(None, False)`` when no row stands;
+        ``(row, False)`` when a row stands but its signature
+        fails. Anti-restoration reads existence through this, so
+        a corrupted receipt can never read as an absent one
+        (closure adjustments, founder ruling 2026-12-07)."""
         from .signing import verify_mapping
 
         with self._lock:
@@ -585,16 +600,39 @@ class IdentityStore:
                 (user_id,),
             ).fetchone()
         if row is None:
-            return None
+            return None, False
         payload = {
             "receipt_id": row["receipt_id"],
             "user_id": row["user_id"],
             "closed_at": row["closed_at"],
             "operation_id": row["operation_id"],
         }
-        if not verify_mapping(payload, row["signature"]):
+        return payload, verify_mapping(payload, row["signature"])
+
+    def get_closure_receipt(self, user_id: str) -> dict[str, Any] | None:
+        """The surviving content-free closure receipt for a user,
+        or None. The signature is verified on read; a receipt whose
+        signature fails is reported as absent AND the failure is
+        the caller's conflict to surface (see closure flow)."""
+        payload, verified = self.load_closure_receipt_row(user_id)
+        if payload is None or not verified:
             return None
         return payload
+
+    def has_completed_closure_operation(self, user_id: str) -> bool:
+        """True when the user's latest closure operation row
+        stands completed — read from the row's own status column,
+        independent of the closure receipt and of the payload
+        signature: one of the independent anti-restoration
+        artefacts (closure adjustments, founder ruling
+        2026-12-07)."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT status FROM account_closure_operations "
+                "WHERE user_id = ? ORDER BY rowid DESC LIMIT 1",
+                (user_id,),
+            ).fetchone()
+        return row is not None and row["status"] == "completed"
 
     def destroy_history_for_closure(self) -> dict[str, int]:
         """Destroy the historical receipts, the consent ledger,

@@ -1397,6 +1397,41 @@ def production_capability_label() -> str:
         return "intake:meta:unresolved"
 
 
+def provider_retry_guidance_seconds(exc: BaseException) -> float | None:
+    """Retry guidance a provider attached to a failed call, in
+    seconds, when the failure carries any (founder ruling
+    2026-12-07: the retry discipline respects provider guidance).
+
+    The dispatch deliberately surfaces no retry channel: a failed
+    generation reaches its caller as the provider's exception.
+    What guidance exists rides that exception — a ``retry_after``
+    attribute where an SDK sets one, or the ``Retry-After``
+    header on the HTTP response a ``requests`` failure carries.
+    This reads what is already there, defensively; it builds no
+    new channel, and an absent or unparsable value is None (the
+    computed backoff then governs alone). Only the delta-seconds
+    form is read; a date-form header is beyond what the wire
+    here produces.
+    """
+    direct = getattr(exc, "retry_after", None)
+    if isinstance(direct, (int, float)) and direct >= 0:
+        return float(direct)
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if headers is not None:
+        try:
+            raw = headers.get("Retry-After")
+        except Exception:
+            raw = None
+        if raw is not None:
+            try:
+                value = float(str(raw).strip())
+            except (TypeError, ValueError):
+                return None
+            return value if value >= 0 else None
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Derivation entry points
 # ---------------------------------------------------------------------------

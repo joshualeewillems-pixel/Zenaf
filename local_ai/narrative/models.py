@@ -590,12 +590,15 @@ class StewardDismissal:
 
 
 #: Generation abstention outlets (founder ruling 2026-12-07): the
-#: three recognition outlets whose generation can decline. Fixed
-#: store vocabulary, like DISMISSAL_KINDS.
+#: recognition outlets whose generation can decline, plus the
+#: synopsis outlet, whose generation shares the same expenditure
+#: discipline (extension authorized 2026-12-07). Fixed store
+#: vocabulary, like DISMISSAL_KINDS.
 GENERATION_ABSTENTION_OUTLETS: tuple[str, ...] = (
     "progression",
     "correspondence",
     "card_sections",
+    "synopsis",
 )
 
 #: Generation abstention outcome classes. A genuine abstention
@@ -603,13 +606,74 @@ GENERATION_ABSTENTION_OUTLETS: tuple[str, ...] = (
 #: record from a completed generation whose result the validation
 #: discipline substantively rejected; both confer expenditure
 #: protection under unchanged conditions, and neither may
-#: masquerade as the other. Malformed output, technical failure,
-#: budget exhaustion, and deterministic exclusion are NEVER
-#: recorded under either class.
+#: masquerade as the other. TECHNICAL FAILURE (extension,
+#: founder ruling 2026-12-07) is the third class: an assessment
+#: that was attempted and never completed — provider error,
+#: truncation, filtering, refusal, empty or malformed output,
+#: unverified completion. It is recorded distinctly, with its
+#: own counters and retry state, and is structurally incapable
+#: of standing in for either completed class: it confers no
+#: suppression, only a bounded retry discipline (increasing
+#: delay, suspension after a finite number of consecutive
+#: failures). Budget exhaustion and deterministic exclusion are
+#: not attempted assessments and are NEVER recorded under any
+#: class.
 GENERATION_ABSTENTION_OUTCOMES: tuple[str, ...] = (
     "abstention",
     "validation_failure",
+    "technical_failure",
 )
+
+#: Technical failure shapes (founder ruling 2026-12-07): the
+#: recorded reason a generation attempt did not complete. Fixed
+#: store vocabulary; the retry taxonomy below classifies each.
+GENERATION_FAILURE_SHAPES: tuple[str, ...] = (
+    # The call itself failed: provider error, timeout, transport.
+    "provider_error",
+    # The call completed with no usable output at all.
+    "empty_response",
+    # The provider ended the generation at its output limit.
+    "truncation",
+    # The provider filtered the generation (deterministic for
+    # identical inputs — see the non-retryable set below).
+    "filtering",
+    # The provider refused the generation (same determinism).
+    "refusal",
+    # Output arrived but never became an assessable artefact
+    # (unparseable / non-object). A fresh sample can plausibly
+    # parse, so this shape is retryable.
+    "malformed_output",
+    # No completion metadata reached the classification seam,
+    # so no ending can be evidenced.
+    "unverified_completion",
+    # A reported abnormal ending that is none of the above.
+    "abnormal_completion",
+)
+
+#: Failure shapes that are deterministic responses to identical
+#: inputs: retrying under UNCHANGED conditions cannot plausibly
+#: complete, so automatic retries never become eligible under
+#: the same condition key — reconsideration arrives only with a
+#: new key (materially changed conditions), exactly as a decline
+#: re-opens. Every other shape is transient under identical
+#: conditions and is retryable under the backoff discipline.
+GENERATION_FAILURE_NON_RETRYABLE_SHAPES: tuple[str, ...] = (
+    "filtering",
+    "refusal",
+)
+
+#: The three-way standing an abstention record confers on its
+#: condition key (founder ruling 2026-12-07): SUPPRESSED — a
+#: completed assessment (abstention or validation failure)
+#: stands under these conditions; do not re-spend. RETRY_GATED —
+#: only technical failures stand; a further attempt is allowed
+#: only when the retry discipline says so (and never, under this
+#: key, once retries are suspended or the shape is
+#: non-retryable). CLEAR — nothing gates an attempt: no record,
+#: or a record whose failure state a later completion cleared.
+GENERATION_STANDING_CLEAR = "clear"
+GENERATION_STANDING_SUPPRESSED = "suppressed"
+GENERATION_STANDING_RETRY_GATED = "retry_gated"
 
 
 @dataclass(frozen=True)
@@ -636,6 +700,17 @@ class StewardGenerationAbstention:
     matched again. The component fields ride the record as
     provenance for eventual assessment and evaluation; no evidence
     content and no generated text is retained.
+
+    Technical-failure state (extension, founder ruling
+    2026-12-07) rides the same row: the lifetime count of failed
+    attempts, the current run of consecutive failures (the
+    backoff and suspension discipline reads this; any completed
+    assessment — candidate, abstention, or validation failure —
+    ends the run), the most recent failure's shape and time, and
+    any retry guidance the provider returned with that failure.
+    A row whose only recordings are technical failures is an
+    assessment that NEVER COMPLETED: it establishes even less
+    than a decline does, and nothing may read it as one.
     """
 
     id: str
@@ -650,6 +725,21 @@ class StewardGenerationAbstention:
     outcome: str = "abstention"  # one of GENERATION_ABSTENTION_OUTCOMES
     abstentions: int = 0
     validation_failures: int = 0
+    #: Lifetime technical failures recorded under this key.
+    technical_failures: int = 0
+    #: The current run of consecutive technical failures; any
+    #: completed assessment resets it to zero.
+    consecutive_technical_failures: int = 0
+    #: The most recent technical failure's shape (one of
+    #: GENERATION_FAILURE_SHAPES), "" when none stands.
+    last_failure_shape: str = ""
+    #: ISO timestamp of the most recent technical failure; the
+    #: backoff delay is measured from it.
+    last_failure_at: str = ""
+    #: Retry guidance the provider returned with the most recent
+    #: failure (seconds), when it returned any; the computed
+    #: delay is floored at it.
+    retry_guidance_seconds: float | None = None
     first_recorded_at: str = ""
     last_recorded_at: str = ""
 
@@ -666,9 +756,57 @@ class StewardGenerationAbstention:
             "outcome": self.outcome,
             "abstentions": self.abstentions,
             "validation_failures": self.validation_failures,
+            "technical_failures": self.technical_failures,
+            "consecutive_technical_failures": (
+                self.consecutive_technical_failures
+            ),
+            "last_failure_shape": self.last_failure_shape,
+            "last_failure_at": self.last_failure_at,
+            "retry_guidance_seconds": self.retry_guidance_seconds,
             "first_recorded_at": self.first_recorded_at,
             "last_recorded_at": self.last_recorded_at,
         }
+
+
+@dataclass(frozen=True)
+class GenerationStanding:
+    """The three-way discipline one condition key currently
+    stands under (see GENERATION_STANDING_*): the verdict the
+    standing check returns to a generation call site before it
+    spends.
+
+    ``record`` is the standing row when one exists (operational
+    provenance for the call site's notes; never a judgment).
+    ``next_eligible_at`` is the ISO time a retry-gated key next
+    becomes eligible, "" when no such time exists under this key
+    (suppressed, clear, suspended, or a non-retryable shape).
+    ``suspended`` marks a retry-gated key whose automatic retries
+    are exhausted or barred under this key: its status is
+    INCOMPLETE, preserved as such — suspension is not a decline
+    and never becomes one; renewed eligibility arrives only with
+    a materially changed condition key, or not at all.
+    ``retry_eligible`` is the discipline check's verdict for a
+    retry-gated key, evaluated against the check's own ``now``:
+    True only when an eligibility time exists and has arrived.
+    """
+
+    status: str  # GENERATION_STANDING_CLEAR / _SUPPRESSED / _RETRY_GATED
+    record: StewardGenerationAbstention | None = None
+    next_eligible_at: str = ""
+    suspended: bool = False
+    retry_eligible: bool = False
+
+    @property
+    def eligible(self) -> bool:
+        """Whether an attempt may proceed under this standing:
+        always for CLEAR, never for SUPPRESSED, and for
+        RETRY_GATED only when the discipline check found the
+        key's eligibility time already arrived."""
+        if self.status == GENERATION_STANDING_CLEAR:
+            return True
+        if self.status == GENERATION_STANDING_RETRY_GATED:
+            return self.retry_eligible
+        return False
 
 
 @dataclass(frozen=True)

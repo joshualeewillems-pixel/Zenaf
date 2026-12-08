@@ -1025,7 +1025,60 @@ def _begin_run_routing(request: RunRequest, *, execution_principal, apply_overri
         routing_context=d,
         principal=execution_principal,
         apply_overrides=apply_overrides,
+        material_restrictions=_next_step_material_restrictions(
+            request, execution_principal
+        ),
     )
+
+
+def _next_step_material_restrictions(request: RunRequest, execution_principal):
+    """The material restriction state carried by a next_step run's
+    subject (material-carried confidentiality, seam completion
+    2026-12-08).
+
+    Only ``next_step`` runs name a VE subject whose material this
+    call would process; every other mode returns None without any
+    lookup (no added latency). The subject is the one
+    ``_extract_next_step_subject_id`` already resolves (context
+    subject_id, then params.subject_ref id), with subject_ref's
+    ``entity_id`` spelling also accepted. The subject's recorded
+    state is presented ONLY when its provenance is not "unknown":
+    a never-recorded pre-carrier state presents nothing, so
+    pre-carrier subjects route exactly as before. An initiative is
+    tried first; when it yields unknown and the id names an idea,
+    the idea's state is used.
+
+    FAIL-OPEN by construction: any error in this derivation returns
+    None — a routing derivation failure must never break a run.
+    """
+    try:
+        if (request.mode or "").lower() != "next_step":
+            return None
+        subject_id = _extract_next_step_subject_id(request.params, request.context)
+        if not subject_id and request.params and isinstance(
+            request.params.subject_ref, dict
+        ):
+            ent = request.params.subject_ref.get("entity_id")
+            if isinstance(ent, str) and ent.strip():
+                subject_id = ent.strip()
+        if not subject_id:
+            return None
+        user_id = (
+            getattr(execution_principal, "account_user_id", None)
+            or getattr(execution_principal, "gate_user_id", None)
+        )
+        if not user_id:
+            return None
+        from local_ai.vision_execution import storage as _ve_storage
+
+        state = _ve_storage.initiative_restriction_state(user_id, subject_id)
+        if state.provenance == "unknown":
+            idea_state = _ve_storage.idea_restriction_state(user_id, subject_id)
+            if idea_state.provenance != "unknown":
+                state = idea_state
+        return state if state.provenance != "unknown" else None
+    except Exception:
+        return None
 
 
 # --- Folder picker: native dialog (for cockpit frontend) ---

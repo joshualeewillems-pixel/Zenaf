@@ -34,6 +34,7 @@ import sqlite3
 
 import pytest
 
+from local_ai.agent_intake.llm_keys import GenerationText
 from local_ai.narrative import NarrativeStore
 from local_ai.narrative.card_view import card_for
 from local_ai.narrative.recognition import (
@@ -59,7 +60,16 @@ SWITCH = "ZENAF_RECOGNITION_CARD_SECTIONS_GEN"
 
 class FakeGen:
     """A recorded generate_fn: logs every prompt, answers via a
-    responder callable. Call counts are the suite's cost ledger."""
+    responder callable. Call counts are the suite's cost ledger.
+
+    Returns carry normal-completion metadata (finish_reason
+    "stop"): this suite's scenarios model completed generations,
+    and the corrected abstention classification (founder,
+    2026-12-07) classifies outcomes by completion state — a
+    bare-string return would leave every completion unverified
+    and a substantively refused generation would read as a
+    technical failure instead of the validation failure these
+    scenarios exercise."""
 
     def __init__(self, responder):
         self.prompts: list[str] = []
@@ -67,7 +77,10 @@ class FakeGen:
 
     def __call__(self, prompt, **kwargs):
         self.prompts.append(prompt)
-        return self._responder(prompt)
+        out = self._responder(prompt)
+        if isinstance(out, GenerationText):
+            return out
+        return GenerationText(out or "", finish_reason="stop")
 
     @property
     def calls(self) -> int:

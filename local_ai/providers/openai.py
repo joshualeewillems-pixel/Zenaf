@@ -150,6 +150,12 @@ class OpenAIProvider:
         is untouched and still returns text only. Usage carries
         tokens, never dollars — any charge is calculated from a
         price table by the caller, never read from the provider.
+
+        The companion dict additionally carries the choice's
+        ``finish_reason`` when the wire reports one, exactly as
+        reported (the Meta provider's parallel surfacing), so
+        completion metadata rides this existing channel and
+        text-only consumers are unaffected.
         """
         data = self._post(prompt, timeout=timeout)
         choices = data.get("choices") or []
@@ -160,7 +166,15 @@ class OpenAIProvider:
         if content is None:
             raise RuntimeError("OpenAI response missing message content")
         usage = data.get("usage")
-        return str(content).strip(), usage if isinstance(usage, dict) else None
+        companion: dict | None = (
+            dict(usage) if isinstance(usage, dict) else None
+        )
+        finish = choices[0].get("finish_reason")
+        if isinstance(finish, str) and finish:
+            if companion is None:
+                companion = {}
+            companion.setdefault("finish_reason", finish)
+        return str(content).strip(), companion
 
 
 def generate(api_key: str, prompt: str, *, model: str | None = None, timeout: int = 120) -> str:

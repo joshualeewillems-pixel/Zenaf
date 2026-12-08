@@ -1320,6 +1320,37 @@ def _resolve_generate_fn(generate_fn: GenerateFn | None) -> GenerateFn | None:
         return None
 
 
+def _resolve_completion_generate_fn() -> GenerateFn | None:
+    """The production backend in its completion-aware form.
+
+    Recognition's outcome classification depends on how a
+    generation ENDED — a genuine abstention is an explicit
+    decline returned by a normally completed generation, and
+    only the provider's finish reason proves the completion —
+    so the recognition hand-off resolves the dispatch's
+    completion-aware face (``generate_with_completion``, whose
+    return is a str carrying the finish reason) where
+    :func:`_resolve_generate_fn` resolves the plain text face.
+    Same dispatch, same metering, same backend; the difference
+    is only that the completion metadata the wire already
+    carried is not discarded on the way. Returns None when no
+    backend is available, exactly as the plain resolver does.
+    """
+    try:
+        from local_ai.agent_intake.llm_keys import (
+            generate_with_completion as _gen,
+        )
+
+        return _gen
+    except Exception as e:
+        logger.warning(
+            "narrative: no generation backend available (%s); "
+            "recognition will abstain",
+            e,
+        )
+        return None
+
+
 def production_capability_label() -> str:
     """The production backend's identity label, for provenance
     and assessment condition keys.
@@ -1333,11 +1364,35 @@ def production_capability_label() -> str:
     alone does not distinguish materially different backends.
     Recognition's call sites fix the dispatch (``provider_id=
     "meta"`` at every outlet), so the label names that pair.
+
+    The label also carries the dispatch's EFFECTIVE GENERATION
+    CONFIGURATION (founder correction 2026-12-07): a digest of
+    the request parameters the dispatch will actually send —
+    temperature today, and any parameter the request
+    construction gains tomorrow — resolved from the
+    construction itself (``resolve_dispatch_configuration``),
+    never from a hand-maintained list, so a material change in
+    the assessment's configuration moves this identity even
+    when provider and model stand still. Provider + model stay
+    human-readable at the label's head; the configuration is
+    the digest because its truth is the parameter set, not a
+    name.
     """
     try:
-        from local_ai.agent_intake.llm_keys import resolve_dispatch_model
+        from local_ai.agent_intake.llm_keys import (
+            resolve_dispatch_configuration,
+            resolve_dispatch_model,
+        )
 
-        return f"intake:meta:{resolve_dispatch_model('meta')}"
+        label = f"intake:meta:{resolve_dispatch_model('meta')}"
+        configuration = resolve_dispatch_configuration("meta")
+        if configuration:
+            canonical = json.dumps(
+                configuration, sort_keys=True, separators=(",", ":")
+            )
+            digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+            label = f"{label}:cfg:{digest[:16]}"
+        return label
     except Exception:
         return "intake:meta:unresolved"
 

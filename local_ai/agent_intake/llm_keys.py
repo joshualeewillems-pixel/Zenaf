@@ -54,6 +54,31 @@ def resolve_dispatch_model(provider_id: str | None = None) -> str:
     return pid
 
 
+def resolve_dispatch_configuration(provider_id: str | None = None) -> dict:
+    """The effective generation configuration the intake dispatch
+    will send for a provider, resolved exactly as the dispatch
+    constructs it: the wired provider module's own request-body
+    construction, minus the message content (see the provider's
+    ``generation_configuration``).
+
+    This is the configuration half of the dispatch's backend
+    identity, for assessment condition keys: because it is
+    derived from the construction itself, a parameter added to
+    the request body enters the configuration — and therefore
+    the identity — without anyone remembering to list it.
+    Providers whose wiring exposes no construction resolve to
+    an empty dict: identity is stated truthfully or not at all.
+    """
+    from local_ai.llm.provider_registry import normalize_provider_id
+
+    pid = normalize_provider_id(provider_id or resolve_intake_provider())
+    if pid == "meta":
+        from local_ai.providers import meta as provider
+
+        return provider.generation_configuration()
+    return {}
+
+
 def resolve_key(
     provider_id: str | None = None,
     user_id: str | None = None,
@@ -209,6 +234,15 @@ def _normalize_usage(usage: object) -> dict | None:
         # No recognizable token fields: "not reported" — details
         # never manufacture a usage record on their own.
         return None
+    # The provider's completion metadata rides the same verbatim
+    # rule as the *_details blocks: a reported ``finish_reason``
+    # is carried under its own name, exactly as reported, so a
+    # settlement or classification reading this record can see
+    # how the generation ended. It never manufactures a record
+    # on its own (the token-field gate above stands).
+    finish = usage.get("finish_reason")
+    if isinstance(finish, str) and finish:
+        normalized["finish_reason"] = finish
     for name, value in usage.items():
         if (
             isinstance(name, str)
@@ -259,6 +293,96 @@ def generate_with_usage(
     else:
         raise RuntimeError(f"Intake provider '{pid}' is not wired for generation")
     return text, _normalize_usage(usage)
+
+
+class GenerationText(str):
+    """Generation text carrying its completion metadata.
+
+    A ``str`` in every respect — every existing text consumer
+    (parsing, stripping, comparison) treats it exactly as the
+    text it wraps — that additionally carries what the dispatch
+    learned about how the generation ENDED: ``finish_reason``
+    (the provider's reported completion state, e.g. ``stop`` /
+    ``length`` / ``content_filter``; None when the provider
+    reported none, which stays distinguishable from every
+    reported value) and ``usage`` (the normalized usage dict,
+    or None). A classifier that must distinguish a completed
+    decline from a truncation, a refusal, or an unverified
+    completion reads the attributes; everyone else just reads
+    the text.
+    """
+
+    finish_reason: str | None
+    usage: dict | None
+
+    def __new__(
+        cls,
+        text: str,
+        *,
+        finish_reason: str | None = None,
+        usage: dict | None = None,
+    ) -> "GenerationText":
+        obj = super().__new__(cls, text)
+        obj.finish_reason = finish_reason
+        obj.usage = usage
+        return obj
+
+
+def generate_with_completion(
+    prompt: str,
+    *,
+    provider_id: str | None = None,
+    api_key: str | None = None,
+    user_id: str | None = None,
+    operation: str = "intake",
+    timeout: int = 120,
+    reasoning_effort: str | None = None,
+) -> GenerationText:
+    """generate_with_usage()'s dispatch, returning GenerationText.
+
+    Identical resolution, identical POST, identical metering —
+    the completion-aware face of the same dispatch, for callers
+    whose outcome classification depends on how the generation
+    ended (the narrative recognition outlets: a genuine
+    abstention is an explicit decline returned by a NORMALLY
+    COMPLETED generation, and only the finish reason proves the
+    completion). Providers that report no finish reason yield
+    ``finish_reason=None`` — unverified completion, never a
+    synthesized state. Raises RuntimeError when unusable,
+    exactly like generate().
+    """
+    pid, key = _resolve_dispatch(provider_id, api_key, user_id, operation)
+    if pid == "anthropic":
+        from local_ai.providers import anthropic as provider
+
+        text, companion = provider.generate_with_usage(
+            key, prompt, timeout=timeout
+        )
+    elif pid == "meta":
+        from local_ai.providers import meta as provider
+
+        if reasoning_effort:
+            text, companion = provider.generate_with_usage(
+                key, prompt, timeout=timeout, reasoning_effort=reasoning_effort
+            )
+        else:
+            text, companion = provider.generate_with_usage(
+                key, prompt, timeout=timeout
+            )
+    elif pid == "openai":
+        from local_ai.providers import openai as provider
+
+        text, companion = provider.generate_with_usage(
+            key, prompt, timeout=timeout
+        )
+    else:
+        raise RuntimeError(f"Intake provider '{pid}' is not wired for generation")
+    finish = companion.get("finish_reason") if isinstance(companion, dict) else None
+    return GenerationText(
+        text or "",
+        finish_reason=finish if isinstance(finish, str) and finish else None,
+        usage=_normalize_usage(companion),
+    )
 
 
 def _log_usage(user_id: str, provider: str, source: str, operation: str) -> None:

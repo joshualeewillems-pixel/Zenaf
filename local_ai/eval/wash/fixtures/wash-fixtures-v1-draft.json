@@ -1,10 +1,10 @@
 {
   "format": "wash-fixtures",
-  "fixture_set_version": "1.0-draft",
-  "gold_label_version": "1.0-draft",
+  "fixture_set_version": "1.1-draft",
+  "gold_label_version": "1.1-draft",
   "semantic_contract_version": "1.0",
   "extraction_version": "1.0",
-  "status": "DRAFT — gold labels NOT frozen; founder approval required before any benchmark run (design §8.1). Labels must never be edited after seeing a model's output; any change after a run voids that run's results for the changed fixtures.",
+  "status": "FROZEN 2026-12-07 under the founder's consolidated direction (Data Washing and Representational Intelligence). Freeze act per the implementation report §6.4 recommendation: the ruling-driven pre-freeze edits are versioned as the next draft (fixture-set / gold-label 1.1-draft) under the governing reconciliation's §6 rule; HARNESS_VERSION is 1.1; wash-semantic stays 1.0. Recorded founder resolutions in this set: (1) att-08 option α — the hedge-preserving equivalent 'The new flow is not considered ready by Speaker A' (applied 2026-11-12 under founder ruling alpha; re-approved 2026-12-07); (2) ST-4 (iii) remedy — 'I think we should pause hiring' added to att-04's supporting_quotes (approved 2026-12-07 subject to verbatim source verification; verified as an exact substring of att-04's segment before applying). Threshold ruling: the contract §7 semantic thresholds are accepted for the extraction evaluation only; they are NOT professional-documentation standards. This freeze does NOT authorize any benchmark run — runs remain separately authorized (design §8.1). Labels must never be edited after seeing a model's output; any change after a run voids that run's results for the changed fixtures.",
   "fixtures": [
     {
       "id": "neg-01",

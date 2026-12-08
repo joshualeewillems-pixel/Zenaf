@@ -207,8 +207,8 @@ def test_st5_wrong_speaker_quote_still_drops(fixture_set):
 
 _ENVELOPE = {
     "format": "wash-fixtures",
-    "fixture_set_version": "1.0-draft",
-    "gold_label_version": "1.0-draft",
+    "fixture_set_version": "1.1-draft",
+    "gold_label_version": "1.1-draft",
     "semantic_contract_version": "1.0",
     "extraction_version": "1.0",
     "status": "crafted self-test file",
@@ -462,8 +462,8 @@ def _class1_subset_run(fixture_set):
     ids = list(_CLASS1_IDS) + ["com-01"]
     subset = FixtureSet(
         fixtures=[fixture_set.by_id(i) for i in ids],
-        fixture_set_version="1.0-draft",
-        gold_label_version="1.0-draft",
+        fixture_set_version="1.1-draft",
+        gold_label_version="1.1-draft",
         semantic_contract_version="1.0",
         extraction_version="1.0",
     )

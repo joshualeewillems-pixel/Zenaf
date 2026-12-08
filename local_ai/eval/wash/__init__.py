@@ -18,7 +18,8 @@ Layout (all paths relative to this package):
 - ``manifest.py`` — manifest writer (§2.2).
 - ``report.py`` — report generator (JSON + markdown).
 - ``runner.py`` — orchestration + thin CLI for scoring a run's raw outputs.
-- ``fixtures/`` — the synthetic gold-labeled fixture set (DRAFT labels).
+- ``fixtures/`` — the synthetic gold-labeled fixture set (labels FROZEN
+  2026-12-07 as set 1.1-draft; see the version note below).
 """
 
 from __future__ import annotations
@@ -28,15 +29,28 @@ from __future__ import annotations
 # validator carry their own versions.
 SEMANTIC_VERSION = "1.0"  # wash-semantic 1.0
 EXTRACTION_VERSION = "1.0"  # wash-extraction 1.0
-HARNESS_VERSION = "1.0"
+HARNESS_VERSION = "1.1"
 VALIDATOR_VERSION = "1.0"  # pinned validator; tied to extraction 1.0
 MANIFEST_VERSION = "1.0"
 
-# Fixture + gold-label versions. DRAFT: the founder approves FROZEN gold
-# labels only after the harness proves itself (§8.1). The loader refuses to
-# run if the fixture version and the gold-label version disagree.
-FIXTURE_SET_VERSION = "1.0-draft"
-GOLD_LABEL_VERSION = "1.0-draft"
+# Fixture + gold-label versions. FROZEN 2026-12-07 under the founder's
+# consolidated direction (Data Washing and Representational Intelligence):
+# per the implementation report §6.4 recommendation, the ruling-driven
+# pre-freeze edits are versioned as the next draft (1.1-draft) under the
+# governing reconciliation's §6 rule, HARNESS_VERSION moves to 1.1, and
+# SEMANTIC_VERSION stays 1.0. The freeze act records two founder
+# resolutions: att-08 option α (hedge-preserving equivalent, applied on
+# the branch 2026-11-12 under founder ruling alpha and re-approved
+# 2026-12-07) and the ST-4 (iii) supporting-quote remedy (approved
+# 2026-12-07 subject to verbatim source verification; verified and
+# applied). The contract §7 semantic thresholds are accepted by the
+# founder for the extraction evaluation only — they are not
+# professional-documentation standards. The freeze does NOT authorize
+# any benchmark run; runs remain separately authorized. The loader
+# refuses to run if the fixture version and the gold-label version
+# disagree.
+FIXTURE_SET_VERSION = "1.1-draft"
+GOLD_LABEL_VERSION = "1.1-draft"
 
 # Stance vocabulary (design §2.1) and confidence labels (§2.1.3).
 STANCE_VALUES = ("proposed", "considered", "committed", "rejected", "unresolved")

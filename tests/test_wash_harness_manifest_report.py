@@ -109,7 +109,7 @@ def test_report_states_what_is_still_gated():
     report = build_report(score)
     assert report["gold_label_status"].startswith("DRAFT")
     assert report["threshold_status"].startswith("PROVISIONAL")
-    assert report["fixture_set_version"] == "1.0-draft"
+    assert report["fixture_set_version"] == "1.1-draft"
     assert report["measures"]["recall"] == 1.0
     assert report["critical_errors"]["total"] == 0
     assert report["critical_errors"]["emitted_leakage"] == 0

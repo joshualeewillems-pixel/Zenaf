@@ -37,8 +37,8 @@ def _write_mutated(tmp_path: Path, data: dict, name: str = "mutated.json") -> Pa
 
 def test_shipped_set_loads_with_expected_shape(shipped_set):
     assert len(shipped_set.fixtures) == 67
-    assert shipped_set.fixture_set_version == "1.0-draft"
-    assert shipped_set.gold_label_version == "1.0-draft"
+    assert shipped_set.fixture_set_version == "1.1-draft"
+    assert shipped_set.gold_label_version == "1.1-draft"
     assert shipped_set.semantic_contract_version == "1.0"
     assert shipped_set.extraction_version == "1.0"
     counts = {}

@@ -6,13 +6,18 @@ All inputs are deterministic and local: crafted outputs fed through
 ``validate_segment_output`` + ``score_fixture`` (the governing
 reconciliation's §5 method). No model is called.
 
-ST-4 half (iii) is marked xfail (strict): as ratified, att-04's gold
-declares no supporting quote on Speaker A's line, so a quote from A's
-line cannot enter the B4 evidence-speaker set — the amendment's stated
-expectation ("att-04 is the same shape" as att-09) does not hold
-against the filed gold. See the implementation report; the gap is a
-one-line gold authoring item for the founder, not something this suite
-may silently paper over.
+ST-4 half (iii) originally stood as a strict xfail: as ratified,
+att-04's gold declared no supporting quote on Speaker A's line, so a
+quote from A's line could not enter the B4 evidence-speaker set — the
+amendment's stated expectation ("att-04 is the same shape" as att-09)
+did not hold against the filed gold. RESOLVED 2026-12-07 under the
+founder's consolidated direction (Data Washing and Representational
+Intelligence, §V): the one-line gold remedy named in the
+implementation report §7.2 was approved subject to verbatim source
+verification; "I think we should pause hiring" was verified as an
+exact substring of att-04's segment and added to its
+supporting_quotes, and the strict xfail was lifted. The test now runs
+as a normal passing test.
 """
 
 from __future__ import annotations
@@ -173,18 +178,6 @@ def test_st4_ii_att09_row1_quoted_from_assenters_line(fixture_set):
     assert score.recovered_count == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "ST-4(iii) as specified cannot pass against the ratified gold: "
-        "att-04 declares no supporting quote on Speaker A's line, so A's "
-        "line is not in the B4 evidence-speaker set S(gold) and a quote "
-        "from it drops quote_misattributed. Closing the gap needs a "
-        "founder-approved gold authoring change (add A's proposal line "
-        "to att-04's supporting_quotes, the Case 6 att-09 pattern). "
-        "Stopped and reported; not silently resolved."
-    ),
-)
 def test_st4_iii_att04_row_quoted_from_proposers_line(fixture_set):
     fx = fixture_set.by_id("att-04")
     gold = fx.expected[0]

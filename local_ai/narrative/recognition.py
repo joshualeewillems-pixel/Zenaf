@@ -77,7 +77,7 @@ the one expenditure exception, and they keep the same shape: the
 assess functions only REPORT a decline (or a substantive
 validation rejection) on the result object, keyed to the
 assessment's four identity dimensions — evidence signature,
-non-evidence context digest, instruction version, backend
+non-evidence context digest, instruction identity, backend
 capability — and :func:`run_recognition_pass`, which alone owns
 the budgets and therefore knows whether a real call occurred,
 writes the record through the store. A standing record abstains
@@ -87,6 +87,23 @@ assessment re-opens. The records are system-authored operational
 state: no evidence, proposal, standing, review, read-model,
 dismissal, or training path reads them — only the three
 generation call sites that write them.
+
+The identity dimensions are EFFECTIVE, not nominal (founder
+correction 2026-12-07): the capability dimension carries the
+dispatch's effective generation configuration, derived from the
+request construction itself, and the instruction dimension is
+mechanically composed from the outlet's version constant (kept
+for provenance) plus a digest of the operative prompt assembly
+rendered over canonical sample inputs — so a change to the
+templates, the evidence rendering, or its truncation moves the
+identity without anyone remembering to bump a version. And a
+record is written only for an outcome a NORMALLY COMPLETED
+generation produced: the dispatch carries the provider's finish
+reason through to the classification seam, which evaluates the
+completion metadata before the content — an explicit decline is
+a genuine abstention; empty content, truncation, filtering,
+refusal, malformed output, and unverified completion are
+technical failures, never recorded as abstentions.
 
 Boundaries, inherited and re-stated so they are checkable here:
 
@@ -139,6 +156,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any, Callable
 
 from .correspondence import propose_correspondence
@@ -246,27 +264,48 @@ _STANDING_OMISSIONS: tuple[str, ...] = (
 )
 
 #: Per-outlet instruction versions (founder ruling 2026-12-07):
-#: one dimension of the generation-abstention condition key, on
-#: the SYNOPSIS_INSTRUCTION_VERSION precedent — a prompt's text
-#: changing without its version changing would leave declines
-#: recorded under the old text blocking the new, so a prompt edit
-#: in this module bumps its outlet's constant in the same change.
+#: the human-readable half of the instruction dimension of the
+#: generation-abstention condition key, on the
+#: SYNOPSIS_INSTRUCTION_VERSION precedent. They are preserved
+#: for provenance — a record names the instruction lineage it
+#: was written under — but they are NOT the identity mechanism:
+#: the dimension's value is mechanically composed by
+#: :func:`_instruction_identity` from the constant plus a digest
+#: of the operative prompt assembly, so a prompt edit moves the
+#: identity whether or not anyone bumps the constant. Bump the
+#: constant when a prompt's INTENT changes, for the record's
+#: readability; never rely on the bump for correctness.
 PROGRESSION_INSTRUCTION_VERSION = "recognition-progression-v1"
 CORRESPONDENCE_INSTRUCTION_VERSION = "recognition-correspondence-v1"
 CARD_SECTIONS_INSTRUCTION_VERSION = "recognition-card-sections-v1"
 
-#: Generation outcome classes the abstention discipline records.
-#: A genuine abstention (the backend explicitly declined) and a
-#: substantive validation rejection (a completed generation the
-#: deterministic discipline refused) both confer expenditure
-#: protection under unchanged conditions, recorded under their
-#: own class — neither masquerades as the other. Malformed output
-#: is a third class precisely because it is NOT recorded: an
-#: assessment that never produced an assessable artefact must not
-#: be suppressed (see _parse_envelope for the boundary).
+#: Generation outcome classes (founder ruling 2026-12-07, as
+#: corrected the same day). A genuine abstention (the backend
+#: explicitly declined, in a normally completed generation) and
+#: a substantive validation rejection (a normally completed
+#: generation the deterministic discipline refused) both confer
+#: expenditure protection under unchanged conditions, recorded
+#: under their own class — neither masquerades as the other.
+#: Malformed output and technical failure are the unrecorded
+#: classes: an assessment that never successfully completed —
+#: garbled output, empty content, a truncated or filtered or
+#: refused generation, an unverified completion — must not be
+#: suppressed, so it is classified apart and never recorded (see
+#: :func:`_generation_outcome` for the boundary, and the
+#: completion gate at each call site, which evaluates the
+#: provider's finish reason before any content is interpreted).
 GEN_OUTCOME_ABSTENTION = "abstention"
 GEN_OUTCOME_VALIDATION_FAILURE = "validation_failure"
 GEN_OUTCOME_MALFORMED = "malformed"
+GEN_OUTCOME_TECHNICAL = "technical_failure"
+
+#: The finish reason that proves a NORMALLY COMPLETED
+#: generation on the OpenAI-compatible wire the dispatch uses.
+#: Only under this completion state may an outcome be recorded:
+#: every other reported state (length, content_filter, …) is an
+#: abnormal ending, and an unreported state is an unverified
+#: completion — neither can evidence a genuine abstention.
+NORMAL_COMPLETION = "stop"
 
 
 # ---------------------------------------------------------------------------
@@ -619,7 +658,11 @@ def _generation_capability_label() -> str:
     simply names the backend the caller hands it in production:
     the intake dispatch its call sites fix (``provider_id="meta"``
     at every outlet, the sweep's hand-off supplying derivation's
-    resolved backend), with the model that dispatch will run.
+    resolved backend), with the model that dispatch will run AND
+    the effective generation configuration it will send (the
+    label's ``cfg:`` digest — founder correction 2026-12-07: a
+    material configuration change re-opens an assessment even
+    when provider and model stand still).
     """
     return production_capability_label()
 
@@ -666,6 +709,114 @@ def _condition_key(
         f"{outlet}:"
         + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     )
+
+
+# ---------------------------------------------------------------------------
+# Instruction identity — mechanically composed (founder correction
+# 2026-12-07)
+# ---------------------------------------------------------------------------
+
+#: Canonical sample inputs for the assembly digest. Fixed,
+#: content-free, and chosen to exercise every transformation the
+#: assembly performs: a note longer than the evidence rendering's
+#: truncation cap (so the cap itself is inside the digest), a row
+#: with no words, both movement statuses, a flagged contradiction.
+_ASSEMBLY_ROWS: tuple[ThreadEvidence, ...] = (
+    ThreadEvidence(
+        id="ev-assembly-1",
+        thread_id="assembly",
+        ref_kind="event",
+        ref_id="assembly-1",
+        note="assembly sample " + "x" * 700,
+        created_at="2026-01-01T00:00:00+00:00",
+        entity_ref="task:assembly",
+    ),
+    ThreadEvidence(
+        id="ev-assembly-2",
+        thread_id="assembly",
+        ref_kind="journal_entry",
+        ref_id="assembly-2",
+        note="",
+        created_at="2026-01-02T00:00:00+00:00",
+    ),
+)
+
+_ASSEMBLY_CHANGES: tuple[ThreadChange, ...] = (
+    ThreadChange(
+        id="ch-assembly-1",
+        thread_id="assembly",
+        kind="milestone",
+        evidence_refs=["ev-assembly-1"],
+        status="confirmed",
+    ),
+    ThreadChange(
+        id="ch-assembly-2",
+        thread_id="assembly",
+        kind="extended",
+        evidence_refs=["ev-assembly-2"],
+        status="proposed",
+    ),
+)
+
+
+@lru_cache(maxsize=None)
+def _assembly_digest(outlet: str) -> str:
+    """Digest of one outlet's OPERATIVE PROMPT ASSEMBLY.
+
+    The outlet's prompt is rendered over the canonical sample
+    inputs above, through the very helpers the call sites render
+    with (template, :func:`_render_evidence` with its truncation,
+    :func:`_render_movements`, :func:`_render_contradiction_block`,
+    :func:`_render_opposed`) and the rendered text is digested.
+    The identity is therefore mechanically determined by the
+    assembly itself: any material change to what the model is
+    shown — a template edit, a rendering-format change, a
+    truncation change — produces a different rendered sample and
+    moves the digest, with no version bump to remember. Real
+    assessment content never enters it (the samples are
+    constants), so evidence, timestamps, and ordering in the
+    visitor's record cannot move it. Cached per process: the
+    assembly is code, and code does not change mid-process.
+    """
+    rows = list(_ASSEMBLY_ROWS)
+    changes = list(_ASSEMBLY_CHANGES)
+    if outlet == "progression":
+        rendered = _PROGRESSION_PROMPT.format(
+            evidence=_render_evidence(rows),
+            movements=_render_movements(changes),
+            contradiction_block=_render_contradiction_block(
+                {"ev-assembly-1"}
+            ),
+        )
+    elif outlet == "correspondence":
+        rendered = _CORRESPONDENCE_PROMPT.format(
+            evidence_a=_render_evidence(rows),
+            evidence_b=_render_evidence(rows),
+            opposed=_render_opposed(
+                ("extended", "contradicted"), ["project:assembly"]
+            ),
+        )
+    elif outlet == "card_sections":
+        rendered = _CARD_SECTIONS_PROMPT.format(
+            evidence=_render_evidence(rows),
+            movements=_render_movements(changes) or "none recorded",
+        )
+    else:
+        raise ValueError(f"unknown assembly outlet: {outlet!r}")
+    return hashlib.sha256(rendered.encode("utf-8")).hexdigest()
+
+
+def _instruction_identity(outlet: str, version: str) -> str:
+    """The instruction dimension's value for one assessment:
+    the outlet's human-readable version constant (provenance)
+    composed with its mechanical assembly digest (identity).
+
+    A record stores this composed value, so the lineage stays
+    readable — ``recognition-progression-v1+asm:…`` — while the
+    identity it keys on is determined by the operative assembly,
+    never by the convention of bumping the constant.
+    """
+    return f"{version}+asm:{_assembly_digest(outlet)[:16]}"
 
 
 def correspondence_pair_signature(
@@ -896,39 +1047,138 @@ def _render_evidence(rows: list[ThreadEvidence]) -> str:
     return "\n".join(lines)
 
 
-def _generation_outcome(raw: str | None, parsed: Any) -> str | None:
-    """Classify one completed generation's outcome, or None when
-    it produced a candidate (nothing to record).
+def _render_movements(changes: list[ThreadChange]) -> str:
+    """The movements line the progression and card-section
+    prompts carry: each change's kind with the evidence rows it
+    cites. A named rendering (not an inline join at the call
+    sites) so the prompt assembly has exactly one construction
+    per component — the assembly digest below renders through
+    these same helpers, so a rendering change moves the
+    instruction identity by construction."""
+    return ", ".join(
+        f"{c.kind} (citing {', '.join(c.evidence_refs or [])})"
+        for c in changes
+    )
 
-    The boundary is the one all three outlet validators already
-    draw first, identically: an explicit NONE (or an empty reply)
-    is a GENUINE ABSTENTION — the assessment ran and declined.
-    Output that does not parse into a JSON object is MALFORMED:
-    it never became an assessable artefact, so it is classified
-    apart and never recorded — a truncated or garbled reply is a
-    technical failure of the generation, governed by the existing
-    failure discipline, and must not suppress an assessment that
-    never successfully completed. Anything else the validators
-    refused is a SUBSTANTIVE VALIDATION REJECTION: the output was
-    the contracted envelope, and the deterministic discipline
-    (citation discipline, chronology, minimums, C2
-    substantiveness, contradiction handling) rejected its content.
+
+def _render_contradiction_block(flagged: set[str]) -> str:
+    """The progression prompt's contradiction block (empty when
+    nothing is flagged). See :func:`_render_movements` for why
+    this is a named rendering."""
+    if not flagged:
+        return ""
+    return (
+        "\nContradiction on record: a confirmed change marks "
+        "this evidence contradicted: "
+        + ", ".join(sorted(flagged))
+        + ". A candidate that ignores it will be discarded.\n"
+    )
+
+
+def _render_opposed(
+    opposed_kinds: tuple[str, str], shared_refs: Any
+) -> str:
+    """The correspondence prompt's opposed-movements line. See
+    :func:`_render_movements` for why this is a named rendering."""
+    return (
+        f"{opposed_kinds[0]} on one thread against "
+        f"{opposed_kinds[1]} on the other, over "
+        + ", ".join(shared_refs)
+    )
+
+
+def _finish_reason_of(raw: Any) -> str | None:
+    """The completion metadata a generation return carries, if
+    any: the provider's finish reason, transported through the
+    dispatch on the return value itself (the intake dispatch's
+    ``GenerationText``). A plain-str return — an injected test
+    double, a budget wrapper's synthetic decline — carries
+    none, and None means UNVERIFIED completion: not evidence of
+    any ending, and in particular not evidence of a normal one.
+    """
+    finish = getattr(raw, "finish_reason", None)
+    if isinstance(finish, str) and finish:
+        return finish
+    return None
+
+
+def _abnormal_completion(raw: Any) -> str | None:
+    """The finish reason when it proves an ABNORMAL ending, else
+    None. Evaluated at each call site BEFORE any content is
+    interpreted (founder correction 2026-12-07): a generation
+    the provider ended by truncation (``length``), filtering or
+    refusal (``content_filter``), or any other non-normal state
+    is a technical failure whatever its content — including
+    content that happens to parse — so it yields no candidate
+    and no record. An unverified completion (no metadata) is
+    NOT abnormal: its content is interpreted as before, and
+    only its classification is capped (see
+    :func:`_generation_outcome`).
+    """
+    finish = _finish_reason_of(raw)
+    if finish is not None and finish != NORMAL_COMPLETION:
+        return finish
+    return None
+
+
+def _generation_outcome(
+    raw: str | None, parsed: Any, *, finish_reason: str | None = None
+) -> str | None:
+    """Classify one generation's outcome, or None when it
+    produced a candidate (nothing to record).
+
+    Completion metadata is evaluated BEFORE content (founder
+    correction 2026-12-07 — the predecessor of this function
+    classified an empty reply as a genuine abstention, conflating
+    absence of output with an explicit decline):
+
+    - An abnormally ended generation (a reported finish reason
+      other than normal completion) is a TECHNICAL FAILURE,
+      whatever the content — the call sites gate on this before
+      parsing, so this branch is the classification's own
+      statement of the same rule.
+    - An explicit NONE is a GENUINE ABSTENTION only when the
+      completion is verified normal (``finish_reason`` is
+      :data:`NORMAL_COMPLETION`). An explicit NONE under an
+      unverified completion is not recorded: nothing proves the
+      assessment ran to its end. Mere absence of usable output
+      — empty content under ANY completion state — is likewise
+      never an abstention; it is a technical failure.
+    - Output that does not parse into a JSON object is
+      MALFORMED: it never became an assessable artefact, so it
+      is classified apart and never recorded — a garbled reply
+      is a technical failure of the generation, governed by the
+      existing failure discipline, and must not suppress an
+      assessment that never successfully completed.
+    - Anything else the validators refused is a SUBSTANTIVE
+      VALIDATION REJECTION — the output was the contracted
+      envelope and the deterministic discipline (citation
+      discipline, chronology, minimums, C2 substantiveness,
+      contradiction handling) rejected its content — recorded
+      only under a verified normal completion; under an
+      unverified one it, too, is a technical failure, because
+      the ruling's validation class is defined over normally
+      completed generations.
     """
     if parsed is not None:
         return None
+    if finish_reason is not None and finish_reason != NORMAL_COMPLETION:
+        return GEN_OUTCOME_TECHNICAL
     text = (raw or "").strip()
-    if (
-        not text
-        or text.upper() == "NONE"
-        or text.upper().startswith("NONE\n")
-    ):
-        return GEN_OUTCOME_ABSTENTION
+    if not text:
+        return GEN_OUTCOME_TECHNICAL
+    if text.upper() == "NONE" or text.upper().startswith("NONE\n"):
+        if finish_reason == NORMAL_COMPLETION:
+            return GEN_OUTCOME_ABSTENTION
+        return GEN_OUTCOME_TECHNICAL
     try:
         data = json.loads(text)
     except (json.JSONDecodeError, TypeError):
         return GEN_OUTCOME_MALFORMED
     if not isinstance(data, dict):
         return GEN_OUTCOME_MALFORMED
+    if finish_reason != NORMAL_COMPLETION:
+        return GEN_OUTCOME_TECHNICAL
     return GEN_OUTCOME_VALIDATION_FAILURE
 
 
@@ -1164,10 +1414,12 @@ def _assess_progression(
     # movement set and the G3 contradiction flags, as content keys
     # so rebuilt rows key identically, plus the window's subjects,
     # which the evidence rendering names); the outlet's
-    # instruction version; the backend capability. A standing
-    # record on this exact key abstains the outlet BEFORE spend:
-    # a decline is distinguishable from an assessment that has
-    # never occurred, and unchanged conditions are not re-bought.
+    # instruction identity (version constant + mechanical
+    # assembly digest); the backend capability (provider, model,
+    # effective configuration). A standing record on this exact
+    # key abstains the outlet BEFORE spend: a decline is
+    # distinguishable from an assessment that has never occurred,
+    # and unchanged conditions are not re-bought.
     movement_refs: list[str] = []
     for change in movement:
         movement_refs.extend(
@@ -1186,11 +1438,14 @@ def _assess_progression(
         }
     )
     capability = _generation_capability_label()
+    instruction_version = _instruction_identity(
+        "progression", PROGRESSION_INSTRUCTION_VERSION
+    )
     condition_key = _condition_key(
         outlet="progression",
         evidence_signature=signature,
         context_digest=context_digest,
-        instruction_version=PROGRESSION_INSTRUCTION_VERSION,
+        instruction_version=instruction_version,
         capability=capability,
     )
     standing = _abstention_standing(
@@ -1203,22 +1458,10 @@ def _assess_progression(
         )
         return
 
-    movements_text = ", ".join(
-        f"{c.kind} (citing {', '.join(c.evidence_refs or [])})"
-        for c in movement
-    )
-    contradiction_block = ""
-    if flagged:
-        contradiction_block = (
-            "\nContradiction on record: a confirmed change marks "
-            "this evidence contradicted: "
-            + ", ".join(sorted(flagged))
-            + ". A candidate that ignores it will be discarded.\n"
-        )
     prompt = _PROGRESSION_PROMPT.format(
         evidence=_render_evidence(window),
-        movements=movements_text,
-        contradiction_block=contradiction_block,
+        movements=_render_movements(movement),
+        contradiction_block=_render_contradiction_block(flagged),
     )
     try:
         raw = generate_fn(
@@ -1237,15 +1480,34 @@ def _assess_progression(
         )
         return
     result.generation_calls += 1
+    # Completion metadata BEFORE content: an abnormally ended
+    # generation is a technical failure whatever it returned —
+    # no candidate, no record.
+    abnormal = _abnormal_completion(raw)
+    if abnormal is not None:
+        result.notes.append(
+            f"progression on {thread_id}: generation ended "
+            f"abnormally ({abnormal}) — technical failure, "
+            "no candidate, not recorded"
+        )
+        return
     parsed = _parse_progression(
         raw, window=window, flagged_contradiction_refs=flagged
     )
     if parsed is None:
-        outcome = _generation_outcome(raw, parsed)
+        outcome = _generation_outcome(
+            raw, parsed, finish_reason=_finish_reason_of(raw)
+        )
         if outcome == GEN_OUTCOME_MALFORMED:
             result.notes.append(
                 f"progression on {thread_id}: generation output "
                 "malformed — no candidate, not recorded"
+            )
+        elif outcome == GEN_OUTCOME_TECHNICAL:
+            result.notes.append(
+                f"progression on {thread_id}: generation produced "
+                "no completed assessment (empty or unverified "
+                "completion) — no candidate, not recorded"
             )
         elif outcome is not None:
             result.abstention_reports.append(
@@ -1254,7 +1516,7 @@ def _assess_progression(
                     condition_key=condition_key,
                     evidence_signature=signature,
                     context_digest=context_digest,
-                    instruction_version=PROGRESSION_INSTRUCTION_VERSION,
+                    instruction_version=instruction_version,
                     capability=capability,
                     outcome=outcome,
                 )
@@ -1549,8 +1811,9 @@ def assess_pairs(
     # progression outlet's discipline: the pair signature over
     # what the assessment consumes; the non-evidence prompt inputs
     # (the opposed-kinds pair and the shared refs the prompt
-    # names); the outlet's instruction version; the backend
-    # capability. A standing record abstains before spend.
+    # names); the outlet's instruction identity (version constant
+    # + mechanical assembly digest); the backend capability. A
+    # standing record abstains before spend.
     signature = correspondence_pair_signature(store, user_id, detection)
     context_digest = _context_digest(
         {
@@ -1559,11 +1822,14 @@ def assess_pairs(
         }
     )
     capability = _generation_capability_label()
+    instruction_version = _instruction_identity(
+        "correspondence", CORRESPONDENCE_INSTRUCTION_VERSION
+    )
     condition_key = _condition_key(
         outlet="correspondence",
         evidence_signature=signature,
         context_digest=context_digest,
-        instruction_version=CORRESPONDENCE_INSTRUCTION_VERSION,
+        instruction_version=instruction_version,
         capability=capability,
     )
     standing = _abstention_standing(
@@ -1588,10 +1854,8 @@ def assess_pairs(
         evidence_b=_render_evidence(
             [r for r in rows_b if r.id in wanted] or rows_b[:5]
         ),
-        opposed=(
-            f"{detection.opposed_kinds[0]} on one thread against "
-            f"{detection.opposed_kinds[1]} on the other, over "
-            + ", ".join(detection.shared_entity_refs)
+        opposed=_render_opposed(
+            detection.opposed_kinds, detection.shared_entity_refs
         ),
     )
     try:
@@ -1609,12 +1873,29 @@ def assess_pairs(
         )
         return result
     result.generation_calls += 1
+    # Completion metadata BEFORE content, as at every outlet.
+    abnormal = _abnormal_completion(raw)
+    if abnormal is not None:
+        result.notes.append(
+            f"correspondence: generation ended abnormally "
+            f"({abnormal}) — technical failure, no candidate, "
+            "not recorded"
+        )
+        return result
     parsed = _parse_correspondence(raw)
     if parsed is None:
-        outcome = _generation_outcome(raw, parsed)
+        outcome = _generation_outcome(
+            raw, parsed, finish_reason=_finish_reason_of(raw)
+        )
         if outcome == GEN_OUTCOME_MALFORMED:
             result.notes.append(
                 "correspondence: generation output malformed — "
+                "no candidate, not recorded"
+            )
+        elif outcome == GEN_OUTCOME_TECHNICAL:
+            result.notes.append(
+                "correspondence: generation produced no completed "
+                "assessment (empty or unverified completion) — "
                 "no candidate, not recorded"
             )
         elif outcome is not None:
@@ -1624,9 +1905,7 @@ def assess_pairs(
                     condition_key=condition_key,
                     evidence_signature=signature,
                     context_digest=context_digest,
-                    instruction_version=(
-                        CORRESPONDENCE_INSTRUCTION_VERSION
-                    ),
+                    instruction_version=instruction_version,
                     capability=capability,
                     outcome=outcome,
                 )
@@ -1930,7 +2209,8 @@ def assess_card_sections(
     # progression outlet's discipline: S3's evidence signature;
     # the non-evidence prompt inputs (the structural-change set
     # the prompt renders, as content keys, plus the window's
-    # subjects); the outlet's instruction version; the backend
+    # subjects); the outlet's instruction identity (version
+    # constant + mechanical assembly digest); the backend
     # capability. A standing record abstains before spend.
     structural_refs: list[str] = []
     for change in structural_changes:
@@ -1947,11 +2227,14 @@ def assess_card_sections(
         }
     )
     capability = _generation_capability_label()
+    instruction_version = _instruction_identity(
+        "card_sections", CARD_SECTIONS_INSTRUCTION_VERSION
+    )
     condition_key = _condition_key(
         outlet="card_sections",
         evidence_signature=signature,
         context_digest=context_digest,
-        instruction_version=CARD_SECTIONS_INSTRUCTION_VERSION,
+        instruction_version=instruction_version,
         capability=capability,
     )
     standing = _abstention_standing(
@@ -1968,16 +2251,10 @@ def assess_card_sections(
         )
         return result
 
-    movements_text = (
-        ", ".join(
-            f"{c.kind} (citing {', '.join(c.evidence_refs or [])})"
-            for c in structural_changes
-        )
-        or "none recorded"
-    )
     prompt = _CARD_SECTIONS_PROMPT.format(
         evidence=_render_evidence(window),
-        movements=movements_text,
+        movements=_render_movements(structural_changes)
+        or "none recorded",
     )
     try:
         raw = generate_fn(
@@ -1998,13 +2275,30 @@ def assess_card_sections(
         )
         return result
     result.generation_calls += 1
+    # Completion metadata BEFORE content, as at every outlet.
+    abnormal = _abnormal_completion(raw)
+    if abnormal is not None:
+        result.notes.append(
+            f"card sections on {thread_id}: generation ended "
+            f"abnormally ({abnormal}) — technical failure, "
+            "no candidate, not recorded"
+        )
+        return result
     parsed = _parse_card_sections(raw, window=window)
     if parsed is None:
-        outcome = _generation_outcome(raw, parsed)
+        outcome = _generation_outcome(
+            raw, parsed, finish_reason=_finish_reason_of(raw)
+        )
         if outcome == GEN_OUTCOME_MALFORMED:
             result.notes.append(
                 f"card sections on {thread_id}: generation output "
                 "malformed — no candidate, not recorded"
+            )
+        elif outcome == GEN_OUTCOME_TECHNICAL:
+            result.notes.append(
+                f"card sections on {thread_id}: generation "
+                "produced no completed assessment (empty or "
+                "unverified completion) — no candidate, not recorded"
             )
         elif outcome is not None:
             result.abstention_reports.append(
@@ -2013,9 +2307,7 @@ def assess_card_sections(
                     condition_key=condition_key,
                     evidence_signature=signature,
                     context_digest=context_digest,
-                    instruction_version=(
-                        CARD_SECTIONS_INSTRUCTION_VERSION
-                    ),
+                    instruction_version=instruction_version,
                     capability=capability,
                     outcome=outcome,
                 )

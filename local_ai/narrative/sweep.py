@@ -67,7 +67,7 @@ from .consent import steward_consent_allowed
 from .derivation import (
     STEWARD_DEFERRED_LEASE_SECONDS,
     DeferredWorkResult,
-    _resolve_generate_fn,
+    _resolve_completion_generate_fn,
     derive_batch,
     event_to_item,
     work_deferred_prose,
@@ -248,6 +248,29 @@ def _read_complete_lines(
     return out, has_partial
 
 
+def _resolve_generate_fn(
+    generate_fn: Callable | None,
+) -> Callable | None:
+    """The recognition hand-off's resolution seam — the name
+    the hand-off's suite pins, kept as the single patch point.
+
+    An injected function wins untouched; with none injected, the
+    production backend resolves — in its COMPLETION-AWARE form
+    (derivation's ``_resolve_completion_generate_fn``, founder
+    correction 2026-12-07), because recognition's abstention
+    classification reads the provider's finish reason off the
+    return value: a genuine abstention is an explicit decline
+    from a normally completed generation, and the plain text
+    face of the dispatch discards the one signal that proves
+    the completion. Derivation's own resolution (its
+    ``_resolve_generate_fn``) is untouched — this seam serves
+    the recognition hand-off alone.
+    """
+    if generate_fn is not None:
+        return generate_fn
+    return _resolve_completion_generate_fn()
+
+
 def _recognition_generate_fn(
     generate_fn: Callable | None,
 ) -> Callable | None:
@@ -267,6 +290,20 @@ def _recognition_generate_fn(
     open — so no backend is resolved for a visitor the pass will
     not run for.
 
+    The production resolution is the dispatch's COMPLETION-AWARE
+    face (``_resolve_completion_generate_fn``, founder correction
+    2026-12-07): recognition's abstention classification depends
+    on how a generation ended — an explicit decline from a
+    normally completed generation is a genuine abstention; a
+    truncation or a refusal is a technical failure — and only
+    the finish reason the wire already carried distinguishes
+    them. The completion-aware return is a str carrying that
+    metadata, so every other consumer of this hand-off reads
+    text exactly as before; an injected function likewise wins
+    untouched, and one that carries no metadata simply leaves
+    its completions unverified (never classifiable as genuine
+    abstentions — the safe direction).
+
     Expenditure discipline (named, and binding on this hand-off):
     **gates first, signature-deduped, per-pass capped.** The
     deterministic gates (progression G1–G4, correspondence C1,
@@ -282,9 +319,7 @@ def _recognition_generate_fn(
     obligation to generate on every interval: a pass with no
     newly eligible material spends nothing.
     """
-    if generate_fn is not None:
-        return generate_fn
-    return _resolve_generate_fn(None)
+    return _resolve_generate_fn(generate_fn)
 
 
 def _gate_open(

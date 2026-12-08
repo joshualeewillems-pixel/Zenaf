@@ -46,6 +46,52 @@ def test_connection(api_key: str, model: str | None = None) -> tuple[bool, str]:
     return False, f"HTTP {r.status_code}: {r.text[:200]}"
 
 
+def _request_body(
+    prompt: str,
+    *,
+    model: str | None = None,
+    reasoning_effort: str | None = None,
+) -> dict:
+    """The chat-completions request body — the ONE construction.
+
+    Every non-streaming POST this provider makes is built here,
+    and :func:`generation_configuration` derives the dispatch's
+    configuration identity from this same construction, so the
+    identity cannot drift from the wire: a parameter added to
+    this body is in the configuration the moment it is sent.
+    """
+    body: dict = {
+        "model": _effective_model(model),
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.7,
+    }
+    if reasoning_effort:
+        body["reasoning_effort"] = reasoning_effort
+    return body
+
+
+def generation_configuration(
+    *,
+    model: str | None = None,
+    reasoning_effort: str | None = None,
+) -> dict:
+    """The effective generation configuration of this dispatch:
+    the request body's parameters, minus the message content.
+
+    Derived from :func:`_request_body` itself — never a
+    hand-maintained parameter list — so assessment identity
+    (the narrative abstention condition key's capability
+    dimension) moves when the effective configuration moves,
+    including parameters this function does not know by name.
+    Credentials, transport metadata, and the prompt content are
+    not configuration and never appear here.
+    """
+    body = _request_body(
+        "", model=model, reasoning_effort=reasoning_effort
+    )
+    return {k: v for k, v in body.items() if k != "messages"}
+
+
 def _chat_completion(
     key: str,
     prompt: str,
@@ -55,13 +101,9 @@ def _chat_completion(
     reasoning_effort: str | None = None,
 ) -> dict:
     """POST one chat completion; return the parsed response body."""
-    body: dict = {
-        "model": _effective_model(model),
-        "messages": [{"role": "user", "content": prompt}],
-        "temperature": 0.7,
-    }
-    if reasoning_effort:
-        body["reasoning_effort"] = reasoning_effort
+    body = _request_body(
+        prompt, model=model, reasoning_effort=reasoning_effort
+    )
     r = requests.post(
         f"{BASE}/chat/completions",
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
@@ -77,6 +119,26 @@ def _reply_text(data: dict) -> str:
         return data["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError):
         raise RuntimeError(f"Unexpected Meta API response: {str(data)[:200]}")
+
+
+def _reply_completion(data: dict) -> dict | None:
+    """The response's completion metadata, exactly as reported:
+    the first choice's ``finish_reason`` (``stop`` / ``length`` /
+    ``content_filter`` / … on the OpenAI-compatible wire).
+
+    Returns ``{"finish_reason": <str>}`` when the wire reports
+    one, else None — "not reported" stays distinguishable from
+    every reported value, because a caller classifying an
+    outcome (a decline vs. a truncation vs. a refusal) must
+    never have a completion state synthesized for it here.
+    """
+    try:
+        finish = data["choices"][0].get("finish_reason")
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return None
+    if isinstance(finish, str) and finish:
+        return {"finish_reason": finish}
+    return None
 
 
 def generate(
@@ -120,6 +182,15 @@ def generate_with_usage(
     total_tokens when the API reports it; None when it does not.
     Usage is preserved exactly as reported — never synthesized or
     estimated here.
+
+    The companion dict additionally carries the choice's
+    ``finish_reason`` when the wire reports one (see
+    :func:`_reply_completion`) — the completion metadata rides
+    this existing companion channel, exactly as reported, so a
+    consumer that must distinguish a completed decline from a
+    truncation or a refusal can; text-only consumers are
+    unaffected. When the wire reports neither usage nor a finish
+    reason, the companion is None, as before.
     """
     key = _api_key(api_key)
     if not key:
@@ -129,7 +200,13 @@ def generate_with_usage(
         reasoning_effort=reasoning_effort,
     )
     usage = data.get("usage")
-    return _reply_text(data), usage if isinstance(usage, dict) else None
+    companion: dict | None = dict(usage) if isinstance(usage, dict) else None
+    completion = _reply_completion(data)
+    if completion is not None:
+        if companion is None:
+            companion = {}
+        companion.setdefault("finish_reason", completion["finish_reason"])
+    return _reply_text(data), companion
 
 
 def generate_stream(

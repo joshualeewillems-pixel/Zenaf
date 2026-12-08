@@ -14,6 +14,18 @@ unavailability, execution errors, and malformed output are never
 recorded: an assessment that never successfully completed is not
 suppressed.
 
+Correction (founder, 2026-12-07, later the same day): the
+identity is EFFECTIVE — the capability dimension carries the
+dispatch's generation configuration (derived from the request
+construction), and the instruction dimension is mechanically
+composed from the version constant plus a digest of the
+operative prompt assembly — and a record requires a NORMALLY
+COMPLETED generation: the dispatch carries the provider's
+finish reason to the classification seam, which evaluates
+completion metadata before content, so empty content,
+truncation, filtering, refusal, and unverified completion are
+technical failures, never genuine abstentions.
+
 The records are system-authored operational state. They confer
 no evidential weight, establish no negative judgment, affect no
 standing, imply no visitor verdict, and feed no training path;
@@ -33,6 +45,7 @@ from pathlib import Path
 
 import pytest
 
+from local_ai.agent_intake.llm_keys import GenerationText
 from local_ai.narrative import NarrativeStore
 from local_ai.narrative import recognition
 from local_ai.narrative.context import WEAVER_BRANCH_ID, narrative_context_for
@@ -64,7 +77,37 @@ CORR_SWITCH = "ZENAF_RECOGNITION_CORRESPONDENCE_GEN"
 
 class FakeGen:
     """A recorded generate_fn: logs every prompt, answers via a
-    responder callable. Call counts are the suite's cost ledger."""
+    responder callable. Call counts are the suite's cost ledger.
+
+    Returns carry completion metadata (a normally completed
+    generation, ``finish_reason="stop"``) unless the fake is
+    constructed with another finish reason or the responder
+    returns a GenerationText of its own — the corrected
+    classification (founder, 2026-12-07) records outcomes only
+    for verified normal completions, so a bare-string fake
+    would leave every completion unverified."""
+
+    def __init__(self, responder, *, finish_reason="stop"):
+        self.prompts: list[str] = []
+        self._responder = responder
+        self._finish_reason = finish_reason
+
+    def __call__(self, prompt, **kwargs):
+        self.prompts.append(prompt)
+        out = self._responder(prompt)
+        if isinstance(out, GenerationText):
+            return out
+        return GenerationText(out or "", finish_reason=self._finish_reason)
+
+    @property
+    def calls(self) -> int:
+        return len(self.prompts)
+
+
+class PlainGen:
+    """A recorded generate_fn returning BARE strings — no
+    completion metadata. Its completions are unverified, so its
+    declines can never be recorded as genuine abstentions."""
 
     def __init__(self, responder):
         self.prompts: list[str] = []
@@ -81,18 +124,27 @@ class FakeGen:
 
 class RouterGen:
     """Routes prompts by outlet: correspondence prompts to one
-    responder, everything else to the progression responder."""
+    responder, everything else to the progression responder.
+    Returns carry normal-completion metadata (see FakeGen)."""
 
-    def __init__(self, progression_responder, correspondence_responder):
+    def __init__(
+        self, progression_responder, correspondence_responder,
+        *, finish_reason="stop",
+    ):
         self.prompts: list[str] = []
         self._progression = progression_responder
         self._correspondence = correspondence_responder
+        self._finish_reason = finish_reason
 
     def __call__(self, prompt, **kwargs):
         self.prompts.append(prompt)
         if "share an entity" in prompt:
-            return self._correspondence(prompt)
-        return self._progression(prompt)
+            out = self._correspondence(prompt)
+        else:
+            out = self._progression(prompt)
+        if isinstance(out, GenerationText):
+            return out
+        return GenerationText(out or "", finish_reason=self._finish_reason)
 
     @property
     def calls(self) -> int:
@@ -456,21 +508,67 @@ def test_capability_label_names_provider_and_model():
     from local_ai.providers import meta as meta_provider
 
     label = recognition._generation_capability_label()
-    assert label == f"intake:meta:{meta_provider.DEFAULT_MODEL}"
+    # Provider and resolved model stay human-readable at the
+    # label's head; the effective generation configuration rides
+    # as the cfg: digest (founder correction 2026-12-07).
+    assert label.startswith(
+        f"intake:meta:{meta_provider.DEFAULT_MODEL}:cfg:"
+    )
     assert meta_provider.DEFAULT_MODEL in label
 
 
 def test_generation_outcome_classification_boundary():
-    """The envelope boundary: NONE declines; unparseable or
+    """The classification boundary, as corrected (founder
+    ruling 2026-12-07): completion metadata is evaluated BEFORE
+    content. An explicit NONE from a NORMALLY COMPLETED
+    generation is a genuine abstention; mere absence of usable
+    output is not — the predecessor pin asserted "" and None
+    classified as abstentions identically to NONE, which is the
+    defect this correction removes (an empty reply can be a
+    truncation, a filter refusal, or an interrupted generation,
+    none of which is an assessment declining). Unparseable or
     non-object output is malformed (never recorded); a parsed
-    object the discipline refused is a validation failure."""
+    object the discipline refused is a validation failure —
+    recorded, like an abstention, only under a verified normal
+    completion."""
     outcome = recognition._generation_outcome
-    assert outcome("NONE", None) == "abstention"
-    assert outcome("", None) == "abstention"
-    assert outcome(None, None) == "abstention"
-    assert outcome("certainly, here is the analysis {", None) == "malformed"
-    assert outcome('["not", "an", "object"]', None) == "malformed"
-    assert outcome('{"steps": []}', None) == "validation_failure"
+    stop = recognition.NORMAL_COMPLETION
+    # Explicit decline, verified normal completion: abstention.
+    assert outcome("NONE", None, finish_reason=stop) == "abstention"
+    # Absence of output is never an abstention, under any
+    # completion state.
+    assert outcome("", None, finish_reason=stop) == "technical_failure"
+    assert outcome(None, None, finish_reason=stop) == "technical_failure"
+    assert outcome("", None) == "technical_failure"
+    assert outcome(None, None) == "technical_failure"
+    # An explicit decline under an UNVERIFIED completion proves
+    # nothing about the assessment: not recorded.
+    assert outcome("NONE", None) == "technical_failure"
+    assert outcome("NONE", None, finish_reason=None) == "technical_failure"
+    # Abnormal endings are technical whatever the content says.
+    assert outcome("NONE", None, finish_reason="length") == (
+        "technical_failure"
+    )
+    assert outcome("NONE", None, finish_reason="content_filter") == (
+        "technical_failure"
+    )
+    assert outcome(
+        '{"steps": []}', None, finish_reason="length"
+    ) == "technical_failure"
+    # Malformed: unparseable or non-object, on a completed call.
+    assert outcome(
+        "certainly, here is the analysis {", None, finish_reason=stop
+    ) == "malformed"
+    assert outcome(
+        '["not", "an", "object"]', None, finish_reason=stop
+    ) == "malformed"
+    # A parsed object the discipline refused: a validation
+    # failure only under a verified normal completion.
+    assert outcome(
+        '{"steps": []}', None, finish_reason=stop
+    ) == "validation_failure"
+    assert outcome('{"steps": []}', None) == "technical_failure"
+    # A produced candidate is no outcome at all.
     assert outcome("anything", {"kind": "candidate"}) is None
 
 
@@ -493,7 +591,15 @@ def test_decline_recorded_and_second_pass_spends_nothing(store, pass_env):
     assert record.evidence_signature == progression_signature(
         thread.id, store.evidence_for(USER, thread.id)
     )
-    assert record.instruction_version == PROGRESSION_INSTRUCTION_VERSION
+    # The stored instruction identity is the composed value:
+    # the human-readable version (provenance) + the mechanical
+    # assembly digest (identity).
+    assert record.instruction_version == recognition._instruction_identity(
+        "progression", PROGRESSION_INSTRUCTION_VERSION
+    )
+    assert record.instruction_version.startswith(
+        PROGRESSION_INSTRUCTION_VERSION + "+asm:"
+    )
     assert record.capability == recognition._generation_capability_label()
     assert record.context_digest
     assert record.condition_key.startswith("progression:")
@@ -618,7 +724,9 @@ def test_instruction_version_change_reopens(store, pass_env, monkeypatch):
     fake1 = FakeGen(lambda prompt: "NONE")
     run_recognition_pass(store, USER, generate_fn=fake1)
     (record,) = _records(store)
-    assert record.instruction_version == PROGRESSION_INSTRUCTION_VERSION
+    assert record.instruction_version == recognition._instruction_identity(
+        "progression", PROGRESSION_INSTRUCTION_VERSION
+    )
 
     monkeypatch.setattr(
         recognition,
@@ -636,8 +744,12 @@ def test_instruction_version_change_reopens(store, pass_env, monkeypatch):
         record.evidence_signature
     }
     assert {r.instruction_version for r in records} == {
-        PROGRESSION_INSTRUCTION_VERSION,
-        "recognition-progression-v2",
+        recognition._instruction_identity(
+            "progression", "recognition-progression-v1"
+        ),
+        recognition._instruction_identity(
+            "progression", "recognition-progression-v2"
+        ),
     }
 
 
@@ -664,6 +776,249 @@ def test_capability_change_reopens(store, pass_env, monkeypatch):
         record.capability,
         "intake:meta:future-model-9.9",
     }
+
+
+def test_configuration_change_reopens(store, pass_env, monkeypatch):
+    """A material change in the dispatch's effective generation
+    configuration re-opens the assessment even with provider and
+    resolved model unchanged: the capability dimension carries
+    the configuration digest, so a different configuration is a
+    different condition."""
+    from local_ai.agent_intake import llm_keys
+
+    _progression_thread(store, "one")
+    fake1 = FakeGen(lambda prompt: "NONE")
+    run_recognition_pass(store, USER, generate_fn=fake1)
+    assert fake1.calls == 1
+    (record,) = _records(store)
+
+    monkeypatch.setattr(
+        llm_keys,
+        "resolve_dispatch_configuration",
+        lambda provider_id=None: {"model": "m", "temperature": 0.05},
+    )
+    assert recognition._generation_capability_label() != record.capability
+    fake2 = FakeGen(lambda prompt: "NONE")
+    run_recognition_pass(store, USER, generate_fn=fake2)
+    assert fake2.calls == 1  # reconsideration on configuration alone
+    records = _records(store)
+    assert len(records) == 2
+    assert {r.evidence_signature for r in records} == {
+        record.evidence_signature
+    }
+    assert len({r.capability for r in records}) == 2
+
+
+# ---------------------------------------------------------------------------
+# Instruction identity — mechanical, not conventional
+# ---------------------------------------------------------------------------
+
+
+def test_assembly_digest_is_stable_and_outlet_distinct():
+    digests = {
+        outlet: recognition._assembly_digest(outlet)
+        for outlet in ("progression", "correspondence", "card_sections")
+    }
+    assert len(set(digests.values())) == 3
+    recognition._assembly_digest.cache_clear()
+    assert recognition._assembly_digest("progression") == digests[
+        "progression"
+    ]
+
+
+def test_assembly_digest_moves_with_template_edit(monkeypatch):
+    """No version bump: editing the template text alone moves
+    the assembly digest, because the digest is computed from the
+    rendered assembly, not from the constant."""
+    before = recognition._assembly_digest("progression")
+    monkeypatch.setattr(
+        recognition,
+        "_PROGRESSION_PROMPT",
+        recognition._PROGRESSION_PROMPT + "\nOne further rule.",
+    )
+    recognition._assembly_digest.cache_clear()
+    assert recognition._assembly_digest("progression") != before
+
+
+def test_assembly_digest_moves_with_rendering_change(monkeypatch):
+    """A rendering change — here the evidence renderer's format
+    and truncation cap — moves the digest: the canonical sample
+    note is longer than both caps, so the rendered sample the
+    digest is computed over differs."""
+
+    def variant_render(rows):
+        lines = []
+        for i, row in enumerate(rows, 1):
+            text = (row.note or "").strip() or "(record with no words)"
+            lines.append(f"{i}. [{row.id}] {text[:60]}")
+        return "\n".join(lines)
+
+    before = recognition._assembly_digest("progression")
+    monkeypatch.setattr(recognition, "_render_evidence", variant_render)
+    recognition._assembly_digest.cache_clear()
+    assert recognition._assembly_digest("progression") != before
+
+
+def test_rendering_change_reopens_without_version_bump(
+    store, pass_env, monkeypatch
+):
+    """End to end: a decline stands; the evidence rendering
+    changes (format + truncation) with the version constant
+    untouched; the next pass re-assesses, because the
+    instruction identity moved mechanically."""
+
+    def variant_render(rows):
+        lines = []
+        for i, row in enumerate(rows, 1):
+            text = (row.note or "").strip() or "(record with no words)"
+            about = f" about {row.entity_ref}" if row.entity_ref else ""
+            lines.append(
+                f"{i}. [{row.id}] ({row.ref_kind}:{row.ref_id})"
+                f"{about} {text[:60]}"
+            )
+        return "\n".join(lines)
+
+    _progression_thread(store, "one")
+    fake1 = FakeGen(lambda prompt: "NONE")
+    run_recognition_pass(store, USER, generate_fn=fake1)
+    assert fake1.calls == 1
+    (record,) = _records(store)
+    assert record.instruction_version.startswith(
+        PROGRESSION_INSTRUCTION_VERSION + "+asm:"
+    )
+
+    monkeypatch.setattr(recognition, "_render_evidence", variant_render)
+    recognition._assembly_digest.cache_clear()
+    fake2 = FakeGen(lambda prompt: "NONE")
+    run_recognition_pass(store, USER, generate_fn=fake2)
+    assert fake2.calls == 1  # re-opened by the rendering change
+    records = _records(store)
+    assert len(records) == 2
+    assert len({r.condition_key for r in records}) == 2
+    assert len({r.instruction_version for r in records}) == 2
+    # Same version constant throughout: only the mechanical
+    # digest half of the identity moved.
+    assert all(
+        r.instruction_version.startswith(
+            PROGRESSION_INSTRUCTION_VERSION + "+asm:"
+        )
+        for r in records
+    )
+
+
+# ---------------------------------------------------------------------------
+# Outcome classification — completion metadata before content
+# ---------------------------------------------------------------------------
+
+
+def test_empty_completion_is_technical_and_never_suppresses(
+    store, pass_env
+):
+    """Empty content from a normally completed call is absence
+    of usable output, not a decline: nothing is recorded, and
+    the window is NOT expenditure-protected — the next pass
+    assesses again."""
+    _progression_thread(store, "one")
+    fake1 = FakeGen(lambda prompt: "")
+    result1 = run_recognition_pass(store, USER, generate_fn=fake1)
+    assert fake1.calls == 1
+    assert _records(store) == []
+    assert any(
+        "no completed assessment" in note for note in result1.notes
+    )
+    fake2 = FakeGen(lambda prompt: "NONE")
+    run_recognition_pass(store, USER, generate_fn=fake2)
+    assert fake2.calls == 1  # eligibility unpoisoned
+    (record,) = _records(store)
+    assert record.outcome == "abstention"
+
+
+def test_truncation_to_empty_is_technical(store, pass_env):
+    _progression_thread(store, "one")
+    fake1 = FakeGen(lambda prompt: "", finish_reason="length")
+    result1 = run_recognition_pass(store, USER, generate_fn=fake1)
+    assert fake1.calls == 1
+    assert _records(store) == []
+    assert any(
+        "ended abnormally (length)" in note for note in result1.notes
+    )
+
+
+def test_truncated_valid_output_is_technical_not_a_candidate(
+    store, pass_env
+):
+    """Metadata before content, including syntactically valid
+    partial output: a length-ended generation whose text happens
+    to be a complete valid candidate is STILL a technical
+    failure — no candidate is proposed and nothing is recorded,
+    because the generation did not run to its end."""
+    thread = _progression_thread(store, "one")
+    fake1 = FakeGen(_valid_progression_responder, finish_reason="length")
+    run_recognition_pass(store, USER, generate_fn=fake1)
+    assert fake1.calls == 1
+    assert store.readings_for(USER, thread.id) == []
+    assert _records(store) == []
+
+
+def test_filter_refusal_is_technical(store, pass_env):
+    _progression_thread(store, "one")
+    fake1 = FakeGen(lambda prompt: "", finish_reason="content_filter")
+    result1 = run_recognition_pass(store, USER, generate_fn=fake1)
+    assert fake1.calls == 1
+    assert _records(store) == []
+    assert any(
+        "ended abnormally (content_filter)" in note
+        for note in result1.notes
+    )
+
+
+def test_unverified_completion_decline_records_nothing(store, pass_env):
+    """A bare-string backend (no completion metadata) declining
+    proves nothing about the assessment: the decline is not
+    recorded, and the window is assessed again next pass."""
+    _progression_thread(store, "one")
+    plain1 = PlainGen(lambda prompt: "NONE")
+    run_recognition_pass(store, USER, generate_fn=plain1)
+    assert plain1.calls == 1
+    assert _records(store) == []
+    plain2 = PlainGen(lambda prompt: "NONE")
+    run_recognition_pass(store, USER, generate_fn=plain2)
+    assert plain2.calls == 1  # not expenditure-protected
+
+
+def test_correspondence_abnormal_completion_records_nothing(
+    store, pass_env, monkeypatch
+):
+    monkeypatch.setenv(CORR_SWITCH, "1")
+    _pair(store)
+    fake1 = RouterGen(
+        _valid_progression_responder,
+        lambda prompt: GenerationText("", finish_reason="length"),
+    )
+    result1 = run_recognition_pass(store, USER, generate_fn=fake1)
+    assert fake1.correspondence_calls == 1
+    assert [
+        r for r in _records(store) if r.outlet == "correspondence"
+    ] == []
+    assert any(
+        "ended abnormally (length)" in note for note in result1.notes
+    )
+
+
+def test_card_sections_empty_completion_records_nothing(
+    store, pass_env, monkeypatch
+):
+    monkeypatch.setenv(CARD_SWITCH, "1")
+    _structured_thread(store)
+    fake1 = FakeGen(lambda prompt: "")
+    run_recognition_pass(store, USER, generate_fn=fake1)
+    assert fake1.calls == 1
+    assert _records(store) == []
+    fake2 = FakeGen(lambda prompt: "NONE")
+    run_recognition_pass(store, USER, generate_fn=fake2)
+    assert fake2.calls == 1  # the empty completion suppressed nothing
+    (record,) = _records(store)
+    assert record.outcome == "abstention"
 
 
 def test_context_change_reopens_without_new_evidence(store, pass_env):
@@ -768,7 +1123,9 @@ def test_correspondence_decline_recorded_and_not_respent(
         r for r in _records(store) if r.outlet == "correspondence"
     ]
     assert record.outcome == "abstention"
-    assert record.instruction_version == CORRESPONDENCE_INSTRUCTION_VERSION
+    assert record.instruction_version == recognition._instruction_identity(
+        "correspondence", CORRESPONDENCE_INSTRUCTION_VERSION
+    )
     # The pair signature keys on consumed evidence, never on
     # generated text (a decline produces none).
     assert record.evidence_signature.startswith("correspondence:")
@@ -851,7 +1208,9 @@ def test_card_sections_decline_recorded_and_not_respent(
     (record,) = _records(store)
     assert record.outlet == "card_sections"
     assert record.outcome == "abstention"
-    assert record.instruction_version == CARD_SECTIONS_INSTRUCTION_VERSION
+    assert record.instruction_version == recognition._instruction_identity(
+        "card_sections", CARD_SECTIONS_INSTRUCTION_VERSION
+    )
 
     fake2 = FakeGen(lambda prompt: "NONE")
     run_recognition_pass(store, USER, generate_fn=fake2)

@@ -157,8 +157,27 @@ def run_distill(
         raise PresenceIngestError(f"Unknown import session: {session_id}")
     events = store.list_events(session_id)
     claims = store.list_claims(session_id)
+    # Material-restriction gate (bounded C3+C4 carrier): an event
+    # carrying ``no_training`` is excluded from distillation
+    # regardless of the development authorization above — the
+    # restriction is a property of the material, not of the user.
+    # Excluded events are counted in the session counts, never
+    # silently dropped.
+    from local_ai.policy.material_restrictions import (
+        RestrictionState,
+        inherit as _inherit_restrictions,
+    )
+
+    event_states = {
+        e.event_id: RestrictionState.from_envelope(e.restrictions)
+        for e in events
+    }
+    distillable = [
+        e for e in events if not event_states[e.event_id].blocks_training
+    ]
+    excluded_restricted = len(events) - len(distillable)
     candidates = distill_events(
-        events,
+        distillable,
         complete_fn=complete_fn,
         model_id=model_id,
         zone_hint=zone_hint,
@@ -166,9 +185,22 @@ def run_distill(
         session_id=session_id,
         claims=claims,
     )
+    # Each candidate inherits the composed restriction state of the
+    # source events its context_ref names (distill records the ids
+    # there; provenance's source_events is a count): restrictions
+    # follow the material through distillation.
+    for candidate in candidates:
+        source_ids = candidate.context_ref.get("source_events") or []
+        states = [
+            event_states[sid] for sid in source_ids if sid in event_states
+        ]
+        if states:
+            candidate.restrictions = _inherit_restrictions(states).to_envelope()
     store.save_candidate_signals(candidates)
     counts = dict(session.counts)
     counts["candidates"] = store.count_signals(session_id, status="pending")
+    if excluded_restricted:
+        counts["events_excluded_restricted"] = excluded_restricted
     store.update_session(session_id, status="distilled", counts=counts)
     return len(candidates)
 

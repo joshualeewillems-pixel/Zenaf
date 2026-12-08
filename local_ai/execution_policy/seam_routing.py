@@ -57,12 +57,18 @@ def apply_seam_routing(
     principal: ExecutionPrincipal | None = None,
     user_id: str | None = None,
     apply_overrides: bool = True,
+    material_restrictions: Any = None,
 ) -> tuple[Optional[RoutingTeardown], dict[str, Any]]:
     """
     Apply optional routing_context dict (same shape as API ``RunRoutingContext``).
 
     ``principal``: resolved execution identity (system vs account, namespaces). If omitted,
     ``user_id`` is mapped to an account principal via ``execution_principal_from_legacy_user_id``.
+
+    ``material_restrictions``: an optional RestrictionState carried by the
+    material this call would process (local_ai/policy/material_restrictions).
+    When presented, the funnel tightens the resolution by it (tighten-only);
+    when absent, routing is exactly the pre-carrier behaviour.
 
     Returns ``(teardown, meta)`` including ``execution_scope``, ``execution_principal_ref``,
     ``credential_namespace``, ``policy_namespace`` when routing_context is present.
@@ -91,6 +97,7 @@ def apply_seam_routing(
         legacy_route=legacy_route,
         privacy=privacy,
         policy_namespace=exec_principal.policy_namespace,
+        material_restrictions=material_restrictions,
     )
     meta: dict[str, Any] = {
         "model_used": None,

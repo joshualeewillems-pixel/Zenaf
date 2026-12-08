@@ -55,6 +55,11 @@ from local_ai.identity.boundary import (
     register_boundary_state,
     unregister_boundary_state,
 )
+from local_ai.policy.material_restrictions import (
+    RestrictionState,
+    inherit as _inherit_restrictions,
+    merge_attestation as _merge_restriction_attestation,
+)
 from local_ai.strands import strand_keys
 
 from .lenses import get_lens
@@ -245,7 +250,8 @@ CREATE TABLE IF NOT EXISTS narrative_threads (
   origin TEXT NOT NULL DEFAULT 'user_declared',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  last_change_at TEXT
+  last_change_at TEXT,
+  restrictions_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_threads_user_status
   ON narrative_threads (user_id, status, created_at);
@@ -274,6 +280,7 @@ CREATE TABLE IF NOT EXISTS thread_evidence (
   note TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   entity_ref TEXT,
+  restrictions_json TEXT,
   UNIQUE (thread_id, ref_kind, ref_id)
 );
 CREATE INDEX IF NOT EXISTS idx_thread_evidence_thread
@@ -289,7 +296,8 @@ CREATE TABLE IF NOT EXISTS thread_readings (
   progression_json TEXT NOT NULL DEFAULT '{}',
   evidence_refs_json TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL DEFAULT 'proposed',
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  restrictions_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_thread_readings_thread
   ON thread_readings (thread_id, created_at);
@@ -306,7 +314,8 @@ CREATE TABLE IF NOT EXISTS thread_changes (
   reason TEXT,
   successor_thread_id TEXT,
   absence_window_days INTEGER,
-  absence_last_evidence_at TEXT
+  absence_last_evidence_at TEXT,
+  restrictions_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_thread_changes_thread
   ON thread_changes (thread_id, created_at);
@@ -1070,7 +1079,8 @@ CREATE TABLE IF NOT EXISTS encounter_scopes (
   span_end_message_id TEXT,
   opened_at TEXT NOT NULL,
   closed_at TEXT,
-  close_recovered INTEGER NOT NULL DEFAULT 0
+  close_recovered INTEGER NOT NULL DEFAULT 0,
+  restrictions_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_encounter_scopes_key
   ON encounter_scopes (user_id, conversation_id, archetype_id, state);
@@ -1102,7 +1112,8 @@ CREATE TABLE IF NOT EXISTS held_notes (
   reading_id TEXT,
   status TEXT NOT NULL DEFAULT 'held',
   created_at TEXT NOT NULL,
-  expires_at TEXT NOT NULL
+  expires_at TEXT NOT NULL,
+  restrictions_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_held_notes_thread
   ON held_notes (thread_id, status, created_at);
@@ -1156,6 +1167,7 @@ CREATE TABLE IF NOT EXISTS encounter_synopses (
   instruction_version TEXT NOT NULL DEFAULT '',
   consent_basis TEXT NOT NULL DEFAULT 'steward_derivation',
   created_at TEXT NOT NULL,
+  restrictions_json TEXT,
   UNIQUE (user_id, encounter_kind, encounter_key)
 );
 CREATE INDEX IF NOT EXISTS idx_encounter_synopses_user
@@ -1234,6 +1246,34 @@ def _require_user_id(user_id: str) -> str:
 
 def _new_id(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:24]}"
+
+
+def _founding_restrictions(
+    explicit: RestrictionState | None,
+    evidence_refs: Iterable[SourceRef | str],
+) -> RestrictionState:
+    """A thread birth's founding material restriction state.
+
+    An explicit state wins. Otherwise the founding state is
+    inherited from the founding evidence refs' attestations — a
+    ref attesting nothing contributes UNKNOWN provenance (its
+    material's restriction history was never recorded). A birth
+    with no founding evidence is established-unrestricted: the
+    thread's material is the declaration itself, made in ordinary
+    use, and its provenance is known.
+    """
+    if explicit is not None:
+        return explicit
+    attested = [
+        ref.restrictions
+        if ref.restrictions is not None
+        else RestrictionState.unknown()
+        for ref in evidence_refs
+        if isinstance(ref, SourceRef)
+    ]
+    if attested:
+        return _inherit_restrictions(attested)
+    return RestrictionState.unrestricted()
 
 
 class ErasureBarrierRefusal(ValueError):
@@ -2097,6 +2137,38 @@ class NarrativeStore:
                         "ALTER TABLE steward_generation_abstentions "
                         f"ADD COLUMN {column} {ddl}"
                     )
+            # Material-restrictions migration (2026-12-07, bounded
+            # C3+C4 carrier): databases created before the carrier
+            # have no restrictions_json column on the material
+            # tables (CREATE TABLE IF NOT EXISTS does not add one).
+            # Additive only; NULL reads back as UNKNOWN restriction
+            # provenance — no restriction state was ever recorded
+            # for the row — which is exactly the truth for every
+            # pre-carrier row, and is deliberately distinct from an
+            # established-unrestricted state (a serialized envelope
+            # with no constraints). The column carries the envelope
+            # local_ai/policy/material_restrictions defines; the
+            # store's write paths maintain it from here on.
+            for _table in (
+                "narrative_threads",
+                "thread_evidence",
+                "thread_readings",
+                "thread_changes",
+                "encounter_scopes",
+                "held_notes",
+                "encounter_synopses",
+            ):
+                _cols = {
+                    row[1]
+                    for row in self._conn.execute(
+                        f"PRAGMA table_info({_table})"
+                    ).fetchall()
+                }
+                if "restrictions_json" not in _cols:
+                    self._conn.execute(
+                        f"ALTER TABLE {_table} "
+                        "ADD COLUMN restrictions_json TEXT"
+                    )
             self._conn.commit()
 
     def close(self) -> None:
@@ -2114,6 +2186,83 @@ class NarrativeStore:
         if row is None:
             raise ValueError(f"unknown narrative thread: {thread_id!r}")
         return row
+
+    # -- material restrictions (bounded C3+C4 carrier) ----------------
+    #
+    # restrictions_json on the material tables carries the envelope
+    # local_ai/policy/material_restrictions defines. NULL = unknown
+    # provenance (no restriction state was ever recorded for the
+    # row — every pre-carrier row); a serialized envelope = an
+    # established or partial state. The write paths maintain the
+    # columns: evidence rows record their attaching caller's
+    # attestation, derivations inherit the union of their cited
+    # sources' states (they never set their own), and a thread's
+    # standing state is the composition of its founding attestation
+    # with its evidence rows' states.
+
+    def _evidence_state_locked(self, evidence_id: str) -> RestrictionState:
+        row = self._conn.execute(
+            "SELECT restrictions_json FROM thread_evidence WHERE id = ?",
+            (evidence_id,),
+        ).fetchone()
+        if row is None:
+            return RestrictionState.unknown()
+        return RestrictionState.parse(row["restrictions_json"])
+
+    def _derived_state_locked(
+        self,
+        evidence_ids: Iterable[str],
+        transformed: RestrictionState | None,
+    ) -> RestrictionState:
+        """The restriction state a derivation over ``evidence_ids``
+        is recorded under. Ordinary derivations INHERIT — the union
+        of their cited sources' states; summarization,
+        interpretation, and compression inherit exactly as any
+        other derivation does and never declassify. A
+        caller-supplied state is accepted only when it carries an
+        authorized-transformation provenance (``via``): a governed
+        washing-capability operation is the sole relaxation path,
+        and the record must say so."""
+        if transformed is not None:
+            if not transformed.via:
+                raise ValueError(
+                    "a derivation's restriction state may only be "
+                    "set by an authorized privacy transformation "
+                    "(the state must carry its transformation "
+                    "provenance in 'via'); ordinary derivations "
+                    "inherit their sources' state"
+                )
+            return transformed
+        return _inherit_restrictions(
+            [self._evidence_state_locked(eid) for eid in evidence_ids]
+        )
+
+    def _refresh_thread_restrictions_locked(self, thread_id: str) -> None:
+        """Recompute a thread's standing restriction state: its
+        founding value composed (by inheritance) with every
+        evidence row's current state. Caller holds the lock."""
+        row = self._conn.execute(
+            "SELECT restrictions_json FROM narrative_threads "
+            "WHERE id = ?",
+            (thread_id,),
+        ).fetchone()
+        if row is None:
+            return
+        standing = RestrictionState.parse(row["restrictions_json"])
+        states = [standing]
+        for ev in self._conn.execute(
+            "SELECT restrictions_json FROM thread_evidence "
+            "WHERE thread_id = ?",
+            (thread_id,),
+        ).fetchall():
+            states.append(RestrictionState.parse(ev["restrictions_json"]))
+        composed = _inherit_restrictions(states)
+        if composed != standing:
+            self._conn.execute(
+                "UPDATE narrative_threads SET restrictions_json = ? "
+                "WHERE id = ?",
+                (composed.serialize(), thread_id),
+            )
 
     def _touch_thread(self, thread_id: str, *, change: bool = False) -> None:
         now = _utcnow()
@@ -2165,9 +2314,20 @@ class NarrativeStore:
                 (thread_id,),
             ).fetchall()
         }
+        existing_states: dict[tuple[str, str], RestrictionState] = {
+            (row["ref_kind"], row["ref_id"]): RestrictionState.parse(
+                row["restrictions_json"]
+            )
+            for row in self._conn.execute(
+                "SELECT ref_kind, ref_id, restrictions_json "
+                "FROM thread_evidence WHERE thread_id = ?",
+                (thread_id,),
+            ).fetchall()
+        }
         by_id = {row_id: key for key, row_id in existing.items()}
         resolved: list[str] = []
         newly: set[str] = set()
+        restrictions_changed = False
         for ref in refs:
             if isinstance(ref, str):
                 if ref not in by_id:
@@ -2187,19 +2347,47 @@ class NarrativeStore:
                     self._conn.execute(
                         "INSERT INTO thread_evidence (id, thread_id, "
                         "ref_kind, ref_id, evidence_kind, note, "
-                        "created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        "created_at, restrictions_json) VALUES "
+                        "(?, ?, ?, ?, ?, ?, ?, ?)",
                         (
                             row_id, thread_id, ref.kind, ref.ref_id,
                             ref.evidence_kind, note, _utcnow(),
+                            ref.restrictions.serialize()
+                            if ref.restrictions is not None
+                            else None,
                         ),
                     )
                     existing[key] = row_id
                     by_id[row_id] = key
+                    existing_states[key] = (
+                        ref.restrictions
+                        if ref.restrictions is not None
+                        else RestrictionState.unknown()
+                    )
                     newly.add(row_id)
+                    restrictions_changed = True
+                elif ref.restrictions is not None:
+                    # A later attestation about the SAME material
+                    # merges tighten-only into the standing row: it
+                    # can establish unknown material and can add a
+                    # restriction; it can never remove one.
+                    merged = _merge_restriction_attestation(
+                        existing_states[key], ref.restrictions
+                    )
+                    if merged != existing_states[key]:
+                        self._conn.execute(
+                            "UPDATE thread_evidence SET "
+                            "restrictions_json = ? WHERE id = ?",
+                            (merged.serialize(), row_id),
+                        )
+                        existing_states[key] = merged
+                        restrictions_changed = True
             else:
                 raise ValueError(f"not a source ref or evidence id: {ref!r}")
             if row_id not in resolved:
                 resolved.append(row_id)
+        if restrictions_changed:
+            self._refresh_thread_restrictions_locked(thread_id)
         return resolved, newly
 
     # -- erasure barrier plumbing (Steward D2, packet §9.2) ----------------
@@ -2323,6 +2511,7 @@ class NarrativeStore:
         aspiration_refs: list | None = None,
         evidence_refs: Iterable[SourceRef | str] = (),
         admitted_sources: Iterable[tuple[str, str, str]] | None = None,
+        restrictions: RestrictionState | None = None,
     ) -> NarrativeThread:
         """Create a thread and attach its founding evidence.
 
@@ -2333,6 +2522,14 @@ class NarrativeStore:
         position passes the same lens-binding validation readings
         use. Founding evidence passes the same tier gate as all
         evidence.
+
+        ``restrictions`` is the thread's founding material
+        restriction state (bounded C3+C4 carrier). When not given,
+        the founding state is inherited from the founding evidence
+        refs' attestations (a ref attesting nothing contributes
+        unknown provenance); a thread born with no evidence at all
+        is established-unrestricted — its material is the
+        declaration itself, made in ordinary use.
 
         ``admitted_sources`` is the Steward D2 eligibility manifest
         for this write (packet §9.2): (source_kind, source_id,
@@ -2385,8 +2582,10 @@ class NarrativeStore:
                         if isinstance(ref, SourceRef)
                     ],
                 )
+            founding = _founding_restrictions(restrictions, evidence_refs)
             self._write_thread_rows(thread, local_pos, weights, cast_rows,
-                                    evidence_refs, None, now)
+                                    evidence_refs, None, now,
+                                    founding_restrictions=founding)
             self._manifest_end_locked(run_id)
             row = self._conn.execute(
                 "SELECT * FROM narrative_threads WHERE id = ?",
@@ -2403,6 +2602,8 @@ class NarrativeStore:
         evidence_refs: Iterable[SourceRef | str],
         deferred: dict | None,
         now: str,
+        *,
+        founding_restrictions: RestrictionState | None = None,
     ) -> None:
         """Insert a thread row + founding evidence (+ deferred row).
 
@@ -2412,6 +2613,10 @@ class NarrativeStore:
         row must land together, or neither does). ``deferred`` is
         None for a plain birth, else a dict with kind,
         evidence_signature, evidence_refs (keys), evidence_texts.
+        ``founding_restrictions`` is the thread's founding material
+        restriction state, written on the row; the founding evidence
+        attach that follows composes it with the evidence rows'
+        states (see _refresh_thread_restrictions_locked).
         """
         self._conn.execute(
             "INSERT INTO narrative_threads (id, user_id, title, "
@@ -2419,8 +2624,9 @@ class NarrativeStore:
             "scope, progression_json, strand_weights_json, "
             "cast_json, aspiration_refs_json, "
             "standing_reading_id, lens_fitting_id, origin, "
-            "created_at, updated_at, last_change_at) VALUES "
-            "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "created_at, updated_at, last_change_at, "
+            "restrictions_json) VALUES "
+            "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 thread.id, thread.user_id, thread.title,
                 thread.status, None, None, thread.scope,
@@ -2430,6 +2636,9 @@ class NarrativeStore:
                 json.dumps(cast_rows, ensure_ascii=False),
                 json.dumps(thread.aspiration_refs, ensure_ascii=False),
                 None, None, thread.origin, now, now, None,
+                founding_restrictions.serialize()
+                if founding_restrictions is not None
+                else None,
             ),
         )
         if evidence_refs:
@@ -2522,8 +2731,13 @@ class NarrativeStore:
                         if isinstance(ref, SourceRef)
                     ],
                 )
-            self._write_thread_rows(thread, None, weights, cast_rows,
-                                    evidence_refs, deferred, now)
+            self._write_thread_rows(
+                thread, None, weights, cast_rows,
+                evidence_refs, deferred, now,
+                founding_restrictions=_founding_restrictions(
+                    None, evidence_refs
+                ),
+            )
             self._manifest_end_locked(run_id)
             row = self._conn.execute(
                 "SELECT * FROM narrative_threads WHERE id = ?",
@@ -2945,6 +3159,77 @@ class NarrativeStore:
             ).fetchall()
         return [_row_to_evidence(r) for r in rows]
 
+    # -- material restriction readers (bounded C3+C4 carrier) --------
+    #
+    # The read side of the carrier: gates and funnels consult these
+    # instead of re-deriving anything from user state. A record
+    # whose restriction state was never recorded (pre-carrier rows)
+    # reads UNKNOWN — distinct from established-unrestricted, and
+    # treated by the gates per the rule stated in
+    # local_ai/policy/material_restrictions (unknown is not
+    # clearance for external inference; internal use undisturbed).
+
+    def _restriction_state_for(
+        self, table: str, user_id: str, row_id: str
+    ) -> RestrictionState:
+        with self._lock:
+            row = self._conn.execute(
+                f"SELECT restrictions_json FROM {table} WHERE id = ?",
+                (row_id,),
+            ).fetchone()
+        if row is None:
+            raise ValueError(f"unknown {table} row: {row_id!r}")
+        return RestrictionState.parse(row["restrictions_json"])
+
+    def thread_restriction_state(
+        self, user_id: str, thread_id: str
+    ) -> RestrictionState:
+        """A thread's standing material restriction state — the
+        composition of its founding attestation with its evidence
+        rows' states, maintained at every attach."""
+        with self._lock:
+            row = self._require_thread(user_id, thread_id)
+        return RestrictionState.parse(row["restrictions_json"])
+
+    def evidence_restriction_state(
+        self, user_id: str, evidence_id: str
+    ) -> RestrictionState:
+        return self._restriction_state_for(
+            "thread_evidence", user_id, evidence_id
+        )
+
+    def reading_restriction_state(
+        self, user_id: str, reading_id: str
+    ) -> RestrictionState:
+        return self._restriction_state_for(
+            "thread_readings", user_id, reading_id
+        )
+
+    def held_note_restriction_state(
+        self, user_id: str, held_note_id: str
+    ) -> RestrictionState:
+        return self._restriction_state_for(
+            "held_notes", user_id, held_note_id
+        )
+
+    def synopsis_restriction_state(
+        self, user_id: str, synopsis_id: str
+    ) -> RestrictionState:
+        return self._restriction_state_for(
+            "encounter_synopses", user_id, synopsis_id
+        )
+
+    def encounter_scope_restriction_state(
+        self, user_id: str, thread_id: str
+    ) -> RestrictionState:
+        """The encounter scope's material restriction state for a
+        thread (the scope's thread_id is its key). Unknown when no
+        scope stands — no encounter record, no attested state."""
+        scope = self.encounter_scope_for(user_id, thread_id)
+        if scope is None:
+            return RestrictionState.unknown()
+        return RestrictionState.parse(scope.get("restrictions_json"))
+
     def annotate_evidence_entities(
         self,
         user_id: str,
@@ -2994,6 +3279,7 @@ class NarrativeStore:
         progression: ProgressionPosition | dict | None = None,
         touch: bool = True,
         admitted_sources: Iterable[tuple[str, str, str]] | None = None,
+        transformed_restrictions: RestrictionState | None = None,
     ) -> ThreadReading:
         """Store a proposed reading of a thread.
 
@@ -3007,6 +3293,14 @@ class NarrativeStore:
         False, the thread's updated_at is left alone, so a
         steward-noticing reading neither delays prune nor breaks
         quiet. Default True preserves every existing caller.
+
+        The reading's material restriction state is INHERITED from
+        its cited evidence (bounded C3+C4 carrier): a reading is an
+        ordinary derivation and never declassifies its sources.
+        ``transformed_restrictions`` is accepted only for a reading
+        produced by an authorized privacy transformation, and must
+        carry that transformation's provenance (``via``) — see
+        _derived_state_locked.
         """
         if author not in SEAT_JURISDICTIONS and author not in READING_AUTHORS:
             raise ValueError(f"unknown reading author: {author!r}")
@@ -3049,11 +3343,15 @@ class NarrativeStore:
                 status="proposed",
                 created_at=_utcnow(),
             )
+            derived_state = self._derived_state_locked(
+                resolved, transformed_restrictions
+            )
             self._conn.execute(
                 "INSERT INTO thread_readings (id, thread_id, author, "
                 "reading_json, scales_json, primary_scale, "
                 "progression_json, evidence_refs_json, status, "
-                "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "created_at, restrictions_json) VALUES "
+                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     record.id, record.thread_id, record.author,
                     json.dumps(reading_data, ensure_ascii=False),
@@ -3062,6 +3360,7 @@ class NarrativeStore:
                     json.dumps(pos.to_dict(), ensure_ascii=False),
                     json.dumps(resolved, ensure_ascii=False),
                     record.status, record.created_at,
+                    derived_state.serialize(),
                 ),
             )
             if touch:
@@ -3411,13 +3710,22 @@ class NarrativeStore:
                 absence_window_days=absence_window_days,
                 absence_last_evidence_at=absence_last_evidence_at,
             )
+            if resolved:
+                change_state = self._derived_state_locked(resolved, None)
+            else:
+                # Structural retirements cite no new evidence; the
+                # change derives from the thread's material as it
+                # stands, so it carries the thread's standing state.
+                change_state = RestrictionState.parse(
+                    thread["restrictions_json"]
+                )
             self._conn.execute(
                 "INSERT INTO thread_changes (id, thread_id, kind, "
                 "evidence_refs_json, prior_reading_id, "
                 "new_reading_id, status, created_at, reason, "
                 "successor_thread_id, absence_window_days, "
-                "absence_last_evidence_at) VALUES "
-                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "absence_last_evidence_at, restrictions_json) VALUES "
+                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     record.id, record.thread_id, record.kind,
                     json.dumps(resolved, ensure_ascii=False),
@@ -3426,6 +3734,7 @@ class NarrativeStore:
                     record.reason, record.successor_thread_id,
                     record.absence_window_days,
                     record.absence_last_evidence_at,
+                    change_state.serialize(),
                 ),
             )
             self._touch_thread(thread_id, change=True)
@@ -3492,29 +3801,74 @@ class NarrativeStore:
         conversation_id: str,
         archetype_id: str,
         span_start_message_id: str,
+        restrictions: RestrictionState | None = None,
     ) -> dict[str, Any]:
         """Mark a thread as an open Talk encounter with its span start.
 
         The span start is the first write's turn boundary — a message
         id, captured now (governing §4: ids are random and
         non-ordering, so a span cannot be re-derived later).
+
+        ``restrictions`` is the encounter's material restriction
+        state (bounded C3+C4 carrier): the restriction the sitting's
+        material originates under — e.g. the state a per-request
+        ``privacy_mode=local_only`` attests. A scope opened with no
+        state presented is established-unrestricted: the encounter
+        originates now, in ordinary use, and its provenance is
+        known. (Pre-carrier scope rows read NULL = unknown.)
         """
         user_id = _require_user_id(user_id)
         now = _utcnow()
+        state = (
+            restrictions
+            if restrictions is not None
+            else RestrictionState.unrestricted()
+        )
         with self._lock, _atomic(self._conn):
             self._require_thread(user_id, thread_id)
             self._conn.execute(
                 "INSERT INTO encounter_scopes (thread_id, user_id, "
                 "conversation_id, archetype_id, state, "
                 "span_start_message_id, span_end_message_id, "
-                "opened_at, closed_at) VALUES (?, ?, ?, ?, 'open', "
-                "?, NULL, ?, NULL)",
+                "opened_at, closed_at, restrictions_json) VALUES "
+                "(?, ?, ?, ?, 'open', ?, NULL, ?, NULL, ?)",
                 (
                     thread_id, user_id, conversation_id, archetype_id,
-                    span_start_message_id, now,
+                    span_start_message_id, now, state.serialize(),
                 ),
             )
         return self.encounter_scope_for(user_id, thread_id) or {}
+
+    def merge_encounter_scope_restrictions(
+        self,
+        user_id: str,
+        thread_id: str,
+        state: RestrictionState,
+    ) -> dict[str, Any] | None:
+        """Merge a later attestation into an open encounter scope's
+        material restriction state (tighten-only: a sitting that
+        turns local-only mid-encounter restricts the encounter's
+        material; a later permissive turn never loosens it).
+        Returns the updated scope dict, or None when no scope row
+        stands for the thread."""
+        user_id = _require_user_id(user_id)
+        with self._lock, _atomic(self._conn):
+            row = self._conn.execute(
+                "SELECT restrictions_json FROM encounter_scopes "
+                "WHERE thread_id = ? AND user_id = ?",
+                (thread_id, user_id),
+            ).fetchone()
+            if row is None:
+                return None
+            merged = _merge_restriction_attestation(
+                RestrictionState.parse(row["restrictions_json"]), state
+            )
+            self._conn.execute(
+                "UPDATE encounter_scopes SET restrictions_json = ? "
+                "WHERE thread_id = ? AND user_id = ?",
+                (merged.serialize(), thread_id, user_id),
+            )
+        return self.encounter_scope_for(user_id, thread_id)
 
     def encounter_scope_for(
         self, user_id: str, thread_id: str
@@ -3676,6 +4030,7 @@ class NarrativeStore:
         generation_model: str = "",
         instruction_version: str = "",
         consent_basis: str = "steward_derivation",
+        transformed_restrictions: RestrictionState | None = None,
     ) -> dict[str, Any]:
         """Write one encounter's synopsis record, once.
 
@@ -3684,6 +4039,15 @@ class NarrativeStore:
         encounter and never overwritten (governing §4), so a second
         generation for the same encounter is a no-op, never a
         replacement.
+
+        The synopsis is a compression of the encounter, and a
+        compression is an ordinary derivation (bounded C3+C4
+        carrier): its restriction state is inherited from the
+        encounter it summarizes — the scope's state for a Talk
+        encounter, the thread's standing state otherwise — never
+        weaker. ``transformed_restrictions`` follows the same
+        authorized-transformation rule as readings (the state must
+        carry its ``via``).
         """
         user_id = _require_user_id(user_id)
         existing = self.synopsis_for_encounter(
@@ -3694,6 +4058,22 @@ class NarrativeStore:
         now = _utcnow()
         synopsis_id = _new_id("syn")
         refs = sorted({str(r) for r in entity_refs if str(r or "").strip()})
+        if transformed_restrictions is not None:
+            if not transformed_restrictions.via:
+                raise ValueError(
+                    "a synopsis's restriction state may only be set "
+                    "by an authorized privacy transformation (the "
+                    "state must carry its transformation provenance "
+                    "in 'via'); ordinary derivations inherit"
+                )
+            synopsis_state = transformed_restrictions
+        else:
+            synopsis_state = self._encounter_source_state_locked(
+                user_id,
+                encounter_kind=encounter_kind,
+                encounter_key=encounter_key,
+                thread_id=thread_id,
+            )
         with self._lock, _atomic(self._conn):
             self._conn.execute(
                 "INSERT INTO encounter_synopses (id, user_id, "
@@ -3702,8 +4082,8 @@ class NarrativeStore:
                 "span_end_message_id, synopsis_text, entity_refs_json, "
                 "source_retained, source_retained_changed_at, "
                 "generation_model, instruction_version, consent_basis, "
-                "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-                "?, ?, ?, ?, ?, ?, ?)",
+                "created_at, restrictions_json) VALUES (?, ?, ?, ?, "
+                "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     synopsis_id, user_id, encounter_kind, encounter_key,
                     thread_id, conversation_id, archetype_id,
@@ -3711,12 +4091,43 @@ class NarrativeStore:
                     synopsis_text, json.dumps(refs),
                     1 if source_retained else 0, now,
                     generation_model, instruction_version, consent_basis,
-                    now,
+                    now, synopsis_state.serialize(),
                 ),
             )
         return self.synopsis_for_encounter(
             user_id, encounter_kind, encounter_key
         ) or {}
+
+    def _encounter_source_state_locked(
+        self,
+        user_id: str,
+        *,
+        encounter_kind: str,
+        encounter_key: str,
+        thread_id: str | None,
+    ) -> RestrictionState:
+        """The restriction state of the material a synopsis
+        summarizes: the encounter scope's state for a Talk
+        encounter (the scope row IS the encounter record), else
+        the thread's standing state, else unknown. Caller need not
+        hold the lock (reads are single statements)."""
+        if encounter_kind == "talk":
+            row = self._conn.execute(
+                "SELECT restrictions_json FROM encounter_scopes "
+                "WHERE thread_id = ? AND user_id = ?",
+                (encounter_key, user_id),
+            ).fetchone()
+            if row is not None:
+                return RestrictionState.parse(row["restrictions_json"])
+        if thread_id:
+            row = self._conn.execute(
+                "SELECT restrictions_json FROM narrative_threads "
+                "WHERE id = ? AND user_id = ?",
+                (thread_id, user_id),
+            ).fetchone()
+            if row is not None:
+                return RestrictionState.parse(row["restrictions_json"])
+        return RestrictionState.unknown()
 
     def synopsis_for_encounter(
         self,
@@ -3884,8 +4295,8 @@ class NarrativeStore:
         with self._lock, _atomic(self._conn):
             self._require_thread(user_id, thread_id)
             synopsis = self._conn.execute(
-                "SELECT id FROM encounter_synopses WHERE id = ? "
-                "AND user_id = ?",
+                "SELECT id, restrictions_json FROM encounter_synopses "
+                "WHERE id = ? AND user_id = ?",
                 (synopsis_id, user_id),
             ).fetchone()
             if synopsis is None:
@@ -3900,6 +4311,14 @@ class NarrativeStore:
                         kind="synopsis",
                         ref_id=synopsis_id,
                         evidence_kind="entity_ref",
+                        # The citation carries the synopsis record's
+                        # own restriction state: the lineage chain
+                        # (reading → derivative row → synopsis →
+                        # encounter) propagates the encounter's
+                        # restrictions, never weaker.
+                        restrictions=RestrictionState.parse(
+                            synopsis["restrictions_json"]
+                        ),
                     )
                 ],
                 note=note,
@@ -3939,35 +4358,51 @@ class NarrativeStore:
             raise ValueError(f"unknown held note kind: {kind!r}")
         if not expires_at:
             raise ValueError("a held note requires its expires_at bound")
-        record = {
-            "id": _new_id("hld"),
-            "user_id": user_id,
-            "thread_id": thread_id,
-            "conversation_id": conversation_id,
-            "archetype_id": archetype_id,
-            "kind": kind,
-            "statement": statement or "",
-            "cited_message_id": cited_message_id,
-            "evidence_ref_kind": evidence_ref.kind if evidence_ref else None,
-            "evidence_ref_id": evidence_ref.ref_id if evidence_ref else None,
-            "source_user_message_id": source_user_message_id or "",
-            "source_reply_message_id": source_reply_message_id or "",
-            "author": author or "",
-            "reading_id": reading_id,
-            "status": "held",
-            "created_at": _utcnow(),
-            "expires_at": expires_at,
-        }
         with self._lock, _atomic(self._conn):
             self._require_thread(user_id, thread_id)
+            # A held note is material originated in its encounter:
+            # it carries the encounter scope's restriction state
+            # (the thread's standing state when no scope stands),
+            # composed with any attestation its evidence ref carries.
+            note_state = self._encounter_source_state_locked(
+                user_id,
+                encounter_kind="talk",
+                encounter_key=thread_id,
+                thread_id=thread_id,
+            )
+            if evidence_ref is not None and evidence_ref.restrictions is not None:
+                note_state = _inherit_restrictions(
+                    [note_state, evidence_ref.restrictions]
+                )
+            record = {
+                "id": _new_id("hld"),
+                "user_id": user_id,
+                "thread_id": thread_id,
+                "conversation_id": conversation_id,
+                "archetype_id": archetype_id,
+                "kind": kind,
+                "statement": statement or "",
+                "cited_message_id": cited_message_id,
+                "evidence_ref_kind": evidence_ref.kind if evidence_ref else None,
+                "evidence_ref_id": evidence_ref.ref_id if evidence_ref else None,
+                "source_user_message_id": source_user_message_id or "",
+                "source_reply_message_id": source_reply_message_id or "",
+                "author": author or "",
+                "reading_id": reading_id,
+                "status": "held",
+                "created_at": _utcnow(),
+                "expires_at": expires_at,
+                "restrictions_json": note_state.serialize(),
+            }
             self._conn.execute(
                 "INSERT INTO held_notes (id, user_id, thread_id, "
                 "conversation_id, archetype_id, kind, statement, "
                 "cited_message_id, evidence_ref_kind, evidence_ref_id, "
                 "source_user_message_id, source_reply_message_id, "
-                "author, reading_id, status, created_at, expires_at) "
+                "author, reading_id, status, created_at, expires_at, "
+                "restrictions_json) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-                "?, ?)",
+                "?, ?, ?)",
                 (
                     record["id"], record["user_id"], record["thread_id"],
                     record["conversation_id"], record["archetype_id"],
@@ -3978,6 +4413,7 @@ class NarrativeStore:
                     record["source_reply_message_id"], record["author"],
                     record["reading_id"], record["status"],
                     record["created_at"], record["expires_at"],
+                    record["restrictions_json"],
                 ),
             )
         return record
@@ -6077,11 +6513,13 @@ class NarrativeStore:
                 status="proposed",
                 created_at=_utcnow(),
             )
+            derived_state = self._derived_state_locked(resolved, None)
             self._conn.execute(
                 "INSERT INTO thread_readings (id, thread_id, author, "
                 "reading_json, scales_json, primary_scale, "
                 "progression_json, evidence_refs_json, status, "
-                "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "created_at, restrictions_json) VALUES "
+                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     record.id, record.thread_id, record.author,
                     json.dumps(reading_data, ensure_ascii=False),
@@ -6090,6 +6528,7 @@ class NarrativeStore:
                     json.dumps(pos.to_dict(), ensure_ascii=False),
                     json.dumps(resolved, ensure_ascii=False),
                     record.status, record.created_at,
+                    derived_state.serialize(),
                 ),
             )
             self._conn.execute(

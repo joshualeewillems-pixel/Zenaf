@@ -167,6 +167,11 @@ class NativePreparationResult:
     already_prepared: int = 0
     #: The consent gates consulted, as observed for this user.
     gates: dict[str, bool] = field(default_factory=dict)
+    #: Source events withheld by the material-restriction gate
+    #: (bounded C3+C4 carrier): material carrying ``no_training``
+    #: is excluded from preparation regardless of the development
+    #: authorization. Counted, never silent.
+    restricted_exclusions: int = 0
 
 
 # -- small helpers -----------------------------------------------------
@@ -722,7 +727,24 @@ def prepare_native_signals(
     )
     fresh: list[TrainingSignal] = []
     for thread in nstore.threads_for(user_id, limit=None):
-        for event in _thread_events(nstore, user_id, thread, now_ms=now_ms):
+        # Material-restriction gate (bounded C3+C4 carrier): the
+        # thread's standing restriction state is the composition of
+        # its material's restrictions. Material carrying
+        # ``no_training`` is excluded from preparation REGARDLESS
+        # of the development authorization above — the user's
+        # general grant governs whether preparation may run for
+        # them at all; the material's own restriction governs
+        # whether THIS material may be prepared. Exclusions are
+        # counted on the result, never silent. (``train:self``
+        # remains the separate property-(5) weight-training
+        # authorization and is neither consulted nor conferred
+        # here, exactly as before.)
+        thread_state = nstore.thread_restriction_state(user_id, thread.id)
+        thread_events = _thread_events(nstore, user_id, thread, now_ms=now_ms)
+        if thread_state.blocks_training:
+            result.restricted_exclusions += len(thread_events)
+            continue
+        for event in thread_events:
             if sstore.get_signal(event.signal_id) is not None:
                 result.already_prepared += 1
                 continue
@@ -741,6 +763,10 @@ def prepare_native_signals(
                     kind=NATIVE_SIGNAL_KIND,
                     provenance=event.provenance,
                     supersedes=event.supersedes,
+                    # The signal inherits its source material's
+                    # restriction state: restrictions follow the
+                    # material into the signal store.
+                    restrictions=thread_state.to_envelope(),
                     # Preparation is not approval: the canonical
                     # review gate decides standing, later, as its
                     # own act — exactly as distilled candidates land.

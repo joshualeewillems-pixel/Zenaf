@@ -65,6 +65,46 @@ def merge_privacy_policy_input(
     )
 
 
+def tighten_privacy_input(
+    base: PrivacyPolicyInput, other: PrivacyPolicyInput
+) -> PrivacyPolicyInput:
+    """Compose two privacy inputs so the result is at least as
+    restrictive as either (the washing capability's ``tighten()``
+    discipline, applied to this funnel's input shape):
+    ``require_local`` may only go False→True, ``allow_cloud_fallback``
+    may only go True→False, and allowlists may only narrow
+    (intersection when both sides set one; the set side wins
+    otherwise). Composition can never loosen — this is what lets a
+    MATERIAL-carried restriction (local_ai/policy/material_restrictions)
+    be tightened into a resolution alongside the caller's per-call
+    input without either side relaxing the other."""
+    providers = base.approved_providers
+    if other.approved_providers is not None:
+        providers = (
+            tuple(p for p in providers if p in other.approved_providers)
+            if providers is not None
+            else other.approved_providers
+        )
+    models = base.approved_models
+    if other.approved_models is not None:
+        if models is None:
+            models = other.approved_models
+        else:
+            narrowed: dict[str, tuple[str, ...]] = {}
+            for provider, allowed in models.items():
+                if provider in other.approved_models:
+                    narrowed[provider] = tuple(
+                        m for m in allowed if m in other.approved_models[provider]
+                    )
+            models = narrowed
+    return PrivacyPolicyInput(
+        require_local=base.require_local or other.require_local,
+        allow_cloud_fallback=base.allow_cloud_fallback and other.allow_cloud_fallback,
+        approved_providers=providers,
+        approved_models=models,
+    )
+
+
 def _ref_passes_allowlists(ref: ProviderModelRef, privacy: PrivacyPolicyInput) -> bool:
     if privacy.require_local and provider_execution_tier(ref.provider) != "local":
         return False

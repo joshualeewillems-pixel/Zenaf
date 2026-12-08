@@ -12,10 +12,12 @@ from typing import Any, Literal, Mapping, Optional
 
 from .load import load_execution_policy_config
 from .privacy_apply import (
+    ExecutionPolicyBlocked,
     ExecutionPolicyOutcome,
     PrivacyPolicyInputPartial,
     apply_privacy_to_execution_resolution,
     merge_privacy_policy_input,
+    tighten_privacy_input,
 )
 from .types import (
     ActionRoutingContext,
@@ -126,6 +128,42 @@ def _apply_override_block(
         )
 
 
+def _tighten_for_material(privacy_merged, material_restrictions: Any):
+    """Compose a material-carried restriction state's tightening
+    into the merged per-call privacy input — reader (i) of the
+    bounded C3+C4 carrier (local_ai/policy/material_restrictions).
+    Tighten-only: the composition can localize or block, never
+    loosen, so a later request's looser privacy preferences cannot
+    relax what the material carries."""
+    from local_ai.policy.material_restrictions import privacy_input_for_material
+
+    material_input = privacy_input_for_material(material_restrictions)
+    if material_input is None:
+        return privacy_merged
+    return tighten_privacy_input(privacy_merged, material_input)
+
+
+def _stamp_material_flags(
+    outcome: ExecutionPolicyOutcome, material_restrictions: Any
+) -> ExecutionPolicyOutcome:
+    """Record the presented material state on a resolution's flags
+    (observability: a restriction that governed must be visible as
+    having governed). Blocked outcomes pass through unchanged."""
+    if isinstance(outcome, ExecutionPolicyBlocked):
+        return outcome
+    flags = dict(outcome.flags)
+    flags["material_restriction_provenance"] = material_restrictions.provenance
+    flags["material_restriction_constraints"] = sorted(
+        material_restrictions.constraints
+    )
+    return ExecutionPolicyResolution(
+        primary=outcome.primary,
+        fallback_chain=outcome.fallback_chain,
+        allow_cloud=outcome.allow_cloud,
+        flags=flags,
+    )
+
+
 def resolve_execution_policy_for_action(
     context: Optional[ActionRoutingContext],
     *,
@@ -134,6 +172,7 @@ def resolve_execution_policy_for_action(
     policy_path: Optional[Path] = None,
     privacy: Optional[PrivacyPolicyInputPartial] = None,
     policy_namespace: Optional[str] = None,
+    material_restrictions: Any = None,
 ) -> ExecutionPolicyOutcome:
     """
     Resolve execution policy. Does not call providers.
@@ -143,6 +182,11 @@ def resolve_execution_policy_for_action(
       (``legacy_route='council'``).
     - ``context`` set: merge defaults → global profile → kind override → intent override;
       intent wins over kind for primary/fallback/allow_cloud.
+    - ``material_restrictions`` (optional): a RestrictionState carried
+      by the material this call would process. When presented, its
+      tightening is composed into the privacy input (tighten-only)
+      and recorded in the resolution flags; when absent (None),
+      resolution is exactly the pre-carrier behaviour.
     """
     cfg = policy_config or load_execution_policy_config(policy_path)
     defaults = cfg.defaults
@@ -167,6 +211,14 @@ def resolve_execution_policy_for_action(
             flags=flags_none,
         )
         privacy_merged = merge_privacy_policy_input(False, privacy)
+        if material_restrictions is not None:
+            privacy_merged = _tighten_for_material(
+                privacy_merged, material_restrictions
+            )
+            return _stamp_material_flags(
+                apply_privacy_to_execution_resolution(raw, privacy_merged),
+                material_restrictions,
+            )
         return apply_privacy_to_execution_resolution(raw, privacy_merged)
 
     # Mutable builder for context-aware merge
@@ -235,4 +287,12 @@ def resolve_execution_policy_for_action(
     )
 
     privacy_merged = merge_privacy_policy_input(bool(builder.get("require_local")), privacy)
+    if material_restrictions is not None:
+        privacy_merged = _tighten_for_material(
+            privacy_merged, material_restrictions
+        )
+        return _stamp_material_flags(
+            apply_privacy_to_execution_resolution(res, privacy_merged),
+            material_restrictions,
+        )
     return apply_privacy_to_execution_resolution(res, privacy_merged)

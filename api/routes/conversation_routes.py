@@ -260,6 +260,14 @@ class LiveContext(BaseModel):
     # closed focus kinds — an invalid value is scrubbed by the
     # service, never honored, never a turn failure.
     workshop_focus: str | None = Field(default=None, max_length=64)
+    # Per-request privacy mode (material restrictions, 2026-12-07):
+    # the same client privacy mode the /run actions present in
+    # their routing contexts, accepted on turns so the mode's
+    # material restriction state can land on the material the turn
+    # originates (the service pops it from the context copy before
+    # any persistence, validates it against the closed mode
+    # vocabulary, and ignores anything else — never a turn failure).
+    privacy_mode: str | None = Field(default=None, max_length=32)
 
 
 class ConversationTurnBody(BaseModel):

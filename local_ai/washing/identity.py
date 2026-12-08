@@ -34,6 +34,46 @@ presence's own substitution order; the digit-run class surfaces for
 Verification (plan E2): ``verify_identity_clean`` is ``detect`` used as a
 re-scanner — detect -> substitute -> re-scan; residual findings are the
 refusal signal.
+
+v3 (founder authorization 2026-12-08): a prose RECOGNITION source
+(``recognition.py`` — spaCy ``en_core_web_sm``, pinned, lazily loaded) feeds
+additional span classes into the SAME precedence resolution, at tier 1
+(general), ranked below pattern spans of equal length so established pattern
+behaviour wins ties:
+
+    person_name        | recognition (PERSON)   | [NAME]
+    organization       | recognition (ORG)      | [ORG]
+    location           | recognition (GPE/LOC)  | [LOCATION]
+    entity             | recognition (other named-thing labels) | [ENTITY]
+    general_date       | recognition (calendar-shaped DATE/TIME) | [DATE]
+
+Classification uncertainty never blocks substitution: a recognized span is
+substituted under whatever class it maps to, and a named-thing entity
+outside the named classes takes the neutral ``[ENTITY]`` token. Quantity-
+family labels (CARDINAL / ORDINAL / QUANTITY / MONEY / PERCENT) are NOT
+ingested: operative quantities are preserved by construction, and the
+temporal discipline below governs time quantities.
+
+Temporal discipline (founder rule, binding): recognition DATE/TIME spans are
+sub-classified deterministically (see ``_classify_temporal``). Identifying
+calendar information (month name, 4-digit year, clock time, numeric date)
+substitutes as ``[DATE]``. Operative durations and quantities are PRESERVED
+and recorded as temporal findings. Ages, tenure, recurring schedules and
+unclassifiable temporals are also findings — recorded with their spans,
+never indiscriminately substituted, never silently passed without record.
+
+Name-part propagation (deterministic): within one detection pass, a bare
+occurrence of a detected full person name's part is substituted with the
+SAME token as the full entity, under the safeguards in ``_propagate_name_parts``
+(unambiguous part, guarded common/calendar words need person-reference
+context, never into another entity's span). Propagated findings carry
+``source="propagation"`` and are distinguishable in coverage from direct
+detections.
+
+Recognizer absence degrades this module to exactly the v2 pattern union —
+and says so: ``detect_all`` reports ``recognizer_available`` on every pass.
+Whether an unavailable recognizer may still release material is a POLICY
+question (``policy.py`` / ``capability.py``), never a silent fallback here.
 """
 from __future__ import annotations
 
@@ -41,17 +81,25 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
-from . import detection
+from . import detection, recognition
 from .tokens import OpaqueTokenMap, WASH_TOKEN_RE
 
-IDENTITY_WASH_VERSION = "identity_wash_v2"
+#: The plain class tokens this module substitutes ([NAME], [SSN], ...).
+_PLAIN_TOKEN_RE = re.compile(r"\[[A-Z][A-Z0-9_]*\]")
+
+IDENTITY_WASH_VERSION = "identity_wash_v3"
 
 #: Detector version history, oldest first. The predecessor stays referenceable
 #: so a measurement (e.g. a T1 leakage figure) can name the detector that
 #: produced it and results across a version change are never silently
 #: conflated. v1: numeric dates only. v2: + month-name date forms (see the
-#: month-name block below).
-IDENTITY_WASH_VERSION_HISTORY = ("identity_wash_v1", IDENTITY_WASH_VERSION)
+#: month-name block below). v3: + spaCy prose recognition source, temporal
+#: sub-classification, and name-part propagation (see the module docstring).
+IDENTITY_WASH_VERSION_HISTORY = (
+    "identity_wash_v1",
+    "identity_wash_v2",
+    IDENTITY_WASH_VERSION,
+)
 
 _TIER_LABELLED = 0
 _TIER_GENERAL = 1
@@ -75,6 +123,49 @@ class IdentityFinding:
     label: str  # substitution token for this class
     source: str  # per-class provenance: "clinic", "presence", or "clinic+presence"
     matched: str
+    # Pseudonymization key override: when set, the opaque token is minted for
+    # this original instead of ``matched``. Name-part propagation uses it so
+    # a bare mention ("Marta") mints the SAME token as its full entity
+    # ("Marta Ellison"); rebind then restores the full detected form.
+    token_original: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class TemporalFinding:
+    """
+    A recognized temporal span that is RECORDED, not substituted.
+
+    ``kind`` is one of: ``operative_duration`` (durations / time quantities
+    that are the material's operative detail), ``age``, ``tenure``,
+    ``recurring_schedule`` (potentially identifying temporal information
+    requiring contextual treatment), or ``unclassified_temporal`` (a temporal
+    span the deterministic rules could not classify — a finding, never a
+    silent pass).
+    """
+
+    start: int
+    end: int
+    kind: str
+    matched: str
+
+
+@dataclass(frozen=True)
+class DetectionResult:
+    """One full detection pass: substitutions + temporal record + state."""
+
+    findings: tuple[IdentityFinding, ...]  # spans to substitute, span order
+    temporal_findings: tuple[TemporalFinding, ...]  # recorded, preserved
+    recognizer_available: bool
+    propagation_ambiguous_parts: int = 0  # parts shared by >= 2 entities
+
+
+#: Coverage grouping for traces: finding source -> coverage bucket.
+def coverage_bucket(source: str) -> str:
+    if source == "recognition":
+        return "recognition"
+    if source == "propagation":
+        return "propagation"
+    return "pattern"
 
 
 # Union patterns. Clinic patterns are taken from detection.PHI_PATTERNS by
@@ -139,14 +230,294 @@ _CLASS_SPECS: tuple[_ClassSpec, ...] = (
 
 _SPEC_BY_NAME = {s.name: s for s in _CLASS_SPECS}
 
+#: Recognition-source classes (v3): (class name, source, substitution token).
+_RECOGNITION_CLASSES: tuple[tuple[str, str, str], ...] = (
+    ("person_name", "recognition", "[NAME]"),
+    ("organization", "recognition", "[ORG]"),
+    ("location", "recognition", "[LOCATION]"),
+    ("entity", "recognition", "[ENTITY]"),
+)
+_RECOGNITION_TOKEN = {name: token for name, _src, token in _RECOGNITION_CLASSES}
+
 #: Documented class table: (class name, source, substitution token).
-CLASS_TABLE = tuple((s.name, s.source, s.token) for s in _CLASS_SPECS)
+CLASS_TABLE = tuple((s.name, s.source, s.token) for s in _CLASS_SPECS) + tuple(
+    (name, source, token) for name, source, token in _RECOGNITION_CLASSES
+)
+
+# spaCy label -> washing class for named-thing entities. DATE/TIME go through
+# the temporal sub-classification instead; quantity-family labels (CARDINAL,
+# ORDINAL, QUANTITY, MONEY, PERCENT) are deliberately NOT ingested —
+# operative quantities are preserved by construction.
+_LABEL_TO_CLASS = {
+    "PERSON": "person_name",
+    "ORG": "organization",
+    "GPE": "location",
+    "LOC": "location",
+    "NORP": "entity",
+    "EVENT": "entity",
+    "WORK_OF_ART": "entity",
+    "LAW": "entity",
+    "PRODUCT": "entity",
+    "FAC": "entity",
+    "LANGUAGE": "entity",
+}
 
 
-def detect(text: str) -> list[IdentityFinding]:
-    """Detect all union classes and resolve overlaps by precedence."""
+# ------------------------------------------------------- temporal discipline
+
+_WEEKDAY_RE = re.compile(
+    r"\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)s?\b"
+)
+_MONTH_WORD_RE = re.compile(
+    r"\b(?:January|February|March|April|May|June|July|August|September|"
+    r"October|November|December)\b"
+)
+_NUMBER_WORD = (
+    r"(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|"
+    r"nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
+)
+_TEMPORAL_UNIT_RE = re.compile(
+    rf"{_NUMBER_WORD}\s*(minutes?|hours?|days?|weeks?|months?|years?)\b",
+    re.IGNORECASE,
+)
+
+
+def _classify_temporal(matched: str, following: str) -> tuple[str, str]:
+    """
+    Deterministic sub-classification of one recognition DATE/TIME span.
+
+    Returns ``("substitute", "general_date")`` for identifying calendar
+    information, or ``("finding", kind)`` for a recorded-but-preserved span.
+    Rules, applied in order (stated here so the behaviour is arguable):
+
+    1. Recurring schedule — the span says "every ...", names weekdays, or
+       carries a recurrence word (each/weekly/daily/monthly/annually):
+       a finding, kind ``recurring_schedule``. Checked first so "Friday
+       every week" is never mistaken for a calendar date.
+    2. Identifying calendar information — a month name, a 4-digit year, a
+       clock time (H:MM), or a numeric date form: substitute ``[DATE]``.
+    3. Age — "... old" in the span, or a months-quantity (a person's age in
+       months is the ordinary prose use): finding, kind ``age``.
+    4. Number + time unit: minutes/hours/days/weeks are the operative
+       quantities of the material -> finding, kind ``operative_duration``.
+       Years: a possessive immediately after the span ("eleven years'")
+       marks tenure -> finding, kind ``tenure``; a bare years-quantity is
+       likewise age/tenure-shaped rather than a task duration -> ``tenure``.
+    5. A bare time-unit word with no quantity ("hours", "all day"): an
+       operative duration reference -> ``operative_duration``.
+    6. Anything else ("morning", "any week", a bare day number): finding,
+       kind ``unclassified_temporal`` — recorded, never silently passed.
+    """
+    low = matched.lower()
+    if (
+        re.search(r"\bevery\b", low)
+        or _WEEKDAY_RE.search(matched)
+        or re.search(r"\b(?:each|weekly|daily|monthly|annually)\b", low)
+    ):
+        return "finding", "recurring_schedule"
+    if (
+        _MONTH_WORD_RE.search(matched)
+        or re.search(r"\b(?:19|20)\d{2}\b", matched)
+        or re.search(r"\b\d{1,2}:\d{2}\b", matched)
+        or re.search(r"\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b", matched)
+    ):
+        return "substitute", "general_date"
+    if re.search(r"\bold\b", low):
+        return "finding", "age"
+    m = _TEMPORAL_UNIT_RE.search(matched)
+    if m:
+        unit = m.group(1).lower()
+        if unit.startswith(("minute", "hour", "day", "week")):
+            return "finding", "operative_duration"
+        if unit.startswith("month"):
+            return "finding", "age"
+        # years
+        if following.startswith(("'", "’")):
+            return "finding", "tenure"
+        return "finding", "tenure"
+    if re.search(r"\b(?:hours?|days?|weeks?|months?|years?)\b", low):
+        return "finding", "operative_duration"
+    return "finding", "unclassified_temporal"
+
+
+# ------------------------------------------------------- name-part propagation
+
+#: Parts that are also common English words or calendar words. A bare
+#: occurrence of a guarded part propagates ONLY with person-reference
+#: context (see _propagate_name_parts); sentence-initial capitalization
+#: alone never suffices for these.
+_GUARDED_PARTS = frozenset({
+    "january", "february", "march", "april", "may", "june", "july",
+    "august", "september", "october", "november", "december",
+    "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept",
+    "oct", "nov", "dec",
+    "will", "can", "mark", "bill", "grace", "hope", "faith", "charity",
+    "chase", "miles", "summer", "winter", "autumn", "spring", "fall",
+    "ray", "art", "guy", "rich", "frank", "earnest", "oscar", "victor",
+    "christian", "roman", "paris", "austin", "jordan", "taylor",
+})
+_TITLE_TOKENS = frozenset({
+    "dr", "dr.", "mr", "mr.", "mrs", "mrs.", "ms", "ms.", "miss", "prof",
+    "prof.", "patient:", "pt:",
+})
+_ADDRESS_VERBS = frozenset({
+    "told", "asked", "thanked", "emailed", "called", "met", "saw",
+    "greeted", "paged", "visited", "phoned", "texted", "wrote",
+})
+
+
+def _person_parts(matched: str) -> list[str]:
+    """Name parts of a detected full person name (titles/labels stripped)."""
+    tokens = matched.replace(",", " ").split()
+    parts: list[str] = []
+    for tok in tokens:
+        if tok.lower() in _TITLE_TOKENS:
+            continue
+        cleaned = tok.strip(".'’")
+        if cleaned:
+            parts.append(cleaned)
+    return parts
+
+
+def _guarded_context_ok(text: str, start: int, end: int, part: str) -> bool:
+    """
+    Person-reference context for a guarded name part's bare occurrence:
+    a possessive ('s) attached, a title immediately before, or an
+    address/speech verb within the three preceding tokens. A date context
+    (month followed by a day number, or preceded by in/of/during) defeats
+    it — that occurrence is the calendar word, not the person.
+    """
+    after = text[end : end + 12]
+    month_parts = {
+        "january", "february", "march", "april", "may", "june", "july",
+        "august", "september", "october", "november", "december",
+        "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep",
+        "sept", "oct", "nov", "dec",
+    }
+    if part.lower() in month_parts and re.match(r"\s+\d{1,2}\b", after):
+        # "April 14" shape: month + day number — the calendar word.
+        return False
+    before_words = re.findall(r"[A-Za-z]+", text[max(0, start - 40) : start])
+    if before_words and before_words[-1].lower() in ("in", "of", "during", "by"):
+        return False
+    if after.startswith(("'s", "’s")):
+        return True
+    if before_words and before_words[-1].lower().strip(".") in {
+        "dr", "mr", "mrs", "ms", "miss", "prof",
+    }:
+        return True
+    if any(w.lower() in _ADDRESS_VERBS for w in before_words[-3:]):
+        return True
+    return False
+
+
+def _propagate_name_parts(
+    text: str,
+    accepted: list[IdentityFinding],
+    person_spans: list[tuple[int, int]],
+) -> tuple[list[IdentityFinding], int, list[IdentityFinding]]:
+    """
+    Deterministic name-part propagation. Seeds are accepted full person
+    names (recognition PERSON findings with >= 2 parts). A part carried by
+    exactly ONE detected entity may propagate; a part shared by >= 2
+    entities is ambiguous — no propagation, counted. Occurrences already
+    inside an accepted span or another entity's span never propagate.
+    Guarded parts (common/calendar words) additionally require
+    person-reference context.
+
+    One displacement is permitted: a recognition-sourced ``general_date``
+    finding whose span is exactly a guarded part (a bare month word the
+    recognizer read as a date — "thanked April", "April's slides") yields
+    to propagation when the person-reference context check passes. Without
+    a detected person entity carrying that part, month words are never
+    displaced (the adv-03 months substitute as dates, as measured).
+
+    Returns (new findings, ambiguous part count, displaced findings).
+    """
+    part_to_entities: dict[str, set[int]] = {}
+    entity_parts: list[tuple[IdentityFinding, list[str]]] = []
+    for idx, f in enumerate(accepted):
+        if f.class_name != "person_name" or f.source != "recognition":
+            continue
+        parts = _person_parts(f.matched)
+        if len(parts) < 2:
+            continue
+        entity_parts.append((f, parts))
+        for part in parts:
+            part_to_entities.setdefault(part, set()).add(idx)
+    if not entity_parts:
+        return [], 0, []
+
+    ambiguous = sum(1 for s in part_to_entities.values() if len(s) > 1)
+
+    propagated: list[IdentityFinding] = []
+    displaced: list[IdentityFinding] = []
+    for idx, (entity, parts) in enumerate(entity_parts):
+        for part in parts:
+            if len(part) < 3 or len(part_to_entities[part]) > 1:
+                continue
+            guarded = part.lower() in _GUARDED_PARTS
+            for m in re.finditer(
+                rf"(?<![A-Za-z]){re.escape(part)}(?![A-Za-z])", text
+            ):
+                s, e = m.start(), m.end()
+                if any(s < p.end and p.start < e for p in propagated):
+                    continue
+                overlapping = [
+                    f for f in accepted
+                    if s < f.end and f.start < e
+                ]
+                displace = None
+                if overlapping:
+                    if (
+                        len(overlapping) == 1
+                        and overlapping[0].class_name == "general_date"
+                        and overlapping[0].source == "recognition"
+                        and overlapping[0].matched == part
+                        and _guarded_context_ok(text, s, e, part)
+                    ):
+                        displace = overlapping[0]
+                    else:
+                        continue
+                elif any(s < oe and os_ < e for os_, oe in person_spans):
+                    continue
+                if guarded and displace is None and not _guarded_context_ok(
+                    text, s, e, part
+                ):
+                    continue
+                if displace is not None:
+                    displaced.append(displace)
+                propagated.append(IdentityFinding(
+                    start=s, end=e, class_name="person_name", label="[NAME]",
+                    source="propagation", matched=m.group(0),
+                    token_original=entity.matched,
+                ))
+    propagated.sort(key=lambda f: f.start)
+    return propagated, ambiguous, displaced
+
+
+# ------------------------------------------------------------- detection core
+
+# Source rank within a tier: pattern spans win ties over recognition spans,
+# which win over propagation spans. (Tier and longer-span still dominate,
+# exactly as the established precedence prescribes.)
+_SOURCE_RANK = {"pattern": 0, "recognition": 1, "propagation": 2}
+
+
+def _finding_rank(f: IdentityFinding, tier: int) -> tuple[int, int, int, int]:
+    bucket = coverage_bucket(f.source)
+    return (tier, -(f.end - f.start), _SOURCE_RANK[bucket], f.start)
+
+
+def detect_all(text: str) -> DetectionResult:
+    """
+    One full detection pass over ``text``: pattern union + recognition
+    source (when available) + name-part propagation, resolved under the
+    precedence discipline, plus the temporal findings record.
+    """
     if not text or not isinstance(text, str):
-        return []
+        return DetectionResult((), (), recognition.recognizer_available())
     raw: list[tuple[int, IdentityFinding]] = []
     for spec in _CLASS_SPECS:
         for m in spec.pattern.finditer(text):
@@ -154,15 +525,92 @@ def detect(text: str) -> list[IdentityFinding]:
                 start=m.start(), end=m.end(), class_name=spec.name,
                 label=spec.token, source=spec.source, matched=m.group(0),
             )))
-    # Precedence: lower tier first; within a tier, longer span first.
-    raw.sort(key=lambda tf: (tf[0], -(tf[1].end - tf[1].start), tf[1].start))
+
+    available = recognition.recognizer_available()
+    temporal: list[TemporalFinding] = []
+    person_spans: list[tuple[int, int]] = []
+    if available:
+        for ent in recognition.recognize(text):
+            if ent.label in ("DATE", "TIME"):
+                following = text[ent.end : ent.end + 2]
+                action, kind = _classify_temporal(ent.text, following)
+                if action == "substitute":
+                    raw.append((_TIER_GENERAL, IdentityFinding(
+                        start=ent.start, end=ent.end,
+                        class_name="general_date", label="[DATE]",
+                        source="recognition", matched=ent.text,
+                    )))
+                else:
+                    temporal.append(TemporalFinding(
+                        start=ent.start, end=ent.end, kind=kind,
+                        matched=ent.text,
+                    ))
+                continue
+            class_name = _LABEL_TO_CLASS.get(ent.label)
+            if class_name is None:
+                continue  # quantity-family labels: preserved by construction
+            if ent.label == "PERSON":
+                person_spans.append((ent.start, ent.end))
+            raw.append((_TIER_GENERAL, IdentityFinding(
+                start=ent.start, end=ent.end, class_name=class_name,
+                label=_RECOGNITION_TOKEN[class_name], source="recognition",
+                matched=ent.text,
+            )))
+
+    raw.sort(key=lambda tf: _finding_rank(tf[1], tf[0]))
     accepted: list[IdentityFinding] = []
     for _tier, f in raw:
         if any(f.start < a.end and a.start < f.end for a in accepted):
             continue
         accepted.append(f)
+
+    propagated, ambiguous, displaced = _propagate_name_parts(
+        text, accepted, person_spans
+    )
+    if displaced:
+        displaced_ids = {id(f) for f in displaced}
+        accepted = [f for f in accepted if id(f) not in displaced_ids]
+    for f in propagated:
+        if any(f.start < a.end and a.start < f.end for a in accepted):
+            continue
+        accepted.append(f)
     accepted.sort(key=lambda f: f.start)
-    return accepted
+    temporal.sort(key=lambda t: t.start)
+    return DetectionResult(
+        findings=tuple(accepted),
+        temporal_findings=tuple(temporal),
+        recognizer_available=available,
+        propagation_ambiguous_parts=ambiguous,
+    )
+
+
+def detect(text: str) -> list[IdentityFinding]:
+    """Detect all classes and resolve overlaps by precedence."""
+    return list(detect_all(text).findings)
+
+
+def temporal_findings(text: str) -> list[TemporalFinding]:
+    """The temporal record for ``text`` (recorded spans, not substitutions)."""
+    return list(detect_all(text).temporal_findings)
+
+
+def substitute_findings(
+    text: str,
+    findings: list[IdentityFinding] | tuple[IdentityFinding, ...],
+    *,
+    pseudonymize: bool = False,
+    token_map: Optional[OpaqueTokenMap] = None,
+) -> str:
+    """Apply substitution findings to ``text`` (right-to-left)."""
+    out = text
+    for f in sorted(findings, key=lambda f: f.start, reverse=True):
+        if pseudonymize:
+            assert token_map is not None
+            replacement = token_map.add(f.token_original or f.matched, f.class_name)
+        else:
+            replacement = f.label
+        out = out[: f.start] + replacement + out[f.end :]
+    return out
 
 
 def wash_identity(
@@ -179,25 +627,26 @@ def wash_identity(
     """
     if not text or not isinstance(text, str):
         return text, []
-    findings = detect(text)
+    result = detect_all(text)
     if pseudonymize and token_map is None:
         token_map = OpaqueTokenMap()
-    out = text
-    for f in reversed(findings):  # right-to-left keeps earlier spans valid
-        replacement = (
-            token_map.add(f.matched, f.class_name) if pseudonymize else f.label
-        )
-        out = out[: f.start] + replacement + out[f.end :]
-    return out, findings
+    out = substitute_findings(
+        text, result.findings, pseudonymize=pseudonymize, token_map=token_map
+    )
+    return out, list(result.findings)
 
 
 def verify_identity_clean(text: str) -> list[IdentityFinding]:
     """
-    Re-scan washed output. Opaque wash tokens legitimately present in a
-    pseudonymized payload are masked first (their random hex could otherwise
-    trip the digit-run class); everything else residual is a finding.
+    Re-scan washed output. Tokens legitimately present in a washed payload
+    are masked first: opaque wash tokens (their random hex could otherwise
+    trip the digit-run class) and the plain class tokens ([SSN], [DOB],
+    ...) — at v3 the recognizer otherwise reads the letter sequence inside
+    a class token as an organization, i.e. it flags the capability's own
+    substitution as residue. Everything else residual is a finding.
     """
     if not text:
         return []
     masked = WASH_TOKEN_RE.sub("[[WASH_REF]]", text)
+    masked = _PLAIN_TOKEN_RE.sub(" token ", masked)
     return detect(masked)

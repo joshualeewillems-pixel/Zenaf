@@ -20,3 +20,11 @@ google-auth-httplib2>=0.1.0
 ImageHash>=4.3.0
 Pillow>=10.0.0
 qrcode>=7.4.0
+# Prose recognition for the shared washing capability
+# (local_ai/washing/recognition.py). PINNED to the measured artifact:
+# spaCy 3.8.18 + en_core_web_sm 3.8.0 (prose-detection-gap investigation,
+# 2026-12-08). The recognizer loads lazily; if this dependency is ever
+# absent the capability reports recognizer_available=False and the washing
+# boundary policy's refusal discipline engages — never a silent narrowing.
+spacy==3.8.18
+en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl

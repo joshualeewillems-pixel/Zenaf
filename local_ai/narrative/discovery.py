@@ -67,6 +67,45 @@ that outlet (the ``threads`` parameter) and adds only its
 opposition test on top. Neither re-runs the other's half, and
 the coverage dedupe is what keeps a pair this module already
 proposed from being re-proposed as a correspondence.
+
+Meaning signals (founder approval in principle, 2026-12-07):
+the governing direction's §7 prescribes comparison by three
+signals — shared entity refs, shared distinctive tokens, strand
+similarity — and discovery historically implemented only refs.
+Two of the remaining prescribed signals now feed THIS
+assessment, over discovery's own pairing universe only (the
+default ``threads=None`` read; an explicitly supplied universe
+— correspondence's established set — is assessed exactly as
+before, so that outlet's behaviour cannot silently change):
+
+- Token cohesion at thread grain: two threads whose cited
+  visitor words (the §2 exchange read's visitor segments behind
+  their cited events) share at least derivation's distinctive-
+  token bar become candidates. The tokens are IN the cited
+  evidence; the proposal cites the Tier E event rows carrying
+  them, from both threads.
+- Reading-payload overlap: tensions / open questions shared
+  across the two threads' CURRENT readings (currency-derived)
+  select the pair as recognition-grounded candidacy (§8.2).
+  The readings ride as context — named on the candidate, never
+  evidence, never scored — and the proposal cites the Tier E
+  rows those readings themselves cite.
+
+Association is not corroboration (founder, 2026-12-07):
+similarity between derived interpretations is grounds for
+examination, not independent evidence of their correctness.
+A meaning signal contributes NOTHING to the candidate's score,
+rarity, or standing — the score remains the rarity score over
+shared entity refs, and a meaning-only candidate scores 0.0.
+Support accounting counts DISTINCT cited evidence: citations
+of the same record count once, and cited visitor statements
+that are near-identical across the pair (the same material
+retold — §5.6: repeated accounts are one line) collapse to one,
+so shared source lineage never inflates evidential support.
+Every other discipline is unchanged: provisional in,
+provisional out; dismissal memory consulted on the candidate's
+evidence signature; coverage dedupe; the sweep's consent gate;
+abstention still writes nothing.
 """
 
 from __future__ import annotations
@@ -79,8 +118,8 @@ from .conversational_context import (
     seat_expression_context,
 )
 from .currency import PLACEMENT_CURRENT, derive_currency
-from .derivation import birth_signature_from_keys
-from .models import NarrativeThread
+from .derivation import _TOKEN_COHESION_MIN, _tokens, birth_signature_from_keys
+from .models import NarrativeThread, ThreadReading
 from .refs import SourceRef
 from .store import NarrativeStore
 
@@ -99,6 +138,20 @@ DISCOVERY_SCOPE_PREFIX = "discovery: threads share"
 
 #: Default gate: one ref unique to the pair scores exactly 1.0.
 DEFAULT_MIN_SCORE = 1.0
+
+#: Candidacy signal names recorded on a candidate's
+#: ``candidacy_signals`` — which comparison signals established
+#: the pair's candidacy (gate-reaching, not merely present).
+SIGNAL_ENTITY_REFS = "entity_refs"
+SIGNAL_TOKEN_COHESION = "token_cohesion"
+SIGNAL_READING_PAYLOAD_OVERLAP = "reading_payload_overlap"
+
+#: Two cited visitor statements are the same material retold when
+#: their distinctive-token sets are this near-identical (Jaccard).
+#: Deliberately strict — ordinary topical overlap between
+#: different statements must NOT collapse (§5.6 collapses
+#: retellings, not resemblances).
+_RETELLING_JACCARD = 0.8
 
 
 @dataclass(frozen=True)
@@ -148,6 +201,42 @@ class DiscoveryCandidate:
     #: ``seat_expression`` ONLY. Never evidence, never scored,
     #: never in ``evidence_keys`` (see conversational_context.py).
     exchange_context: tuple[SeatExpressionContext, ...] = ()
+    #: Which comparison signals ESTABLISHED this pair's candidacy
+    #: (gate-reaching): any of ``entity_refs`` (the rarity score
+    #: reached ``min_score``), ``token_cohesion`` (the inputs'
+    #: cited visitor words share at least the distinctive-token
+    #: bar), ``reading_payload_overlap`` (the inputs' current
+    #: readings share tensions / open questions). Provenance for
+    #: the proposal's scope note. Meaning signals select pairs
+    #: for assessment ONLY: they contribute nothing to ``score``,
+    #: to rarity, or to standing — association is not
+    #: corroboration.
+    candidacy_signals: tuple[str, ...] = ()
+    #: The shared distinctive tokens when token cohesion fired —
+    #: words IN the cited visitor evidence, recorded as
+    #: provenance. Never evidence themselves.
+    shared_tokens: tuple[str, ...] = ()
+    #: Ids of the two inputs' CURRENT readings whose payloads
+    #: (tensions / open questions) overlapped, when the payload
+    #: signal fired. Tier I material carried as CONTEXT only —
+    #: exactly the discipline of ``context_reading_ids``: never
+    #: in ``evidence_keys``, never scored. The proposal cites
+    #: the Tier E rows those readings cite.
+    overlap_reading_ids: tuple[str, ...] = ()
+    #: Distinctive tokens shared across the matched payload
+    #: strings, when the payload signal fired. Provenance only.
+    shared_payload_tokens: tuple[str, ...] = ()
+    #: Support accounting over ``evidence_keys`` (§8.2: support
+    #: counts underlying evidence once per claim). ``support_cited``
+    #: is the number of DISTINCT cited records; ``support_distinct``
+    #: is what remains after collapsing cited visitor statements
+    #: that are near-identical across the pair — the same material
+    #: retold counts once (§5.6), so shared source lineage never
+    #: inflates support. ``shared_lineage`` records that such a
+    #: cross-input collapse happened.
+    support_cited: int = 0
+    support_distinct: int = 0
+    shared_lineage: bool = False
 
     @property
     def provisional(self) -> bool:
@@ -250,6 +339,203 @@ def _thread_ref_map(
     return by_ref
 
 
+def _thread_visitor_words(
+    resolutions: list, rows_by_event: dict[str, object]
+) -> tuple[dict[str, object], dict[tuple[str, str], list[str]]]:
+    """Visitor words behind one thread's cited events (§2 read).
+
+    Returns ``(token_rows, texts_by_key)``: ``token_rows`` maps a
+    distinctive token to the FIRST cited event row whose retained
+    exchange carries the token in the visitor's own words;
+    ``texts_by_key`` maps a cited row's ``(ref_kind, ref_id)`` to
+    its exchange's visitor texts. Segments are deduped by message
+    id across resolutions (overlapping exchange windows repeat
+    messages; each message's words are attributed once, to the
+    first row whose window contains it). Seat segments are never
+    scanned — a seat's expression is not the visitor's words.
+    """
+    token_rows: dict[str, object] = {}
+    texts_by_key: dict[tuple[str, str], list[str]] = {}
+    seen_messages: set[str] = set()
+    for resolution in resolutions:
+        row = rows_by_event.get(resolution.event_id)
+        if row is None:
+            continue
+        key = (row.ref_kind, row.ref_id)
+        for segment in resolution.visitor_segments:
+            if segment.message_id in seen_messages:
+                continue
+            seen_messages.add(segment.message_id)
+            texts_by_key.setdefault(key, []).append(segment.body or "")
+            for token in _tokens(segment.body or ""):
+                token_rows.setdefault(token, row)
+    return token_rows, texts_by_key
+
+
+def _current_readings(
+    store: NarrativeStore, user_id: str, thread: NarrativeThread
+) -> list[ThreadReading]:
+    """The thread's CURRENT readings, any verdict status.
+
+    Currency is derived exactly as for the proposed-reading
+    context (currency.py): organically superseded and stored
+    superseded/rejected readings are history and never appear —
+    a retired interpretation cannot ground new candidacy.
+    """
+    readings = store.readings_for(user_id, thread.id)
+    if not readings:
+        return []
+    currency = derive_currency(
+        thread, readings, store.changes_for(user_id, thread.id)
+    )
+    return [
+        reading
+        for reading in readings
+        if currency[reading.id].placement == PLACEMENT_CURRENT
+    ]
+
+
+def _payload_strings(reading: ThreadReading) -> list[str]:
+    """A reading's tensions + open questions, as plain strings."""
+    payload = reading.reading or {}
+    out: list[str] = []
+    for key in ("tensions", "open_questions"):
+        for item in payload.get(key) or []:
+            if isinstance(item, str) and item.strip():
+                out.append(item)
+    return out
+
+
+def _normalize_text(text: str) -> str:
+    return " ".join((text or "").casefold().split())
+
+
+def _prepared_payloads(
+    readings: list[ThreadReading],
+) -> list[tuple[str, list[tuple[str, set[str]]]]]:
+    """One thread's current readings as (id, [(normalized, tokens)]).
+
+    Readings with no payload strings are omitted — they cannot
+    overlap anything.
+    """
+    out = []
+    for reading in readings:
+        strings = [
+            (_normalize_text(text), _tokens(text))
+            for text in _payload_strings(reading)
+        ]
+        if strings:
+            out.append((reading.id, strings))
+    return out
+
+
+def _payload_overlap(
+    prepared_a: list[tuple[str, list[tuple[str, set[str]]]]],
+    prepared_b: list[tuple[str, list[tuple[str, set[str]]]]],
+) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+    """Reading-payload overlap between two threads' current readings.
+
+    Two payload strings overlap when they are the same text up to
+    case/whitespace, or share at least the distinctive-token bar
+    (derivation's ``_TOKEN_COHESION_MIN`` — the same bar as every
+    other cohesion test in the estate). Returns ``(reading_ids,
+    shared_tokens)`` for the readings that matched, or None. The
+    overlap is a candidacy signal only: it is computed over
+    Tier I payload text and confers no support.
+    """
+    matched_ids: list[str] = []
+    shared_tokens: set[str] = set()
+    for id_a, strings_a in prepared_a:
+        for id_b, strings_b in prepared_b:
+            pair_tokens: set[str] = set()
+            matched = False
+            for norm_a, tokens_a in strings_a:
+                for norm_b, tokens_b in strings_b:
+                    if norm_a == norm_b:
+                        matched = True
+                        pair_tokens |= tokens_a & tokens_b
+                    elif len(tokens_a & tokens_b) >= _TOKEN_COHESION_MIN:
+                        matched = True
+                        pair_tokens |= tokens_a & tokens_b
+            if matched:
+                for reading_id in (id_a, id_b):
+                    if reading_id not in matched_ids:
+                        matched_ids.append(reading_id)
+                shared_tokens |= pair_tokens
+    if not matched_ids:
+        return None
+    return tuple(matched_ids), tuple(sorted(shared_tokens))
+
+
+def _support_accounting(
+    evidence_keys: tuple[tuple[str, str, str], ...],
+    key_sides: dict[tuple[str, str], set[str]],
+    texts_by_key: dict[tuple[str, str], list[str]],
+) -> tuple[int, int, bool]:
+    """Distinct-evidence support over a candidate's citations.
+
+    Returns ``(cited, distinct, shared_lineage)``. ``cited``
+    counts distinct cited records — the same record cited through
+    two readings or two signals counts ONCE. ``distinct``
+    additionally collapses citations whose visitor statements are
+    near-identical (token-set Jaccard >= ``_RETELLING_JACCARD``):
+    the same material retold is one line of support (§5.6), never
+    two. ``shared_lineage`` is True when a collapsed group spans
+    BOTH inputs — the pair's material is shared at the source.
+    Citations without readable visitor text (non-event rows, or
+    no exchange read) are never collapsed: no basis, no discount.
+    """
+    cited_keys: list[tuple[str, str]] = []
+    for kind, ref_id, _ in evidence_keys:
+        if (kind, ref_id) not in cited_keys:
+            cited_keys.append((kind, ref_id))
+    token_sets: dict[tuple[str, str], list[set[str]]] = {}
+    for key in cited_keys:
+        sets = []
+        for text in texts_by_key.get(key, []):
+            tokens = _tokens(text)
+            if tokens:
+                sets.append(tokens)
+        token_sets[key] = sets
+
+    parent = list(range(len(cited_keys)))
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def near_identical(i: int, j: int) -> bool:
+        for tokens_i in token_sets[cited_keys[i]]:
+            for tokens_j in token_sets[cited_keys[j]]:
+                union = tokens_i | tokens_j
+                if union and len(tokens_i & tokens_j) / len(union) >= (
+                    _RETELLING_JACCARD
+                ):
+                    return True
+        return False
+
+    for i in range(len(cited_keys)):
+        for j in range(i + 1, len(cited_keys)):
+            if token_sets[cited_keys[i]] and token_sets[cited_keys[j]]:
+                if near_identical(i, j):
+                    parent[find(i)] = find(j)
+    groups: dict[int, list[int]] = {}
+    for i in range(len(cited_keys)):
+        groups.setdefault(find(i), []).append(i)
+    shared_lineage = False
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        sides: set[str] = set()
+        for member in members:
+            sides |= key_sides.get(cited_keys[member], set())
+        if len(sides) > 1:
+            shared_lineage = True
+    return len(cited_keys), len(groups), shared_lineage
+
+
 def discover(
     store: NarrativeStore,
     user_id: str,
@@ -293,7 +579,19 @@ def discover(
     mentions contribute NOTHING to the score and NOTHING to
     evidence; they are recorded on the candidate only as
     ``exchange_context`` (seat expression, ids only).
+
+    Meaning signals (founder approval in principle, 2026-12-07)
+    are computed ONLY over the default universe (``threads`` not
+    supplied): token cohesion over the exchange read's visitor
+    words, and reading-payload overlap over the narrative store's
+    current readings. A supplied universe is assessed exactly as
+    it was before the signals existed — correspondence's width
+    and behaviour are preserved by construction, not by flag.
+    Token cohesion additionally requires the §2 read (no
+    conversation store, no visitor words, no signal — an honest
+    absence, like the exchange-ref channel's).
     """
+    meaning_signals = threads is None
     if threads is None:
         threads = _pairable_threads(store, user_id)
     ref_maps = {
@@ -334,6 +632,30 @@ def discover(
             exchange_refs[thread.id] = by_ref
             for ref, row in by_ref.items():
                 ref_maps[thread.id].setdefault(ref, []).append(row)
+    # Meaning-signal inputs (default universe only). Token maps
+    # come from the SAME §2 resolutions the exchange-ref channel
+    # just consumed — no second read of the conversation store.
+    # Payload inputs are the threads' current readings, read from
+    # the narrative store alone.
+    token_maps: dict[str, dict[str, object]] = {}
+    visitor_texts: dict[str, dict[tuple[str, str], list[str]]] = {}
+    current_readings: dict[str, list[ThreadReading]] = {}
+    prepared_payloads: dict[str, list] = {}
+    if meaning_signals:
+        for thread in threads:
+            rows_by_event = {
+                row.ref_id: row
+                for row in store.evidence_for(user_id, thread.id)
+                if row.ref_kind == "event"
+            }
+            token_rows, texts_by_key = _thread_visitor_words(
+                exchange_resolutions.get(thread.id, []), rows_by_event
+            )
+            token_maps[thread.id] = token_rows
+            visitor_texts[thread.id] = texts_by_key
+            readings = _current_readings(store, user_id, thread)
+            current_readings[thread.id] = readings
+            prepared_payloads[thread.id] = _prepared_payloads(readings)
     # Rarity denominator: ref_thread_count counts the pairing
     # universe in play — by default the WIDENED pairable set
     # (nascent material included, discovery's own proposals
@@ -367,22 +689,101 @@ def discover(
             shared = sorted(
                 set(ref_maps[thread_a.id]) & set(ref_maps[thread_b.id])
             )
-            if not shared:
-                continue
             score = sum(
                 2.0 / ref_thread_count[ref] for ref in shared
             )
-            if score < min_score:
-                continue
-            evidence_keys: list[tuple[str, str, str]] = []
-            for ref in shared:
-                rows = ref_maps[thread_a.id].get(ref) or ref_maps[
-                    thread_b.id
-                ][ref]
-                row = rows[0]
-                evidence_keys.append(
-                    (row.ref_kind, row.ref_id, row.evidence_kind)
+            # Meaning signals (default universe only) select pairs
+            # for assessment; they never move the score. A pair
+            # surfaces when the rarity gate reaches it OR a meaning
+            # signal fires — and the assessment discipline below
+            # (coverage dedupe, dismissal memory, Tier E citation)
+            # is identical for every candidacy source.
+            token_shared: tuple[str, ...] = ()
+            overlap: tuple[tuple[str, ...], tuple[str, ...]] | None = None
+            if meaning_signals:
+                token_shared = tuple(
+                    sorted(
+                        set(token_maps.get(thread_a.id, ()))
+                        & set(token_maps.get(thread_b.id, ()))
+                    )
                 )
+                overlap = _payload_overlap(
+                    prepared_payloads.get(thread_a.id, []),
+                    prepared_payloads.get(thread_b.id, []),
+                )
+            ref_fired = bool(shared) and score >= min_score
+            token_fired = len(token_shared) >= _TOKEN_COHESION_MIN
+            payload_fired = overlap is not None
+            if not (ref_fired or token_fired or payload_fired):
+                continue
+            candidacy_signals: list[str] = []
+            if ref_fired:
+                candidacy_signals.append(SIGNAL_ENTITY_REFS)
+            if token_fired:
+                candidacy_signals.append(SIGNAL_TOKEN_COHESION)
+            if payload_fired:
+                candidacy_signals.append(SIGNAL_READING_PAYLOAD_OVERLAP)
+            evidence_keys: list[tuple[str, str, str]] = []
+            if ref_fired:
+                # The established citation, unchanged: one Tier E
+                # row per shared ref. Meaning signals that also
+                # fired ride as provenance/context on the candidate
+                # — they do not widen this citation.
+                for ref in shared:
+                    rows = ref_maps[thread_a.id].get(ref) or ref_maps[
+                        thread_b.id
+                    ][ref]
+                    row = rows[0]
+                    evidence_keys.append(
+                        (row.ref_kind, row.ref_id, row.evidence_kind)
+                    )
+            else:
+                # Meaning-signal citation: the Tier E rows that
+                # ground the association — for token cohesion, the
+                # cited event rows whose visitor words carry the
+                # shared tokens (from BOTH inputs); for payload
+                # overlap, the rows the overlapping readings
+                # themselves cite. The similarity is never the
+                # evidence; these rows are.
+                seen_keys: set[tuple[str, str, str]] = set()
+
+                def _cite(row) -> None:
+                    key = (row.ref_kind, row.ref_id, row.evidence_kind)
+                    if key not in seen_keys:
+                        seen_keys.add(key)
+                        evidence_keys.append(key)
+
+                if token_fired:
+                    for token in token_shared:
+                        _cite(token_maps[thread_a.id][token])
+                        _cite(token_maps[thread_b.id][token])
+                if payload_fired:
+                    readings_by_id = {
+                        reading.id: (thread, reading)
+                        for thread in (thread_a, thread_b)
+                        for reading in current_readings.get(thread.id, [])
+                    }
+                    rows_by_id = {
+                        thread.id: {
+                            row.id: row
+                            for row in store.evidence_for(
+                                user_id, thread.id
+                            )
+                        }
+                        for thread in (thread_a, thread_b)
+                    }
+                    for reading_id in overlap[0]:
+                        owner, reading = readings_by_id[reading_id]
+                        for row_id in reading.evidence_refs or []:
+                            row = rows_by_id[owner.id].get(row_id)
+                            if row is not None:
+                                _cite(row)
+                evidence_keys.sort()
+            if not evidence_keys:
+                # A candidacy with nothing citable at Tier E is
+                # not a candidacy: abstain on this pair rather
+                # than propose an ungrounded association.
+                continue
             # Provenance: a shared ref is exchange-resolved when at
             # least one side's linkage came from the exchange read
             # rather than the event layer's annotated refs.
@@ -426,9 +827,12 @@ def discover(
                 continue
             # Provisional readings as context only: carried when
             # BOTH inputs hold a current proposed reading. They
-            # never enter evidence_keys and never affect the score
-            # — pairing remains evidence-row-based, so a pair can
-            # never surface on reading overlap alone.
+            # never enter evidence_keys and never affect the score.
+            # (Payload-overlap candidacy is a separate channel:
+            # its readings ride in overlap_reading_ids under the
+            # same context-only discipline, and its citation is
+            # the Tier E rows those readings cite — a pair still
+            # never surfaces on interpretation alone.)
             context_a = _current_proposed_reading_ids(
                 store, user_id, thread_a
             )
@@ -437,6 +841,30 @@ def discover(
             )
             context_reading_ids = (
                 context_a + context_b if context_a and context_b else ()
+            )
+            # Support accounting over the final citation: distinct
+            # records, with cross-input retellings of the same
+            # material collapsed to one line (§5.6/§8.2). Computed
+            # for every candidate; it never feeds the score.
+            key_sides: dict[tuple[str, str], set[str]] = {}
+            for kind, ref_id, _ in evidence_keys:
+                sides: set[str] = set()
+                if (kind, ref_id) in key_sets[thread_a.id]:
+                    sides.add("a")
+                if (kind, ref_id) in key_sets[thread_b.id]:
+                    sides.add("b")
+                key_sides[(kind, ref_id)] = sides
+            texts_by_key: dict[tuple[str, str], list[str]] = {}
+            for side_texts in (
+                visitor_texts.get(thread_a.id, {}),
+                visitor_texts.get(thread_b.id, {}),
+            ):
+                for key, texts in side_texts.items():
+                    texts_by_key.setdefault(key, []).extend(texts)
+            support_cited, support_distinct, shared_lineage = (
+                _support_accounting(
+                    tuple(evidence_keys), key_sides, texts_by_key
+                )
             )
             candidates.append(
                 DiscoveryCandidate(
@@ -456,6 +884,13 @@ def discover(
                     context_reading_ids=context_reading_ids,
                     exchange_resolved_refs=exchange_resolved,
                     exchange_context=seat_context,
+                    candidacy_signals=tuple(candidacy_signals),
+                    shared_tokens=token_shared if token_fired else (),
+                    overlap_reading_ids=overlap[0] if overlap else (),
+                    shared_payload_tokens=overlap[1] if overlap else (),
+                    support_cited=support_cited,
+                    support_distinct=support_distinct,
+                    shared_lineage=shared_lineage,
                 )
             )
     return DiscoveryResult(
@@ -553,6 +988,61 @@ def _standing_note(
     return note
 
 
+def _candidacy_note(candidate: DiscoveryCandidate) -> str:
+    """The candidacy basis + support accounting for a scope note.
+
+    Empty for a pure entity-ref candidate with no retelling
+    collapse — the established scope text is unchanged. When a
+    meaning signal established candidacy, the note names it
+    honestly: the signal selected the pair for examination; the
+    cited Tier E rows are the evidence; the similarity itself is
+    not corroboration. When the support accounting collapsed
+    retellings, the note says so — shared lineage counted once
+    is part of the proposal's record, not a silent adjustment.
+    """
+    meaning = [
+        signal
+        for signal in candidate.candidacy_signals
+        if signal != SIGNAL_ENTITY_REFS
+    ]
+    if not meaning and not candidate.shared_lineage:
+        return ""
+    parts: list[str] = []
+    if SIGNAL_TOKEN_COHESION in meaning:
+        tokens = ", ".join(candidate.shared_tokens[:8])
+        parts.append(
+            "candidacy: token cohesion — the inputs' cited visitor "
+            f"words share {len(candidate.shared_tokens)} distinctive "
+            f"tokens ({tokens}); the tokens selected the pair for "
+            "examination and are not themselves evidence"
+        )
+    if SIGNAL_READING_PAYLOAD_OVERLAP in meaning:
+        terms = ", ".join(candidate.shared_payload_tokens[:8])
+        parts.append(
+            "candidacy: reading-payload overlap — the inputs' "
+            "current readings ("
+            + ", ".join(candidate.overlap_reading_ids)
+            + ") share tensions/open questions"
+            + (f" ({terms})" if terms else "")
+            + " — a recognition over existing evidence (§8.2): "
+            "the readings are context, not evidence, and their "
+            "similarity is not corroboration"
+        )
+    if candidate.support_cited:
+        collapsed = candidate.support_cited - candidate.support_distinct
+        support = (
+            f"support: {candidate.support_distinct} distinct cited "
+            f"evidence items ({candidate.support_cited} cited"
+        )
+        if collapsed:
+            support += (
+                f"; {collapsed} collapsed as retellings of the same "
+                "material — shared lineage counted once"
+            )
+        parts.append(support + ")")
+    return "; " + "; ".join(parts) if parts else ""
+
+
 def propose(
     store: NarrativeStore,
     user_id: str,
@@ -578,16 +1068,22 @@ def propose(
         title_b = store.get_thread(user_id, candidate.thread_b_id)
         name_a = title_a.title if title_a else candidate.thread_a_id
         name_b = title_b.title if title_b else candidate.thread_b_id
+        refs_clause = (
+            ", ".join(candidate.shared_entity_refs)
+            if candidate.shared_entity_refs
+            else "no entity refs"
+        )
         thread = store.create_thread(
             user_id,
             origin="steward_proposal",
             title=f"Shared pattern: {name_a} × {name_b}",
             scope=(
                 "discovery: threads share "
-                + ", ".join(candidate.shared_entity_refs)
+                + refs_clause
                 + "; either a shared underlying pattern or "
                 "coincidence — provisional until verdict; "
                 + _standing_note(candidate, title_a, title_b)
+                + _candidacy_note(candidate)
             ),
             evidence_refs=refs,
             strand_weights=_mean_parent_weights(

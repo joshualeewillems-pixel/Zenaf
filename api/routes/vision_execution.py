@@ -138,6 +138,7 @@ def _run_ve_llm_with_routing(
     body: dict | None,
     compute: Callable[[bool, dict[str, Any]], _R],
     user_id: str | None = None,
+    material_restrictions=None,
 ) -> _R:
     """
     When ``body.routing_context`` is present, apply the same seam as ``POST /run``
@@ -158,6 +159,7 @@ def _run_ve_llm_with_routing(
         mode=mode,
         routing_context=rc,
         principal=ve_principal,
+        material_restrictions=material_restrictions,
     )
     use_seam = rc is not None
     try:
@@ -1212,8 +1214,24 @@ def evaluate_initiative(
             initiative_id=initiative_id,
         )
 
+    # Material-carried confidentiality (bounded-completion direction,
+    # 2026-12-08): a RECORDED restriction state on this initiative —
+    # its own, or inherited from its source idea — is presented to
+    # the routing funnel, which tightens by it. A never-recorded
+    # pre-carrier state (provenance "unknown") presents nothing, so
+    # pre-carrier initiatives route byte-identically to before the
+    # carrier existed.
+    _material_state = VEStorage.initiative_restriction_state(
+        current_user["id"], initiative_id
+    )
     result = _run_ve_llm_with_routing(
-        mode="initiative_evaluate", body=body, compute=_compute, user_id=current_user["id"]
+        mode="initiative_evaluate",
+        body=body,
+        compute=_compute,
+        user_id=current_user["id"],
+        material_restrictions=(
+            _material_state if _material_state.provenance != "unknown" else None
+        ),
     )
     _emit_ve_server_trace(
         user_id=current_user["id"],

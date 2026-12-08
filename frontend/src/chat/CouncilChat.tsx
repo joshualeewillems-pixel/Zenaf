@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiBase } from '../apiBase'
+import { readPrivacyMode } from '../ai-actions/privacyModeBridge'
 import { useAutoGrowTextarea } from '../components/useAutoGrowTextarea'
 import { isCoarsePointer } from '../components/isCoarsePointer'
 import { WeaveText } from '../components/VoiceWeave'
@@ -576,7 +577,14 @@ export default function CouncilChat({
                 archetype_id: seatId,
                 message: text,
                 mode: chatMode,
-                ...(context ? { context } : {}),
+                // Talk privacy posture transmission (material-carried
+                // confidentiality, 2026-12-08): the turn context
+                // carries the user's selected privacy posture so the
+                // server can stamp the material this turn originates.
+                // The context prop is never mutated — a fresh object
+                // is built per turn; with no context prop the posture
+                // alone is the context.
+                context: { ...(context ?? {}), privacy_mode: readPrivacyMode() },
               }
             : {
                 archetype_id: seatId,

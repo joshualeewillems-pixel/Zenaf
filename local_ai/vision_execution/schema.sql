@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS ideas (
   linked_assets TEXT NOT NULL DEFAULT '[]',
   linked_ideas TEXT NOT NULL DEFAULT '[]',
   notes TEXT NOT NULL DEFAULT '',
+  restrictions_json TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -100,6 +101,7 @@ CREATE TABLE IF NOT EXISTS initiatives (
   kill_criteria TEXT NOT NULL DEFAULT '',
   notes TEXT NOT NULL DEFAULT '',
   seed_key TEXT NOT NULL DEFAULT '',
+  restrictions_json TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (source_idea_id) REFERENCES ideas(id),

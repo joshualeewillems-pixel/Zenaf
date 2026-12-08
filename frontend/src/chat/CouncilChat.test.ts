@@ -720,3 +720,42 @@ describe('invitations in chat (Capability C)', () => {
     expect(rowButton()).toBeNull()
   })
 })
+
+describe('Talk privacy posture transmission (material restrictions seam)', () => {
+  it('the store-path turn body carries privacy_mode from the stored preference', async () => {
+    localStorage.setItem('zenaf_privacy_mode', 'local_only')
+    try {
+      renderChat({ environment: 'sheet', conversationId: A, initialArchetypeId: 'mentor' })
+      await flush()
+      hydrations[A].resolve(ok({ conversation_id: A, messages: [], total: 0 }))
+      await flush()
+      typeText('a private thought')
+      await click(sendButton())
+      expect(turnBodies).toHaveLength(1)
+      const ctx = turnBodies[0].context as Record<string, unknown> | undefined
+      expect(ctx?.privacy_mode).toBe('local_only')
+    } finally {
+      localStorage.removeItem('zenaf_privacy_mode')
+    }
+  })
+
+  it('defaults to normal posture and preserves a supplied context without mutating it', async () => {
+    const supplied = { entity_type: 'initiative', entity_id: 'init-1' }
+    renderChat({
+      environment: 'sheet',
+      conversationId: A,
+      initialArchetypeId: 'mentor',
+      context: supplied,
+    })
+    await flush()
+    hydrations[A].resolve(ok({ conversation_id: A, messages: [], total: 0 }))
+    await flush()
+    typeText('ordinary thought')
+    await click(sendButton())
+    expect(turnBodies).toHaveLength(1)
+    const ctx = turnBodies[0].context as Record<string, unknown>
+    expect(ctx.privacy_mode).toBe('normal')
+    expect(ctx.entity_id).toBe('init-1')
+    expect(supplied).toEqual({ entity_type: 'initiative', entity_id: 'init-1' })
+  })
+})

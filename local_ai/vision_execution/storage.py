@@ -17,6 +17,10 @@ from typing import Any, NamedTuple
 
 from . import models as M
 from local_ai.hosted_config import is_prod as _is_prod
+from local_ai.policy.material_restrictions import (
+    RestrictionState,
+    inherit as _inherit_restriction_states,
+)
 from local_ai.activity import (
     ActivityEntityType,
     ActivityType,
@@ -936,6 +940,28 @@ def _migrate_idea_notes_column(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE ideas ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
 
 
+def _migrate_material_restriction_columns(conn: sqlite3.Connection) -> None:
+    """Material-carried confidentiality (seam completion, 2026-12-08):
+    add ``restrictions_json`` to ideas and initiatives if missing.
+
+    Additive NULLABLE column with NO default — every pre-existing row
+    stays NULL, which the carrier reads as UNKNOWN provenance (never
+    as unrestricted): silence is not clearance. Fresh DBs get the
+    column from schema.sql; this migration is for existing DBs.
+    """
+    for table in ("ideas", "initiatives"):
+        cur = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+            (table,),
+        )
+        if cur.fetchone() is None:
+            continue
+        info = conn.execute(f"PRAGMA table_info({table})")
+        if not any(r[1] == "restrictions_json" for r in info.fetchall()):
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN restrictions_json TEXT")
+    conn.commit()
+
+
 def _migrate_user_ownership_columns(conn: sqlite3.Connection) -> None:
     _ensure_user_id_column(conn, "core_profiles")
     _ensure_user_id_column(conn, "content_briefs")
@@ -1116,6 +1142,7 @@ def init_db(conn: sqlite3.Connection) -> None:
     _migrate_workspace_messages(conn)
     _migrate_tasks_nullable_project_id(conn)
     _migrate_idea_notes_column(conn)
+    _migrate_material_restriction_columns(conn)
     _migrate_node_memory_tables(conn)
     _migrate_aspiration_tables(conn)
     _migrate_strand_weightings_table(conn)
@@ -6206,12 +6233,52 @@ def get_idea(idea_id: str, user_id: str) -> dict[str, Any] | None:
     return M.row_to_idea(tuple(row)) if row else None
 
 
+def idea_restriction_state(user_id: str, idea_id: str) -> RestrictionState:
+    """The material restriction state recorded on an idea.
+
+    A missing row (or a pre-carrier row whose ``restrictions_json``
+    is NULL) reads UNKNOWN — never unrestricted.
+    """
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT restrictions_json FROM ideas WHERE id = ? AND user_id = ?",
+        (idea_id, user_id),
+    ).fetchone()
+    if row is None:
+        return RestrictionState.unknown()
+    return RestrictionState.parse(row[0])
+
+
+def initiative_restriction_state(user_id: str, initiative_id: str) -> RestrictionState:
+    """The material restriction state governing an initiative: the
+    union (inheritance) of the initiative's own recorded state with
+    its source idea's state, when it descends from one. A missing
+    row reads UNKNOWN — never unrestricted.
+    """
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT restrictions_json, source_idea_id FROM initiatives "
+        "WHERE id = ? AND user_id = ?",
+        (initiative_id, user_id),
+    ).fetchone()
+    if row is None:
+        return RestrictionState.unknown()
+    own = RestrictionState.parse(row[0])
+    source_idea_id = row[1]
+    if source_idea_id:
+        return _inherit_restriction_states(
+            [own, idea_restriction_state(user_id, source_idea_id)]
+        )
+    return own
+
+
 def _insert_idea(
     conn: sqlite3.Connection,
     data: M.IdeaCreate,
     user_id: str,
     *,
     iid: str | None = None,
+    restrictions: RestrictionState | None = None,
 ) -> str:
     """Validate + INSERT one idea row. No commit, no read-back, no log.
 
@@ -6219,31 +6286,44 @@ def _insert_idea(
     path reuses the exact write path instead of duplicating
     validation or SQL (the _insert_task precedent). Callers commit
     (or roll back) and do read-back + logging.
+
+    Origination stamping (material-carried confidentiality): an idea
+    originated through a flow the system operates is stamped with
+    the state that flow knows — the caller's attested
+    ``restrictions`` when provided, otherwise ESTABLISHED
+    UNRESTRICTED (the flow presented no restriction), mirroring
+    noting capture without a privacy mode.
     """
     iid = iid or M.new_id()
     now = _now()
     conn.execute(
         """INSERT INTO ideas (
           id, user_id, title, summary, description, status, tags, created_by, desired_outcome,
-          linked_people, linked_assets, linked_ideas, created_at, updated_at, notes
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+          linked_people, linked_assets, linked_ideas, created_at, updated_at, notes, restrictions_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             iid, user_id, data.title, data.summary, data.description, data.status, M._json_dumps_list(data.tags),
             data.created_by, data.desired_outcome, M._json_dumps_list(data.linked_people),
             M._json_dumps_list(data.linked_assets), M._json_dumps_list(data.linked_ideas), now, now,
             data.notes or "",
+            (restrictions or RestrictionState.unrestricted()).serialize(),
         ),
     )
     return iid
 
 
-def create_idea(data: M.IdeaCreate, user_id: str) -> dict[str, Any]:
+def create_idea(
+    data: M.IdeaCreate,
+    user_id: str,
+    *,
+    restrictions: RestrictionState | None = None,
+) -> dict[str, Any]:
     _require_owner_id(user_id)
     conn = get_connection()
     iid = M.new_id()
     with ve_write_transaction(conn, purpose="create_idea"):
         _guard_idea_write(conn, iid, user_id, target_id=iid, target_kind="idea")
-        _insert_idea(conn, data, user_id, iid=iid)
+        _insert_idea(conn, data, user_id, iid=iid, restrictions=restrictions)
         _commit_if_owner(conn)
     out = get_idea(iid, user_id) or {}
     _log_ve_entity_activity(
@@ -6786,7 +6866,12 @@ def get_initiative(initiative_id: str, user_id: str | None = None) -> dict[str, 
     return out
 
 
-def create_initiative(data: M.InitiativeCreate, user_id: str) -> dict[str, Any]:
+def create_initiative(
+    data: M.InitiativeCreate,
+    user_id: str,
+    *,
+    restrictions: RestrictionState | None = None,
+) -> dict[str, Any]:
     _require_owner_id(user_id)
     conn = get_connection()
     iid = M.new_id()
@@ -6798,6 +6883,21 @@ def create_initiative(data: M.InitiativeCreate, user_id: str) -> dict[str, Any]:
         user_id=user_id,
         field_name="source_idea_id",
     )
+    # Origination stamping (material-carried confidentiality): the
+    # caller's attested state when provided; otherwise, for an
+    # initiative descending from an idea, the source idea's CURRENT
+    # state — the descent is recorded at origination (the reader
+    # additionally inherits live, so a later tightening of the idea
+    # still governs). With no source and no attestation the flow
+    # presented no restriction: ESTABLISHED UNRESTRICTED.
+    if restrictions is not None:
+        restrictions_json = restrictions.serialize()
+    elif data.source_idea_id:
+        restrictions_json = idea_restriction_state(
+            user_id, data.source_idea_id
+        ).serialize()
+    else:
+        restrictions_json = RestrictionState.unrestricted().serialize()
     seats_to_persist: list[M.InitiativeSeat] = list(data.seats or [])
     with ve_write_transaction(conn, purpose="create_initiative"):
         _guard_legacy_write(conn, iid, target_id=iid, target_kind="initiative")
@@ -6806,15 +6906,15 @@ def create_initiative(data: M.InitiativeCreate, user_id: str) -> dict[str, Any]:
               id, user_id, source_idea_id, title, brief, status, owner_id,
               evaluation_priority, estimated_cost_ai, estimated_timeframe_ai, philosophical_alignment_ai, next_step_ai,
               required_assets, dependencies, risks, recommendation,
-              kill_criteria, notes, seed_key, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+              kill_criteria, notes, seed_key, restrictions_json, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 iid, user_id, data.source_idea_id, data.title, data.brief, data.status, data.owner_id,
                 data.evaluation_priority,
                 data.estimated_cost_ai, data.estimated_timeframe_ai, data.philosophical_alignment_ai, data.next_step_ai,
                 M._json_dumps_list(data.required_assets),
                 data.dependencies, data.risks, data.recommendation,
-                data.kill_criteria, data.notes, data.seed_key, now, now,
+                data.kill_criteria, data.notes, data.seed_key, restrictions_json, now, now,
             ),
         )
         if seats_to_persist:

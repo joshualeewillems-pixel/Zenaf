@@ -1062,7 +1062,8 @@ CREATE TABLE IF NOT EXISTS encounter_scopes (
   span_start_message_id TEXT NOT NULL DEFAULT '',
   span_end_message_id TEXT,
   opened_at TEXT NOT NULL,
-  closed_at TEXT
+  closed_at TEXT,
+  close_recovered INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_encounter_scopes_key
   ON encounter_scopes (user_id, conversation_id, archetype_id, state);
@@ -1855,6 +1856,27 @@ class NarrativeStore:
                 self._conn.execute(
                     "ALTER TABLE steward_review_verdicts "
                     "ADD COLUMN provenance_json TEXT"
+                )
+            # Observability-correction migration (2026-12-07):
+            # databases created before the correction have no
+            # close_recovered column on encounter_scopes (CREATE
+            # TABLE IF NOT EXISTS does not add one). Additive only;
+            # existing rows read 0 — no recovery was recorded for
+            # them, which is all the marker ever claims (it is
+            # positive-only evidence: 1 means this close completed
+            # an obligation an earlier disposition act left
+            # standing; 0 means no recovery was recorded).
+            scp_columns = {
+                row[1]
+                for row in self._conn.execute(
+                    "PRAGMA table_info(encounter_scopes)"
+                ).fetchall()
+            }
+            if "close_recovered" not in scp_columns:
+                self._conn.execute(
+                    "ALTER TABLE encounter_scopes "
+                    "ADD COLUMN close_recovered "
+                    "INTEGER NOT NULL DEFAULT 0"
                 )
             self._conn.commit()
 
@@ -3323,8 +3345,39 @@ class NarrativeStore:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def open_encounter_scope_conversations(
+        self, user_id: str
+    ) -> list[str]:
+        """Conversations holding at least one open encounter scope.
+
+        The narrative half of the closeout owed derivation
+        (observability correction, founder ruling 2026-12-07):
+        crossed with the conversation store's archived
+        dispositions (supplied by the caller's injected reader),
+        this is the standing set of conversations whose
+        archive-ordered close may still be owed. Ordered by each
+        conversation's oldest open scope, so the oldest debt
+        surfaces first — the owed-set pattern of
+        ``closed_scopes_without_synopsis``.
+        """
+        user_id = _require_user_id(user_id)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT conversation_id FROM encounter_scopes "
+                "WHERE user_id = ? AND state = 'open' "
+                "GROUP BY conversation_id "
+                "ORDER BY MIN(opened_at), conversation_id",
+                (user_id,),
+            ).fetchall()
+        return [r["conversation_id"] for r in rows]
+
     def close_encounter_scope(
-        self, user_id: str, thread_id: str, *, span_end_message_id: str
+        self,
+        user_id: str,
+        thread_id: str,
+        *,
+        span_end_message_id: str,
+        recovered: bool = False,
     ) -> dict[str, Any] | None:
         """Fix an open encounter's span end and close it.
 
@@ -3336,6 +3389,22 @@ class NarrativeStore:
         touches only scope state/span/``closed_at`` — no thread
         status, readings, or held notes — so it settles nothing and
         accepts nothing.
+
+        ``recovered`` records, on the open→closed transition only,
+        that this close completed an obligation an EARLIER
+        disposition act left standing (its own close failed or
+        never ran) rather than being the ordering act's own close
+        (observability correction, founder ruling 2026-12-07:
+        recovery must be distinguishable from uninterrupted
+        completion in the operational history). The distinction is
+        stored, not derived, because timing cannot carry it: a
+        re-drive rewrites the conversation row's ``updated_at``,
+        and an uninterrupted multi-scope close interleaves
+        synopsis generation between scope closes, so
+        ``closed_at`` − ``updated_at`` is unbounded even without
+        any failure. A no-op close of an already-closed scope
+        never rewrites the marker: repeated recovery leaves the
+        standing row byte-identical.
         """
         user_id = _require_user_id(user_id)
         with self._lock, _atomic(self._conn):
@@ -3349,9 +3418,15 @@ class NarrativeStore:
             if row["state"] == "open":
                 self._conn.execute(
                     "UPDATE encounter_scopes SET state = 'closed', "
-                    "span_end_message_id = ?, closed_at = ? "
+                    "span_end_message_id = ?, closed_at = ?, "
+                    "close_recovered = ? "
                     "WHERE thread_id = ?",
-                    (span_end_message_id, _utcnow(), thread_id),
+                    (
+                        span_end_message_id,
+                        _utcnow(),
+                        1 if recovered else 0,
+                        thread_id,
+                    ),
                 )
         return self.encounter_scope_for(user_id, thread_id)
 

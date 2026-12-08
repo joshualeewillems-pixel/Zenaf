@@ -145,6 +145,44 @@ def _steward_conversation_span_provider(user_id):
     return _read
 
 
+def _steward_archived_conversations_provider(user_id):
+    """Closeout-pass disposition reader for one user
+    (observability correction, founder ruling 2026-12-07).
+
+    Supplies the reader the closeout pass crosses the narrative
+    store's open scopes against: the conversation store's archived
+    dispositions, which are the authoritative state for what is
+    owed (the narrative package never imports the conversation
+    store). Same per-call discipline as the span provider: a fresh
+    ConversationStore per call, released with the closure when the
+    pass ends. The reader returns None for a conversation that is
+    not archived; otherwise the span end a still-open scope must
+    be closed with (latest message, or the latest message strictly
+    before ``before_message_id`` when one is named, "" when there
+    is none). The sweep invokes the provider only inside the
+    closeout pass's consent gate, so a user without consent is
+    never read.
+    """
+    from local_ai.conversation.store import ConversationStore
+
+    conversations = ConversationStore()
+
+    def _read(_user_id, conversation_id, before_message_id=None):
+        row = conversations.get_conversation(_user_id, conversation_id)
+        if not row or not row.get("archived"):
+            return None
+        if before_message_id is None:
+            return conversations.latest_message_id(
+                _user_id, conversation_id
+            )
+        earlier = conversations.history_before(
+            _user_id, conversation_id, before_message_id, limit=1
+        )
+        return earlier[0]["id"] if earlier else ""
+
+    return _read
+
+
 def _steward_discovery_context_provider(user_id):
     """Discovery-pass conversational context for one user (§2).
 
@@ -179,6 +217,7 @@ try:
         claims_provider=_steward_claims_provider,
         conversation_span_provider=_steward_conversation_span_provider,
         discovery_context_provider=_steward_discovery_context_provider,
+        archived_conversations_provider=_steward_archived_conversations_provider,
     )
 except Exception as e:  # noqa: BLE001 — app boot outranks derivation
     print(f"Steward pipeline/sweep not installed: {e}")

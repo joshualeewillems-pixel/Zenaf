@@ -108,6 +108,33 @@ def _noting_span_messages(user_id, conversation_id, span_start_id, span_end_id):
     )
 
 
+def _noting_archived_span_end(user_id, conversation_id, before_message_id=None):
+    """Disposition reader for the noting writer and the sweep's
+    closeout pass (observability correction, founder ruling
+    2026-12-07): injected for the same reason as
+    ``_noting_span_messages`` — the narrative package never imports
+    the conversation store, and the conversation row is the
+    authoritative disposition state the owed-close derivation
+    reads. Returns None when the conversation is not archived
+    (nothing is owed for it); otherwise the span end a still-open
+    encounter scope must be closed with — the conversation's
+    latest message, or, when ``before_message_id`` names the
+    current turn's visitor message, the latest message strictly
+    before it ("" when there is none: the writer falls back to the
+    scope's own span start). A fresh store per read, matching
+    _store()'s own discipline."""
+    store = _store()
+    row = store.get_conversation(user_id, conversation_id)
+    if not row or not row.get("archived"):
+        return None
+    if before_message_id is None:
+        return store.latest_message_id(user_id, conversation_id)
+    earlier = store.history_before(
+        user_id, conversation_id, before_message_id, limit=1
+    )
+    return earlier[0]["id"] if earlier else ""
+
+
 def _agent_store(user_id: str):
     """The claim store for the Weaver skip path, owner-scoped by
     construction (the same helper shape as agent_routes._store).
@@ -160,7 +187,8 @@ def _service() -> ConversationService:
         # capture-off deployment never calls it and never touches
         # the narrative DB through this path.
         noting_writer=default_noting_writer(
-            span_messages=_noting_span_messages
+            span_messages=_noting_span_messages,
+            archived_span_end=_noting_archived_span_end,
         ),
         noting_consent_reader=steward_consent_allowed,
         # V4 obligation-block gate: the gate object is consulted only
@@ -1832,7 +1860,9 @@ def _refuse_meeting(user_id: str, conversation_id: str) -> None:
         )
 
 
-def _close_encounters_on_archive(user_id: str, conversation_id: str) -> None:
+def _close_encounters_on_archive(
+    user_id: str, conversation_id: str, *, recovered: bool = False
+) -> None:
     """A5 (founder ruling, 2026-12-07): the archive disposition closes
     the conversation's open encounters through the existing close-out
     mechanism — every seat's open scope for the conversation, span
@@ -1844,7 +1874,16 @@ def _close_encounters_on_archive(user_id: str, conversation_id: str) -> None:
     Failure-isolated, like the other narrative side paths in this
     module: the disposition is the caller's act and stands even if
     the close fails — the close is idempotent, and a later archive
-    re-drives it."""
+    re-drives it.
+
+    ``recovered`` is the route's truth about this drive
+    (observability correction, 2026-12-07): the conversation was
+    already archived when this act began, so any scope still open
+    is a close an earlier act left owed, and closing it now is a
+    recovery — recorded as such on the scope rows this drive
+    closes. A failed close here is no longer invisible: the
+    conversation stands archived with open scopes, which the
+    sweep's closeout pass re-derives as owed on every pass."""
     try:
         span_end = _store().latest_message_id(user_id, conversation_id)
         if span_end is None:
@@ -1855,6 +1894,7 @@ def _close_encounters_on_archive(user_id: str, conversation_id: str) -> None:
             user_id=user_id,
             conversation_id=conversation_id,
             span_end_message_id=span_end,
+            recovered=recovered,
         )
     except Exception:
         logger.exception(
@@ -1892,6 +1932,14 @@ def conversation_disposition(
         raise HTTPException(status_code=422, detail=f"Unknown action: {body.action!r}")
     color = (body.color or "").strip() or None
     _refuse_meeting(user_id, cid)
+    # The standing disposition BEFORE this act (observability
+    # correction, 2026-12-07): if the conversation already stands
+    # archived, this archive act's close completes a close an
+    # earlier act left owed, and the scopes it closes are recorded
+    # as recovered. Read before the write — the write overwrites
+    # the very state the distinction reads.
+    prior = _store().get_conversation(user_id, cid)
+    was_archived = bool(prior and prior.get("archived"))
     row = _store().set_conversation_disposition(
         user_id,
         cid,
@@ -1900,7 +1948,7 @@ def conversation_disposition(
         color=color,
     )
     if body.action == "archive":
-        _close_encounters_on_archive(user_id, cid)
+        _close_encounters_on_archive(user_id, cid, recovered=was_archived)
     return {"conversation": row}
 
 

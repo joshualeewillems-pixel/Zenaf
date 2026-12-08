@@ -69,6 +69,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
@@ -92,6 +93,23 @@ HELD_NOTE_BOUND_DAYS = 7
 #: conversation_turn fellowship event. Signature:
 #: (user_id, conversation_id, message_id) -> event id | None.
 EventResolver = Callable[[str, str, str], str | None]
+
+#: How the writer learns a conversation's authoritative disposition
+#: (observability correction, founder ruling 2026-12-07). The
+#: narrative package never imports the conversation store, so the
+#: assembly injects this reader — the ``_noting_span_messages``
+#: discipline. Signature:
+#: (user_id, conversation_id, before_message_id | None)
+#:   -> span-end message id | "" | None.
+#: ``None`` means the conversation is NOT under an archive
+#: disposition (nothing is owed for it). A message id means it IS
+#: archived, and the id is the span end a still-open scope must be
+#: closed with: the conversation's latest message, or — when
+#: ``before_message_id`` names the current turn's visitor message —
+#: the latest message strictly before it. ``""`` means archived but
+#: no earlier message exists; the writer then falls back to the
+#: scope's own span start, which is always inside the span.
+ArchivedSpanEnd = Callable[[str, str, str | None], str | None]
 
 
 def resolve_turn_event_id(
@@ -143,6 +161,7 @@ class NotingCaptureWriter:
         *,
         event_resolver: EventResolver | None = None,
         synopsis_generator: Callable | None = None,
+        archived_span_end: ArchivedSpanEnd | None = None,
     ) -> None:
         self._store = store
         self._event_resolver = event_resolver or resolve_turn_event_id
@@ -152,6 +171,13 @@ class NotingCaptureWriter:
         # the encounter then owes its synopsis to the sweep, which
         # is the design's own fallback, not a gap.
         self._synopsis_generator = synopsis_generator
+        # The disposition reader (observability correction): how
+        # capture learns that an open scope's conversation stands
+        # under an archive disposition whose close is still owed.
+        # None — every test and non-route assembly — leaves
+        # capture's scope resolution exactly as it was: an open
+        # scope is reused. Production wiring supplies the reader.
+        self._archived_span_end = archived_span_end
 
     def _narrative_store(self) -> NarrativeStore:
         if self._store is None:
@@ -193,6 +219,47 @@ class NotingCaptureWriter:
             return summary
 
         scope = store.open_encounter_for(user_id, conversation_id, archetype_id)
+        if scope is not None and self._archived_span_end is not None:
+            # Observability correction (founder ruling, 2026-12-07):
+            # an open scope under a conversation whose authoritative
+            # disposition is archive is a STALE scope — the ordering
+            # act's close failed or never ran, and the close is
+            # still owed. Capture must respect the disposition:
+            # complete the owed close (recorded as a recovery) and
+            # fall through to open the new encounter the A5
+            # reopening clause prescribes. It must never continue
+            # writing into the scope the disposition ordered closed.
+            try:
+                owed_span_end = self._archived_span_end(
+                    user_id, conversation_id, user_message_id
+                )
+            except Exception:
+                # The disposition is authoritative and unreadable
+                # right now. Reusing the scope risks the forbidden
+                # write; inventing a new encounter for a conversation
+                # that may not be archived would split a live one.
+                # Skip this turn's capture instead — capture is
+                # bookkeeping, the turn is unaffected, the failure
+                # is logged, and the close stays owed for the sweep
+                # discharge and the next capture to retry.
+                logger.exception(
+                    "noting: disposition read failed for conversation "
+                    "%s; capture skipped, close left owed",
+                    conversation_id,
+                )
+                return summary
+            if owed_span_end is not None:
+                closed = store.close_encounter_scope(
+                    user_id,
+                    scope["thread_id"],
+                    span_end_message_id=(
+                        owed_span_end or scope["span_start_message_id"]
+                    ),
+                    recovered=True,
+                )
+                if closed is not None:
+                    self._run_synopsis_hook(store, user_id, closed)
+                scope = None
         if scope is None:
             thread = store.create_thread(
                 user_id,
@@ -445,6 +512,7 @@ class NotingCaptureWriter:
         user_id: str,
         conversation_id: str,
         span_end_message_id: str,
+        recovered: bool = False,
     ) -> list[dict[str, Any]]:
         """Close every open encounter a conversation holds (A5).
 
@@ -459,6 +527,14 @@ class NotingCaptureWriter:
         is established, and longer-lived threads stay live. A later
         capture for the conversation opens a NEW encounter within
         the same narrative (founder ruling, 2026-12-07).
+
+        ``recovered`` is the caller's truth about this drive: True
+        when it completes a close an earlier disposition act left
+        owed (a re-drive of an already-archived conversation, the
+        sweep's closeout discharge), False for the ordering act's
+        own close. It is recorded on each scope this drive actually
+        closes; scopes already closed are returned untouched, so a
+        repeated drive changes nothing.
         """
         store = self._narrative_store()
         closed: list[dict[str, Any]] = []
@@ -469,6 +545,7 @@ class NotingCaptureWriter:
                 user_id,
                 scope["thread_id"],
                 span_end_message_id=span_end_message_id,
+                recovered=recovered,
             )
             if row is not None:
                 closed.append(row)
@@ -476,8 +553,102 @@ class NotingCaptureWriter:
         return closed
 
 
+@dataclass
+class CloseoutPassResult:
+    """What one closeout pass found and did (observability
+    correction, founder ruling 2026-12-07)."""
+
+    #: Conversations whose archive-ordered close was incomplete
+    #: when the pass began, oldest debt first.
+    owed: list[str] = field(default_factory=list)
+    #: Encounter scopes this pass closed.
+    closed_scopes: int = 0
+    #: Conversations still owed when the pass ended.
+    owed_remaining: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "owed": list(self.owed),
+            "closed_scopes": self.closed_scopes,
+            "owed_remaining": list(self.owed_remaining),
+        }
+
+
+def owed_closeout_conversations(
+    store: NarrativeStore,
+    user_id: str,
+    archived_span_end: ArchivedSpanEnd,
+) -> list[str]:
+    """The standing owed set for encounter close-out.
+
+    Derived fresh from authoritative state on every call — the
+    synopsis owed-set pattern (``closed_scopes_without_synopsis``):
+    the narrative store's open scopes crossed with the conversation
+    store's archived dispositions, the latter read through the
+    injected ``archived_span_end`` reader (the narrative package
+    never imports the conversation store). A conversation is owed
+    exactly when it stands archived and still holds an open
+    encounter scope. Nothing is recorded to maintain this set; a
+    completed close removes the conversation from it by the same
+    derivation that found it.
+    """
+    owed: list[str] = []
+    for conversation_id in store.open_encounter_scope_conversations(
+        user_id
+    ):
+        if archived_span_end(user_id, conversation_id, None) is not None:
+            owed.append(conversation_id)
+    return owed
+
+
+def run_closeout_pass(
+    store: NarrativeStore,
+    user_id: str,
+    *,
+    archived_span_end: ArchivedSpanEnd,
+) -> CloseoutPassResult:
+    """Discharge the user's owed encounter closes (observability
+    correction, founder ruling 2026-12-07).
+
+    The sweep's discharge of the closeout debt, on the synopsis
+    discharge's pattern: the owed set is re-derived from the
+    records, each owed conversation's open scopes are closed
+    through the existing writer mechanism (span end at the
+    conversation's latest message, as the ordering act's own close
+    fixes it), and every scope closed here is recorded as a
+    recovery — the disposition act that ordered it is an earlier,
+    separate operation. Scopes closed by this pass owe their
+    synopses to the synopsis stage in the usual way. A
+    conversation whose span end cannot be read stays owed; the
+    pass reports it in ``owed_remaining`` rather than closing it
+    on a guessed span.
+    """
+    result = CloseoutPassResult()
+    result.owed = owed_closeout_conversations(
+        store, user_id, archived_span_end
+    )
+    writer = NotingCaptureWriter(store)
+    for conversation_id in result.owed:
+        span_end = archived_span_end(user_id, conversation_id, None)
+        if not span_end:
+            continue
+        closed = writer.close_conversation_encounters(
+            user_id=user_id,
+            conversation_id=conversation_id,
+            span_end_message_id=span_end,
+            recovered=True,
+        )
+        result.closed_scopes += len(closed)
+    result.owed_remaining = owed_closeout_conversations(
+        store, user_id, archived_span_end
+    )
+    return result
+
+
 def default_noting_writer(
-    *, span_messages: Callable | None = None
+    *,
+    span_messages: Callable | None = None,
+    archived_span_end: ArchivedSpanEnd | None = None,
 ) -> NotingCaptureWriter:
     """The production writer: a lazily-built NarrativeStore (the
     weaver_context_provider pattern — constructing the service never
@@ -489,7 +660,10 @@ def default_noting_writer(
     checks consent itself and declines quietly when it cannot
     generate, leaving the sweep owed. Without a reader the
     close-out attempt is simply not wired and every encounter
-    owes its synopsis to the sweep."""
+    owes its synopsis to the sweep. The disposition reader
+    (observability correction) is injected the same way: with it,
+    capture completes an owed close before writing; without it,
+    capture's scope resolution is unchanged."""
     generator = None
     if span_messages is not None:
 
@@ -498,12 +672,19 @@ def default_noting_writer(
                 store, user_id, scope, span_messages=span_messages
             )
 
-    return NotingCaptureWriter(synopsis_generator=generator)
+    return NotingCaptureWriter(
+        synopsis_generator=generator,
+        archived_span_end=archived_span_end,
+    )
 
 
 __all__ = [
     "HELD_NOTE_BOUND_DAYS",
+    "ArchivedSpanEnd",
+    "CloseoutPassResult",
     "NotingCaptureWriter",
     "default_noting_writer",
+    "owed_closeout_conversations",
     "resolve_turn_event_id",
+    "run_closeout_pass",
 ]

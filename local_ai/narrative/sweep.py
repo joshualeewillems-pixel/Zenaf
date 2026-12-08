@@ -75,6 +75,7 @@ from .derivation import (
 from .discovery import run_discovery_pass
 from .eligibility import check_barrier_integrity, resolver_from_verdict
 from .friction import run_friction_pass
+from .noting import run_closeout_pass
 from .recognition import recognition_enabled, run_recognition_pass
 from .store import NarrativeStore
 from .synopsis import SpanMessages, run_synopsis_pass
@@ -180,6 +181,7 @@ class SweepResult:
     friction: dict | None = None
     recognition: dict | None = None
     discovery: dict | None = None
+    closeout: dict | None = None
     synopsis: dict | None = None
     pruned: list[str] = field(default_factory=list)
     error: str | None = None
@@ -203,6 +205,7 @@ class SweepResult:
             "friction": self.friction,
             "recognition": self.recognition,
             "discovery": self.discovery,
+            "closeout": self.closeout,
             "synopsis": self.synopsis,
             "pruned": list(self.pruned),
             "error": self.error,
@@ -313,6 +316,7 @@ def run_sweep_for_user(
     observation_store: Any = None,
     conversation_span_provider: Callable[[str], Any] | None = None,
     discovery_context_provider: Callable[[str], Any] | None = None,
+    archived_conversations_provider: Callable[[str], Any] | None = None,
 ) -> SweepResult:
     """Sweep the activity log for one user (increment A §3.2/§4).
 
@@ -342,6 +346,14 @@ def run_sweep_for_user(
     pass's consent gate, so no exchange reads occur for a user
     whose gate is closed. When absent, discovery runs on the
     event layer alone, exactly as before.
+    ``archived_conversations_provider`` supplies the closeout
+    pass's disposition reader for the user (a callable taking
+    user_id and returning an ``ArchivedSpanEnd`` reader over the
+    conversation store); it is invoked only inside the closeout
+    pass's consent gate. When absent, the closeout stage does not
+    run — the owed derivation needs the conversation store's
+    authoritative dispositions, which the narrative package never
+    reads directly.
     """
     result = SweepResult(user_id=user_id)
     path = Path(log_path) if log_path is not None else _activity_log_path()
@@ -584,6 +596,44 @@ def run_sweep_for_user(
                     result.discovery = {
                         "error": "discovery pass failed"
                     }
+            # Closeout pass (observability correction, founder
+            # ruling 2026-12-07): after discovery, before the
+            # synopsis stage — a close this pass discharges joins
+            # the synopsis stage's owed set in the SAME pass, the
+            # close-out attempt's own fallback ordering. The pass
+            # completes encounter closes an archive disposition
+            # ordered but whose own close failed or never ran: the
+            # owed set is derived from authoritative state (open
+            # scopes × archived dispositions, the latter read
+            # through the injected provider — the narrative package
+            # never imports the conversation store), never from a
+            # maintained debt record. Gated on this pass's consent
+            # state exactly like the synopsis stage beside it, and
+            # failure-isolated the same way: a closeout failure can
+            # never break the sweep, and the debt simply stands for
+            # the next pass. Every scope closed here is recorded
+            # as a recovery on its row.
+            if _gate_open(user_id, consent_reader):
+                try:
+                    archived_span_end = None
+                    if archived_conversations_provider is not None:
+                        archived_span_end = (
+                            archived_conversations_provider(user_id)
+                        )
+                    if archived_span_end is not None:
+                        result.closeout = run_closeout_pass(
+                            store,
+                            user_id,
+                            archived_span_end=archived_span_end,
+                        ).to_dict()
+                except Exception:
+                    logger.exception(
+                        "steward sweep: closeout pass failed for %r",
+                        user_id,
+                    )
+                    result.closeout = {
+                        "error": "closeout pass failed"
+                    }
             # Synopsis pass (governing §4): after discovery (it
             # pairs what earlier passes settled; the synopsis stage
             # consumes its own records the same way), before prune.
@@ -824,6 +874,7 @@ def run_sweep(
     observation_store: Any = None,
     conversation_span_provider: Callable[[str], Any] | None = None,
     discovery_context_provider: Callable[[str], Any] | None = None,
+    archived_conversations_provider: Callable[[str], Any] | None = None,
 ) -> dict[str, SweepResult]:
     """One sweep pass over users (shared store instance, §3.3)."""
     if user_ids is None:
@@ -843,6 +894,7 @@ def run_sweep(
             observation_store=observation_store,
             conversation_span_provider=conversation_span_provider,
             discovery_context_provider=discovery_context_provider,
+            archived_conversations_provider=archived_conversations_provider,
         )
     return results
 
@@ -861,6 +913,7 @@ def start_sweep_loop(
     observation_store: Any = None,
     conversation_span_provider: Callable[[str], Any] | None = None,
     discovery_context_provider: Callable[[str], Any] | None = None,
+    archived_conversations_provider: Callable[[str], Any] | None = None,
 ) -> tuple[threading.Thread, threading.Event]:
     """Start the daemon sweep loop (app assembly, guarded).
 
@@ -886,6 +939,7 @@ def start_sweep_loop(
                     observation_store=observation_store,
                     conversation_span_provider=conversation_span_provider,
                     discovery_context_provider=discovery_context_provider,
+                    archived_conversations_provider=archived_conversations_provider,
                 )
             except Exception:
                 logger.exception("steward sweep: pass failed")

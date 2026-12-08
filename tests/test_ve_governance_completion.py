@@ -15,7 +15,13 @@ file verifies the completion that retired the declaration:
      covered rows to a zero recount, leaves the second user's
      rows byte-identical, leaves the account-infrastructure
      tables intact (the owner row included), and seals a receipt
-     bound to coverage/5 with a vision_execution status line.
+     bound to the current coverage statement (coverage/8 since
+     the consent-preservation amendment, founder's ruling
+     2026-12-07 — coverage/7 before it) with a
+     vision_execution status line. Under the amendment the
+     owner's permission state and permission receipts survive
+     the erasure: they are the visitor's own grants and denials,
+     not accumulated intelligence.
   3. **Legacy generations** — a legacy four-store record and a
      /1.1 four-store record still verify and replay under their
      own bindings; a /1.1 standing operation resumes and
@@ -53,6 +59,7 @@ from local_ai.identity.erasure import (
     COVERAGE_STATEMENT_V4,
     COVERAGE_STATEMENT_V5,
     COVERAGE_STATEMENT_V6,
+    COVERAGE_STATEMENT_V8,
     LEGACY_REPLAY_LABEL,
     _save_operation_row,
 )
@@ -91,6 +98,7 @@ TWELVE_STORES = {
     "provenance",
     "identity",
 }
+FIFTEEN_STORES = TWELVE_STORES | {"chalk", "followthrough", "feedback"}
 SIX_STORES = {
     "presence",
     "narrative",
@@ -401,6 +409,9 @@ def test_classification_is_complete_over_live_schema(tmp_path):
     covered = {t for t, v in classification.items() if v == "covered"}
     account = {t for t, v in classification.items() if v == "excluded_account"}
     global_ = {t for t, v in classification.items() if v == "excluded_global"}
+    preserved = {
+        t for t, v in classification.items() if v == "preserved_permission"
+    }
     assert account == {
         "users",
         "sessions",
@@ -409,8 +420,16 @@ def test_classification_is_complete_over_live_schema(tmp_path):
         "user_notification_settings",
     }
     assert global_ == {"migration_pause", "studio_system_settings"}
+    # The consent-preservation amendment (founder's ruling
+    # 2026-12-07): the current permission state and its receipts
+    # are a named preserved class — exactly these two tables.
+    assert preserved == {
+        "user_permissions_settings",
+        "user_permission_stance_history",
+    }
     # Every table schema.sql declares is classified, and every
-    # schema-declared table outside the account five is covered.
+    # schema-declared table outside the account five and the
+    # preserved pair is covered.
     import re
     from pathlib import Path
 
@@ -419,7 +438,7 @@ def test_classification_is_complete_over_live_schema(tmp_path):
     ).read_text(encoding="utf-8")
     schema_tables = set(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", schema_text))
     assert schema_tables <= set(classification)
-    assert schema_tables - account <= covered
+    assert schema_tables - account - preserved <= covered
     # The analytic/derivative tables Gemini's review named are
     # covered, not left as ungoverned copies.
     for table in (
@@ -457,11 +476,11 @@ def test_complete_erasure_covers_ve_store(env):
 
     receipt = env.delete()
 
-    assert set(receipt.summary["stores"]) == TWELVE_STORES
+    assert set(receipt.summary["stores"]) == FIFTEEN_STORES
     assert all(
         v == "verified" for v in receipt.summary["stores"].values()
     )
-    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V6
+    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V8
     assert receipt.summary["vision_execution_rows"] >= 30
 
     # The owner's covered rows are gone — recount zero everywhere.
@@ -489,13 +508,20 @@ def test_complete_erasure_covers_ve_store(env):
     assert _count(ve, "SELECT COUNT(*) FROM user_llm_profile WHERE user_id = ?", (USER,)) == 1
     assert _count(ve, "SELECT COUNT(*) FROM user_notification_settings WHERE user_id = ?", (USER,)) == 1
 
-    # The sealed record binds the eight-store generation.
+    # The consent-preservation amendment (founder's ruling
+    # 2026-12-07): the owner's current permission state and its
+    # receipts survive the selective erasure, exactly as planted
+    # — carried, never synthesized, never wiped.
+    assert _count(ve, "SELECT COUNT(*) FROM user_permissions_settings WHERE user_id = ?", (USER,)) == 1
+    assert _count(ve, "SELECT COUNT(*) FROM user_permission_stance_history WHERE user_id = ?", (USER,)) == 1
+
+    # The sealed record binds the amended fifteen-store generation.
     completed = env.reader().completed
     assert completed is not None
     assert completed.scope == erasure_mod.OPERATION_TOKEN
-    assert completed.scope_version == "1.6"
-    assert completed.coverage_id == "coverage/6"
-    assert set(completed.stores) == TWELVE_STORES
+    assert completed.scope_version == "1.8"
+    assert completed.coverage_id == "coverage/8"
+    assert set(completed.stores) == FIFTEEN_STORES
 
 
 def test_erasure_without_ve_database_creates_nothing(tmp_path):

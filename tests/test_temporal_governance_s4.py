@@ -257,6 +257,8 @@ def test_registration_erasure_claim_matches_reality():
     Governance Completion Step 2 composed it again (coverage/6,
     twelve-store, 2026-12-07) and Step 2's derivative closure
     composed it once more (coverage/7, fifteen-store,
+    2026-12-07) and the consent-preservation amendment bound
+    the same manifest under coverage/8 (founder's ruling
     2026-12-07), the
     registration updated in the same stroke each time, and this
     test now pins the
@@ -281,8 +283,8 @@ def test_registration_erasure_claim_matches_reality():
         "provenance",
         "identity",
     }
-    assert erasure.COVERAGE_ID == "coverage/7"
-    assert "coverage/7" in reg["erasure_coverage"]
+    assert erasure.COVERAGE_ID == "coverage/8"
+    assert "coverage/8" in reg["erasure_coverage"]
     assert "not covered" not in reg["erasure_coverage"]
     # The diagnosis table is a covered table of the VE store in
     # the store's own classification — the registration's claim

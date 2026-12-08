@@ -102,7 +102,13 @@ OPERATION_SCOPE = "delete:execute"
 #: closure (2026-12-07, DEC-2's derivative clause) adds the
 #: fifteen-store generation ``delete:execute/1.7``: chalk,
 #: followthrough and feedback — the conversation-derivative
-#: stores — join the manifest under coverage/7. Each generation keeps classifying,
+#: stores — join the manifest under coverage/7. The
+#: consent-preservation amendment (founder's ruling 2026-12-07)
+#: binds the amended fifteen-store generation
+#: ``delete:execute/1.8`` over the SAME manifest under
+#: coverage/8: the sole change is inside the VE step's
+#: classification, where the permission state and its receipts
+#: are preserved through a selective erasure. Each generation keeps classifying,
 #: executing, resuming, and replaying under its OWN binding; a
 #: token/version/store-set disagreement is a conflict, never a
 #: reinterpretation. Still later tokens fail closed here: this
@@ -215,6 +221,10 @@ _GENERATION_TOKENS: dict[str, dict[str, Any]] = {
     },
     "delete:execute/1.7": {
         "scope_version": "1.7",
+        "stores": _FIFTEEN_STORE_NAMES,
+    },
+    "delete:execute/1.8": {
+        "scope_version": "1.8",
         "stores": _FIFTEEN_STORE_NAMES,
     },
 }

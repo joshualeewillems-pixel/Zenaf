@@ -250,6 +250,33 @@ same protocol — again no parallel subsystem:
   derivatives OF these stores elsewhere: their consumers read
   them live, and feedback is inert by design.
 
+The consent-preservation amendment (founder's ruling 2026-12-07)
+layers the /1.8 generation onto the same protocol over the
+SAME fifteen-store manifest under coverage/8 — again no
+parallel subsystem:
+
+- Fresh operations open under ``delete:execute/1.8``. The only
+  disposition change is inside the VE step's classification:
+  the visitor's current permission state
+  (``user_permissions_settings``) and its receipts
+  (``user_permission_stance_history``) are a named PRESERVED
+  class — never census or wipe targets — so a selective
+  erasure carries them untouched, exactly as found: a standing
+  grant stands, a withdrawn consent stays withdrawn, and an
+  absent row is never created. The earlier generations keep
+  classifying, executing, resuming, and replaying under their
+  own bindings; a standing operation of an earlier generation
+  whose VE step has not executed meets the store gate on
+  resume (its bound fingerprint no longer matches the amended
+  read set) and refuses rather than deleting under the
+  superseded classification. (The amendment was prepared
+  against the eight-store lineage, where it would have bound
+  /1.6 under coverage/6; the Step 2 widening and its
+  derivative closure landed first, so on adoption it binds
+  the next generation in the sequence — /1.8 under
+  coverage/8 — over the fifteen-store manifest those landings
+  established. The disposition it makes is unchanged.)
+
 """
 
 from __future__ import annotations
@@ -297,9 +324,12 @@ COVERAGE_STATEMENT = (
 
 #: The stores Scope S covers, in the protocol's fixed step order.
 #: This is the CURRENT (fifteen-store) manifest, bound by fresh
-#: operations under coverage/7 (Governance Completion Step 2's
+#: operations under coverage/8 (Governance Completion Step 2's
 #: derivative closure: DEC-2's derivative clause — chalk,
-#: followthrough and feedback, 2026-12-07). The store order
+#: followthrough and feedback, 2026-12-07; the
+#: consent-preservation amendment, 2026-12-07, binds the same
+#: manifest under coverage/8 — the /1.7 generation bound it
+#: under coverage/7). The store order
 #: follows the lineage's discipline: conversations and meetings
 #: after observations (the conversational record beside the
 #: records derived from it); the three derivative stores
@@ -707,6 +737,92 @@ COVERAGE_STATEMENT_V7 = (
     "covered by it."
 )
 
+#: The amended fifteen-store coverage statement
+#: (consent-preservation erasure amendment, founder's ruling
+#: 2026-12-07): coverage/7's text verbatim with one clause
+#: inserted into the not-erased sentence, immediately after
+#: the account-infrastructure phrase, naming the preserved
+#: permission state and its receipts and the no-grant /
+#: no-restore guarantee. The amendment ends the contradiction
+#: between the bound statements (settings "remain until
+#: account closure" since coverage/2) and the VE classification
+#: PR #509 shipped, which swept the permission tables into
+#: the wipe. Every other sentence of coverage/7 is unchanged,
+#: including the held-rows, severance, intake field-grain, and
+#: journal sentences. (The amendment was prepared against the
+#: eight-store lineage as coverage/6; the Step 2 widening and
+#: its derivative closure landed first, so the amended
+#: statement takes the next id in the sequence.)
+COVERAGE_STATEMENT_V8 = (
+    "Erased: your narrative record (threads, readings, evidence, "
+    "interpretations, and derived relationships held by the narrative "
+    "steward), your fellowship observations, your conversations "
+    "(messages, thread summaries, suggestion runs, strand material, "
+    "and the uploaded-document record held with them — spans, "
+    "observations, interpretations, outcomes, and extraction jobs), "
+    "your meetings (meeting state, encounter records, and meeting "
+    "archives), your chalk drawings (the marks made in your "
+    "conversations), your follow-through record (your commitments "
+    "— including the words of yours they quote — nudges, growth "
+    "states, and engine events), your response feedback (the "
+    "ratings, checks, and notes you left on responses), your vision "
+    "execution record (initiatives, projects, tasks, checklists, "
+    "persons and capacity profiles, assets, ideas, decisions — "
+    "including temporal spans and allocations — signals, council "
+    "workspaces and stream runs, and diagnoses with their version "
+    "history), your activity record (the event timeline of "
+    "actions taken in your account), your character development "
+    "record (your authored corrections and their verdicts, "
+    "character states and the perspective material they carry, "
+    "designations, expression links, and preserved prompt "
+    "components and summary history), your personality record "
+    "(profile versions, candidates, snapshots, seat weights, and "
+    "settings), your agent-intake record (the conversations you "
+    "imported from external agents, the review claims derived "
+    "from them, your render jobs, and the intake metering and "
+    "correction lines that are yours), and your registered works "
+    "in the provenance registry — the artifact records, lineage "
+    "links, engagement events, and disputes that are yours "
+    "alone — verified by recount and by a provenance check of "
+    "the records that remain. "
+    "A content-free marker remains so the erased material cannot be "
+    "silently re-derived from older records. Not erased by this "
+    "action: your account infrastructure (sessions, credentials, "
+    "and settings, which remain until account closure); your "
+    "current permission state — the consents you have given and "
+    "the standing permissions you have set, in the form you left "
+    "them — and the history of your permission decisions, which "
+    "is kept as your receipts and is not itself a permission; "
+    "this action grants no permission and restores none, and a "
+    "permission you have withdrawn stays withdrawn; registry "
+    "records that are another user's work, and records you hold "
+    "jointly with another user — including disputes you have open "
+    "on another user's work — which are held and reported to you "
+    "by count, never silently deleted and never silently kept; "
+    "your engagement on other people's works is erased, and the "
+    "links from your erased works into theirs are severed; "
+    "numbers on surviving works that were calculated using your "
+    "material are recalculated from what remains — including "
+    "numbers that were frozen by an open dispute; in your "
+    "agent-intake record, another person's material standing in "
+    "the same records as yours is detached from your erased "
+    "records or redacted of your material, and that person's own "
+    "fields stand — it is never silently deleted and never "
+    "silently kept; intake sidecar lines that cannot be "
+    "attributed to you or to anyone are retained, because the "
+    "record does not show whose they are; your journal "
+    "entries themselves, which live in a separate store — a "
+    "separate action for the journal store itself is being "
+    "prepared; until it exists, this action does not reach "
+    "journal text (their registry records are erased); "
+    "anything already "
+    "exported by you, such as quote cards you downloaded, and "
+    "anything held in backups or snapshots, which this action "
+    "cannot reach. "
+    "Material you create after this erasure is new and is not "
+    "covered by it."
+)
+
 #: The coverage statement registry (amendment §4; Gate B
 #: Increment 1 §3.6): coverage id → the exact statement text.
 #: Append-only — entries are never edited in place; a wording
@@ -719,7 +835,10 @@ COVERAGE_STATEMENT_V7 = (
 #: join); ``coverage/5`` is the eight-store statement
 #: (Foundation A); ``coverage/6`` is the twelve-store statement
 #: (Governance Completion Step 2); ``coverage/7`` is the
-#: fifteen-store statement (Step 2's derivative closure). (The registry follows the LANDED sequence —
+#: fifteen-store statement (Step 2's derivative closure);
+#: ``coverage/8`` is the amended fifteen-store statement
+#: (consent-preservation amendment, 2026-12-07), bound by the
+#: /1.8 generation over the same manifest. (The registry follows the LANDED sequence —
 #: four, five, six, seven, eight stores under decimal
 #: generations — which the S4 ruling established when
 #: coverage/2 bound the vision-execution five-store text.)
@@ -731,10 +850,14 @@ COVERAGE_STATEMENTS: dict[str, str] = {
     "coverage/5": COVERAGE_STATEMENT_V5,
     "coverage/6": COVERAGE_STATEMENT_V6,
     "coverage/7": COVERAGE_STATEMENT_V7,
+    "coverage/8": COVERAGE_STATEMENT_V8,
 }
 
 #: The coverage id every fresh (fifteen-store) operation binds.
-COVERAGE_ID = "coverage/7"
+COVERAGE_ID = "coverage/8"
+
+#: The coverage id the /1.7 fifteen-store generation bound.
+COVERAGE_ID_V7 = "coverage/7"
 
 #: The coverage id the twelve-store generation bound.
 COVERAGE_ID_V6 = "coverage/6"
@@ -760,7 +883,8 @@ COVERAGE_ID_V1 = "coverage/1"
 #: completion 2026-11-28; A2 durable transport 2026-11-29;
 #: character-development join 2026-11-29; Foundation A
 #: 2026-11-29; Governance Completion Step 2 2026-12-07 and its
-#: derivative closure 2026-12-07): a
+#: derivative closure 2026-12-07; consent-preservation
+#: amendment 2026-12-07): a
 #: distinct versioned token over its generation's manifest. The
 #: landed ``delete:execute`` token is preserved for historical
 #: records only; a legacy binary refuses a ``delete:execute/1.1``
@@ -773,13 +897,17 @@ COVERAGE_ID_V1 = "coverage/1"
 #: facing a ``delete:execute/1.4`` seven-store operation, and a
 #: /1.4 binary facing a ``delete:execute/1.5`` eight-store
 #: operation, and a /1.5 binary facing a ``delete:execute/1.6``
-#: twelve-store operation, and a /1.6 binary facing a
-#: ``delete:execute/1.7`` fifteen-store operation. The
+#: twelve-store operation, a /1.6 binary facing a
+#: ``delete:execute/1.7`` fifteen-store operation, and a
+#: /1.7 binary facing a ``delete:execute/1.8`` amended
+#: fifteen-store operation. The
 #: token is the operation record's binding, not a grant: the
 #: consent scope of the same name in scopes.py was retired
 #: (founder ruling 2026-12-07) and never was this binding.
-OPERATION_TOKEN = "delete:execute/1.7"
-OPERATION_SCOPE_VERSION = "1.7"
+OPERATION_TOKEN = "delete:execute/1.8"
+OPERATION_SCOPE_VERSION = "1.8"
+OPERATION_TOKEN_V1_7 = "delete:execute/1.7"
+OPERATION_SCOPE_VERSION_V1_7 = "1.7"
 OPERATION_TOKEN_V1_6 = "delete:execute/1.6"
 OPERATION_SCOPE_VERSION_V1_6 = "1.6"
 OPERATION_TOKEN_V1_5 = "delete:execute/1.5"
@@ -834,6 +962,11 @@ _GENERATIONS: dict[
         SCOPE_S_STORES_V6,
         COVERAGE_ID_V6,
     ),
+    OPERATION_TOKEN_V1_7: (
+        OPERATION_SCOPE_VERSION_V1_7,
+        SCOPE_S_STORES,
+        COVERAGE_ID_V7,
+    ),
     OPERATION_TOKEN: (OPERATION_SCOPE_VERSION, SCOPE_S_STORES, COVERAGE_ID),
 }
 
@@ -848,7 +981,7 @@ def _is_classified_generation(token: str | None) -> bool:
     """True for the generations that run the classification
     protocol (/1.1 four-store, /1.2 five-store, /1.3 six-store,
     /1.4 seven-store, /1.5 eight-store, /1.6 twelve-store,
-    /1.7 fifteen-store) — as opposed to the
+    /1.7 fifteen-store, /1.8 amended fifteen-store) — as opposed to the
     landed legacy
     generation, for which no
     classification is ever invented (FPC §7)."""

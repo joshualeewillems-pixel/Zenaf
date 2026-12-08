@@ -206,14 +206,15 @@ def test_happy_path_closure_dispositions_everything(env):
     assert counts["user_llm_profile"] == 1
     assert counts["user_llm_provider_credentials"] == 1
     assert counts["user_notification_settings"] == 1
-    # user_permissions_settings: under the standing /1.5 binding
-    # the erasure phase's covered list already reaches this row
-    # (the packet's DEC-1 conflict cell — not this step's to
-    # reclassify), so teardown finds none remaining. Closure's
-    # teardown is the disposition of record for whatever the
-    # erasure phase leaves; the census below proves the row is
-    # gone either way.
-    assert counts["user_permissions_settings"] == 0
+    # user_permissions_settings: under the consent-preservation
+    # amendment (the DEC-1 resolution, binding /1.8) the erasure
+    # phase PRESERVES this row — selective erasure no longer
+    # reaches it — so teardown finds it standing and destroys
+    # it here: closure is the founder's named exception to the
+    # preservation, and teardown is the disposition of record
+    # for whatever the erasure phase leaves. The census below
+    # proves the row is gone either way.
+    assert counts["user_permissions_settings"] == 1
     # Post-closure census (re-read, recorded on the operation).
     assert S.ve_closure_census(env.ve, USER) == {
         t: 0 for t in S.CLOSURE_TEARDOWN_TABLES

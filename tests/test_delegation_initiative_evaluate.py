@@ -141,15 +141,20 @@ def test_evaluate_initiative_structured_malformed_json(monkeypatch):
 
 
 def test_evaluate_initiative_structured_externalization_roundtrip(monkeypatch):
-    from local_ai.execution_policy.externalization import make_placeholder_token
+    import re
 
     iid = "initiative-externalize-7f2a"
-    tok = make_placeholder_token("initiative_id", iid)
+    captured: list[str] = []
 
     class _P:
         def generate(self, prompt: str, *, timeout: int | None = 60) -> str:
             assert iid not in prompt
-            assert tok in prompt
+            # Opaque migration: the token is random per map — recover the
+            # initiative_id token from the prompt and echo it back.
+            m = re.search(r"\[\[WASH_REF:initiative_id:[0-9a-f]{16,}\]\]", prompt)
+            assert m is not None
+            tok = m.group(0)
+            captured.append(tok)
             p = _valid_payload()
             p["recommendation"] = f"Follow up on {tok}"
             return json.dumps(p)
@@ -170,7 +175,7 @@ def test_evaluate_initiative_structured_externalization_roundtrip(monkeypatch):
     )
     assert "error" not in out
     assert iid in out["recommendation"]
-    assert tok not in out["recommendation"]
+    assert captured and captured[0] not in out["recommendation"]
     assert out.get("externalization_integrity_ok") is True
     assert out.get("delegation_path") == STRUCTURED_CLOUD_DELEGATION_V1
 

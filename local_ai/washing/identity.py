@@ -68,7 +68,11 @@ SAME token as the full entity, under the safeguards in ``_propagate_name_parts``
 (unambiguous part, guarded common/calendar words need person-reference
 context, never into another entity's span). Propagated findings carry
 ``source="propagation"`` and are distinguishable in coverage from direct
-detections.
+detections. Sharing the token is identity resolution only: substitution
+records each occurrence's own surface form in the token map, so the
+occurrence-aware restoration (``OpaqueTokenMap.restore``) gives the bare
+occurrence back its bare form; only the string-only rebind restores the
+canonical full form.
 
 Recognizer absence degrades this module to exactly the v2 pattern union —
 and says so: ``detect_all`` reports ``recognizer_available`` on every pass.
@@ -125,8 +129,13 @@ class IdentityFinding:
     matched: str
     # Pseudonymization key override: when set, the opaque token is minted for
     # this original instead of ``matched``. Name-part propagation uses it so
-    # a bare mention ("Marta") mints the SAME token as its full entity
-    # ("Marta Ellison"); rebind then restores the full detected form.
+    # a bare mention ("Marta") resolves to the SAME token as its full entity
+    # ("Marta Ellison") — that is identity resolution. Textual restoration
+    # is a different operation: the map records this occurrence's own
+    # surface (``matched``) as an occurrence of that token, so the
+    # occurrence-aware restoration restores "Marta" at this site and the
+    # full form only where the full form stood; the string-only rebind
+    # restores the canonical full form (see tokens.py).
     token_original: Optional[str] = None
 
 
@@ -601,14 +610,31 @@ def substitute_findings(
     pseudonymize: bool = False,
     token_map: Optional[OpaqueTokenMap] = None,
 ) -> str:
-    """Apply substitution findings to ``text`` (right-to-left)."""
-    out = text
-    for f in sorted(findings, key=lambda f: f.start, reverse=True):
+    """
+    Apply substitution findings to ``text``.
+
+    Two passes: minting/recording runs in material (ascending span) order
+    so the token map's occurrence records pair with the payload's token
+    occurrences in order; the substitution itself runs right-to-left so
+    earlier spans stay valid. In pseudonymized mode every finding records
+    its own surface form (``matched``) as an occurrence of the token minted
+    for its key original (``token_original or matched``) — that record is
+    what lets occurrence-aware restoration restore each occurrence's own
+    expression later.
+    """
+    ordered = sorted(findings, key=lambda f: f.start)
+    replacements: dict[int, str] = {}
+    for f in ordered:
         if pseudonymize:
             assert token_map is not None
-            replacement = token_map.add(f.token_original or f.matched, f.class_name)
+            replacements[id(f)] = token_map.add(
+                f.token_original or f.matched, f.class_name, surface=f.matched
+            )
         else:
-            replacement = f.label
+            replacements[id(f)] = f.label
+    out = text
+    for f in reversed(ordered):
+        replacement = replacements[id(f)]
         out = out[: f.start] + replacement + out[f.end :]
     return out
 

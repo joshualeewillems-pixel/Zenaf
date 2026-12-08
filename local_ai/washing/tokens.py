@@ -11,6 +11,27 @@ caller; it is never serialized into a payload or a trace.
 
 Token form: ``[[WASH_REF:<class>:<random-hex>]]`` with >= 16 hex chars of
 randomness (32 by default).
+
+Identity resolution vs textual restoration (founder ruling 2026-12-08):
+these are DIFFERENT operations. Identity resolution decides which token an
+occurrence carries — a full name and a bare propagated mention of the same
+entity resolve to the SAME token. Textual restoration decides what text a
+token occurrence restores to — and wherever the map's occurrence records
+permit, each occurrence restores its OWN original expression ("Marta
+Ellison" where the full form stood, "Marta" where the bare form stood).
+The map therefore records, per token, the surface form of each occurrence
+in material order (see :meth:`OpaqueTokenMap.add`'s ``surface`` parameter
+and :meth:`OpaqueTokenMap.restore`).
+
+The boundary of "wherever the mapping permits": the general string-rebind
+path (:meth:`OpaqueTokenMap.rebind`) operates over RETURNED text (a model
+response) in which only the token strings survive — no occurrence records
+can be consulted for it — so it restores the canonical (key) original for
+every occurrence. That is the documented fallback, not the ideal. The
+externalization rebind path (``execution_policy/externalization.py``)
+consumes wash tokens through ``rebind`` and mints its own maps per
+identifier (one identifier string = one surface form), so it carries no
+occurrence records and its semantics are exactly this fallback.
 """
 from __future__ import annotations
 
@@ -46,23 +67,43 @@ class OpaqueTokenMap:
 
     _by_key: dict[tuple[str, str], str] = field(default_factory=dict)
     _by_token: dict[str, tuple[str, str]] = field(default_factory=dict)
+    # Per token, the surface form of each recorded occurrence, in material
+    # order. Identity resolution maps every occurrence of an entity to the
+    # one token; these records let occurrence-aware restoration give each
+    # occurrence back its own expression. Tokens registered without a
+    # surface (mint/adopt) simply have no records and restore canonically.
+    _occurrences: dict[str, list[str]] = field(default_factory=dict)
     tokens_sent: frozenset = field(default_factory=frozenset)
 
-    def add(self, original: str, class_name: str) -> str:
-        """Return the token for (original, class); consistent within the map."""
+    def add(
+        self, original: str, class_name: str, *, surface: Optional[str] = None
+    ) -> str:
+        """
+        Return the token for (original, class); consistent within the map.
+
+        ``surface`` records ONE occurrence of this token: the exact surface
+        form that occurrence carried in the material, when it differs from
+        (or is an instance of) the key ``original`` — e.g. a propagated
+        bare mention "Marta" whose key original is the full entity "Marta
+        Ellison". Callers recording occurrences call once per occurrence,
+        in material order. Omitting ``surface`` records nothing.
+        """
         cls = (class_name or "").strip().lower()
         if not cls or not original:
             raise ValueError("original and class_name required")
         key = (original, cls)
         existing = self._by_key.get(key)
         if existing is not None:
-            return existing
-        while True:
-            token = f"[[WASH_REF:{cls}:{secrets.token_hex(_TOKEN_HEX_CHARS // 2)}]]"
-            if token not in self._by_token:
-                break
-        self._by_key[key] = token
-        self._by_token[token] = key
+            token = existing
+        else:
+            while True:
+                token = f"[[WASH_REF:{cls}:{secrets.token_hex(_TOKEN_HEX_CHARS // 2)}]]"
+                if token not in self._by_token:
+                    break
+            self._by_key[key] = token
+            self._by_token[token] = key
+        if surface is not None:
+            self._occurrences.setdefault(token, []).append(surface)
         return token
 
     def adopt(self, token: str, original: str, class_name: str) -> None:
@@ -92,9 +133,17 @@ class OpaqueTokenMap:
 
     def rebind(self, text: str) -> WashRebindResult:
         """
-        Restore originals on exact token match only. Token-shaped strings that
-        are not in the map are accounted as invalid and left untouched — never
-        guessed or partially restored.
+        The STRING-ONLY restoration path: restore originals on exact token
+        match only, every occurrence to the canonical (key) original. This
+        is the path for RETURNED text (a model response), where only the
+        token strings survive and no occurrence records can be consulted —
+        the canonical form is the documented fallback there, not the ideal
+        (see the module docstring). For restoring the washed material
+        itself, where the occurrence records are available, use
+        :meth:`restore`.
+
+        Token-shaped strings that are not in the map are accounted as
+        invalid and left untouched — never guessed or partially restored.
         """
         invalid: list[str] = []
         found: set[str] = set()
@@ -112,6 +161,50 @@ class OpaqueTokenMap:
         unresolved = tuple(sorted(self.tokens_sent - found))
         return WashRebindResult(
             text=rebound,
+            integrity_ok=not invalid,
+            unresolved_tokens=unresolved,
+            invalid_tokens_in_output=tuple(invalid),
+        )
+
+    def restore(self, text: str) -> WashRebindResult:
+        """
+        The OCCURRENCE-AWARE restoration path: restore the washed material
+        itself, consulting the occurrence records. The n-th occurrence of a
+        token in ``text`` (in order) restores the surface form recorded for
+        the n-th occurrence of that token — "Marta Ellison" where the full
+        form stood, "Marta" where the bare form stood — even though both
+        occurrences carry the same token (identity resolution) — because
+        textual restoration preserves each occurrence's own expression.
+
+        Fallbacks, both deliberate: an occurrence beyond the recorded count
+        (the text repeats a token more often than the material did), and a
+        token with no occurrence records at all (minted or adopted without
+        surfaces), restore the canonical (key) original — the same value
+        :meth:`rebind` would give. Invalid/unresolved accounting mirrors
+        :meth:`rebind` exactly.
+        """
+        invalid: list[str] = []
+        found: set[str] = set()
+        cursors: dict[str, int] = {}
+
+        def _repl(m: re.Match[str]) -> str:
+            full = m.group(0)
+            entry = self._by_token.get(full)
+            if entry is None:
+                invalid.append(full)
+                return full
+            found.add(full)
+            surfaces = self._occurrences.get(full)
+            idx = cursors.get(full, 0)
+            cursors[full] = idx + 1
+            if surfaces is not None and idx < len(surfaces):
+                return surfaces[idx]
+            return entry[0]
+
+        restored = WASH_TOKEN_RE.sub(_repl, text or "")
+        unresolved = tuple(sorted(self.tokens_sent - found))
+        return WashRebindResult(
+            text=restored,
             integrity_ok=not invalid,
             unresolved_tokens=unresolved,
             invalid_tokens_in_output=tuple(invalid),

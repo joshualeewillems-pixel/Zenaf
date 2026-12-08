@@ -252,6 +252,90 @@ def test_rebind_unresolved_accounting():
     assert result.unresolved_tokens == (t2,)
 
 
+# ------------------------------------------- restoration fidelity (2026-12-08)
+# Identity resolution and textual restoration are different operations:
+# occurrences of one entity share a token, but occurrence-aware restoration
+# (restore) gives each occurrence back its own recorded surface form, while
+# the string-only path (rebind) restores the canonical form — the fallback
+# for returned text, where only the token strings survive.
+
+def _entity_map() -> tuple[OpaqueTokenMap, str]:
+    """One entity, three occurrences: full, bare (propagated), full."""
+    m = OpaqueTokenMap()
+    token = m.add("Ana Lindqvist", "person_name", surface="Ana Lindqvist")
+    assert m.add("Ana Lindqvist", "person_name", surface="Ana") == token
+    assert m.add("Ana Lindqvist", "person_name", surface="Ana Lindqvist") == token
+    m.freeze_sent()
+    return m, token
+
+
+def test_restore_preserves_each_occurrences_own_expression():
+    m, token = _entity_map()
+    payload = f"{token} owns the bakery. {token} starts early. Ask {token}."
+    result = m.restore(payload)
+    assert result.integrity_ok
+    assert result.unresolved_tokens == ()
+    assert result.text == (
+        "Ana Lindqvist owns the bakery. Ana starts early. Ask Ana Lindqvist."
+    )
+
+
+def test_restore_two_entities_same_class_restore_independently():
+    m = OpaqueTokenMap()
+    ana = m.add("Ana Lindqvist", "person_name", surface="Ana Lindqvist")
+    tom = m.add("Tom Reyes", "person_name", surface="Tom Reyes")
+    assert m.add("Ana Lindqvist", "person_name", surface="Ana") == ana
+    assert m.add("Tom Reyes", "person_name", surface="Tom") == tom
+    m.freeze_sent()
+    result = m.restore(f"{ana} met {tom}; {tom} waved at {ana}.")
+    assert result.text == "Ana Lindqvist met Tom Reyes; Tom waved at Ana."
+
+
+def test_rebind_restores_canonical_form_at_every_site():
+    # The string-only fallback, pinned as the fallback: over returned text
+    # only the token string survives, so every occurrence restores the
+    # canonical (full) form — including the bare mention's site.
+    m, token = _entity_map()
+    payload = f"{token} owns the bakery. {token} starts early. Ask {token}."
+    result = m.rebind(payload)
+    assert result.integrity_ok
+    assert result.text == (
+        "Ana Lindqvist owns the bakery. "
+        "Ana Lindqvist starts early. Ask Ana Lindqvist."
+    )
+
+
+def test_restore_beyond_recorded_occurrences_falls_back_to_canonical():
+    m, token = _entity_map()
+    # Three occurrences recorded; a fourth in the text restores canonically.
+    result = m.restore(f"{token} / {token} / {token} / {token}")
+    assert result.text == "Ana Lindqvist / Ana / Ana Lindqvist / Ana Lindqvist"
+
+
+def test_restore_without_occurrence_records_is_canonical():
+    # A token adopted from elsewhere carries no occurrence records: the
+    # occurrence-aware path has nothing to consult and restores canonically.
+    m = OpaqueTokenMap()
+    token = "[[WASH_REF:person_name:" + "b" * 32 + "]]"
+    m.adopt(token, "Ana Lindqvist", "person_name")
+    m.freeze_sent()
+    result = m.restore(f"{token} and {token} again")
+    assert result.text == "Ana Lindqvist and Ana Lindqvist again"
+
+
+def test_restore_accounting_mirrors_rebind():
+    m, token = _entity_map()
+    other = m.add("415-555-0132", "phone")
+    m.freeze_sent()
+    fabricated = "[[WASH_REF:person_name:" + "a" * 32 + "]]"
+    result = m.restore(f"{token} then {fabricated}")
+    assert result.text.startswith("Ana Lindqvist then ")
+    assert fabricated in result.text  # left untouched, never guessed
+    assert not result.integrity_ok
+    assert fabricated in result.invalid_tokens_in_output
+    assert result.unresolved_tokens == (other,)
+
+
 def test_token_map_summary_has_no_originals():
     m = OpaqueTokenMap()
     m.add("jane@example.com", "email")

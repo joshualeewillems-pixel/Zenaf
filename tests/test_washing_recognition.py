@@ -215,7 +215,14 @@ def test_shared_part_is_ambiguous_and_never_propagates():
 @requires_recognizer
 def test_propagation_mints_the_same_opaque_token():
     # A propagated bare mention carries the SAME opaque token as its full
-    # entity; rebind restores the full detected form at both sites.
+    # entity — identity resolution. Textual restoration is a different
+    # operation (founder ruling 2026-12-08, superseding this test's #630
+    # pin): the occurrence-aware restoration restores each occurrence's
+    # OWN expression — the full form where it stood, the bare form where
+    # it stood — so restoring the payload reproduces the original text.
+    # The string-only rebind still restores the canonical full form at
+    # both sites; that is pinned below as the documented fallback for
+    # returned text, not as the ideal.
     text = "The bakery is owned by Ana Lindqvist. Ana starts work early every day."
     out = wash(WashRequest(material=text, pseudonymize=True))
     assert isinstance(out, WashRelease)
@@ -226,6 +233,10 @@ def test_propagation_mints_the_same_opaque_token():
     ]
     assert len(tokens) == 2 and tokens[0] == tokens[1]
     assert "Ana" not in out.payload
+    restored = out.token_map.restore(out.payload)
+    assert restored.integrity_ok
+    assert restored.text == text
+    # String-only fallback: canonical (full) form at both sites.
     rebound = out.token_map.rebind(out.payload)
     assert rebound.integrity_ok
     assert rebound.text == (

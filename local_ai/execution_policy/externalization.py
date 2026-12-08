@@ -8,6 +8,15 @@ Scope:
   present verbatim in the synthesized prompt (narrow v1; no broad washing).
 - Compiled ``core_profile_reconcile`` + OpenAI: **v1 no substitutions** (hook only); prompt does
   not yet embed stable server ids verbatim.
+
+Token mechanism (opaque migration, founder-authorized 2026-12-07): new mappings mint
+**opaque** tokens via the shared washing capability
+(``local_ai.washing.tokens.OpaqueTokenMap`` — ``[[WASH_REF:<kind>:<random-hex>]]``,
+drawn from :mod:`secrets`, carrying no recoverable information about the original).
+The pre-migration deterministic format (``[[ZENAF_REF:kind:BASE64URL_ID:ck]]``)
+base64-**encoded** the identifier, so anyone holding a payload could recover it;
+:func:`make_placeholder_token` is retained only so pre-migration tokens still
+validate on the dual-read rebind path — new mappings never mint it.
 """
 
 from __future__ import annotations
@@ -17,6 +26,8 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 from typing import Any, FrozenSet, Literal, Mapping, Optional
+
+from local_ai.washing.tokens import WASH_TOKEN_RE, OpaqueTokenMap
 
 ExternalizationStrategy = Literal["none", "structured_placeholder_mapping"]
 
@@ -52,7 +63,14 @@ def _b64url_decode(payload: str) -> str | None:
 
 
 def make_placeholder_token(kind: str, internal_id: str) -> str:
-    """Build a single deterministic placeholder token (includes type + encoded id + checksum)."""
+    """
+    LEGACY deterministic placeholder token (type + base64-encoded id + checksum).
+
+    Retained only for the dual-read rebind path: tokens minted before the opaque
+    migration still validate (checksum + map membership) in
+    :func:`rebind_after_cloud_response`. New mappings mint opaque wash tokens via
+    :meth:`PlaceholderMap.mint` and never call this.
+    """
     k = (kind or "").strip().lower()
     if not k or not internal_id:
         raise ValueError("kind and internal_id required")
@@ -69,16 +87,35 @@ class PlaceholderEntry:
 
 @dataclass
 class PlaceholderMap:
-    """token string -> entry (what to substitute back)."""
+    """token string -> entry (what to substitute back).
+
+    New tokens are minted through the shared opaque wash map (``_opaque``):
+    random per map, unrecoverable from the token alone, resolved on rebind by
+    exact match against this map only. ``by_token`` mirrors the same bindings
+    for the existing introspection (mapping-active checks, trace accounting).
+    """
 
     by_token: dict[str, PlaceholderEntry] = field(default_factory=dict)
     tokens_sent: FrozenSet[str] = field(default_factory=frozenset)
+    _opaque: OpaqueTokenMap = field(default_factory=OpaqueTokenMap)
+
+    def mint(self, kind: str, internal_value: str) -> str:
+        """Mint an opaque token for (kind, internal_value) and record its entry."""
+        k = (kind or "").strip().lower()
+        token = self._opaque.add(internal_value, k)
+        self.by_token[token] = PlaceholderEntry(kind=k, internal_value=internal_value)
+        return token
 
     def add(self, token: str, entry: PlaceholderEntry) -> None:
         self.by_token[token] = entry
+        # A wash-shaped token registered by hand must also resolve on the
+        # opaque rebind path; legacy-shaped tokens stay on the legacy path.
+        if WASH_TOKEN_RE.fullmatch(token):
+            self._opaque.adopt(token, entry.internal_value, entry.kind)
 
     def freeze_sent(self) -> None:
         self.tokens_sent = frozenset(self.by_token.keys())
+        self._opaque.freeze_sent()
 
 
 @dataclass(frozen=True)
@@ -110,9 +147,8 @@ def apply_subject_id_mapping(internal_prompt: str, subject_id: str) -> tuple[str
     sid = (subject_id or "").strip()
     if not sid or sid not in internal_prompt:
         return internal_prompt, PlaceholderMap()
-    token = make_placeholder_token("subject_id", sid)
     pm = PlaceholderMap()
-    pm.add(token, PlaceholderEntry(kind="subject_id", internal_value=sid))
+    token = pm.mint("subject_id", sid)
     external = internal_prompt.replace(sid, token)
     pm.freeze_sent()
     return external, pm
@@ -145,8 +181,7 @@ def apply_ordered_identifier_mappings(
         k = (kind or "").strip().lower()
         if not k:
             continue
-        token = make_placeholder_token(k, val)
-        combined.add(token, PlaceholderEntry(kind=k, internal_value=val))
+        token = combined.mint(k, val)
         text = text.replace(val, token)
     if not combined.by_token:
         return internal_prompt, PlaceholderMap()
@@ -246,10 +281,22 @@ def maybe_externalize_for_cloud(
 
 def rebind_after_cloud_response(model_text: str, placeholder_map: PlaceholderMap) -> RebindResult:
     """
-    Exact token match only. Unknown or checksum-invalid tokens → ``integrity_ok`` False.
+    Exact token match only, dual-read across both token generations:
+
+    - Opaque wash tokens (what new mappings mint) resolve through the shared
+      ``OpaqueTokenMap`` — membership in this map is the whole validation;
+      the token itself carries nothing to validate.
+    - Legacy ``[[ZENAF_REF:…]]`` tokens (pre-migration) still resolve when
+      their checksum validates **and** they are members of this map, exactly
+      as before the migration. A legacy token that is not in the map is
+      accounted invalid, never decoded-and-trusted on its own — maps were
+      never persisted, so no stored artefact can legitimately present one
+      for resolution outside its own request lifecycle.
+
+    Unknown or invalid tokens of either shape → ``integrity_ok`` False.
     """
-    text = model_text
-    invalid: list[str] = []
+    wash = placeholder_map._opaque.rebind(model_text)
+    invalid: list[str] = list(wash.invalid_tokens_in_output)
     found_in_output: set[str] = set()
 
     def _repl(m: re.Match[str]) -> str:
@@ -266,8 +313,13 @@ def rebind_after_cloud_response(model_text: str, placeholder_map: PlaceholderMap
         found_in_output.add(full)
         return entry.internal_value
 
-    rebound = _TOKEN_PATTERN.sub(_repl, text)
-    missing = tuple(sorted(placeholder_map.tokens_sent - found_in_output))
+    rebound = _TOKEN_PATTERN.sub(_repl, wash.text)
+    legacy_sent = {
+        t for t in placeholder_map.tokens_sent if _TOKEN_PATTERN.fullmatch(t)
+    }
+    missing = tuple(
+        sorted(set(wash.unresolved_tokens) | (legacy_sent - found_in_output))
+    )
     ok = len(invalid) == 0
     return RebindResult(
         text=rebound,

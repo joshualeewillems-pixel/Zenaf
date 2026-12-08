@@ -13,7 +13,6 @@ from local_ai.execution_policy.externalization import (
     INITIATIVE_EVALUATE_INTENT,
     apply_ordered_identifier_mappings,
     maybe_externalize_structured_initiative_evaluate_for_cloud,
-    make_placeholder_token,
 )
 
 
@@ -26,8 +25,11 @@ def test_apply_ordered_mappings_longest_first():
         [("user_id", short), ("initiative_id", long_id)],
     )
     assert short not in ext or long_id not in ext
-    tok_l = make_placeholder_token("initiative_id", long_id)
-    tok_s = make_placeholder_token("user_id", short)
+    # Opaque migration: tokens are random per map — read them from the map
+    # by entry kind (no deterministic oracle exists anymore, by design).
+    by_kind = {entry.kind: token for token, entry in pm.by_token.items()}
+    tok_l = by_kind["initiative_id"]
+    tok_s = by_kind["user_id"]
     assert tok_l in ext
     assert tok_s in ext
 

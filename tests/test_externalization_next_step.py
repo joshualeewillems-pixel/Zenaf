@@ -17,11 +17,11 @@ from fastapi.testclient import TestClient
 from api.main import app
 from local_ai.execution_policy.externalization import (
     apply_subject_id_mapping,
-    make_placeholder_token,
     maybe_externalize_for_cloud,
     rebind_after_cloud_response,
     redact_externalization_for_privacy,
 )
+from local_ai.washing.tokens import OpaqueTokenMap
 from local_ai.execution_policy.types import PolicyConfig
 from local_ai.providers.ollama import OllamaProvider
 
@@ -69,7 +69,9 @@ def test_apply_subject_id_mapping_and_roundtrip():
     internal = f"Context:\nTrack {sid} for Q2.\n\nResponse:"
     ext, pm = apply_subject_id_mapping(internal, sid)
     assert sid not in ext
-    tok = make_placeholder_token("subject_id", sid)
+    # Opaque migration: the token is random per map — take it from the map
+    # (there is no deterministic oracle for it anymore, by design).
+    tok = next(iter(pm.by_token.keys()))
     assert tok in ext
     raw_out = f"Recommendation: sync on {tok}\nRationale: test\n"
     rb = rebind_after_cloud_response(raw_out, pm)
@@ -80,11 +82,15 @@ def test_apply_subject_id_mapping_and_roundtrip():
     assert tok not in rb.text
 
 
-def test_rebind_mutated_checksum_fails():
+def test_rebind_tampered_token_fails():
+    # Pre-migration this mutated the legacy token's checksum segment; the
+    # opaque token has no checksum — tampering any hex char of the random
+    # component makes it an unknown token, with the same failure accounting.
     sid = "id-a"
     _, pm = apply_subject_id_mapping(f"x {sid} y", sid)
     tok = next(iter(pm.by_token.keys()))
-    bad = re.sub(r":[a-f0-9]{8}\]\]$", ":ffffffff]]", tok)
+    bad = tok[:-3] + ("0" if tok[-3] != "0" else "1") + tok[-2:]
+    assert bad != tok
     rb = rebind_after_cloud_response(f"Recommendation: {bad}\n", pm)
     assert not rb.integrity_ok
     assert bad in rb.invalid_tokens_in_output
@@ -93,7 +99,7 @@ def test_rebind_mutated_checksum_fails():
 def test_rebind_extra_unknown_token_fails():
     sid = "id-b"
     _, pm = apply_subject_id_mapping(f"context {sid} here", sid)
-    other = make_placeholder_token("subject_id", "other-id")
+    other = OpaqueTokenMap().add("other-id", "subject_id")
     rb = rebind_after_cloud_response(f"Recommendation: {other}\n", pm)
     assert not rb.integrity_ok
     assert other in rb.invalid_tokens_in_output
@@ -150,13 +156,18 @@ def test_post_run_next_step_externalization_e2e(client, monkeypatch):
 
     monkeypatch.setattr("local_ai.execution_policy.resolve.load_execution_policy_config", fake_load)
     sid = "initiative-uuid-7f2a"
-    tok = make_placeholder_token("subject_id", sid)
+    captured: list[str] = []
 
     def fake_generate(self, prompt, *, timeout=None):
         import json
 
         assert sid not in prompt
-        assert tok in prompt
+        # Opaque migration: the token is random per map — recover it from the
+        # prompt the way the model would see it, and echo it back.
+        m = re.search(r"\[\[WASH_REF:[a-z0-9_]+:[0-9a-f]{16,}\]\]", prompt)
+        assert m is not None
+        tok = m.group(0)
+        captured.append(tok)
         return json.dumps(
             {
                 "recommendation": f"Follow up on {tok}",
@@ -188,7 +199,7 @@ def test_post_run_next_step_externalization_e2e(client, monkeypatch):
     assert data.get("ok") is True
     rec = data["result"]["recommendation"]
     assert sid in rec
-    assert tok not in rec
+    assert captured and captured[0] not in rec
     assert data.get("externalization_integrity_ok") is True
     assert data.get("delegation_path") == "structured_cloud_v1"
 

@@ -65,6 +65,28 @@ class OpaqueTokenMap:
         self._by_token[token] = key
         return token
 
+    def adopt(self, token: str, original: str, class_name: str) -> None:
+        """
+        Register a wash token minted elsewhere (e.g. a caller-built map) so
+        :meth:`rebind` can resolve it. The token must match the wash token
+        shape, its class segment must agree with ``class_name``, and it must
+        not already be bound to a different original in this map.
+        """
+        cls = (class_name or "").strip().lower()
+        m = WASH_TOKEN_RE.fullmatch(token or "")
+        if m is None or m.group(1) != cls or not original:
+            raise ValueError("token shape/class does not match the registration")
+        key = (original, cls)
+        existing = self._by_token.get(token)
+        if existing is not None:
+            if existing != key:
+                raise ValueError("token already registered to a different original")
+            return
+        if key in self._by_key:
+            raise ValueError("original already has a different token in this map")
+        self._by_key[key] = token
+        self._by_token[token] = key
+
     def freeze_sent(self) -> None:
         self.tokens_sent = frozenset(self._by_token.keys())
 

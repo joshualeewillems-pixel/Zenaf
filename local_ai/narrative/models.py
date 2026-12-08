@@ -688,7 +688,8 @@ class StewardGenerationAbstention:
     act), it carries no evidential weight, establishes no negative
     finding about the material, affects no standing, implies no
     visitor verdict, and confers no training eligibility. Its only
-    consumer is the recognition outlet that wrote it, which
+    consumer is the outlet that wrote it (a recognition outlet, or
+    the synopsis outlet under the 2026-12-07 extension), which
     consults it before re-spending on unchanged conditions.
 
     The condition key is the composite of the assessment's four

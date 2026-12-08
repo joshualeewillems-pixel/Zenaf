@@ -1122,6 +1122,16 @@ CREATE INDEX IF NOT EXISTS idx_held_notes_user
 -- span is repeated here as source references so the derivation
 -- always points at its source); a meeting encounter keys by its
 -- run_id (encounter_kind = 'meeting', feed not yet built).
+-- Interim records (ongoing-conversation synthesis, founder ruling
+-- 2026-12-07) key distinctly in the same table — encounter_key =
+-- thread_id + '#interim:' + the synthesized segment's end message
+-- id — each key written once and never overwritten, preserved
+-- alongside the terminal record, which keeps the bare key. An
+-- interim record's span is the segment it accounts for (the new
+-- material since the previous synthesis), so the latest record's
+-- span_end_message_id is the encounter's synthesized-through
+-- watermark; interim records carry the interim instruction
+-- version as their completeness marking.
 -- source_retained is a live property: whether the verbatim
 -- conversation remains available; when that changes, the flip is
 -- dated in source_retained_changed_at so the loss of the original
@@ -3733,6 +3743,54 @@ class NarrativeStore:
                 "SELECT * FROM encounter_synopses WHERE user_id = ? "
                 "ORDER BY created_at, id",
                 (user_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def open_encounter_scopes_for(
+        self, user_id: str
+    ) -> list[dict[str, Any]]:
+        """All of a user's OPEN Talk encounter scopes, oldest first.
+
+        The narrative half of the interim-synopsis owed derivation
+        (ongoing-conversation synthesis, founder ruling 2026-12-07):
+        crossed with each encounter's standing synopsis records
+        (the watermark) and the conversation's messages (read
+        through the caller's injected span reader), this is the
+        standing set of ongoing encounters whose material may have
+        advanced beyond their last synthesis. Oldest first, so a
+        bounded pass discharges the oldest eligibility first — the
+        owed-set pattern of ``closed_scopes_without_synopsis``.
+        """
+        user_id = _require_user_id(user_id)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM encounter_scopes WHERE user_id = ? "
+                "AND state = 'open' ORDER BY opened_at, thread_id",
+                (user_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def synopses_for_encounter(
+        self, user_id: str, thread_id: str
+    ) -> list[dict[str, Any]]:
+        """All synopsis records for one encounter, oldest first.
+
+        Every key form the encounter carries: the terminal record
+        (bare encounter key) and any interim records (interim key
+        form), in creation order — so the LAST row is the
+        encounter's most recent synthesis and its
+        ``span_end_message_id`` is the synthesized-through
+        watermark the interim owed derivation reads. (Contrast
+        :meth:`synopsis_for_encounter`, which resolves exactly one
+        key.)
+        """
+        user_id = _require_user_id(user_id)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM encounter_synopses WHERE user_id = ? "
+                "AND encounter_kind = 'talk' AND thread_id = ? "
+                "ORDER BY created_at, id",
+                (user_id, thread_id),
             ).fetchall()
         return [dict(r) for r in rows]
 

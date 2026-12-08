@@ -115,17 +115,48 @@ def issue_license(
     existing = store.get_license()
     if existing is not None and existing.status == "active":
         return existing
-    # Anti-restoration safeguard (account closure, DEC-5 (ii-b)):
-    # when a content-free closure receipt stands for this owner,
-    # the identity was closed — re-issuing a license would be a
-    # silent resurrection. It is refused here so re-provisioning
-    # requires the deliberate, visible act of destroying the
-    # closure receipt first.
-    if store.get_closure_receipt((owner_id or "").strip()) is not None:
+    # Anti-restoration safeguards (account closure, DEC-5 (ii-b);
+    # hardened by the closure adjustments, founder ruling
+    # 2026-12-07): the closed identity is refused on EACH of the
+    # independent artefacts below, not on the receipt alone — so
+    # destroying or corrupting any one of them cannot read as
+    # eligibility for a silent resurrection.
+    owner = (owner_id or "").strip()
+    # (1) The closure receipt: its ROW standing is the signal.
+    # A receipt whose signature fails verification is a closed
+    # account with a damaged record, never an absent one.
+    receipt_row, receipt_verified = store.load_closure_receipt_row(owner)
+    if receipt_row is not None:
+        if receipt_verified:
+            raise ValueError(
+                "This identity's account was closed; its closure "
+                "receipt stands, and a license is not re-issued over "
+                "a closed account."
+            )
         raise ValueError(
-            "This identity's account was closed; its closure "
-            "receipt stands, and a license is not re-issued over "
-            "a closed account."
+            "This identity's account was closed; a closure receipt "
+            "record stands for it but does not verify, so it is "
+            "treated as a closed account with a damaged record — "
+            "never as eligibility for re-issue."
+        )
+    # (2) A completed closure operation record independently
+    # suffices, receipt or no receipt.
+    if store.has_completed_closure_operation(owner):
+        raise ValueError(
+            "This identity's account was closed; a completed "
+            "closure operation record stands for it, and a license "
+            "is not re-issued over a closed account."
+        )
+    # (3) The tombstoned license independently suffices: a
+    # terminated license is never re-issued over. Provisioning a
+    # genuinely new identity is a new installation, not a
+    # re-issue over a tombstone.
+    if existing is not None and existing.status == "terminated":
+        raise ValueError(
+            "This identity's account was closed or its license "
+            "otherwise terminated: the standing license is "
+            "terminated, and a license is not re-issued over a "
+            "terminated one."
         )
     lic = IdentityLicense(
         license_id=f"lic-{uuid4().hex[:12]}",

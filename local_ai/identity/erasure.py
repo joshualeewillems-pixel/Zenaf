@@ -1313,6 +1313,27 @@ def _coverage_binding() -> tuple[str, str]:
     return COVERAGE_ID, hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def current_generation_binding() -> tuple[str, str]:
+    """The registry's current generation binding — (operation
+    token, coverage id) — read at call time: what a fresh
+    operation opened now would bind. Account closure resolves
+    the binding it records at initiation through this (closure
+    adjustments, founder rulings 2026-12-07)."""
+    return OPERATION_TOKEN, COVERAGE_ID
+
+
+def _generation_coverage_binding(token: str) -> tuple[str, str]:
+    """The (coverage_id, coverage_sha256) a generation binds,
+    from the registry: the generation's own coverage id and the
+    hash of its exact statement text."""
+    coverage_id = _GENERATIONS[token][2]
+    text = COVERAGE_STATEMENTS[coverage_id or ""]
+    return (
+        coverage_id or "",
+        hashlib.sha256(text.encode("utf-8")).hexdigest(),
+    )
+
+
 def _user_receipt(
     store: IdentityStore,
     *,
@@ -2223,6 +2244,7 @@ def run_erasure_flow(
     intake_zenaf_root: Path | None = None,
     owner_resolver: Any = None,
     log_path: Path | str | None = None,
+    bind_token: str | None = None,
 ) -> DeletionReceipt:
     """Run the wired Scope S erasure for the resolved owner.
 
@@ -2233,6 +2255,17 @@ def run_erasure_flow(
     states. No standing delete:execute grant is required
     (retired, founder ruling 2026-12-07): the verified act is
     the authority.
+
+    ``bind_token`` (closure adjustments, founder rulings
+    2026-12-07) binds a FRESH operation to a caller-recorded
+    generation — account closure records its generation at
+    initiation and passes it here so a resumed closure's erasure
+    phase opens under its recorded binding, never under a newer
+    generation that landed meanwhile. It is consulted only in
+    the fresh-operation branch: a standing or completed record's
+    own token governs its resume, exactly as before, and a
+    bind_token that names no classified generation refuses
+    there rather than silently binding something else.
     """
     from local_ai.narrative.eligibility import (
         ProvenanceResolver,
@@ -2642,15 +2675,42 @@ def run_erasure_flow(
         # immediately, before any barrier or content step.
         operation_id = f"op-{uuid4().hex[:12]}"
         boundary = _utcnow()
+        # A caller-recorded binding (account closure's, resolved
+        # at its initiation) opens the fresh operation under THAT
+        # generation — its manifest, its coverage — never the
+        # registry's current one. An unbindable token refuses
+        # here, before any destructive step.
+        if bind_token is not None:
+            if not _is_classified_generation(bind_token):
+                raise ErasureRefused(
+                    "Deletion refused: the operation binding the "
+                    f"caller recorded ({bind_token}) is not a "
+                    "classified generation this build can bind. "
+                    "Nothing was deleted."
+                )
+            op_stores = _generation_stores(bind_token)
+            stores_status = {
+                name: "not-attempted" for name in op_stores
+            }
         bound_fingerprint = _compute_fingerprint(user, op_stores, **readset)
-        cov_id, cov_sha = _coverage_binding()
-        binding = dict(
-            scope_token=OPERATION_TOKEN,
-            scope_version=OPERATION_SCOPE_VERSION,
-            coverage_id=cov_id,
-            coverage_sha256=cov_sha,
-            source_fingerprint=bound_fingerprint,
-        )
+        if bind_token is not None:
+            cov_id, cov_sha = _generation_coverage_binding(bind_token)
+            binding = dict(
+                scope_token=bind_token,
+                scope_version=_GENERATIONS[bind_token][0],
+                coverage_id=cov_id,
+                coverage_sha256=cov_sha,
+                source_fingerprint=bound_fingerprint,
+            )
+        else:
+            cov_id, cov_sha = _coverage_binding()
+            binding = dict(
+                scope_token=OPERATION_TOKEN,
+                scope_version=OPERATION_SCOPE_VERSION,
+                coverage_id=cov_id,
+                coverage_sha256=cov_sha,
+                source_fingerprint=bound_fingerprint,
+            )
         _save_operation_row(
             identity_store,
             license_id=license_id,

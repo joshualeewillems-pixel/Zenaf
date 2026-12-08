@@ -51,6 +51,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from local_ai.policy.material_restrictions import RestrictionState
 
 
 class RefTier(str, Enum):
@@ -144,11 +148,20 @@ class SourceRef:
     words, ``"entity_ref"`` when it is referenced as an entity. It is
     validated but never reinterpreted by this package — the owning
     store's discipline is what makes a quote verbatim.
+
+    ``restrictions`` is the material restriction state the ATTACHING
+    caller attests for the referenced material (local_ai/policy/
+    material_restrictions): the store records it on the evidence
+    row, where derivations inherit it through this citation. None
+    (the default) attests nothing — the row's standing state, if
+    any, is untouched, and a fresh row records no state (NULL,
+    which reads back as unknown provenance, never as unrestricted).
     """
 
     kind: str
     ref_id: str
     evidence_kind: str = "entity_ref"
+    restrictions: "RestrictionState | None" = None
 
     def __post_init__(self) -> None:
         tier_of(self.kind)  # raises for unknown kinds
@@ -161,19 +174,28 @@ class SourceRef:
     def tier(self) -> RefTier:
         return REF_KIND_TIERS[self.kind]
 
-    def to_dict(self) -> dict[str, str]:
-        return {
+    def to_dict(self) -> dict:
+        out: dict = {
             "kind": self.kind,
             "ref_id": self.ref_id,
             "evidence_kind": self.evidence_kind,
         }
+        if self.restrictions is not None:
+            out["restrictions"] = self.restrictions.to_envelope()
+        return out
 
     @classmethod
     def from_dict(cls, data: dict) -> "SourceRef":
+        restrictions = None
+        if data.get("restrictions") is not None:
+            from local_ai.policy.material_restrictions import RestrictionState
+
+            restrictions = RestrictionState.from_envelope(data["restrictions"])
         return cls(
             kind=str(data["kind"]),
             ref_id=str(data["ref_id"]),
             evidence_kind=str(data.get("evidence_kind") or "entity_ref"),
+            restrictions=restrictions,
         )
 
 

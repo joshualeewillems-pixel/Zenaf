@@ -239,11 +239,32 @@ def _entity_strand_weights(event: FellowshipEvent) -> dict[str, float] | None:
 
 def event_to_item(event: FellowshipEvent) -> EvidenceItem:
     """FellowshipEvent → EvidenceItem (audit Part III S1 input)."""
+    # Material restrictions (bounded C3+C4 carrier): a conversation
+    # turn event whose payload carries the privacy mode it was held
+    # under attests that mode's restriction state for its material,
+    # and the evidence row records it — so material that entered
+    # under local_only stays local_only through every derivation
+    # that cites it. Events carrying no mode attest nothing (the
+    # evidence row records no state: unknown provenance, never
+    # presumed unrestricted).
+    from local_ai.policy.material_restrictions import (
+        restrictions_for_privacy_mode,
+    )
+
+    mode_state = restrictions_for_privacy_mode(
+        (event.payload or {}).get("privacy_mode")
+    )
     if (event.evidence_text or "").strip():
-        ref = SourceRef(kind="event", ref_id=event.id, evidence_kind="quote")
+        ref = SourceRef(
+            kind="event", ref_id=event.id, evidence_kind="quote",
+            restrictions=mode_state,
+        )
         text = event.evidence_text
     else:
-        ref = SourceRef(kind="event", ref_id=event.id, evidence_kind="entity_ref")
+        ref = SourceRef(
+            kind="event", ref_id=event.id, evidence_kind="entity_ref",
+            restrictions=mode_state,
+        )
         text = event.summary or ""
     entity_ref = None
     if (event.entity_type or "").strip() and (event.entity_id or "").strip():

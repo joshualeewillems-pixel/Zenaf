@@ -265,6 +265,30 @@ _SKETCH_SUMMARY_LABEL = (
 _MSG_REF_RE = re.compile(r"(?:src|basis)=msg:([A-Za-z0-9][A-Za-z0-9_-]*)")
 
 
+def _validated_privacy_mode(context: dict[str, Any]) -> str | None:
+    """Extract the client-declared per-request privacy mode.
+
+    The field is popped from the turn's context copy unconditionally
+    — for every seat — so it can never reach a persisted message's
+    context_json (the sketch summary's §2.6 discipline). Only the
+    closed mode vocabulary is honoured; anything else is ignored
+    for the turn (mirroring privacy_mode_to_partial's
+    unknown → None), and a bad value never fails a turn. The mode
+    keeps its existing per-request meaning; what is new is only
+    that its material restriction state lands on the material the
+    turn originates (the fellowship event payload and the noting
+    capture), per the founder's principle that restrictions follow
+    the material.
+    """
+    raw = context.pop("privacy_mode", None)
+    if not isinstance(raw, str):
+        return None
+    mode = raw.strip().lower()
+    if mode in ("normal", "protected", "restricted", "local_only"):
+        return mode
+    return None
+
+
 def _validated_sketch_summary(
     context: dict[str, Any], arch_id: str
 ) -> str | None:
@@ -752,6 +776,15 @@ class ConversationService:
         # the response carriage, never the seam's strip.
         sketch_summary = _validated_sketch_summary(context, arch_id)
         shaping_on = sketch_shaping_enabled()
+
+        # Material restrictions (founder principle, 2026-12-07):
+        # the turn's presented privacy mode, popped from the
+        # context copy here — before the user message is appended
+        # below — so it is never persisted in a message's
+        # context_json. It rides the turn's fellowship event
+        # payload and the noting capture instead: the two places
+        # this turn's material originates.
+        turn_privacy_mode = _validated_privacy_mode(context)
 
         # OPS-7 chalk carriage: read the rollout flag once for the
         # turn. It gates the instruction block below and the drawing
@@ -2704,6 +2737,7 @@ class ConversationService:
         turn_event = self._emit_turn_event(
             user_id, conversation_id, arch_id, message, user_msg,
             subject=turn_subject,
+            privacy_mode=turn_privacy_mode,
         )
 
         # OPS-7 chalk carriage — the drawing hand-off, at the
@@ -2799,6 +2833,7 @@ class ConversationService:
                     user_message_id=user_msg["id"],
                     reply_message_id=assistant_msg["id"],
                     turn_event_id=getattr(turn_event, "id", None),
+                    privacy_mode=turn_privacy_mode,
                 )
             except Exception:
                 logger.exception(
@@ -3050,6 +3085,7 @@ class ConversationService:
         message: str,
         user_msg: dict[str, Any],
         subject: dict[str, Any] | None = None,
+        privacy_mode: str | None = None,
     ) -> Any:
         """Record this turn as a fellowship event via the wired sink.
 
@@ -3062,6 +3098,13 @@ class ConversationService:
         gains a ``subject`` block — the conversation's anchor as of
         this turn. In every other case the payload is byte-identical
         to the pre-Slice-A shape: no ``subject`` key, no placeholder.
+
+        Material restrictions (2026-12-07): when the turn presented
+        a privacy mode, the payload gains a ``privacy_mode`` key —
+        the attestation derivation reads when it converts this
+        event to evidence, so the mode's restriction lands on the
+        material this turn originates. No mode presented, no key:
+        the payload is byte-identical to the pre-carrier shape.
         """
         if self._event_sink is None or not (message or "").strip():
             return None
@@ -3069,6 +3112,8 @@ class ConversationService:
             "archetype_id": arch_id,
             "message_id": user_msg.get("id"),
         }
+        if privacy_mode is not None:
+            payload["privacy_mode"] = privacy_mode
         subject_block = self._subject_payload_block(user_id, subject)
         if subject_block is not None:
             payload["subject"] = subject_block

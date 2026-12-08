@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS presence_events (
     text TEXT NOT NULL,
     context TEXT NOT NULL DEFAULT '{}',
     provenance TEXT NOT NULL DEFAULT '{}',
+    restrictions TEXT,
     FOREIGN KEY (session_id) REFERENCES import_sessions(session_id)
 );
 CREATE INDEX IF NOT EXISTS idx_events_session ON presence_events(session_id);
@@ -67,6 +68,7 @@ CREATE TABLE IF NOT EXISTS training_signals (
     provenance TEXT NOT NULL DEFAULT '{}',
     supersedes TEXT,
     status TEXT NOT NULL DEFAULT 'pending',
+    restrictions TEXT,
     FOREIGN KEY (session_id) REFERENCES import_sessions(session_id)
 );
 CREATE INDEX IF NOT EXISTS idx_signals_session ON training_signals(session_id);
@@ -139,6 +141,14 @@ def _event_from_row(row: sqlite3.Row) -> PresenceEvent:
         text=row["text"],
         context=_json_loads(row["context"], {}),
         provenance=_json_loads(row["provenance"], {}),
+        # Material restrictions (bounded C3+C4 carrier): NULL reads
+        # back as None — restriction provenance unknown, never as
+        # an established-unrestricted envelope.
+        restrictions=(
+            _json_loads(row["restrictions"], None)
+            if "restrictions" in row.keys()
+            else None
+        ),
     )
 
 
@@ -159,6 +169,11 @@ def _signal_from_row(row: sqlite3.Row) -> TrainingSignal:
         supersedes=row["supersedes"],
         status=row["status"],
         session_id=row["session_id"],
+        restrictions=(
+            _json_loads(row["restrictions"], None)
+            if "restrictions" in row.keys()
+            else None
+        ),
     )
 
 
@@ -217,6 +232,25 @@ class PresenceStore:
                 self._conn.execute(
                     "ALTER TABLE training_signals "
                     "ADD COLUMN kind TEXT NOT NULL DEFAULT 'distilled'"
+                )
+            # Migration guard (material restrictions, bounded C3+C4
+            # carrier): databases created before the carrier have
+            # no restrictions column on events or signals. Additive
+            # only; NULL reads back as unknown restriction
+            # provenance — the truth for every pre-carrier row.
+            if "restrictions" not in sig_cols:
+                self._conn.execute(
+                    "ALTER TABLE training_signals "
+                    "ADD COLUMN restrictions TEXT"
+                )
+            ev_cols = {
+                r["name"]
+                for r in self._conn.execute("PRAGMA table_info(presence_events)")
+            }
+            if "restrictions" not in ev_cols:
+                self._conn.execute(
+                    "ALTER TABLE presence_events "
+                    "ADD COLUMN restrictions TEXT"
                 )
             self._conn.commit()
 
@@ -289,8 +323,8 @@ class PresenceStore:
                 self._conn.execute(
                     "INSERT OR REPLACE INTO presence_events "
                     "(event_id, session_id, source, ts, actor, kind, text, "
-                    " context, provenance) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " context, provenance, restrictions) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         e.event_id,
                         session_id,
@@ -301,6 +335,9 @@ class PresenceStore:
                         e.text,
                         json.dumps(e.context),
                         json.dumps(e.provenance),
+                        json.dumps(e.restrictions)
+                        if e.restrictions is not None
+                        else None,
                     ),
                 )
             self._conn.commit()
@@ -342,8 +379,8 @@ class PresenceStore:
                     "INSERT OR REPLACE INTO training_signals "
                     "(signal_id, session_id, ts_ms, layer, zone, actor, summary, "
                     " context_ref, payload_redacted, valence, correction_diff, "
-                    " kind, provenance, supersedes, status) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " kind, provenance, supersedes, status, restrictions) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         s.signal_id,
                         s.session_id,
@@ -360,6 +397,9 @@ class PresenceStore:
                         json.dumps(s.provenance),
                         s.supersedes,
                         s.status,
+                        json.dumps(s.restrictions)
+                        if s.restrictions is not None
+                        else None,
                     ),
                 )
             self._conn.commit()

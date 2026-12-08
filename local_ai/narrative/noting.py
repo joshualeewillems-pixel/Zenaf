@@ -196,11 +196,30 @@ class NotingCaptureWriter:
         user_message_id: str,
         reply_message_id: str,
         turn_event_id: str | None,
+        privacy_mode: str | None = None,
     ) -> dict[str, Any]:
         """Land one turn's validated notes. ``notes`` are plain dicts
         ({"kind", "statement", "message_id"}) — citation validity was
         established by the service against the conversation store;
-        event resolution and all steward writes happen here."""
+        event resolution and all steward writes happen here.
+
+        ``privacy_mode`` is the per-request mode this turn was held
+        under, when the caller presents one. Its material
+        restriction state (local_ai/policy/material_restrictions)
+        now LANDS on the material the turn originates — the
+        encounter scope, this turn's evidence, and (through the
+        store's inheritance) every note and reading the capture
+        writes — closing drop point D1: a conversation held under
+        ``local_only`` leaves its restriction on its records, not
+        just on the one request. The mode's per-request routing
+        behaviour is unchanged. No mode presented attests nothing:
+        a fresh scope is established-unrestricted (ordinary use),
+        and a standing scope is left exactly as it stands."""
+        from local_ai.policy.material_restrictions import (
+            restrictions_for_privacy_mode,
+        )
+
+        mode_state = restrictions_for_privacy_mode(privacy_mode)
         store = self._narrative_store()
         summary: dict[str, Any] = {
             "encounter_thread_id": None,
@@ -211,7 +230,12 @@ class NotingCaptureWriter:
             "suppressed_notes": 0,
         }
         turn_ref = (
-            SourceRef(kind="event", ref_id=turn_event_id, evidence_kind="quote")
+            SourceRef(
+                kind="event",
+                ref_id=turn_event_id,
+                evidence_kind="quote",
+                restrictions=mode_state,
+            )
             if turn_event_id
             else None
         )
@@ -260,6 +284,17 @@ class NotingCaptureWriter:
                 if closed is not None:
                     self._run_synopsis_hook(store, user_id, closed)
                 scope = None
+        if scope is not None and mode_state is not None:
+            # A standing scope meets this turn's attested mode: the
+            # merge is tighten-only, so a sitting that turns
+            # local-only restricts its material from here on, and a
+            # later permissive turn never loosens what an earlier
+            # restricted turn established.
+            merged_scope = store.merge_encounter_scope_restrictions(
+                user_id, scope["thread_id"], mode_state
+            )
+            if merged_scope is not None:
+                scope = merged_scope
         if scope is None:
             thread = store.create_thread(
                 user_id,
@@ -273,6 +308,7 @@ class NotingCaptureWriter:
                 conversation_id=conversation_id,
                 archetype_id=archetype_id,
                 span_start_message_id=user_message_id,
+                restrictions=mode_state,
             )
         thread_id = scope["thread_id"]
         summary["encounter_thread_id"] = thread_id

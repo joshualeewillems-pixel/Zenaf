@@ -54,6 +54,14 @@ class PresenceEvent(BaseModel):
     text: str  # ALREADY redacted at capture — never raw
     context: dict[str, Any] = Field(default_factory=dict)
     provenance: dict[str, Any] = Field(default_factory=dict)
+    #: Material restriction state (bounded C3+C4 carrier,
+    #: local_ai/policy/material_restrictions): the envelope dict,
+    #: or None — the field's absence on a stored event means its
+    #: restriction provenance is UNKNOWN, never that it is
+    #: unrestricted. Distillation inherits it into the signals it
+    #: prepares, and an event carrying ``no_training`` is excluded
+    #: from distillation regardless of user-level grants.
+    restrictions: dict[str, Any] | None = None
 
 
 class TrainingSignal(BaseModel):
@@ -78,6 +86,14 @@ class TrainingSignal(BaseModel):
 
     provenance: dict[str, Any] = Field(default_factory=dict)
     supersedes: str | None = None
+
+    #: Material restriction state (bounded C3+C4 carrier): the
+    #: envelope dict inherited from the material this signal was
+    #: prepared from, or None for unknown provenance (every signal
+    #: prepared before the carrier existed). Preparation is the
+    #: gate: material carrying ``no_training`` never becomes a
+    #: signal at all, whatever the user's general authorization.
+    restrictions: dict[str, Any] | None = None
 
     # Presence-ingest additions:
     status: SignalStatus = "pending"

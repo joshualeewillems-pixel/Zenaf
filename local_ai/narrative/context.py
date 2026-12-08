@@ -225,6 +225,12 @@ class PreparedContext:
     #: evidence contents / labelled prior-reading contents.
     evidence_contents_included: bool = False
     reading_contents_included: bool = False
+    #: Material restrictions (bounded C3+C4 carrier): how many
+    #: otherwise-eligible threads this preparation withheld because
+    #: their material is not eligible for the declared destination.
+    #: Zero whenever no destination was declared — the exclusion is
+    #: counted, never silent.
+    restricted_exclusions: int = 0
 
 
 def _default_aspiration_reader(user_id: str):
@@ -636,6 +642,7 @@ def narrative_context_for(
     aspiration_permission_check=None,
     max_threads: int = MAX_CONTEXT_THREADS,
     evidence_text_resolver: Callable[[str], "str | None"] | None = None,
+    destination: str | None = None,
 ) -> PreparedContext:
     """Prepare bounded steward context for one branch, or refuse it.
 
@@ -647,6 +654,18 @@ def narrative_context_for(
     preparation below re-validates both flags and relevance fresh
     through ``prepare_context``, so revoked consent or stale
     relevance closes availability even if the pre-check passed.
+
+    ``destination`` declares the class of the call this context is
+    being composed for (material restrictions, bounded C3+C4
+    carrier): ``"external"`` composes only material affirmatively
+    cleared for external inference — a thread whose material
+    carries ``local_only``/``no_external``, or whose restriction
+    provenance is unknown or partial (silence is not clearance),
+    is withheld and counted in ``restricted_exclusions``.
+    ``"local"`` and None (undeclared — every pre-carrier caller)
+    compose exactly as before: ordinary internal use is
+    undisturbed by material restrictions, and the ensuing call's
+    own execution-policy funnel remains the locality gate.
     """
     contract = get_branch(branch_id)
     if contract is None:
@@ -673,6 +692,34 @@ def narrative_context_for(
     ]
     if not standing:
         return PreparedContext(available=False, reason="no_standing_threads")
+
+    # Destination eligibility (material restrictions, bounded
+    # C3+C4 carrier): when the caller declares an external
+    # destination, compose context only from material the
+    # destination is eligible to receive — per-thread, at the
+    # source granularity the store carries. Withheld threads are
+    # counted on the result, never silently dropped; when every
+    # standing thread is withheld, availability closes with its
+    # own reason rather than masquerading as irrelevance.
+    restricted_exclusions = 0
+    if destination is not None:
+        if destination not in ("local", "external"):
+            raise ValueError(f"unknown context destination: {destination!r}")
+        if destination == "external":
+            eligible = []
+            for thread in standing:
+                state = store.thread_restriction_state(user_id, thread.id)
+                if state.affirmatively_cleared_for_external:
+                    eligible.append(thread)
+                else:
+                    restricted_exclusions += 1
+            standing = eligible
+            if not standing:
+                return PreparedContext(
+                    available=False,
+                    reason="material_restricted_for_destination",
+                    restricted_exclusions=restricted_exclusions,
+                )
 
     # One evidence read per thread: the refs are the candidate
     # entity refs and the lookup pool for attended-text matching.
@@ -753,6 +800,7 @@ def narrative_context_for(
             available=False,
             reason="no_relevant_threads",
             assessment_ids=tuple(assessment_ids),
+            restricted_exclusions=restricted_exclusions,
         )
 
     shown = available_facts[:max_threads]
@@ -813,6 +861,7 @@ def narrative_context_for(
         assessment_ids=tuple(assessment_ids),
         evidence_contents_included=bool(evidence_segments),
         reading_contents_included=bool(reading_segments),
+        restricted_exclusions=restricted_exclusions,
     )
 
 

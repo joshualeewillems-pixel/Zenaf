@@ -568,8 +568,19 @@ def _policy_allows_unwashed_cloud(
     routing_context: dict[str, Any] | None,
     *,
     requested_provider: str,
+    material_restrictions: Any = None,
 ) -> tuple[bool, str | None]:
-    """False + reason when sending raw (unwashed) text to the requested provider is disallowed."""
+    """False + reason when sending raw (unwashed) text to the requested provider is disallowed.
+
+    ``material_restrictions`` is the meeting material's own
+    restriction state (bounded C3+C4 carrier,
+    local_ai/policy/material_restrictions), when the caller holds
+    one: it is tightened into the funnel alongside the call's
+    routing-context privacy input, so material that carries a
+    restriction — or whose restriction provenance is unknown —
+    cannot be cleared for unwashed cloud outbound by the call's
+    posture alone. Absent a state, the check is exactly the
+    pre-carrier per-call check."""
     from local_ai.execution_policy.privacy_apply import (
         ExecutionPolicyBlocked,
         merge_privacy_policy_input,
@@ -590,10 +601,24 @@ def _policy_allows_unwashed_cloud(
     pm_raw = rc.get("privacy_mode")
     pm_part = privacy_mode_to_partial(str(pm_raw).strip() if pm_raw is not None else None)
     merged_privacy = merge_privacy_policy_input(False, pm_part)
+    if material_restrictions is not None:
+        from local_ai.execution_policy.privacy_apply import tighten_privacy_input
+        from local_ai.policy.material_restrictions import (
+            privacy_input_for_material,
+        )
+
+        material_input = privacy_input_for_material(material_restrictions)
+        if material_input is not None:
+            merged_privacy = tighten_privacy_input(merged_privacy, material_input)
     if merged_privacy.require_local and provider_execution_tier(requested_provider) == "cloud":
         return False, "Privacy mode requires local execution; unwashed meeting text cannot be sent to a cloud engine."
 
-    outcome = resolve_execution_policy_for_action(ctx, legacy_route="default", privacy=pm_part)
+    outcome = resolve_execution_policy_for_action(
+        ctx,
+        legacy_route="default",
+        privacy=pm_part,
+        material_restrictions=material_restrictions,
+    )
     if isinstance(outcome, ExecutionPolicyBlocked):
         return False, outcome.detail or "Execution blocked by policy"
     if provider_execution_tier(requested_provider) == "cloud" and not outcome.allow_cloud:
@@ -614,9 +639,16 @@ def extract_meeting_with_external_ai(
     skip_harvest: bool = False,
     workspace_packet: dict[str, Any] | None = None,
     evidence_extraction_preset: str = "default",
+    material_restrictions: Any = None,
 ) -> dict[str, Any]:
     """
     Single-call external extraction. ``notes_precleaned`` must already pass ``preclean_transcript``.
+
+    ``material_restrictions``: the meeting material's own restriction
+    state (bounded C3+C4 carrier), when the caller holds one — it is
+    consulted by the unwashed-outbound policy check alongside the
+    call's routing context. Absent (every pre-carrier caller), the
+    check is the per-call check alone.
     """
     import time as time_mod
 
@@ -720,7 +752,11 @@ def extract_meeting_with_external_ai(
         prompt_body = cloud_body
     else:
         if provider_execution_tier(prov) == "cloud":
-            ok, reason = _policy_allows_unwashed_cloud(routing_context, requested_provider=prov)
+            ok, reason = _policy_allows_unwashed_cloud(
+                routing_context,
+                requested_provider=prov,
+                material_restrictions=material_restrictions,
+            )
             if not ok:
                 diag["policy_blocked_unwashed_outbound"] = True
                 diag["parse_outcome"] = "unwashed_cloud_blocked"

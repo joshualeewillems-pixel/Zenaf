@@ -83,6 +83,80 @@ def test_dob_labelled_beats_general_date():
     assert washed == "[DOB]"
 
 
+# ------------------------------------------------- month-name dates (v2)
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "visit on 14 March today",
+        "visit on 14 March 2026 today",
+        "visit on March 14 today",
+        "visit on March 14, 2026 today",
+        "visit on Mar 14, 2026 today",
+        "visit on Sept 3, 2024 today",
+        "visit on Sep 3 today",
+        "visit on March 14th, 2026 today",
+        "visit on 14th March 2026 today",
+        "born on the 3rd of May 1990 in town",
+        "on August 5, 2024 we met",
+        "It was 14 Mar. when we left",
+    ],
+)
+def test_month_name_dates_detect_as_general_date(text):
+    findings = [f for f in detect(text) if f.class_name == "general_date"]
+    assert len(findings) == 1, findings
+    washed, _ = wash_identity(text)
+    assert "[DATE]" in washed
+    assert verify_identity_clean(washed) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "she may report feeling tired",       # lowercase modal verb
+        "the march protest drew crowds",      # lowercase verb/noun
+        "April is a person we know",          # a person named April, no day
+        "June came and went",                 # bare month name, no day
+        "May the force be with you",          # sentence-opening May, no day
+        "March 45 is not a day",              # day number out of range
+        "in March of next year",              # month with no adjacent day
+    ],
+)
+def test_month_name_non_dates_do_not_detect(text):
+    assert not any(f.class_name == "general_date" for f in detect(text)), detect(text)
+
+
+def test_month_name_dob_labelled_beats_general_date():
+    # Span precedence: the labelled span (tier 0) covers the whole
+    # label + month-name date; the general month-name date (tier 1) inside
+    # it must not double-tokenize.
+    findings = detect("DOB: March 14, 1985")
+    assert [f.class_name for f in findings] == ["dob_labelled_date"]
+    assert findings[0].matched == "DOB: March 14, 1985"
+    washed, _ = wash_identity("DOB: March 14, 1985")
+    assert washed == "[DOB]"
+
+
+def test_month_name_date_of_birth_labelled_day_first():
+    findings = detect("date of birth: 14 March 1985")
+    assert [f.class_name for f in findings] == ["dob_labelled_date"]
+    washed, _ = wash_identity("date of birth: 14 March 1985")
+    assert washed == "[DOB]"
+
+
+def test_detector_version_advanced_and_predecessor_recorded():
+    from local_ai.washing import IDENTITY_WASH_VERSION_HISTORY
+    from local_ai.washing.identity import IDENTITY_WASH_VERSION
+
+    assert IDENTITY_WASH_VERSION == "identity_wash_v2"
+    assert IDENTITY_WASH_VERSION_HISTORY[0] == "identity_wash_v1"
+    assert IDENTITY_WASH_VERSION_HISTORY[-1] == IDENTITY_WASH_VERSION
+    # The trace a measurement rides on carries the current detector identity.
+    out = wash(WashRequest(material="visit on March 14, 2026 today"))
+    assert out.trace.identity_version == "identity_wash_v2"
+    assert out.trace.to_dict()["identity_version"] == "identity_wash_v2"
+
+
 def test_mrn_labelled_beats_digit_run():
     findings = detect("MRN: 1234567")
     assert [f.class_name for f in findings] == ["mrn_labelled"]

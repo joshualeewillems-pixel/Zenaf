@@ -20,6 +20,7 @@ from .detection import DETECTION_VERSION, detect_phi, redact
 from .identity import (
     CLASS_TABLE,
     IDENTITY_WASH_VERSION,
+    IDENTITY_WASH_VERSION_HISTORY,
     IdentityFinding,
     detect,
     verify_identity_clean,
@@ -39,6 +40,7 @@ __all__ = [
     "WASHING_CAPABILITY_VERSION",
     "DETECTION_VERSION",
     "IDENTITY_WASH_VERSION",
+    "IDENTITY_WASH_VERSION_HISTORY",
     "CLASS_TABLE",
     "IdentityFinding",
     "OpaqueTokenMap",

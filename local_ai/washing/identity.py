@@ -13,8 +13,11 @@ Class table (class name | source | substitution token):
     ssn                | clinic + presence | [SSN]     (clinic label wins;
                        presence's [ID] token for SSN is SUPERSEDED by [SSN]
                        in this union)
-    dob_labelled_date  | clinic            | [DOB]
-    general_date       | clinic            | [DATE]
+    dob_labelled_date  | clinic            | [DOB]     (v2: the labelled value
+                       may be a month-name date as well as a numeric date)
+    general_date       | clinic            | [DATE]    (v2: month-name forms —
+                       "14 March 2026", "March 14, 2026", abbreviated months,
+                       ordinal days, "3rd of May" — alongside the numeric form)
     mrn_labelled       | clinic            | [MRN]
     patient_name       | clinic            | [NAME]
     long_digit_run     | presence          | [NUMBER]  (any >= 7-digit run)
@@ -41,7 +44,14 @@ from typing import Optional
 from . import detection
 from .tokens import OpaqueTokenMap, WASH_TOKEN_RE
 
-IDENTITY_WASH_VERSION = "identity_wash_v1"
+IDENTITY_WASH_VERSION = "identity_wash_v2"
+
+#: Detector version history, oldest first. The predecessor stays referenceable
+#: so a measurement (e.g. a T1 leakage figure) can name the detector that
+#: produced it and results across a version change are never silently
+#: conflated. v1: numeric dates only. v2: + month-name date forms (see the
+#: month-name block below).
+IDENTITY_WASH_VERSION_HISTORY = ("identity_wash_v1", IDENTITY_WASH_VERSION)
 
 _TIER_LABELLED = 0
 _TIER_GENERAL = 1
@@ -75,9 +85,42 @@ _CLINIC = {label: pattern for pattern, label in detection.PHI_PATTERNS}
 _PHONE_UNION = r"(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}"
 _LONG_DIGIT_RUN = r"\d{7,}"
 
+# Month-name dates (identity_wash_v2 extension; the clinic numeric form above
+# is unchanged). False-positive discipline: a month name is matched ONLY in
+# its capitalized proper-noun form and ONLY adjacent to a day number (1-31,
+# optional ordinal suffix), with an optional 4-digit year (1900-2099). So the
+# modal verb "may" and the verb "march" (lowercase), a bare month name
+# ("June", a person named April), and "May" opening a sentence with no day
+# number next to it never match; a capitalized month directly followed by a
+# day number ("May 14 people attended") is genuinely date-shaped on the page
+# and is treated as a date — the backstop errs toward redaction there.
+# Deliberately excluded: lowercase month names, two-digit years, year-first
+# forms, and month/day without a day number.
+_MONTH_NAME = (
+    r"(?:January|February|March|April|May|June|July|August|September|"
+    r"October|November|December|"
+    r"Jan\.?|Feb\.?|Mar\.?|Apr\.?|Jun\.?|Jul\.?|Aug\.?|"
+    r"Sept\.?|Sep\.?|Oct\.?|Nov\.?|Dec\.?)"
+)
+_DAY_NUM = r"(?:0?[1-9]|[12][0-9]|3[01])"
+_ORDINAL_SUFFIX = r"(?:st|nd|rd|th)?"
+_YEAR4 = r"(?:,?\s+(?:19|20)[0-9]{2})?"
+_MONTH_FIRST_DATE = rf"{_MONTH_NAME}\s+{_DAY_NUM}{_ORDINAL_SUFFIX}{_YEAR4}"
+_DAY_FIRST_DATE = rf"{_DAY_NUM}{_ORDINAL_SUFFIX}\s+{_MONTH_NAME}{_YEAR4}"
+_DAY_OF_MONTH_DATE = rf"{_DAY_NUM}{_ORDINAL_SUFFIX}\s+of\s+{_MONTH_NAME}{_YEAR4}"
+# Lookarounds rather than \b at the edges: an abbreviated month may end the
+# span with its period ("14 Mar."), after which \b would fail.
+_MONTH_NAME_DATE = (
+    rf"(?<![0-9A-Za-z])(?:{_MONTH_FIRST_DATE}|{_DAY_FIRST_DATE}|"
+    rf"{_DAY_OF_MONTH_DATE})(?![0-9A-Za-z])"
+)
+_DOB_MONTH_NAME_DATE = (
+    rf"\b(?i:dob|date of birth)\s*:?\s*(?:{_MONTH_NAME_DATE})"
+)
+
 _CLASS_SPECS: tuple[_ClassSpec, ...] = (
     _ClassSpec("dob_labelled_date", "[DOB]", _TIER_LABELLED, "clinic",
-               re.compile(_CLINIC["[DOB]"])),
+               re.compile(_CLINIC["[DOB]"] + "|" + _DOB_MONTH_NAME_DATE)),
     _ClassSpec("mrn_labelled", "[MRN]", _TIER_LABELLED, "clinic",
                re.compile(_CLINIC["[MRN]"])),
     _ClassSpec("patient_name", "[NAME]", _TIER_LABELLED, "clinic",
@@ -89,7 +132,7 @@ _CLASS_SPECS: tuple[_ClassSpec, ...] = (
     _ClassSpec("ssn", "[SSN]", _TIER_GENERAL, "clinic+presence",
                re.compile(_CLINIC["[SSN]"])),
     _ClassSpec("general_date", "[DATE]", _TIER_GENERAL, "clinic",
-               re.compile(_CLINIC["[DATE]"])),
+               re.compile(_CLINIC["[DATE]"] + "|" + _MONTH_NAME_DATE)),
     _ClassSpec("long_digit_run", "[NUMBER]", _TIER_DIGIT_RUN, "presence",
                re.compile(_LONG_DIGIT_RUN)),
 )

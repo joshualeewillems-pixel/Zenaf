@@ -105,6 +105,24 @@ a genuine abstention; empty content, truncation, filtering,
 refusal, malformed output, and unverified completion are
 technical failures, never recorded as abstentions.
 
+Technical failures ARE recorded (extension, founder ruling
+2026-12-07) — as their own class in the same record, under the
+same condition key, with retry state: per-pass caps bound
+expenditure in rate but not duration, so a window whose
+generation persistently fails technically would otherwise be
+re-bought on every sweep forever. A technical-failure record
+suppresses nothing: the standing check is three-way (suppressed
+/ retry-gated / clear), retries wait out an increasing delay
+(floored at any retry guidance the provider returned), and
+after a finite configurable run of consecutive failures
+automatic retries suspend under that key — the assessment's
+status stays INCOMPLETE, never a decline. Refusals and filtering
+are deterministic for identical inputs and never become
+retry-eligible under the same key. A completed assessment —
+candidate, abstention, or validation failure — ends the failure
+run. Budget exhaustion remains unrecorded: no call occurred, so
+no outcome exists.
+
 Boundaries, inherited and re-stated so they are checkable here:
 
 - Consent and eligibility are not re-implemented. The pass runs
@@ -164,6 +182,13 @@ from .derivation import (
     correspondence_signature_from_fields,
     fitting_signature_from_keys,
     production_capability_label,
+    provider_retry_guidance_seconds,
+)
+from .models import (
+    GENERATION_STANDING_CLEAR,
+    GENERATION_STANDING_RETRY_GATED,
+    GENERATION_STANDING_SUPPRESSED,
+    GenerationStanding,
 )
 from .discovery import _live_threads, _thread_ref_map, discover
 from .lenses import LENSES, NarrativeLens, get_lens
@@ -286,18 +311,33 @@ CARD_SECTIONS_INSTRUCTION_VERSION = "recognition-card-sections-v1"
 #: generation the deterministic discipline refused) both confer
 #: expenditure protection under unchanged conditions, recorded
 #: under their own class — neither masquerades as the other.
-#: Malformed output and technical failure are the unrecorded
-#: classes: an assessment that never successfully completed —
-#: garbled output, empty content, a truncated or filtered or
-#: refused generation, an unverified completion — must not be
-#: suppressed, so it is classified apart and never recorded (see
-#: :func:`_generation_outcome` for the boundary, and the
-#: completion gate at each call site, which evaluates the
-#: provider's finish reason before any content is interpreted).
+#: Malformed output and technical failure are the classes of an
+#: assessment that never successfully completed — garbled
+#: output, empty content, a truncated or filtered or refused
+#: generation, an unverified completion: they must not be
+#: SUPPRESSED (see :func:`_generation_outcome` for the boundary,
+#: and the completion gate at each call site, which evaluates
+#: the provider's finish reason before any content is
+#: interpreted), and since the technical-failure extension
+#: (founder ruling 2026-12-07) they are recorded under the
+#: technical-failure class with a failure shape, gated by the
+#: retry discipline rather than by suppression.
 GEN_OUTCOME_ABSTENTION = "abstention"
 GEN_OUTCOME_VALIDATION_FAILURE = "validation_failure"
 GEN_OUTCOME_MALFORMED = "malformed"
 GEN_OUTCOME_TECHNICAL = "technical_failure"
+
+#: Technical failure shapes (the store's
+#: GENERATION_FAILURE_SHAPES vocabulary, named here at the
+#: classification seam): why an attempt did not complete.
+FAILURE_SHAPE_PROVIDER_ERROR = "provider_error"
+FAILURE_SHAPE_EMPTY = "empty_response"
+FAILURE_SHAPE_TRUNCATION = "truncation"
+FAILURE_SHAPE_FILTERING = "filtering"
+FAILURE_SHAPE_REFUSAL = "refusal"
+FAILURE_SHAPE_MALFORMED = "malformed_output"
+FAILURE_SHAPE_UNVERIFIED = "unverified_completion"
+FAILURE_SHAPE_ABNORMAL = "abnormal_completion"
 
 #: The finish reason that proves a NORMALLY COMPLETED
 #: generation on the OpenAI-compatible wire the dispatch uses.
@@ -460,14 +500,16 @@ class CardSectionCandidate:
 
 @dataclass(frozen=True)
 class AbstentionReport:
-    """One generation decline reported by an assess function.
+    """One generation outcome reported by an assess function.
 
-    Carries everything the pass needs to write the abstention
+    Carries everything the pass needs to write the outcome
     record — the outlet, the four identity dimensions, and the
     outcome class — and nothing else: no evidence content, no
     generated text. A report is not a record: the pass writes it
     only when its budget proves a real call occurred (a budget
-    wrapper's synthetic NONE reports identically and is dropped).
+    wrapper's synthetic NONE reports identically and is dropped,
+    so budget exhaustion — no attempted assessment — records
+    nothing, technical failures included).
     """
 
     outlet: str
@@ -476,8 +518,32 @@ class AbstentionReport:
     context_digest: str
     instruction_version: str
     capability: str
-    #: GEN_OUTCOME_ABSTENTION or GEN_OUTCOME_VALIDATION_FAILURE.
+    #: The store's outcome class: GEN_OUTCOME_ABSTENTION,
+    #: GEN_OUTCOME_VALIDATION_FAILURE, or GEN_OUTCOME_TECHNICAL.
     outcome: str
+    #: For a technical failure, its shape (the store's
+    #: GENERATION_FAILURE_SHAPES vocabulary); "" otherwise.
+    failure_shape: str = ""
+    #: For a technical failure, retry guidance the provider
+    #: returned with the failure (seconds), when it returned any.
+    retry_guidance_seconds: float | None = None
+
+
+@dataclass(frozen=True)
+class CompletionReport:
+    """One COMPLETED assessment (a candidate was produced),
+    reported by an assess function so the pass can end the
+    condition key's technical-failure run.
+
+    Carries only the outlet and the key: a completion is not an
+    outcome record and writes nothing of its own — the pass
+    clears the key's failure state if one stands (the failure
+    history remains in the record as operational history), and
+    does nothing at all when none stands.
+    """
+
+    outlet: str
+    condition_key: str
 
 
 @dataclass
@@ -492,9 +558,13 @@ class RecognitionResult:
     #: Gate traces and abstention reasons, in order. A run that
     #: proposes nothing still explains itself.
     notes: list[str] = field(default_factory=list)
-    #: Generation declines reported by the assess functions, for
+    #: Generation outcomes reported by the assess functions, for
     #: the pass to record (see AbstentionReport). Never candidates.
     abstention_reports: list[AbstentionReport] = field(default_factory=list)
+    #: Completed assessments (candidates produced), for the pass
+    #: to clear any standing technical-failure run on their keys
+    #: (see CompletionReport).
+    completion_reports: list[CompletionReport] = field(default_factory=list)
 
     @property
     def abstained(self) -> bool:
@@ -855,31 +925,96 @@ def correspondence_pair_signature(
     return f"correspondence:{thread_ids[0]}|{thread_ids[1]}:{digest}"
 
 
-def _abstention_standing(
+def _standing_discipline(
     store: NarrativeStore,
     user_id: str,
     *,
     outlet: str,
     condition_key: str,
-):
-    """Consult generation abstention records, failure-isolated.
+) -> GenerationStanding:
+    """Consult the generation outcome records, failure-isolated.
 
-    A failed check is logged and treated as no standing record —
+    A failed check is logged and treated as a CLEAR standing —
     the memory layer never breaks the primary act (the dismissal
-    check's direction, PR #440): the cost of a missed check is one
-    re-spend, never a broken assessment.
+    check's direction, PR #440): the cost of a missed check is
+    one re-spend, never a broken assessment.
     """
     try:
-        return store.generation_abstention_standing(
+        return store.generation_abstention_discipline(
             user_id, outlet=outlet, condition_key=condition_key
         )
     except Exception:
         logger.exception(
-            "recognition: abstention check failed for %s; "
+            "recognition: standing check failed for %s; "
             "assessing without it",
             outlet,
         )
-        return None
+        return GenerationStanding(status=GENERATION_STANDING_CLEAR)
+
+
+def _standing_blocks(
+    standing: GenerationStanding, subject: str, notes: list[str]
+) -> bool:
+    """Whether a key's standing forbids a generation attempt now;
+    appends the explaining note when it does.
+
+    A SUPPRESSED key (a completed assessment stands) and a
+    RETRY_GATED key whose delay has not elapsed (or whose
+    retries are suspended) both block; a retry-gated key whose
+    delay HAS elapsed proceeds — this attempt is the bounded
+    retry the discipline allows.
+    """
+    if standing.status == GENERATION_STANDING_SUPPRESSED:
+        notes.append(
+            f"{subject}: abstention standing on unchanged "
+            f"conditions ({standing.record.outcome}) — no re-spend"
+        )
+        return True
+    if (
+        standing.status == GENERATION_STANDING_RETRY_GATED
+        and not standing.eligible
+    ):
+        if standing.suspended:
+            notes.append(
+                f"{subject}: technical-failure retries suspended "
+                "on unchanged conditions — the assessment stands "
+                "incomplete, not re-spent"
+            )
+        else:
+            notes.append(
+                f"{subject}: technical-failure retry gated until "
+                f"{standing.next_eligible_at} — no re-spend yet"
+            )
+        return True
+    return False
+
+
+def _technical_report(
+    *,
+    outlet: str,
+    condition_key: str,
+    evidence_signature: str,
+    context_digest: str,
+    instruction_version: str,
+    capability: str,
+    failure_shape: str,
+    retry_guidance_seconds: float | None = None,
+) -> AbstentionReport:
+    """An assess function's report of a technical failure: the
+    attempt occurred and did not complete. The pass records it
+    (budget permitting) under the technical-failure class —
+    never as an abstention or a rejection."""
+    return AbstentionReport(
+        outlet=outlet,
+        condition_key=condition_key,
+        evidence_signature=evidence_signature,
+        context_digest=context_digest,
+        instruction_version=instruction_version,
+        capability=capability,
+        outcome=GEN_OUTCOME_TECHNICAL,
+        failure_shape=failure_shape,
+        retry_guidance_seconds=retry_guidance_seconds,
+    )
 
 
 def _content_keys_for_rows(
@@ -1121,6 +1256,38 @@ def _abnormal_completion(raw: Any) -> str | None:
     return None
 
 
+def _abnormal_failure_shape(finish_reason: str) -> str:
+    """The failure shape of an abnormally ended generation, from
+    its finish reason: truncation at the output limit, filtering,
+    an explicit refusal — deterministic for identical inputs,
+    hence in the store's non-retryable set — or the generic
+    abnormal ending for any other reported state."""
+    return {
+        "length": FAILURE_SHAPE_TRUNCATION,
+        "content_filter": FAILURE_SHAPE_FILTERING,
+        "refusal": FAILURE_SHAPE_REFUSAL,
+    }.get(finish_reason, FAILURE_SHAPE_ABNORMAL)
+
+
+def _technical_failure_shape(raw: Any, outcome: str) -> str:
+    """The failure shape of a technical outcome classified after
+    the completion gate: malformed output (a fresh sample can
+    plausibly parse — retryable), an abnormal finish (the gate
+    normally routes it first; classified here so the shape is
+    total), empty content (absence of output — retryable), and
+    everything else an UNVERIFIED completion: no ending could be
+    evidenced, so nothing stronger can honestly be said."""
+    if outcome == GEN_OUTCOME_MALFORMED:
+        return FAILURE_SHAPE_MALFORMED
+    finish = _finish_reason_of(raw)
+    if finish is not None and finish != NORMAL_COMPLETION:
+        return _abnormal_failure_shape(finish)
+    text = raw.strip() if isinstance(raw, str) else ""
+    if not text:
+        return FAILURE_SHAPE_EMPTY
+    return FAILURE_SHAPE_UNVERIFIED
+
+
 def _generation_outcome(
     raw: str | None, parsed: Any, *, finish_reason: str | None = None
 ) -> str | None:
@@ -1146,10 +1313,10 @@ def _generation_outcome(
       never an abstention; it is a technical failure.
     - Output that does not parse into a JSON object is
       MALFORMED: it never became an assessable artefact, so it
-      is classified apart and never recorded — a garbled reply
-      is a technical failure of the generation, governed by the
-      existing failure discipline, and must not suppress an
-      assessment that never successfully completed.
+      is classified apart from the completed classes — a garbled
+      reply is a technical failure of the generation, recorded
+      under that class with its own shape, and must not suppress
+      an assessment that never successfully completed.
     - Anything else the validators refused is a SUBSTANTIVE
       VALIDATION REJECTION — the output was the contracted
       envelope and the deterministic discipline (citation
@@ -1416,10 +1583,13 @@ def _assess_progression(
     # which the evidence rendering names); the outlet's
     # instruction identity (version constant + mechanical
     # assembly digest); the backend capability (provider, model,
-    # effective configuration). A standing record on this exact
-    # key abstains the outlet BEFORE spend: a decline is
-    # distinguishable from an assessment that has never occurred,
-    # and unchanged conditions are not re-bought.
+    # effective configuration). The key's standing is consulted
+    # BEFORE spend, three-way: a completed assessment's record
+    # suppresses (a decline is distinguishable from an assessment
+    # that has never occurred, and unchanged conditions are not
+    # re-bought); a technical-failure record gates the retry
+    # until its delay elapses (and suspends it outright at the
+    # configured run or a non-retryable shape).
     movement_refs: list[str] = []
     for change in movement:
         movement_refs.extend(
@@ -1448,14 +1618,12 @@ def _assess_progression(
         instruction_version=instruction_version,
         capability=capability,
     )
-    standing = _abstention_standing(
+    standing = _standing_discipline(
         store, user_id, outlet="progression", condition_key=condition_key
     )
-    if standing is not None:
-        result.notes.append(
-            f"progression on {thread_id}: abstention standing on "
-            f"unchanged conditions ({standing.outcome}) — no re-spend"
-        )
+    if _standing_blocks(
+        standing, f"progression on {thread_id}", result.notes
+    ):
         return
 
     prompt = _PROGRESSION_PROMPT.format(
@@ -1471,24 +1639,50 @@ def _assess_progression(
             operation="narrative-recognition",
             timeout=60,
         )
-    except Exception:
+    except Exception as exc:
         logger.exception(
             "recognition: progression generation failed for %s", thread_id
         )
+        result.abstention_reports.append(
+            _technical_report(
+                outlet="progression",
+                condition_key=condition_key,
+                evidence_signature=signature,
+                context_digest=context_digest,
+                instruction_version=instruction_version,
+                capability=capability,
+                failure_shape=FAILURE_SHAPE_PROVIDER_ERROR,
+                retry_guidance_seconds=provider_retry_guidance_seconds(
+                    exc
+                ),
+            )
+        )
         result.notes.append(
-            f"progression on {thread_id}: generation failed — no candidate"
+            f"progression on {thread_id}: generation failed — "
+            "technical failure recorded, no candidate"
         )
         return
     result.generation_calls += 1
     # Completion metadata BEFORE content: an abnormally ended
     # generation is a technical failure whatever it returned —
-    # no candidate, no record.
+    # no candidate; the failure is recorded under its own class.
     abnormal = _abnormal_completion(raw)
     if abnormal is not None:
+        result.abstention_reports.append(
+            _technical_report(
+                outlet="progression",
+                condition_key=condition_key,
+                evidence_signature=signature,
+                context_digest=context_digest,
+                instruction_version=instruction_version,
+                capability=capability,
+                failure_shape=_abnormal_failure_shape(abnormal),
+            )
+        )
         result.notes.append(
             f"progression on {thread_id}: generation ended "
-            f"abnormally ({abnormal}) — technical failure, "
-            "no candidate, not recorded"
+            f"abnormally ({abnormal}) — technical failure "
+            "recorded, no candidate"
         )
         return
     parsed = _parse_progression(
@@ -1499,15 +1693,38 @@ def _assess_progression(
             raw, parsed, finish_reason=_finish_reason_of(raw)
         )
         if outcome == GEN_OUTCOME_MALFORMED:
+            result.abstention_reports.append(
+                _technical_report(
+                    outlet="progression",
+                    condition_key=condition_key,
+                    evidence_signature=signature,
+                    context_digest=context_digest,
+                    instruction_version=instruction_version,
+                    capability=capability,
+                    failure_shape=_technical_failure_shape(raw, outcome),
+                )
+            )
             result.notes.append(
                 f"progression on {thread_id}: generation output "
-                "malformed — no candidate, not recorded"
+                "malformed — technical failure recorded, no candidate"
             )
         elif outcome == GEN_OUTCOME_TECHNICAL:
+            result.abstention_reports.append(
+                _technical_report(
+                    outlet="progression",
+                    condition_key=condition_key,
+                    evidence_signature=signature,
+                    context_digest=context_digest,
+                    instruction_version=instruction_version,
+                    capability=capability,
+                    failure_shape=_technical_failure_shape(raw, outcome),
+                )
+            )
             result.notes.append(
                 f"progression on {thread_id}: generation produced "
                 "no completed assessment (empty or unverified "
-                "completion) — no candidate, not recorded"
+                "completion) — technical failure recorded, "
+                "no candidate"
             )
         elif outcome is not None:
             result.abstention_reports.append(
@@ -1542,6 +1759,11 @@ def _assess_progression(
             reading=parsed,
             evidence_refs=ordered_refs,
             gate_trace=tuple(trace),
+        )
+    )
+    result.completion_reports.append(
+        CompletionReport(
+            outlet="progression", condition_key=condition_key
         )
     )
 
@@ -1832,17 +2054,13 @@ def assess_pairs(
         instruction_version=instruction_version,
         capability=capability,
     )
-    standing = _abstention_standing(
+    standing = _standing_discipline(
         store,
         user_id,
         outlet="correspondence",
         condition_key=condition_key,
     )
-    if standing is not None:
-        result.notes.append(
-            "correspondence: abstention standing on unchanged "
-            f"conditions ({standing.outcome}) — no re-spend"
-        )
+    if _standing_blocks(standing, "correspondence", result.notes):
         return result
     rows_a = store.evidence_for(user_id, detection.thread_a_id)
     rows_b = store.evidence_for(user_id, detection.thread_b_id)
@@ -1866,20 +2084,46 @@ def assess_pairs(
             operation="narrative-recognition",
             timeout=60,
         )
-    except Exception:
+    except Exception as exc:
         logger.exception("recognition: correspondence generation failed")
+        result.abstention_reports.append(
+            _technical_report(
+                outlet="correspondence",
+                condition_key=condition_key,
+                evidence_signature=signature,
+                context_digest=context_digest,
+                instruction_version=instruction_version,
+                capability=capability,
+                failure_shape=FAILURE_SHAPE_PROVIDER_ERROR,
+                retry_guidance_seconds=provider_retry_guidance_seconds(
+                    exc
+                ),
+            )
+        )
         result.notes.append(
-            "correspondence: generation failed — no candidate"
+            "correspondence: generation failed — technical "
+            "failure recorded, no candidate"
         )
         return result
     result.generation_calls += 1
     # Completion metadata BEFORE content, as at every outlet.
     abnormal = _abnormal_completion(raw)
     if abnormal is not None:
+        result.abstention_reports.append(
+            _technical_report(
+                outlet="correspondence",
+                condition_key=condition_key,
+                evidence_signature=signature,
+                context_digest=context_digest,
+                instruction_version=instruction_version,
+                capability=capability,
+                failure_shape=_abnormal_failure_shape(abnormal),
+            )
+        )
         result.notes.append(
             f"correspondence: generation ended abnormally "
-            f"({abnormal}) — technical failure, no candidate, "
-            "not recorded"
+            f"({abnormal}) — technical failure recorded, "
+            "no candidate"
         )
         return result
     parsed = _parse_correspondence(raw)
@@ -1888,15 +2132,37 @@ def assess_pairs(
             raw, parsed, finish_reason=_finish_reason_of(raw)
         )
         if outcome == GEN_OUTCOME_MALFORMED:
+            result.abstention_reports.append(
+                _technical_report(
+                    outlet="correspondence",
+                    condition_key=condition_key,
+                    evidence_signature=signature,
+                    context_digest=context_digest,
+                    instruction_version=instruction_version,
+                    capability=capability,
+                    failure_shape=_technical_failure_shape(raw, outcome),
+                )
+            )
             result.notes.append(
                 "correspondence: generation output malformed — "
-                "no candidate, not recorded"
+                "technical failure recorded, no candidate"
             )
         elif outcome == GEN_OUTCOME_TECHNICAL:
+            result.abstention_reports.append(
+                _technical_report(
+                    outlet="correspondence",
+                    condition_key=condition_key,
+                    evidence_signature=signature,
+                    context_digest=context_digest,
+                    instruction_version=instruction_version,
+                    capability=capability,
+                    failure_shape=_technical_failure_shape(raw, outcome),
+                )
+            )
             result.notes.append(
                 "correspondence: generation produced no completed "
                 "assessment (empty or unverified completion) — "
-                "no candidate, not recorded"
+                "technical failure recorded, no candidate"
             )
         elif outcome is not None:
             result.abstention_reports.append(
@@ -1929,6 +2195,11 @@ def assess_pairs(
             limitations=parsed["limitations"],
             candidate_metaphor=parsed["candidate_metaphor"],
             mapping=parsed["mapping"],
+        )
+    )
+    result.completion_reports.append(
+        CompletionReport(
+            outlet="correspondence", condition_key=condition_key
         )
     )
     return result
@@ -2237,18 +2508,15 @@ def assess_card_sections(
         instruction_version=instruction_version,
         capability=capability,
     )
-    standing = _abstention_standing(
+    standing = _standing_discipline(
         store,
         user_id,
         outlet="card_sections",
         condition_key=condition_key,
     )
-    if standing is not None:
-        result.notes.append(
-            f"card sections on {thread_id}: abstention standing "
-            f"on unchanged conditions ({standing.outcome}) — "
-            "no re-spend"
-        )
+    if _standing_blocks(
+        standing, f"card sections on {thread_id}", result.notes
+    ):
         return result
 
     prompt = _CARD_SECTIONS_PROMPT.format(
@@ -2264,24 +2532,49 @@ def assess_card_sections(
             operation="narrative-recognition",
             timeout=60,
         )
-    except Exception:
+    except Exception as exc:
         logger.exception(
             "recognition: card-section generation failed for %s",
             thread_id,
         )
+        result.abstention_reports.append(
+            _technical_report(
+                outlet="card_sections",
+                condition_key=condition_key,
+                evidence_signature=signature,
+                context_digest=context_digest,
+                instruction_version=instruction_version,
+                capability=capability,
+                failure_shape=FAILURE_SHAPE_PROVIDER_ERROR,
+                retry_guidance_seconds=provider_retry_guidance_seconds(
+                    exc
+                ),
+            )
+        )
         result.notes.append(
             f"card sections on {thread_id}: generation failed — "
-            "no candidate"
+            "technical failure recorded, no candidate"
         )
         return result
     result.generation_calls += 1
     # Completion metadata BEFORE content, as at every outlet.
     abnormal = _abnormal_completion(raw)
     if abnormal is not None:
+        result.abstention_reports.append(
+            _technical_report(
+                outlet="card_sections",
+                condition_key=condition_key,
+                evidence_signature=signature,
+                context_digest=context_digest,
+                instruction_version=instruction_version,
+                capability=capability,
+                failure_shape=_abnormal_failure_shape(abnormal),
+            )
+        )
         result.notes.append(
             f"card sections on {thread_id}: generation ended "
-            f"abnormally ({abnormal}) — technical failure, "
-            "no candidate, not recorded"
+            f"abnormally ({abnormal}) — technical failure "
+            "recorded, no candidate"
         )
         return result
     parsed = _parse_card_sections(raw, window=window)
@@ -2290,15 +2583,39 @@ def assess_card_sections(
             raw, parsed, finish_reason=_finish_reason_of(raw)
         )
         if outcome == GEN_OUTCOME_MALFORMED:
+            result.abstention_reports.append(
+                _technical_report(
+                    outlet="card_sections",
+                    condition_key=condition_key,
+                    evidence_signature=signature,
+                    context_digest=context_digest,
+                    instruction_version=instruction_version,
+                    capability=capability,
+                    failure_shape=_technical_failure_shape(raw, outcome),
+                )
+            )
             result.notes.append(
                 f"card sections on {thread_id}: generation output "
-                "malformed — no candidate, not recorded"
+                "malformed — technical failure recorded, "
+                "no candidate"
             )
         elif outcome == GEN_OUTCOME_TECHNICAL:
+            result.abstention_reports.append(
+                _technical_report(
+                    outlet="card_sections",
+                    condition_key=condition_key,
+                    evidence_signature=signature,
+                    context_digest=context_digest,
+                    instruction_version=instruction_version,
+                    capability=capability,
+                    failure_shape=_technical_failure_shape(raw, outcome),
+                )
+            )
             result.notes.append(
                 f"card sections on {thread_id}: generation "
                 "produced no completed assessment (empty or "
-                "unverified completion) — no candidate, not recorded"
+                "unverified completion) — technical failure "
+                "recorded, no candidate"
             )
         elif outcome is not None:
             result.abstention_reports.append(
@@ -2334,6 +2651,11 @@ def assess_card_sections(
             reading=parsed,
             evidence_refs=ordered_refs,
             gate_trace=tuple(trace),
+        )
+    )
+    result.completion_reports.append(
+        CompletionReport(
+            outlet="card_sections", condition_key=condition_key
         )
     )
     return result
@@ -2541,16 +2863,18 @@ def _record_abstention_reports(
     *,
     real_spend: bool,
 ) -> list[AbstentionReport]:
-    """Write a result's abstention reports — when a real call
+    """Write a result's outcome reports — when a real call
     occurred. Returns the reports actually written.
 
     Only the pass can know a real call occurred: the budgets count
     real calls, and a budget wrapper's synthetic NONE (cap
     reached, no call made) produces a report indistinguishable
-    from a real decline's at the assess layer. ``real_spend`` is
-    the outlet budget's delta across the assess call, so budget
-    exhaustion records nothing and never poisons a window that was
-    not assessed. Writes are failure-isolated: a failed record
+    from a real decline's at the assess layer — a technical-
+    failure report included, since the wrapper's NONE classifies
+    as an unverified completion. ``real_spend`` is the outlet
+    budget's delta across the assess call, so budget exhaustion
+    records nothing and never poisons a window that was not
+    assessed. Writes are failure-isolated: a failed record
     loses expenditure protection for one window, never the pass.
     """
     if not real_spend:
@@ -2567,6 +2891,8 @@ def _record_abstention_reports(
                 instruction_version=report.instruction_version,
                 capability=report.capability,
                 outcome=report.outcome,
+                failure_shape=report.failure_shape,
+                retry_guidance_seconds=report.retry_guidance_seconds,
             )
             written.append(report)
         except Exception:
@@ -2576,6 +2902,31 @@ def _record_abstention_reports(
                 report.outlet,
             )
     return written
+
+
+def _clear_completion_reports(
+    store: NarrativeStore,
+    user_id: str,
+    result: RecognitionResult,
+) -> None:
+    """End the technical-failure run of every key whose
+    assessment completed in this result (a candidate was
+    produced): the failure history remains in the record, but
+    it no longer gates. Failure-isolated, like the outcome
+    writes: a failed clear loses nothing but the clearing."""
+    for report in result.completion_reports:
+        try:
+            store.clear_generation_failure_state(
+                user_id,
+                outlet=report.outlet,
+                condition_key=report.condition_key,
+            )
+        except Exception:
+            logger.exception(
+                "recognition: failure-state clear failed for %s; "
+                "pass continues",
+                report.outlet,
+            )
 
 
 def run_recognition_pass(
@@ -2634,6 +2985,8 @@ def run_recognition_pass(
                     real_spend=progression_budget.used > spent_before,
                 )
             )
+            _clear_completion_reports(store, user_id, result)
+            merged.completion_reports.extend(result.completion_reports)
             propose_all(store, user_id, result)
             merged.candidates.extend(result.candidates)
             merged.notes.extend(result.notes)
@@ -2661,6 +3014,10 @@ def run_recognition_pass(
                     real_spend=card_budget.used > spent_before,
                 )
             )
+            _clear_completion_reports(store, user_id, card_result)
+            merged.completion_reports.extend(
+                card_result.completion_reports
+            )
             propose_all(store, user_id, card_result)
             merged.candidates.extend(card_result.candidates)
             merged.notes.extend(card_result.notes)
@@ -2687,6 +3044,8 @@ def run_recognition_pass(
                 real_spend=correspondence_budget.used > spent_before,
             )
         )
+        _clear_completion_reports(store, user_id, pair_result)
+        merged.completion_reports.extend(pair_result.completion_reports)
         propose_all(store, user_id, pair_result)
         merged.candidates.extend(pair_result.candidates)
         merged.detections.extend(pair_result.detections)

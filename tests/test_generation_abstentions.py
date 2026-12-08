@@ -9,10 +9,10 @@ Reconsideration re-opens when any of the assessment's four
 identity dimensions materially changes (evidence, non-evidence
 context, instruction version, backend capability); incidental
 variation (ordering, timestamps, rebuilt row ids, note text)
-must not. Budget exhaustion, deterministic exclusion, backend
-unavailability, execution errors, and malformed output are never
-recorded: an assessment that never successfully completed is not
-suppressed.
+must not. Budget exhaustion and deterministic exclusion are
+never recorded, and no outcome of an assessment that never
+successfully completed is ever recorded AS a decline: it is
+not suppressed (the extension below records it as what it is).
 
 Correction (founder, 2026-12-07, later the same day): the
 identity is EFFECTIVE — the capability dimension carries the
@@ -25,6 +25,24 @@ finish reason to the classification seam, which evaluates
 completion metadata before content, so empty content,
 truncation, filtering, refusal, and unverified completion are
 technical failures, never genuine abstentions.
+
+Extension (founder, 2026-12-07, later still): technical
+failures are RECORDED — under their own class in the same
+record, with their own counters and retry state — because
+per-pass caps bound expenditure in rate but not duration, and
+an unrecorded persistent failure would be re-bought on every
+sweep forever. A technical-failure record is never an
+abstention, a rejection, or a completed assessment: it
+suppresses nothing, and instead gates re-spend behind a
+bounded retry discipline (increasing delay, floored at
+provider retry guidance; suspension after a finite
+configurable run; no automatic retry of deterministic
+failures — filtering, refusal — under unchanged conditions).
+Budget exhaustion and deterministic exclusion remain
+unrecorded: no assessment was attempted. The pins below that
+once asserted technical failures record NOTHING were rewritten
+under this ruling; the abstention and validation-failure pins
+are unchanged.
 
 The records are system-authored operational state. They confer
 no evidential weight, establish no negative judgment, affect no
@@ -364,6 +382,21 @@ def pass_env(monkeypatch):
     monkeypatch.setenv("ZENAF_RECOGNITION", "1")
 
 
+@pytest.fixture()
+def retry_env(monkeypatch):
+    """Zero the retry discipline's delays: a retryable failure
+    is eligible again immediately, so a test can pin that a
+    technical failure did not SUPPRESS (the discipline's delays
+    and suspension are pinned in
+    test_generation_technical_failures.py)."""
+    monkeypatch.setenv(
+        "ZENAF_GENERATION_TECHNICAL_RETRY_BASE_DELAY_SECONDS", "0"
+    )
+    monkeypatch.setenv(
+        "ZENAF_GENERATION_TECHNICAL_RETRY_MAX_DELAY_SECONDS", "0"
+    )
+
+
 def _records(store, user=USER):
     return store.generation_abstentions_for(user)
 
@@ -633,23 +666,43 @@ def test_validation_failure_recorded_as_its_own_class(store, pass_env):
     assert fake2.calls == 0  # expenditure protection applies alike
 
 
-def test_malformed_output_records_nothing_and_never_suppresses(
-    store, pass_env
+def test_malformed_output_records_technical_failure_and_never_suppresses(
+    store, pass_env, retry_env
 ):
+    """Rewritten under the technical-failure extension (founder
+    ruling 2026-12-07): malformed output is recorded — under the
+    technical-failure class, never as an abstention — and it does
+    not suppress: with the retry delay at zero the next pass
+    retries (and spends) again."""
     _progression_thread(store, "one")
     fake1 = FakeGen(lambda prompt: "I cannot assess this {")
     run_recognition_pass(store, USER, generate_fn=fake1)
     assert fake1.calls == 1
-    assert _records(store) == []
+    (record,) = _records(store)
+    assert record.outcome == "technical_failure"
+    assert record.technical_failures == 1
+    assert record.abstentions == 0
+    assert record.validation_failures == 0
+    assert record.last_failure_shape == "malformed_output"
 
-    # Not suppressed: the next pass assesses (and spends) again.
+    # Not suppressed: the next pass assesses (and spends) again,
+    # and the second failure extends the same record's run.
     fake2 = FakeGen(lambda prompt: '["not", "an", "object"]')
     run_recognition_pass(store, USER, generate_fn=fake2)
     assert fake2.calls == 1
-    assert _records(store) == []
+    (record,) = _records(store)
+    assert record.technical_failures == 2
+    assert record.consecutive_technical_failures == 2
+    assert record.outcome == "technical_failure"
 
 
-def test_generation_raise_records_nothing(store, pass_env):
+def test_generation_raise_records_technical_failure(
+    store, pass_env, retry_env
+):
+    """Rewritten under the technical-failure extension: a raised
+    generation is a recorded technical failure (provider_error),
+    never an abstention — and a later completed assessment under
+    the same key ends the failure run on the same row."""
     _progression_thread(store, "one")
 
     def boom(prompt):
@@ -658,13 +711,20 @@ def test_generation_raise_records_nothing(store, pass_env):
     fake1 = FakeGen(boom)
     run_recognition_pass(store, USER, generate_fn=fake1)
     assert fake1.calls == 1
-    assert _records(store) == []
+    (record,) = _records(store)
+    assert record.outcome == "technical_failure"
+    assert record.last_failure_shape == "provider_error"
+    assert record.abstentions == 0
 
     fake2 = FakeGen(lambda prompt: "NONE")
     run_recognition_pass(store, USER, generate_fn=fake2)
-    assert fake2.calls == 1  # eligibility unpoisoned by the failure
+    assert fake2.calls == 1  # eligibility delayed, never poisoned
     (record,) = _records(store)
     assert record.outcome == "abstention"
+    assert record.abstentions == 1
+    # The failure history stands; the run is over.
+    assert record.technical_failures == 1
+    assert record.consecutive_technical_failures == 0
 
 
 def test_budget_exhaustion_records_nothing(store, pass_env):
@@ -912,23 +972,28 @@ def test_rendering_change_reopens_without_version_bump(
 
 
 def test_empty_completion_is_technical_and_never_suppresses(
-    store, pass_env
+    store, pass_env, retry_env
 ):
     """Empty content from a normally completed call is absence
-    of usable output, not a decline: nothing is recorded, and
-    the window is NOT expenditure-protected — the next pass
-    assesses again."""
+    of usable output, not a decline: it is recorded as a
+    technical failure (extension, founder ruling 2026-12-07) —
+    never as an abstention — and the window is NOT
+    expenditure-protected the way a decline is: once the retry
+    delay (zeroed here) elapses, the next pass assesses again."""
     _progression_thread(store, "one")
     fake1 = FakeGen(lambda prompt: "")
     result1 = run_recognition_pass(store, USER, generate_fn=fake1)
     assert fake1.calls == 1
-    assert _records(store) == []
+    (record,) = _records(store)
+    assert record.outcome == "technical_failure"
+    assert record.last_failure_shape == "empty_response"
+    assert record.abstentions == 0
     assert any(
         "no completed assessment" in note for note in result1.notes
     )
     fake2 = FakeGen(lambda prompt: "NONE")
     run_recognition_pass(store, USER, generate_fn=fake2)
-    assert fake2.calls == 1  # eligibility unpoisoned
+    assert fake2.calls == 1  # eligibility delayed, never poisoned
     (record,) = _records(store)
     assert record.outcome == "abstention"
 
@@ -938,7 +1003,10 @@ def test_truncation_to_empty_is_technical(store, pass_env):
     fake1 = FakeGen(lambda prompt: "", finish_reason="length")
     result1 = run_recognition_pass(store, USER, generate_fn=fake1)
     assert fake1.calls == 1
-    assert _records(store) == []
+    (record,) = _records(store)
+    assert record.outcome == "technical_failure"
+    assert record.last_failure_shape == "truncation"
+    assert record.abstentions == 0
     assert any(
         "ended abnormally (length)" in note for note in result1.notes
     )
@@ -950,45 +1018,72 @@ def test_truncated_valid_output_is_technical_not_a_candidate(
     """Metadata before content, including syntactically valid
     partial output: a length-ended generation whose text happens
     to be a complete valid candidate is STILL a technical
-    failure — no candidate is proposed and nothing is recorded,
-    because the generation did not run to its end."""
+    failure — no candidate is proposed, and the attempt is
+    recorded under the technical-failure class (extension,
+    founder ruling 2026-12-07), because the generation did not
+    run to its end."""
     thread = _progression_thread(store, "one")
     fake1 = FakeGen(_valid_progression_responder, finish_reason="length")
     run_recognition_pass(store, USER, generate_fn=fake1)
     assert fake1.calls == 1
     assert store.readings_for(USER, thread.id) == []
-    assert _records(store) == []
+    (record,) = _records(store)
+    assert record.outcome == "technical_failure"
+    assert record.last_failure_shape == "truncation"
 
 
-def test_filter_refusal_is_technical(store, pass_env):
+def test_filter_refusal_is_technical(store, pass_env, retry_env):
+    """Filtering is deterministic for identical inputs: recorded
+    as a technical failure of the non-retryable shape — even
+    with the retry delay at zero, no automatic retry occurs
+    under the unchanged key (reconsideration needs a new key)."""
     _progression_thread(store, "one")
     fake1 = FakeGen(lambda prompt: "", finish_reason="content_filter")
     result1 = run_recognition_pass(store, USER, generate_fn=fake1)
     assert fake1.calls == 1
-    assert _records(store) == []
+    (record,) = _records(store)
+    assert record.outcome == "technical_failure"
+    assert record.last_failure_shape == "filtering"
+    assert record.abstentions == 0
     assert any(
         "ended abnormally (content_filter)" in note
         for note in result1.notes
     )
+    fake2 = FakeGen(lambda prompt: "", finish_reason="content_filter")
+    result2 = run_recognition_pass(store, USER, generate_fn=fake2)
+    assert fake2.calls == 0  # non-retryable under this key
+    assert any("suspended" in note for note in result2.notes)
 
 
-def test_unverified_completion_decline_records_nothing(store, pass_env):
+def test_unverified_completion_decline_is_technical_not_abstention(
+    store, pass_env, retry_env
+):
     """A bare-string backend (no completion metadata) declining
-    proves nothing about the assessment: the decline is not
-    recorded, and the window is assessed again next pass."""
+    proves nothing about the assessment: the decline is NOT
+    recorded as an abstention — it is a technical failure of the
+    unverified shape — and the window is not
+    expenditure-protected as a decline is: once the retry delay
+    (zeroed here) elapses, it is assessed again."""
     _progression_thread(store, "one")
     plain1 = PlainGen(lambda prompt: "NONE")
     run_recognition_pass(store, USER, generate_fn=plain1)
     assert plain1.calls == 1
-    assert _records(store) == []
+    (record,) = _records(store)
+    assert record.outcome == "technical_failure"
+    assert record.last_failure_shape == "unverified_completion"
+    assert record.abstentions == 0
     plain2 = PlainGen(lambda prompt: "NONE")
     run_recognition_pass(store, USER, generate_fn=plain2)
-    assert plain2.calls == 1  # not expenditure-protected
+    assert plain2.calls == 1  # not expenditure-protected as a decline
 
 
-def test_correspondence_abnormal_completion_records_nothing(
+def test_correspondence_abnormal_completion_records_technical_failure(
     store, pass_env, monkeypatch
 ):
+    """Rewritten under the technical-failure extension (founder
+    ruling 2026-12-07): a truncated correspondence generation is
+    recorded under the technical-failure class for its own
+    outlet — never as an abstention."""
     monkeypatch.setenv(CORR_SWITCH, "1")
     _pair(store)
     fake1 = RouterGen(
@@ -997,23 +1092,33 @@ def test_correspondence_abnormal_completion_records_nothing(
     )
     result1 = run_recognition_pass(store, USER, generate_fn=fake1)
     assert fake1.correspondence_calls == 1
-    assert [
+    (record,) = [
         r for r in _records(store) if r.outlet == "correspondence"
-    ] == []
+    ]
+    assert record.outcome == "technical_failure"
+    assert record.last_failure_shape == "truncation"
+    assert record.abstentions == 0
     assert any(
         "ended abnormally (length)" in note for note in result1.notes
     )
 
 
-def test_card_sections_empty_completion_records_nothing(
-    store, pass_env, monkeypatch
+def test_card_sections_empty_completion_records_technical_failure(
+    store, pass_env, monkeypatch, retry_env
 ):
+    """Rewritten under the technical-failure extension: an empty
+    card-sections completion is a recorded technical failure,
+    not a decline — and it suppresses nothing: once the retry
+    delay (zeroed here) elapses, the outlet assesses again."""
     monkeypatch.setenv(CARD_SWITCH, "1")
     _structured_thread(store)
     fake1 = FakeGen(lambda prompt: "")
     run_recognition_pass(store, USER, generate_fn=fake1)
     assert fake1.calls == 1
-    assert _records(store) == []
+    (record,) = _records(store)
+    assert record.outlet == "card_sections"
+    assert record.outcome == "technical_failure"
+    assert record.last_failure_shape == "empty_response"
     fake2 = FakeGen(lambda prompt: "NONE")
     run_recognition_pass(store, USER, generate_fn=fake2)
     assert fake2.calls == 1  # the empty completion suppressed nothing
@@ -1338,16 +1443,20 @@ def test_records_invisible_to_interpretive_surfaces(store, pass_env):
 
 def test_abstention_api_has_no_other_consumers():
     """Structural isolation: outside the narrative store (the
-    record), models (the vocabulary), and recognition (the only
-    reader/writer), no module in local_ai/ or api/ names the
-    abstention machinery — so no evidence, proposal, standing,
-    review, read-model, dismissal, or training path can consume
-    the records as judgments."""
+    record), models (the vocabulary), recognition (the original
+    reader/writer), and synopsis (the fourth outlet, an
+    authorized consumer of the same discipline under the
+    technical-failure extension, founder ruling 2026-12-07), no
+    module in local_ai/ or api/ names the abstention machinery —
+    so no evidence, proposal, standing, review, read-model,
+    dismissal, or training path can consume the records as
+    judgments."""
     root = Path(__file__).resolve().parents[1]
     allowed = {
         "local_ai/narrative/recognition.py",
         "local_ai/narrative/store.py",
         "local_ai/narrative/models.py",
+        "local_ai/narrative/synopsis.py",
     }
     needles = (
         "generation_abstention",

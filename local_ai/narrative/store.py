@@ -39,6 +39,7 @@ not contain itself.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 import uuid
@@ -65,6 +66,11 @@ from .models import (
     FITTING_PROPOSERS,
     GENERATION_ABSTENTION_OUTCOMES,
     GENERATION_ABSTENTION_OUTLETS,
+    GENERATION_FAILURE_NON_RETRYABLE_SHAPES,
+    GENERATION_FAILURE_SHAPES,
+    GENERATION_STANDING_CLEAR,
+    GENERATION_STANDING_RETRY_GATED,
+    GENERATION_STANDING_SUPPRESSED,
     FITTING_STATUSES,
     INVOLVEMENT_SUBJECT_KINDS,
     OBSERVABLE_KINDS,
@@ -86,6 +92,7 @@ from .models import (
     ReadingReconsideration,
     RelevanceAssessment,
     ReviewVerdict,
+    GenerationStanding,
     StewardArtifact,
     StewardDismissal,
     StewardGenerationAbstention,
@@ -1145,12 +1152,18 @@ CREATE INDEX IF NOT EXISTS idx_encounter_synopses_user
   ON encounter_synopses (user_id, created_at);
 
 -- Generation abstentions (founder ruling 2026-12-07): one row
--- per (user, outlet, condition key) recording that a recognition
--- generation assessment OCCURRED under the keyed conditions and
--- produced no candidate — a genuine abstention, or a completed
--- generation the validation discipline substantively rejected
--- (the two classes counted separately; neither masquerades as
--- the other). SYSTEM-authored operational records: the deliberate
+-- per (user, outlet, condition key) recording a recognition or
+-- synopsis generation assessment's outcome under the keyed
+-- conditions — a genuine abstention, or a completed generation
+-- the validation discipline substantively rejected (the two
+-- classes counted separately; neither masquerades as the other),
+-- or (extension, same day) a TECHNICAL FAILURE: an attempt that
+-- never completed, recorded distinctly with its own counters
+-- and retry state (consecutive-failure run, last failure shape
+-- and time, provider retry guidance) so expenditure on a
+-- persistently failing window is bounded in DURATION as well as
+-- rate, without the failure ever standing in for a completed
+-- assessment. SYSTEM-authored operational records: the deliberate
 -- contrast with steward_dismissals, whose every row is the
 -- visitor's act. The rows carry the condition key's components
 -- as provenance (evidence signature, context digest, instruction
@@ -1179,6 +1192,11 @@ CREATE TABLE IF NOT EXISTS steward_generation_abstentions (
   outcome TEXT NOT NULL DEFAULT 'abstention',
   abstentions INTEGER NOT NULL DEFAULT 0,
   validation_failures INTEGER NOT NULL DEFAULT 0,
+  technical_failures INTEGER NOT NULL DEFAULT 0,
+  consecutive_technical_failures INTEGER NOT NULL DEFAULT 0,
+  last_failure_shape TEXT NOT NULL DEFAULT '',
+  last_failure_at TEXT NOT NULL DEFAULT '',
+  retry_guidance_seconds REAL,
   first_recorded_at TEXT NOT NULL,
   last_recorded_at TEXT NOT NULL,
   UNIQUE (user_id, outlet, condition_key)
@@ -1559,8 +1577,168 @@ def _row_to_generation_abstention(
         outcome=row["outcome"],
         abstentions=row["abstentions"],
         validation_failures=row["validation_failures"],
+        technical_failures=row["technical_failures"],
+        consecutive_technical_failures=row[
+            "consecutive_technical_failures"
+        ],
+        last_failure_shape=row["last_failure_shape"],
+        last_failure_at=row["last_failure_at"],
+        retry_guidance_seconds=row["retry_guidance_seconds"],
         first_recorded_at=row["first_recorded_at"],
         last_recorded_at=row["last_recorded_at"],
+    )
+
+
+# -- generation technical-failure retry discipline ---------------------------
+#
+# The schedule's configuration lives in the deployment
+# environment, read at evaluation time like the narrative
+# package's other switches (founder ruling 2026-12-07: the
+# suspension bound and the delay schedule are configurable, not
+# literals in the logic). Defaults are set against the steward
+# sweep's 60-second cadence: a first retry no sooner than ten
+# minutes after a failure, doubling per consecutive failure
+# (10m, 20m, 40m, 80m), capped at a day, with automatic retries
+# suspended after five consecutive failures under one key.
+
+_TECHNICAL_RETRY_MAX_ATTEMPTS_ENV = (
+    "ZENAF_GENERATION_TECHNICAL_RETRY_MAX_ATTEMPTS"
+)
+_TECHNICAL_RETRY_BASE_DELAY_ENV = (
+    "ZENAF_GENERATION_TECHNICAL_RETRY_BASE_DELAY_SECONDS"
+)
+_TECHNICAL_RETRY_MAX_DELAY_ENV = (
+    "ZENAF_GENERATION_TECHNICAL_RETRY_MAX_DELAY_SECONDS"
+)
+
+DEFAULT_TECHNICAL_RETRY_MAX_ATTEMPTS = 5
+DEFAULT_TECHNICAL_RETRY_BASE_DELAY_SECONDS = 600.0
+DEFAULT_TECHNICAL_RETRY_MAX_DELAY_SECONDS = 86400.0
+
+
+def _env_number(name: str, default: float) -> float:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return default
+    return value if value >= 0 else default
+
+
+def technical_retry_config() -> tuple[int, float, float]:
+    """The retry discipline's configuration: (max consecutive
+    failures before suspension, base delay seconds, delay cap
+    seconds), from the environment with the defaults above. An
+    unparsable or negative value falls back to the default —
+    configuration never breaks the discipline."""
+    max_attempts = int(
+        _env_number(
+            _TECHNICAL_RETRY_MAX_ATTEMPTS_ENV,
+            float(DEFAULT_TECHNICAL_RETRY_MAX_ATTEMPTS),
+        )
+    )
+    base_delay = _env_number(
+        _TECHNICAL_RETRY_BASE_DELAY_ENV,
+        DEFAULT_TECHNICAL_RETRY_BASE_DELAY_SECONDS,
+    )
+    max_delay = _env_number(
+        _TECHNICAL_RETRY_MAX_DELAY_ENV,
+        DEFAULT_TECHNICAL_RETRY_MAX_DELAY_SECONDS,
+    )
+    return max(1, max_attempts), base_delay, max_delay
+
+
+def technical_retry_delay(
+    record: StewardGenerationAbstention,
+    *,
+    config: tuple[int, float, float] | None = None,
+) -> float:
+    """The delay (seconds) before the record's key next becomes
+    eligible for an automatic retry: the base delay doubling per
+    consecutive failure, capped, and floored at any retry
+    guidance the provider returned with the latest failure."""
+    _max_attempts, base_delay, max_delay = config or technical_retry_config()
+    run = max(1, record.consecutive_technical_failures)
+    delay = min(base_delay * (2.0 ** (run - 1)), max_delay)
+    if record.retry_guidance_seconds:
+        delay = max(delay, float(record.retry_guidance_seconds))
+    return delay
+
+
+def evaluate_generation_standing(
+    record: StewardGenerationAbstention | None,
+    *,
+    now: str | None = None,
+    config: tuple[int, float, float] | None = None,
+) -> GenerationStanding:
+    """The three-way discipline one record confers on its key.
+
+    Pure evaluation over the record (the store method below is
+    the lookup + this): a completed assessment's record
+    SUPPRESSES; a technical-failure run RETRY-GATES — eligible
+    again only when its computed delay has elapsed, and never
+    under this key once the run reaches the configured maximum
+    or the latest shape is non-retryable (deterministic for
+    identical inputs); anything else is CLEAR, including a
+    failure record whose run a later completion cleared.
+    """
+    if record is None:
+        return GenerationStanding(status=GENERATION_STANDING_CLEAR)
+    if record.outcome in ("abstention", "validation_failure"):
+        return GenerationStanding(
+            status=GENERATION_STANDING_SUPPRESSED, record=record
+        )
+    run = record.consecutive_technical_failures
+    if run <= 0:
+        # Failure state stands in the record as history, but a
+        # completed assessment ended the run: nothing gates.
+        return GenerationStanding(
+            status=GENERATION_STANDING_CLEAR, record=record
+        )
+    max_attempts, _base, _cap = config or technical_retry_config()
+    if record.last_failure_shape in GENERATION_FAILURE_NON_RETRYABLE_SHAPES:
+        return GenerationStanding(
+            status=GENERATION_STANDING_RETRY_GATED,
+            record=record,
+            suspended=True,
+        )
+    if run >= max_attempts:
+        return GenerationStanding(
+            status=GENERATION_STANDING_RETRY_GATED,
+            record=record,
+            suspended=True,
+        )
+    try:
+        last = datetime.fromisoformat(record.last_failure_at)
+    except (TypeError, ValueError):
+        # A failure run with no readable failure time cannot
+        # prove a delay has elapsed; treat the key as gated
+        # (fail closed on expenditure, never on assessment).
+        return GenerationStanding(
+            status=GENERATION_STANDING_RETRY_GATED,
+            record=record,
+            suspended=True,
+        )
+    eligible_at = last + timedelta(
+        seconds=technical_retry_delay(record, config=config)
+    )
+    current = (
+        datetime.fromisoformat(now) if now else datetime.now(timezone.utc)
+    )
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
+        eligible_at = last + timedelta(
+            seconds=technical_retry_delay(record, config=config)
+        )
+    return GenerationStanding(
+        status=GENERATION_STANDING_RETRY_GATED,
+        record=record,
+        next_eligible_at=eligible_at.isoformat(),
+        retry_eligible=current >= eligible_at,
     )
 
 
@@ -1878,6 +2056,37 @@ class NarrativeStore:
                     "ADD COLUMN close_recovered "
                     "INTEGER NOT NULL DEFAULT 0"
                 )
+            # Technical-failure extension migration (2026-12-07):
+            # databases created before the extension have no
+            # retry-state columns on steward_generation_abstentions
+            # (CREATE TABLE IF NOT EXISTS does not add them).
+            # Additive only; existing rows read zero/empty — no
+            # technical failure was recorded for them, which is
+            # all the state ever claims.
+            gab_columns = {
+                row[1]
+                for row in self._conn.execute(
+                    "PRAGMA table_info(steward_generation_abstentions)"
+                ).fetchall()
+            }
+            for column, ddl in (
+                (
+                    "technical_failures",
+                    "INTEGER NOT NULL DEFAULT 0",
+                ),
+                (
+                    "consecutive_technical_failures",
+                    "INTEGER NOT NULL DEFAULT 0",
+                ),
+                ("last_failure_shape", "TEXT NOT NULL DEFAULT ''"),
+                ("last_failure_at", "TEXT NOT NULL DEFAULT ''"),
+                ("retry_guidance_seconds", "REAL"),
+            ):
+                if column not in gab_columns:
+                    self._conn.execute(
+                        "ALTER TABLE steward_generation_abstentions "
+                        f"ADD COLUMN {column} {ddl}"
+                    )
             self._conn.commit()
 
     def close(self) -> None:
@@ -4989,27 +5198,37 @@ class NarrativeStore:
         instruction_version: str = "",
         capability: str = "",
         outcome: str = "abstention",
+        failure_shape: str = "",
+        retry_guidance_seconds: float | None = None,
+        recorded_at: str | None = None,
     ) -> StewardGenerationAbstention:
-        """Record that a recognition generation assessment occurred
-        under ``condition_key`` and produced no candidate.
+        """Record one generation assessment outcome under
+        ``condition_key``.
 
         SYSTEM-authored expenditure state — the deliberate contrast
         with :meth:`record_dismissal`, which records the user's act
-        and nothing else. The recognition pass is the only writer,
-        and only for a genuine abstention or a substantive
-        validation rejection after a real generation call; this
-        method is never the home for budget exhaustion, gate
-        refusals, backend failures, or malformed output (the caller
-        classifies; the store validates the vocabulary).
+        and nothing else. The generation call sites are the only
+        writers, and only after a real generation call: a genuine
+        abstention, a substantive validation rejection, or a
+        technical failure (an attempt that never completed). This
+        method is never the home for budget exhaustion or gate
+        refusals — no call occurred, so no outcome exists (the
+        caller classifies; the store validates the vocabulary).
 
         Recording under a standing key increments that outcome
         class's count and refreshes ``outcome`` /
         ``last_recorded_at``; the first recording's component
-        fields stand (they are functions of the key). There is no
-        clearing operation: a material change in any identity
-        dimension produces a different key, under which no row
-        stands — re-opening is by key construction, never by
-        deletion.
+        fields stand (they are functions of the key). A technical
+        failure additionally advances the retry state: the
+        consecutive-failure run, the latest shape and failure
+        time, and any provider retry guidance. A COMPLETED
+        assessment (abstention or validation failure) ends the
+        failure run — the run's history stays in the lifetime
+        count, but it no longer gates. There is no clearing
+        operation for the record itself: a material change in any
+        identity dimension produces a different key, under which
+        no row stands — re-opening is by key construction, never
+        by deletion.
         """
         if outlet not in GENERATION_ABSTENTION_OUTLETS:
             raise ValueError(
@@ -5019,11 +5238,22 @@ class NarrativeStore:
             raise ValueError(
                 f"unknown generation abstention outcome: {outcome!r}"
             )
+        if outcome == "technical_failure":
+            if failure_shape not in GENERATION_FAILURE_SHAPES:
+                raise ValueError(
+                    "a technical failure needs a failure shape in "
+                    f"the vocabulary, got {failure_shape!r}"
+                )
+        elif failure_shape:
+            raise ValueError(
+                "a failure shape belongs to a technical failure, "
+                f"not to outcome {outcome!r}"
+            )
         if not str(condition_key or "").strip():
             raise ValueError(
                 "a generation abstention needs a non-empty condition key"
             )
-        now = _utcnow()
+        now = recorded_at or _utcnow()
         with self._lock:
             existing = self._conn.execute(
                 "SELECT * FROM steward_generation_abstentions "
@@ -5037,15 +5267,39 @@ class NarrativeStore:
                 validation_failures = existing[
                     "validation_failures"
                 ] + (1 if outcome == "validation_failure" else 0)
+                technical_failures = existing["technical_failures"] + (
+                    1 if outcome == "technical_failure" else 0
+                )
+                if outcome == "technical_failure":
+                    consecutive = (
+                        existing["consecutive_technical_failures"] + 1
+                    )
+                    shape = failure_shape
+                    failed_at = now
+                    guidance = retry_guidance_seconds
+                else:
+                    # A completed assessment ends the failure run.
+                    consecutive = 0
+                    shape = existing["last_failure_shape"]
+                    failed_at = existing["last_failure_at"]
+                    guidance = existing["retry_guidance_seconds"]
                 self._conn.execute(
                     "UPDATE steward_generation_abstentions SET "
                     "outcome = ?, abstentions = ?, "
-                    "validation_failures = ?, last_recorded_at = ? "
+                    "validation_failures = ?, technical_failures = ?, "
+                    "consecutive_technical_failures = ?, "
+                    "last_failure_shape = ?, last_failure_at = ?, "
+                    "retry_guidance_seconds = ?, last_recorded_at = ? "
                     "WHERE id = ?",
                     (
                         outcome,
                         abstentions,
                         validation_failures,
+                        technical_failures,
+                        consecutive,
+                        shape,
+                        failed_at,
+                        guidance,
                         now,
                         existing["id"],
                     ),
@@ -5071,6 +5325,23 @@ class NarrativeStore:
                 validation_failures=(
                     1 if outcome == "validation_failure" else 0
                 ),
+                technical_failures=(
+                    1 if outcome == "technical_failure" else 0
+                ),
+                consecutive_technical_failures=(
+                    1 if outcome == "technical_failure" else 0
+                ),
+                last_failure_shape=(
+                    failure_shape if outcome == "technical_failure" else ""
+                ),
+                last_failure_at=(
+                    now if outcome == "technical_failure" else ""
+                ),
+                retry_guidance_seconds=(
+                    retry_guidance_seconds
+                    if outcome == "technical_failure"
+                    else None
+                ),
                 first_recorded_at=now,
                 last_recorded_at=now,
             )
@@ -5079,8 +5350,11 @@ class NarrativeStore:
                 "user_id, outlet, condition_key, evidence_signature, "
                 "context_digest, instruction_version, capability, "
                 "outcome, abstentions, validation_failures, "
-                "first_recorded_at, last_recorded_at) VALUES "
-                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "technical_failures, consecutive_technical_failures, "
+                "last_failure_shape, last_failure_at, "
+                "retry_guidance_seconds, first_recorded_at, "
+                "last_recorded_at) VALUES "
+                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     record.id,
                     record.user_id,
@@ -5093,12 +5367,85 @@ class NarrativeStore:
                     record.outcome,
                     record.abstentions,
                     record.validation_failures,
+                    record.technical_failures,
+                    record.consecutive_technical_failures,
+                    record.last_failure_shape,
+                    record.last_failure_at,
+                    record.retry_guidance_seconds,
                     record.first_recorded_at,
                     record.last_recorded_at,
                 ),
             )
             self._conn.commit()
         return record
+
+    def generation_abstention_discipline(
+        self,
+        user_id: str,
+        *,
+        outlet: str,
+        condition_key: str,
+        now: str | None = None,
+    ) -> GenerationStanding:
+        """The three-way standing of one condition key: what a
+        generation call site must honour before it spends.
+
+        SUPPRESSED when a completed assessment's record stands
+        (a decline is not re-bought); RETRY_GATED when only
+        technical failures stand (a retry is allowed only when
+        the backoff discipline says so, and never automatically
+        once suspended); CLEAR otherwise — including a failure
+        record whose run a later completion cleared, whose
+        history remains but no longer gates. Exact-match lookup
+        is the re-open discipline, as with the raw standing: any
+        material change in an identity dimension yields a
+        different key and a clean slate, retry budget included.
+        """
+        record = self.generation_abstention_standing(
+            user_id, outlet=outlet, condition_key=condition_key
+        )
+        return evaluate_generation_standing(record, now=now)
+
+    def clear_generation_failure_state(
+        self,
+        user_id: str,
+        *,
+        outlet: str,
+        condition_key: str,
+    ) -> bool:
+        """End a key's technical-failure run because the
+        assessment COMPLETED (a candidate was produced).
+
+        The record stands — its failure history remains as
+        operational history — but the consecutive run resets, so
+        the key's standing evaluates CLEAR and nothing about the
+        earlier failures gates or colours the completed
+        assessment. No row is created when none stands: a success
+        with no failure history leaves no record at all. Returns
+        True when a standing run was cleared.
+        """
+        if outlet not in GENERATION_ABSTENTION_OUTLETS:
+            raise ValueError(
+                f"unknown generation abstention outlet: {outlet!r}"
+            )
+        with self._lock:
+            existing = self._conn.execute(
+                "SELECT id, consecutive_technical_failures FROM "
+                "steward_generation_abstentions WHERE user_id = ? "
+                "AND outlet = ? AND condition_key = ?",
+                (user_id, outlet, condition_key),
+            ).fetchone()
+            if existing is None or (
+                existing["consecutive_technical_failures"] <= 0
+            ):
+                return False
+            self._conn.execute(
+                "UPDATE steward_generation_abstentions SET "
+                "consecutive_technical_failures = 0 WHERE id = ?",
+                (existing["id"],),
+            )
+            self._conn.commit()
+        return True
 
     def generation_abstention_standing(
         self,

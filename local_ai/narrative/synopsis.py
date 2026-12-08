@@ -45,17 +45,48 @@ one-line rule (§5.6/§8.2) is enforced structurally: a synopsis is
 never paired against its own encounter thread (same evidentiary
 line), and synopses never add carriers to the rarity denominator
 — a synopsis found a hundred times is still one derivation.
+
+Expenditure discipline (founder ruling 2026-12-07): synopsis
+generation shares the generation-outcome record with the
+recognition outlets (``steward_generation_abstentions``, outlet
+``synopsis``). A failed generation attempt — provider error,
+truncation, filtering, refusal, empty output — is recorded as a
+TECHNICAL FAILURE under the assessment's four-dimensional
+condition key (span signature, scope context, instruction
+identity, backend capability), and the standing check gates
+re-spend exactly as at the recognition outlets: bounded retries
+with increasing delay, suspension after a finite run, no
+automatic retry of deterministic failures under unchanged
+conditions. A failure record is not a synopsis and advances
+nothing: the encounter still owes its synopsis until a
+generation actually completes, and a completed generation
+clears the key's failure run. The synopsis has no decline
+protocol — its text is used verbatim or not at all — so this
+outlet records technical failures and completions only, never
+an abstention.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any, Callable
 
 from . import discovery as _discovery
-from .derivation import _resolve_generate_fn
+from .derivation import (
+    _resolve_generate_fn,
+    production_capability_label,
+    provider_retry_guidance_seconds,
+)
+from .models import (
+    GENERATION_STANDING_CLEAR,
+    GENERATION_STANDING_RETRY_GATED,
+    GENERATION_STANDING_SUPPRESSED,
+    GenerationStanding,
+)
 from .store import NarrativeStore
 
 logger = logging.getLogger(__name__)
@@ -153,6 +184,187 @@ def _encounter_entity_refs(
     return sorted(refs)
 
 
+# ---------------------------------------------------------------------------
+# Expenditure discipline — the shared generation-outcome record
+# (founder ruling 2026-12-07)
+# ---------------------------------------------------------------------------
+
+_ASSEMBLY_SCOPE: dict[str, Any] = {
+    "conversation_id": "assembly",
+    "archetype_id": "assembly",
+}
+
+_ASSEMBLY_MESSAGES: list[dict[str, Any]] = [
+    {"role": "user", "body": "assembly sample"},
+    {
+        "role": "assistant",
+        "archetype_id": "assembly",
+        "body": "assembly reply",
+    },
+]
+
+
+@lru_cache(maxsize=None)
+def _synopsis_assembly_digest() -> str:
+    """Digest of the synopsis prompt assembly, rendered over
+    canonical sample inputs through :func:`build_synopsis_prompt`
+    itself (recognition's mechanical instruction identity, on
+    the same discipline): a change to the instruction text or
+    the prompt construction moves the digest with no version
+    bump to remember. Cached per process: the assembly is code,
+    and code does not change mid-process."""
+    rendered = build_synopsis_prompt(_ASSEMBLY_SCOPE, _ASSEMBLY_MESSAGES)
+    return hashlib.sha256(rendered.encode("utf-8")).hexdigest()
+
+
+def _synopsis_instruction_identity() -> str:
+    """The instruction dimension's value for a synopsis
+    assessment: the human-readable version constant (provenance)
+    composed with the mechanical assembly digest (identity)."""
+    return (
+        f"{SYNOPSIS_INSTRUCTION_VERSION}"
+        f"+asm:{_synopsis_assembly_digest()[:16]}"
+    )
+
+
+def _canonical_digest(parts: Any) -> str:
+    canonical = json.dumps(parts, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _synopsis_condition(
+    scope: dict[str, Any], messages: list[dict[str, Any]]
+) -> dict[str, str]:
+    """A synopsis assessment's four identity dimensions, on the
+    recognition outlets' discipline: the span signature (the
+    conversation, its bounds, and each message's identity and
+    content digest — a changed span is a changed assessment);
+    the scope context (the encounter kind and seat); the
+    instruction identity (version constant + assembly digest);
+    the backend capability (derivation's label, as at every
+    outlet). The composite key follows recognition's recipe."""
+    span = [
+        [
+            str(message.get("id") or ""),
+            hashlib.sha256(
+                str(message.get("body") or "").encode("utf-8")
+            ).hexdigest(),
+        ]
+        for message in messages
+    ]
+    evidence_signature = f"synopsis:{scope['thread_id']}:" + (
+        _canonical_digest(
+            {
+                "conversation": scope["conversation_id"],
+                "span_start": scope["span_start_message_id"],
+                "span_end": scope.get("span_end_message_id") or "",
+                "messages": span,
+            }
+        )
+    )
+    context_digest = _canonical_digest(
+        {
+            "encounter_kind": "talk",
+            "archetype_id": scope["archetype_id"],
+        }
+    )
+    instruction_version = _synopsis_instruction_identity()
+    capability = production_capability_label()
+    condition_key = "synopsis:" + _canonical_digest(
+        {
+            "outlet": "synopsis",
+            "evidence": evidence_signature,
+            "context": context_digest,
+            "instructions": instruction_version,
+            "capability": capability,
+        }
+    )
+    return {
+        "condition_key": condition_key,
+        "evidence_signature": evidence_signature,
+        "context_digest": context_digest,
+        "instruction_version": instruction_version,
+        "capability": capability,
+    }
+
+
+def _synopsis_standing(
+    store: NarrativeStore, user_id: str, condition_key: str
+) -> GenerationStanding:
+    """The key's standing, failure-isolated (the recognition
+    outlets' contract): a failed check is CLEAR — the cost of a
+    missed check is one re-spend, never a broken close-out."""
+    try:
+        return store.generation_abstention_discipline(
+            user_id, outlet="synopsis", condition_key=condition_key
+        )
+    except Exception:
+        logger.exception(
+            "synopsis: standing check failed; generating without it"
+        )
+        return GenerationStanding(status=GENERATION_STANDING_CLEAR)
+
+
+def _record_synopsis_failure(
+    store: NarrativeStore,
+    user_id: str,
+    condition: dict[str, str],
+    *,
+    failure_shape: str,
+    retry_guidance_seconds: float | None = None,
+) -> None:
+    """Record one failed synopsis generation attempt under the
+    technical-failure class, failure-isolated: a failed record
+    loses expenditure discipline for one encounter, never the
+    synopsis mechanism itself."""
+    try:
+        store.record_generation_abstention(
+            user_id,
+            outlet="synopsis",
+            condition_key=condition["condition_key"],
+            evidence_signature=condition["evidence_signature"],
+            context_digest=condition["context_digest"],
+            instruction_version=condition["instruction_version"],
+            capability=condition["capability"],
+            outcome="technical_failure",
+            failure_shape=failure_shape,
+            retry_guidance_seconds=retry_guidance_seconds,
+        )
+    except Exception:
+        logger.exception(
+            "synopsis: technical-failure record failed; "
+            "generation discipline continues"
+        )
+
+
+def _finish_reason_of(raw: Any) -> str | None:
+    """The completion metadata a generation return carries, if
+    any (the dispatch's GenerationText); a plain-str return
+    carries none, and None means the completion is unverified."""
+    finish = getattr(raw, "finish_reason", None)
+    if isinstance(finish, str) and finish:
+        return finish
+    return None
+
+
+def _synopsis_failure_shape(raw: Any) -> str:
+    """Why a synopsis generation attempt did not complete, from
+    its completion metadata — evaluated before its content, as
+    at every outlet: a reported abnormal ending classifies by
+    its finish reason (truncation, filtering, refusal — the
+    latter two deterministic for identical inputs); empty output
+    under a normal or unverified completion is an empty
+    response."""
+    finish = _finish_reason_of(raw)
+    if finish is not None and finish != "stop":
+        return {
+            "length": "truncation",
+            "content_filter": "filtering",
+            "refusal": "refusal",
+        }.get(finish, "abnormal_completion")
+    return "empty_response"
+
+
 def generate_encounter_synopsis(
     store: NarrativeStore,
     user_id: str,
@@ -169,9 +381,14 @@ def generate_encounter_synopsis(
     standing record already exists (written once, never
     overwritten), the span's source material is gone (nothing to
     synthesize — the encounter's loss is not papered over with an
-    invented account), no generation backend is available, or the
+    invented account), no generation backend is available, the
+    assessment's condition key is retry-gated under the shared
+    expenditure discipline (a recent technical failure's delay
+    has not elapsed, or its retries are suspended), or the
     generation declined/failed (governing §4: a failed generation
-    leaves no row). The caller owns the consent gate
+    leaves no row — the failure itself is recorded under the
+    technical-failure class, and the encounter keeps owing its
+    synopsis). The caller owns the consent gate
     (``steward_derivation``): this function is the mechanism, the
     gate is the caller's ruling to apply.
     """
@@ -196,6 +413,28 @@ def generate_encounter_synopsis(
     messages = [m for m in messages if str(m.get("body") or "").strip()]
     if not messages:
         return None
+    # Expenditure discipline (founder ruling 2026-12-07): the
+    # assessment's condition key is consulted BEFORE spend, on
+    # the same three-way standing as the recognition outlets.
+    condition = _synopsis_condition(scope, messages)
+    standing = _synopsis_standing(
+        store, user_id, condition["condition_key"]
+    )
+    if standing.status == GENERATION_STANDING_SUPPRESSED:
+        # Defensive: this outlet records no completed outcome
+        # class, so no key of its own can stand suppressed; if a
+        # record ever did, the discipline would be honoured.
+        return None
+    if (
+        standing.status == GENERATION_STANDING_RETRY_GATED
+        and not standing.eligible
+    ):
+        logger.info(
+            "synopsis: encounter %s retry-gated under the "
+            "technical-failure discipline; no generation spent",
+            scope["thread_id"],
+        )
+        return None
     gen = _resolve_generate_fn(generate_fn)
     if gen is None:
         return None
@@ -207,17 +446,43 @@ def generate_encounter_synopsis(
         generation_model = _production_model_label()
     prompt = build_synopsis_prompt(scope, messages)
     try:
-        text = gen(prompt)
-    except Exception:
+        raw = gen(prompt)
+    except Exception as exc:
         logger.exception(
             "synopsis: generation failed for encounter %s; no record",
             scope["thread_id"],
         )
+        _record_synopsis_failure(
+            store,
+            user_id,
+            condition,
+            failure_shape="provider_error",
+            retry_guidance_seconds=provider_retry_guidance_seconds(exc),
+        )
         return None
-    text = str(text or "").strip()
+    # Completion metadata BEFORE content, as at every outlet: a
+    # generation the provider ended abnormally (truncation,
+    # filtering, refusal) is a technical failure whatever text it
+    # carried — a partial account is not presented as a whole one.
+    finish = _finish_reason_of(raw)
+    if finish is not None and finish != "stop":
+        _record_synopsis_failure(
+            store,
+            user_id,
+            condition,
+            failure_shape=_synopsis_failure_shape(raw),
+        )
+        return None
+    text = str(raw or "").strip()
     if not text:
+        _record_synopsis_failure(
+            store,
+            user_id,
+            condition,
+            failure_shape=_synopsis_failure_shape(raw),
+        )
         return None
-    return store.record_encounter_synopsis(
+    record = store.record_encounter_synopsis(
         user_id,
         encounter_kind="talk",
         encounter_key=scope["thread_id"],
@@ -233,6 +498,22 @@ def generate_encounter_synopsis(
         instruction_version=SYNOPSIS_INSTRUCTION_VERSION,
         consent_basis="steward_derivation",
     )
+    # The assessment completed: end the key's technical-failure
+    # run (the history remains in the outcome record; it no
+    # longer gates). Failure-isolated, like the recording.
+    try:
+        store.clear_generation_failure_state(
+            user_id,
+            outlet="synopsis",
+            condition_key=condition["condition_key"],
+        )
+    except Exception:
+        logger.exception(
+            "synopsis: failure-state clear failed for encounter "
+            "%s; the synopsis stands",
+            scope["thread_id"],
+        )
+    return record
 
 
 @dataclass(frozen=True)

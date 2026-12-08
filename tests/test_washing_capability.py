@@ -123,7 +123,16 @@ def test_month_name_dates_detect_as_general_date(text):
     ],
 )
 def test_month_name_non_dates_do_not_detect(text):
-    assert not any(f.class_name == "general_date" for f in detect(text)), detect(text)
+    # v2 claim, re-scoped at v3 to the layer it was always about: the
+    # PATTERN surface must not fire on these shapes. Since identity_wash_v3
+    # the union also carries the recognition source, which legitimately
+    # catches month-only dates (measured behaviour — the adv-03 months);
+    # its behaviour on these ambiguous shapes is pinned separately in
+    # tests/test_washing_recognition.py.
+    assert not any(
+        f.class_name == "general_date" and f.source != "recognition"
+        for f in detect(text)
+    ), detect(text)
 
 
 def test_month_name_dob_labelled_beats_general_date():
@@ -148,13 +157,14 @@ def test_detector_version_advanced_and_predecessor_recorded():
     from local_ai.washing import IDENTITY_WASH_VERSION_HISTORY
     from local_ai.washing.identity import IDENTITY_WASH_VERSION
 
-    assert IDENTITY_WASH_VERSION == "identity_wash_v2"
+    assert IDENTITY_WASH_VERSION == "identity_wash_v3"
     assert IDENTITY_WASH_VERSION_HISTORY[0] == "identity_wash_v1"
+    assert IDENTITY_WASH_VERSION_HISTORY[1] == "identity_wash_v2"
     assert IDENTITY_WASH_VERSION_HISTORY[-1] == IDENTITY_WASH_VERSION
     # The trace a measurement rides on carries the current detector identity.
     out = wash(WashRequest(material="visit on March 14, 2026 today"))
-    assert out.trace.identity_version == "identity_wash_v2"
-    assert out.trace.to_dict()["identity_version"] == "identity_wash_v2"
+    assert out.trace.identity_version == "identity_wash_v3"
+    assert out.trace.to_dict()["identity_version"] == "identity_wash_v3"
 
 
 def test_mrn_labelled_beats_digit_run():
@@ -177,7 +187,16 @@ PLANTED_PARAGRAPH = (
 
 def test_detect_substitute_rescan_is_clean():
     washed, findings = wash_identity(PLANTED_PARAGRAPH)
-    assert len(findings) == 8, findings
+    # The eight planted pattern classes are all found. (At v2 this asserted
+    # an exact count of 8; identity_wash_v3's recognition source adds a
+    # ninth finding on this paragraph — the field label "SSN" tagged as an
+    # organization, a recognizer false positive pinned as known behaviour
+    # in tests/test_washing_recognition.py. The rescan claim is unchanged.)
+    pattern_classes = {f.class_name for f in findings if f.source != "recognition"}
+    assert pattern_classes == {
+        "patient_name", "dob_labelled_date", "mrn_labelled", "ssn",
+        "phone", "email", "general_date", "long_digit_run",
+    }, findings
     assert verify_identity_clean(washed) == []
     for token in ("[NAME]", "[DOB]", "[MRN]", "[SSN]", "[PHONE]", "[EMAIL]", "[DATE]", "[NUMBER]"):
         assert token in washed

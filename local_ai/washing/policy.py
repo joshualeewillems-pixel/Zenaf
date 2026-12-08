@@ -15,10 +15,35 @@ Defaults as built:
   ``PrivacyPolicyInput``'s global default of ``allow_cloud_fallback=True``;
   this module is additive and changes no global app defaults.)
 
+Prose recognition (v2 of this policy; founder authorization 2026-12-08):
+degraded local capability is NOT authorization to release material. Two
+fields carry the discipline, composed in the same tighten-only idiom:
+
+- ``require_prose_recognition``: the policy REQUIRES the recognition source
+  (``identity.py``'s spaCy source) for a release. The CONFIDENTIAL profile
+  sets this — confidential material is exactly where prose names must not
+  cross on pattern coverage alone.
+- ``allow_pattern_only``: an EXPLICIT allowance to release with pattern-only
+  detection when the recognizer is unavailable. The default (non-
+  confidential) profile carries this allowance explicitly — v2 behaviour,
+  with the degradation recorded in the trace, never silent. The
+  confidential profile does NOT carry it.
+
+Enforcement (in ``capability.wash``, external destinations only — a local
+wash releases nothing): recognizer unavailable AND
+``require_prose_recognition`` -> refusal ``recognizer_unavailable`` (the
+requirement dominates; ``allow_pattern_only`` never overrides it).
+Unavailable AND not required AND NOT ``allow_pattern_only`` -> the same
+refusal (a hand-built policy permits nothing it did not state). Unavailable
+AND not required AND allowed -> pattern-only release, with
+``recognizer_available=False`` and pattern-only coverage in the trace.
+
 Environment variables (deployment-level):
     ZENAF_WASHING_PROFILE               e.g. "confidential"
     ZENAF_WASHING_REQUIRE_LOCAL         "1"/"true"/"yes"
     ZENAF_WASHING_ALLOW_CLOUD_FALLBACK  "1"/"true"/"yes"
+    ZENAF_WASHING_REQUIRE_PROSE_RECOGNITION  "1"/"true"/"yes"
+    ZENAF_WASHING_ALLOW_PATTERN_ONLY    "1"/"true"/"yes"
     ZENAF_WASHING_APPROVED_PROVIDERS    comma-separated provider names
     ZENAF_WASHING_APPROVED_MODELS       "provider:model1,model2;provider2:model3"
 """
@@ -36,7 +61,7 @@ from ..execution_policy.privacy_apply import (
 )
 from ..execution_policy.types import ExecutionPolicyResolution
 
-POLICY_VERSION = "washing_boundary_policy_v1"
+POLICY_VERSION = "washing_boundary_policy_v2"
 
 
 def _env_bool(env: Mapping[str, str], key: str) -> Optional[bool]:
@@ -53,6 +78,12 @@ class WashingBoundaryPolicy:
     approved_providers: Optional[tuple[str, ...]] = None
     approved_models: Optional[Mapping[str, tuple[str, ...]]] = None
     profile: str = "default"
+    # Prose-recognition discipline (see module docstring). Hand-built
+    # policies default to the strict reading: not required, and pattern-only
+    # NOT permitted — a policy permits nothing it did not state. Profiles in
+    # load_boundary_policy set their allowances explicitly.
+    require_prose_recognition: bool = False
+    allow_pattern_only: bool = False
 
     def to_privacy_input(self) -> PrivacyPolicyInput:
         return PrivacyPolicyInput(
@@ -96,6 +127,10 @@ class WashingBoundaryPolicy:
             and override.allow_cloud_fallback,
             approved_providers=providers,
             approved_models=models,
+            require_prose_recognition=self.require_prose_recognition
+            or override.require_prose_recognition,
+            allow_pattern_only=self.allow_pattern_only
+            and override.allow_pattern_only,
         )
 
 
@@ -107,12 +142,25 @@ def load_boundary_policy(environ: Optional[Mapping[str, str]] = None) -> Washing
     require_local = confidential
     allow_cloud_fallback = False  # washing flows: no silent cloud fallback, any profile
 
+    # Prose-recognition profile composition: confidential REQUIRES prose
+    # recognition and never permits a pattern-only release; the default
+    # profile does not require it and explicitly permits pattern-only
+    # (v2 behaviour, degradation recorded in the trace).
+    require_prose_recognition = confidential
+    allow_pattern_only = not confidential
+
     env_require_local = _env_bool(env, "ZENAF_WASHING_REQUIRE_LOCAL")
     if env_require_local is not None:
         require_local = env_require_local
     env_fallback = _env_bool(env, "ZENAF_WASHING_ALLOW_CLOUD_FALLBACK")
     if env_fallback is not None:
         allow_cloud_fallback = env_fallback
+    env_require_rec = _env_bool(env, "ZENAF_WASHING_REQUIRE_PROSE_RECOGNITION")
+    if env_require_rec is not None:
+        require_prose_recognition = env_require_rec
+    env_allow_pattern = _env_bool(env, "ZENAF_WASHING_ALLOW_PATTERN_ONLY")
+    if env_allow_pattern is not None:
+        allow_pattern_only = env_allow_pattern
 
     providers_raw = (env.get("ZENAF_WASHING_APPROVED_PROVIDERS") or "").strip()
     approved_providers = (
@@ -140,6 +188,8 @@ def load_boundary_policy(environ: Optional[Mapping[str, str]] = None) -> Washing
         approved_providers=approved_providers,
         approved_models=approved_models,
         profile=profile or "default",
+        require_prose_recognition=require_prose_recognition,
+        allow_pattern_only=allow_pattern_only,
     )
 
 

@@ -21,6 +21,18 @@ Two restore fixes, named (both recorded in the recovery plan, 2026-12-07 §1/R1)
     case-SENSITIVE: ``"Patient: Jane Smith"`` detects; ``"patient reported
     feeling tired"`` does not.
 
+(c) Labelled-ID extension (identity_wash_v5, founder direction 2026-12-08):
+    a general label-anchored identifier pattern (``[ID]``) joins the labelled
+    family. The calibration specimens showed a regional-center consumer ID
+    caught only by the generic digit-run class, recorded as an anonymous
+    ``[NUMBER]`` — label anchoring is what distinguishes an ID from an
+    operative number of the same shape. The label set is administrative and
+    general (UCI / consumer / member / client / case / account ID forms) —
+    deliberately NOT a single institution's subsystem. A bare ``id`` label
+    requires an explicit ``:`` or ``#`` separator; compound labels allow the
+    labelled family's usual optional separators. The digit group is >= 4,
+    matching the MRN precedent.
+
 Dependency-free (stdlib ``re`` only).
 """
 from __future__ import annotations
@@ -29,6 +41,16 @@ import re
 from typing import Any
 
 DETECTION_VERSION = "clinic_phi_detection_restored_v1"
+
+# Labelled-ID label alternatives (v5, fix (c)): compound administrative ID
+# labels. The bare word "consumer" is included because the measured specimen
+# form is "Consumer:" followed by the number; the digit-group requirement
+# (>= 4 digits after bounded separators) is what keeps the label honest.
+_ID_LABEL = (
+    r"uci|unique\s+consumer\s+identifier|"
+    r"consumer(?:\s+(?:id|no\.?|number))?|"
+    r"member\s+id|client\s+id|case\s+(?:id|no\.?)|account\s+(?:id|no\.?)"
+)
 
 # Patterns that may indicate PHI (restored verbatim in shape; see fix (b) for
 # the scoped-flag changes to the DOB / MRN / NAME label words).
@@ -39,6 +61,11 @@ PHI_PATTERNS = [
     (r"\b(?i:dob|date of birth)\s*:?\s*\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b", "[DOB]"),
     (r"\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b", "[DATE]"),
     (r"\b(?i:mrn|medical record)\s*:?\s*#?\s*\d{4,}\b", "[MRN]"),
+    (
+        rf"\b(?i:{_ID_LABEL})\s*[:#]?\s*[:#]?\s*\d{{4,}}\b"
+        rf"|\b(?i:id)\s*[:#]\s*\d{{4,}}\b",
+        "[ID]",
+    ),
     (r"\b(?i:patient|pt)\s*:?\s*[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\b", "[NAME]"),
 ]
 

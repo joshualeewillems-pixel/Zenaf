@@ -104,6 +104,47 @@ person-reference context holds, propagation may displace a conflicting
 recognition finding (a month word read as a date; a name part read as a
 location) instead of letting the wrong class stand.
 
+v5 (founder direction 2026-12-08, on the three-specimen washing
+calibration): five mechanism updates, each the smallest change its
+specimen evidence supports, plus an independent coverage-assurance layer
+at the gate (``assurance.py``, composed in ``security.py`` — the detector
+does not grade its own homework; see that module).
+
+- S1, phone separator tolerance: the union phone pattern's inter-group
+  separators are runs of 0–3 characters from the separator set
+  (``[-.\\s]`` — whitespace included, so extraction-induced whitespace
+  such as a line break inside the separator run is covered) instead of
+  v4's single optional character. The measured escape was a
+  space-hyphen-space run before the final group, in a wash that RELEASED.
+  The 10-digit 3-3-4 shape is unchanged.
+- S2, labelled identifiers: a general label-anchored ID class
+  (``labelled_id`` / ``[ID]``, tier 0) extends the existing labelled
+  machinery (the clinic pattern lives in ``detection.PHI_PATTERNS``
+  beside DOB/MRN). The label set is administrative and general — not one
+  institution's subsystem. A labelled span takes precedence over the
+  generic ``long_digit_run`` tier, so the trace can say an ID was
+  present instead of recording an anonymous ``[NUMBER]``.
+- S3, address-anchored ZIP coverage: a line-shaped address pattern
+  (street line or PO Box, with optional multiline city/state/ZIP
+  continuation) substitutes as ``location``; and a ZIP (5 or ZIP+4)
+  immediately following an accepted location/address span is absorbed
+  into that span. Bare 5-digit runs are still NEVER matched on their
+  own — they collide with operative quantities.
+- S4, furniture anchoring: the ALL-CAPS surname-first comma form is
+  detected as ``person_name`` only with structural or labelled context
+  (a name-family label immediately before it on the line, the form
+  occupying its own line, a labelled field sharing its line, or its
+  line repeating in the document — the furniture signature).
+  Capitalization alone never suffices.
+- S5, variant-cluster record (STRICTLY OBSERVATIONAL): a deterministic
+  post-detection pass clusters the distinct surfaces of the person_name
+  and organization classes (same initial, edit distance <= 2) and
+  records COUNTS ONLY (clusters, surfaces, occurrences) on the
+  detection result and the wash trace. It is a record of possible
+  variant correspondence — never identity resolution, never token
+  unification: variant surfaces keep their distinct tokens exactly as
+  before (founder ruling 2026-12-08 17:41 stands).
+
 Recognizer absence degrades this module to exactly the v2 pattern union —
 and says so: ``detect_all`` reports ``recognizer_available`` on every pass.
 Whether an unavailable recognizer may still release material is a POLICY
@@ -112,6 +153,7 @@ question (``policy.py`` / ``capability.py``), never a silent fallback here.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 from typing import Optional
 
@@ -121,7 +163,7 @@ from .tokens import OpaqueTokenMap, WASH_TOKEN_RE
 #: The plain class tokens this module substitutes ([NAME], [SSN], ...).
 _PLAIN_TOKEN_RE = re.compile(r"\[[A-Z][A-Z0-9_]*\]")
 
-IDENTITY_WASH_VERSION = "identity_wash_v4"
+IDENTITY_WASH_VERSION = "identity_wash_v5"
 
 #: Detector version history, oldest first. The predecessor stays referenceable
 #: so a measurement (e.g. a T1 leakage figure) can name the detector that
@@ -131,11 +173,15 @@ IDENTITY_WASH_VERSION = "identity_wash_v4"
 #: sub-classification, and name-part propagation (see the module docstring).
 #: v4: operative clock times are findings, not date substitutions, and the
 #: two propagation corrections (discriminator guard, conflicting-label
-#: displacement) — see the module docstring.
+#: displacement) — see the module docstring. v5: phone separator tolerance,
+#: the labelled_id class, address-anchored ZIP coverage, furniture anchoring
+#: for ALL-CAPS surname-first forms, and the observational variant-cluster
+#: record (S1–S5, see the module docstring).
 IDENTITY_WASH_VERSION_HISTORY = (
     "identity_wash_v1",
     "identity_wash_v2",
     "identity_wash_v3",
+    "identity_wash_v4",
     IDENTITY_WASH_VERSION,
 )
 
@@ -203,6 +249,25 @@ class TemporalFinding:
 
 
 @dataclass(frozen=True)
+class VariantClusterRecord:
+    """
+    One observational variant cluster (v5, S5): distinct detected surfaces
+    of one class that MAY be variant spellings of one entity (same initial,
+    edit distance <= 2). COUNTS ONLY — the surfaces themselves never enter
+    the record or the trace; membership stays in the local token map.
+
+    This record asserts nothing about identity. It exists so a split that
+    already happened in detection is visible in the record instead of
+    silent. Token unification would be identity resolution and stands
+    outside authorization (founder ruling 2026-12-08 17:41).
+    """
+
+    class_name: str
+    surface_count: int
+    occurrence_count: int
+
+
+@dataclass(frozen=True)
 class DetectionResult:
     """One full detection pass: substitutions + temporal record + state."""
 
@@ -210,6 +275,9 @@ class DetectionResult:
     temporal_findings: tuple[TemporalFinding, ...]  # recorded, preserved
     recognizer_available: bool
     propagation_ambiguous_parts: int = 0  # parts shared by >= 2 entities
+    # Observational only (v5, S5): possible variant correspondence among
+    # detected surfaces. Never used to merge, key, or substitute anything.
+    variant_clusters: tuple[VariantClusterRecord, ...] = ()
 
 
 #: Coverage grouping for traces: finding source -> coverage bucket.
@@ -226,8 +294,61 @@ def coverage_bucket(source: str) -> str:
 # presence form; long_digit_run is presence's.
 _CLINIC = {label: pattern for pattern, label in detection.PHI_PATTERNS}
 
-_PHONE_UNION = r"(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}"
+# Phone (v5, S1): inter-group separators are runs of 0-3 characters from
+# the separator set [-.\s] — the set includes whitespace, so a separator
+# run carrying extraction-induced whitespace (a line break, a tab, doubled
+# spaces around a hyphen: the measured " - " escape) is covered. The
+# 10-digit 3-3-4 shape itself is unchanged from the presence union form.
+_PHONE_SEP = r"[-.\s]{0,3}"
+_PHONE_UNION = (
+    rf"(?:\+?1{_PHONE_SEP})?\(?\d{{3}}\)?{_PHONE_SEP}\d{{3}}"
+    rf"{_PHONE_SEP}\d{{4}}"
+)
 _LONG_DIGIT_RUN = r"\d{7,}"
+
+# Address (v5, S3): a line-shaped postal address — a street line (house
+# number + name words + street-type word) or a PO Box line, with an
+# optional continuation carrying city, state and ZIP (5 or ZIP+4) on the
+# same line or the next (multiline address blocks). The street/box anchor
+# is the discipline: no address shape, no match, so operative quantities
+# and bare 5-digit runs are never absorbed by this class.
+_ADDRESS_NAME_WORD = r"(?:[A-Z][a-z]+|[A-Z]{2,}|[A-Z]\.)"
+_ADDRESS_STREET_TYPE = (
+    r"(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|"
+    r"Court|Ct|Circle|Cir|Way|Place|Pl|Terrace|Ter|Trail|Trl|Highway|Hwy|"
+    r"Parkway|Pkwy|Square|Sq)"
+)
+_ADDRESS_CONTINUATION = (
+    rf"(?:,?[ \t]*(?:\n[ \t]*)?{_ADDRESS_NAME_WORD}"
+    rf"(?:[ \t]+{_ADDRESS_NAME_WORD}){{0,2}},[ \t]*[A-Za-z]{{2}}"
+    rf",?[ \t]+\d{{5}}(?:-\d{{4}})?)"
+)
+# ALL-CAPS address line (the specimens' provider/furniture form): house
+# number + caps words + state + ZIP, no commas, no street-type word. The
+# terminal state+ZIP is the anchor — without it this alternative does
+# not fire, so caps prose and caps headers are not absorbed.
+_ADDRESS_CAPS_LINE = (
+    r"\b\d{1,6}[ \t]+(?:[A-Z]{2,}[ \t]+){1,4}[A-Z]{2}"
+    r"[ \t]+\d{5}(?:-\d{4})?\b"
+)
+_ADDRESS = (
+    rf"(?:\b\d{{1,6}}[ \t]+(?:{_ADDRESS_NAME_WORD}[ \t]+){{0,3}}"
+    rf"{_ADDRESS_STREET_TYPE}\b\.?"
+    rf"(?:[ \t]+(?:Apt|Apartment|Suite|Ste|Unit|#)[ \t]*[A-Za-z0-9-]+)?"
+    rf"|\bP\.?O\.?[ \t]+Box[ \t]+\d+"
+    rf"|{_ADDRESS_CAPS_LINE})"
+    rf"(?:{_ADDRESS_CONTINUATION})?"
+)
+# A ZIP (5 or ZIP+4) immediately following an accepted location/address
+# span is absorbed into that span (v5, S3). The gap is a comma and/or
+# horizontal whitespace, optionally carrying the two-letter state code
+# (either case — the specimens write it both "CA" and "Ca", and one form
+# sets a comma after it: "City, Ca, 95076") when the location span ended
+# at the city — absorption never reaches across a sentence or a line
+# break to grab an unrelated number.
+_TRAILING_ZIP_RE = re.compile(
+    r",?[ \t]*(?:[A-Za-z]{2},?[ \t]*)?(\d{5}(?:-\d{4})?)(?!\d)"
+)
 
 # Month-name dates (identity_wash_v2 extension; the clinic numeric form above
 # is unchanged). False-positive discipline: a month name is matched ONLY in
@@ -267,6 +388,8 @@ _CLASS_SPECS: tuple[_ClassSpec, ...] = (
                re.compile(_CLINIC["[DOB]"] + "|" + _DOB_MONTH_NAME_DATE)),
     _ClassSpec("mrn_labelled", "[MRN]", _TIER_LABELLED, "clinic",
                re.compile(_CLINIC["[MRN]"])),
+    _ClassSpec("labelled_id", "[ID]", _TIER_LABELLED, "clinic",
+               re.compile(_CLINIC["[ID]"])),
     _ClassSpec("patient_name", "[NAME]", _TIER_LABELLED, "clinic",
                re.compile(_CLINIC["[NAME]"])),
     _ClassSpec("email", "[EMAIL]", _TIER_GENERAL, "clinic+presence",
@@ -277,6 +400,8 @@ _CLASS_SPECS: tuple[_ClassSpec, ...] = (
                re.compile(_CLINIC["[SSN]"])),
     _ClassSpec("general_date", "[DATE]", _TIER_GENERAL, "clinic",
                re.compile(_CLINIC["[DATE]"] + "|" + _MONTH_NAME_DATE)),
+    _ClassSpec("address", "[LOCATION]", _TIER_GENERAL, "pattern",
+               re.compile(_ADDRESS)),
     _ClassSpec("long_digit_run", "[NUMBER]", _TIER_DIGIT_RUN, "presence",
                re.compile(_LONG_DIGIT_RUN)),
 )
@@ -609,6 +734,186 @@ def _propagate_name_parts(
     return propagated, ambiguous, displaced
 
 
+# ------------------------------------- v5: ZIP absorption (S3), furniture
+# ------------------------------------------------- anchoring (S4), variant
+# ------------------------------------------------------- clusters (S5)
+
+def _absorb_trailing_zips(
+    text: str, accepted: list[IdentityFinding]
+) -> list[IdentityFinding]:
+    """
+    S3 absorption: extend an accepted location/address finding to swallow
+    a ZIP (5 or ZIP+4) that immediately follows it, when the ZIP is not
+    already inside another accepted span. The finding's span and matched
+    text grow together, so the token map records the whole address as the
+    token's original and occurrence-aware restoration stays exact. A ZIP
+    with no address anchor in front of it is never touched.
+    """
+    out: list[IdentityFinding] = []
+    for f in accepted:
+        if f.class_name in ("location", "address"):
+            m = _TRAILING_ZIP_RE.match(text, f.end)
+            if m is not None:
+                zstart, zend = m.start(1), m.end(1)
+                if not any(
+                    zstart < o.end and o.start < zend
+                    for o in accepted
+                    if o is not f
+                ):
+                    f = IdentityFinding(
+                        start=f.start, end=zend, class_name=f.class_name,
+                        label=f.label, source=f.source,
+                        matched=text[f.start : zend],
+                        token_original=f.token_original,
+                    )
+        out.append(f)
+    return out
+
+
+#: The ALL-CAPS surname-first comma form (S4 candidate shape): a caps
+#: surname (apostrophes/hyphens allowed), a comma, one or two caps given
+#: words, and an optional trailing initial. The given words carry a
+#: label-word guard: a furniture field label (DOB, UCI, ...) following
+#: the name on the same line is the block's next field, not part of the
+#: name — without the guard the candidate would swallow the label and
+#: collide with that field's own labelled span. The shape alone is a
+#: CANDIDATE — it is promoted to a finding only by the structural
+#: context check in _detect_furniture_names. Capitalization alone never
+#: suffices.
+_CAPS_GIVEN_WORD = r"(?!(?:DOB|UCI|MRN|SSN)\b)[A-Z]{2,}"
+_CAPS_COMMA_NAME_RE = re.compile(
+    rf"[A-Z][A-Z'’-]{{1,}},\s*{_CAPS_GIVEN_WORD}"
+    rf"(?:[ \t]+{_CAPS_GIVEN_WORD})?(?:[ \t]+[A-Z]\.)?"
+)
+#: A name-family label immediately before the form on the same line.
+_FURNITURE_LABEL_RE = re.compile(
+    r"(?i)(?:name|consumer|patient|client|member|individual)\s*:\s*$"
+)
+#: A labelled field sharing the form's line (the furniture block's shape:
+#: the name travels with labelled fields — DOB, UCI, dates, IDs).
+_FURNITURE_FIELD_RE = re.compile(
+    r"(?i)\b(?:dob|date of birth|uci|mrn|ssn|consumer|name|id)\s*[:#]"
+)
+
+
+def _detect_furniture_names(text: str) -> list[tuple[int, IdentityFinding]]:
+    """
+    S4: ALL-CAPS surname-first forms as person_name findings, anchored on
+    structure and labels rather than capitalization (founder qualification
+    2026-12-08). A candidate is promoted when ANY of these holds:
+
+    - label-anchored (tier 0): a name-family label ("Consumer:", "Name:",
+      ...) immediately precedes it on the same line;
+    - line-anchored (tier 1): the form's line, stripped, IS the form
+      (it occupies its own line — the page-furniture shape);
+    - block-anchored (tier 1): a labelled field (DOB:, UCI#, ...) shares
+      the form's line — the identification-block shape;
+    - repetition-anchored (tier 1): the form's stripped line repeats in
+      the document — furniture repeats; prose does not.
+
+    A caps comma form floating in ordinary prose with none of these
+    contexts is NOT promoted here (recognition may still see it; that is
+    recognition's own reading, unchanged).
+    """
+    lines = text.split("\n")
+    line_starts: list[int] = []
+    pos = 0
+    for line in lines:
+        line_starts.append(pos)
+        pos += len(line) + 1
+    stripped_counts = Counter(line.strip() for line in lines if line.strip())
+
+    out: list[tuple[int, IdentityFinding]] = []
+    for idx, line in enumerate(lines):
+        base = line_starts[idx]
+        for m in _CAPS_COMMA_NAME_RE.finditer(line):
+            before = line[: m.start()]
+            tier: Optional[int] = None
+            if _FURNITURE_LABEL_RE.search(before):
+                tier = _TIER_LABELLED
+            elif line.strip() == m.group(0).strip():
+                tier = _TIER_GENERAL
+            elif _FURNITURE_FIELD_RE.search(line):
+                tier = _TIER_GENERAL
+            elif stripped_counts[line.strip()] >= 2:
+                tier = _TIER_GENERAL
+            if tier is None:
+                continue
+            out.append((tier, IdentityFinding(
+                start=base + m.start(), end=base + m.end(),
+                class_name="person_name", label="[NAME]", source="pattern",
+                matched=m.group(0),
+            )))
+    return out
+
+
+def _levenshtein(a: str, b: str, cap: int = 2) -> int:
+    """Edit distance with an early exit above ``cap`` (S5 clustering)."""
+    if abs(len(a) - len(b)) > cap:
+        return cap + 1
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+        if min(prev) > cap:
+            return cap + 1
+    return prev[-1]
+
+
+#: Classes whose detected surfaces the variant-cluster record covers.
+_VARIANT_CLUSTER_CLASSES = ("person_name", "organization")
+
+
+def _variant_clusters(
+    findings: list[IdentityFinding],
+) -> tuple[VariantClusterRecord, ...]:
+    """
+    S5 (observational only): cluster the DISTINCT surfaces of each
+    covered class — same initial, edit distance <= 2, as measured in the
+    calibration — and record counts for clusters of >= 2 surfaces. The
+    surfaces themselves never enter the record. Nothing here feeds back
+    into detection, keying, or substitution: variants keep distinct
+    tokens; this pass only makes the split visible.
+    """
+    records: list[VariantClusterRecord] = []
+    for class_name in _VARIANT_CLUSTER_CLASSES:
+        surfaces = Counter(
+            f.matched for f in findings if f.class_name == class_name
+        )
+        keys = sorted(surfaces)
+        if len(keys) < 2:
+            continue
+        parent = {k: k for k in keys}
+
+        def find(x: str) -> str:
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        for i, a in enumerate(keys):
+            for b in keys[i + 1 :]:
+                if (
+                    a[0].lower() == b[0].lower()
+                    and _levenshtein(a.lower(), b.lower()) <= 2
+                ):
+                    parent[find(a)] = find(b)
+        groups: dict[str, list[str]] = {}
+        for k in keys:
+            groups.setdefault(find(k), []).append(k)
+        for members in groups.values():
+            if len(members) >= 2:
+                records.append(VariantClusterRecord(
+                    class_name=class_name,
+                    surface_count=len(members),
+                    occurrence_count=sum(surfaces[s] for s in members),
+                ))
+    records.sort(key=lambda r: (r.class_name, -r.occurrence_count))
+    return tuple(records)
+
+
 # ------------------------------------------------------------- detection core
 
 # Source rank within a tier: pattern spans win ties over recognition spans,
@@ -637,6 +942,9 @@ def detect_all(text: str) -> DetectionResult:
                 start=m.start(), end=m.end(), class_name=spec.name,
                 label=spec.token, source=spec.source, matched=m.group(0),
             )))
+    # S4 (v5): structurally/label-anchored furniture forms join the same
+    # precedence resolution as every other candidate.
+    raw.extend(_detect_furniture_names(text))
 
     available = recognition.recognizer_available()
     temporal: list[TemporalFinding] = []
@@ -698,6 +1006,9 @@ def detect_all(text: str) -> DetectionResult:
         if any(f.start < a.end and a.start < f.end for a in accepted):
             continue
         accepted.append(f)
+    # S3 (v5): absorb a trailing ZIP into an accepted location/address
+    # span before anything is substituted.
+    accepted = _absorb_trailing_zips(text, accepted)
     accepted.sort(key=lambda f: f.start)
     temporal.sort(key=lambda t: t.start)
     return DetectionResult(
@@ -705,6 +1016,7 @@ def detect_all(text: str) -> DetectionResult:
         temporal_findings=tuple(temporal),
         recognizer_available=available,
         propagation_ambiguous_parts=ambiguous,
+        variant_clusters=_variant_clusters(accepted),
     )
 
 

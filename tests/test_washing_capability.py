@@ -157,18 +157,20 @@ def test_detector_version_advanced_and_predecessor_recorded():
     from local_ai.washing import IDENTITY_WASH_VERSION_HISTORY
     from local_ai.washing.identity import IDENTITY_WASH_VERSION
 
-    # v4 (2026-12-08): operative clock times became findings rather than
-    # date substitutions, with the two propagation corrections; v1-v3
-    # stay in the history so measurements name their detector.
-    assert IDENTITY_WASH_VERSION == "identity_wash_v4"
+    # v5 (2026-12-08): S1–S5 on the specimen calibration (phone separator
+    # tolerance, labelled_id, address-anchored ZIP, furniture anchoring,
+    # observational variant clusters) + independent coverage assurance;
+    # v1-v4 stay in the history so measurements name their detector.
+    assert IDENTITY_WASH_VERSION == "identity_wash_v5"
     assert IDENTITY_WASH_VERSION_HISTORY[0] == "identity_wash_v1"
     assert IDENTITY_WASH_VERSION_HISTORY[1] == "identity_wash_v2"
     assert IDENTITY_WASH_VERSION_HISTORY[2] == "identity_wash_v3"
+    assert IDENTITY_WASH_VERSION_HISTORY[3] == "identity_wash_v4"
     assert IDENTITY_WASH_VERSION_HISTORY[-1] == IDENTITY_WASH_VERSION
     # The trace a measurement rides on carries the current detector identity.
     out = wash(WashRequest(material="visit on March 14, 2026 today"))
-    assert out.trace.identity_version == "identity_wash_v4"
-    assert out.trace.to_dict()["identity_version"] == "identity_wash_v4"
+    assert out.trace.identity_version == "identity_wash_v5"
+    assert out.trace.to_dict()["identity_version"] == "identity_wash_v5"
 
 
 def test_mrn_labelled_beats_digit_run():

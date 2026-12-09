@@ -502,6 +502,77 @@ def test_discussion_is_washed_only_and_restores_replies(service, project, fake):
         assert "Daniel Reyes" not in m["washed_text"]
 
 
+# --- from scratch: zero document inputs -------------------------------------
+# Founder correction 2026-12-09: not every client already has an ISP.
+# A project with NO uploaded documents at all — the founder supplies
+# what exists in discussion only — must generate in the chosen format
+# with honest INCOMPLETE sections and questions, and export. Nothing
+# may presume a previous document.
+
+def test_from_scratch_discussion_only_generates_and_exports(tmp_path):
+    def behaviour(prompt: str) -> str:
+        # What a disciplined model returns when ONLY current material
+        # (the discussion) exists: an established line, no history,
+        # no change (there is no baseline to change from).
+        person = _token_for(prompt, "person_name")
+        return (f"[ESTABLISHED] {person} tapped his travel card "
+                "unprompted on the bus to the library.")
+    fake = FakeModel(section_behaviour={
+        "Community Navigation & Transportation": behaviour,
+    })
+    store = DocGenStore(tmp_path / "docgen.db")
+    service = DocGenService(store=store,
+                            model_factory=lambda uid: fake.generate)
+    project = service.create_project(USER_A, "Sam Whitaker", ["ILS"])
+    assert service.get_project(USER_A, project["id"])["inputs"] == []
+
+    out = service.discuss(
+        USER_A, project["id"],
+        "Sam Whitaker is new to the service and has no previous plan. "
+        "He lives with his parents. Last week he tapped his travel "
+        "card unprompted on the bus to the library, and he wants to "
+        "learn to cook simple meals.")
+    # The discussion itself works with zero uploaded documents, and
+    # the reply is restored into the founder's own view.
+    assert "Sam Whitaker" in out["reply"]
+    assert "[[WASH_REF:" not in out["reply"]
+
+    draft = service.generate(USER_A, project["id"], "ILS")
+    assert len(draft["sections"]) == 10
+    by_title = {s["title"]: s for s in draft["sections"]}
+
+    # The discussion counts as current material for generation.
+    transport = by_title["Community Navigation & Transportation"]
+    assert transport["status"] == "complete"
+    assert any("Sam Whitaker" in line for line in transport["established"])
+
+    # No previous document exists, so nothing anywhere may be framed
+    # as history or as a change from a baseline.
+    for s in draft["sections"]:
+        assert s["historical"] == []
+        assert s["changes"] == []
+
+    # Sections the discussion did not establish stay honestly
+    # incomplete, with the questions that would establish them.
+    diagnosis = by_title["Diagnosis"]
+    assert diagnosis["status"] == "incomplete"
+    assert diagnosis["to_establish"]
+    assert draft["questions"]["coaches"]
+    assert draft["questions"]["client"]
+
+    # No generation or discussion prompt carried the person's name.
+    for prompt in fake.prompts:
+        assert "Sam Whitaker" not in prompt
+
+    # The from-scratch draft exports, restored, gaps visible.
+    filename, md, media = service.export_document(
+        USER_A, project["id"], "ILS", "md")
+    assert filename.endswith("-ILS-isp-draft.md")
+    assert "Sam Whitaker" in md
+    assert "[[WASH_REF:" not in md
+    assert "INCOMPLETE" in md
+
+
 # --- editing ---------------------------------------------------------------------
 
 def test_edit_section_is_stored_washed_and_restores(service, project):

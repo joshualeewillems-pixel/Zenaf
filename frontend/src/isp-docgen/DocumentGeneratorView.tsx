@@ -244,21 +244,6 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
           <h1 className="text-xl font-semibold text-slate-100">
             Document generator — ISP (ILS / TDS)
           </h1>
-          <p className="text-sm text-slate-400 mt-1 max-w-3xl">
-            Upload documents for one person — the system washes them automatically
-            as they arrive: names and identifying details are replaced inside the
-            protected environment before anything else happens, and originals are
-            not kept. The system determines what each document requires, what must
-            be preserved, and where it may be processed — by your external model
-            when the material is cleared for it, by a local model when it is not —
-            and every dispatch still passes a governed release evaluation first.
-            Anything that cannot be processed safely is named here with the
-            specific reason; the protection is the system's job, not yours.
-            Discuss the material, generate a draft in the ILS or TDS format,
-            review and edit it, then export your document with the details
-            restored into it. Nothing here trains anything; a section with no
-            supplied basis stays incomplete rather than being filled in.
-          </p>
         </div>
         <button type="button" onClick={onBack} className={ghostBtnCls}>
           Back to Settings
@@ -307,12 +292,12 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
           </ul>
           <div className="border-t border-slate-700 pt-3 space-y-2">
             <label className="block text-xs text-slate-400">
-              New person — a working label (kept in your account; never sent to a model)
+              New person
               <input
                 className={inputCls}
                 value={newLabel}
                 onChange={(e) => setNewLabel(e.target.value)}
-                placeholder="e.g. Daniel R. — ILS renewal"
+                placeholder="e.g. Daniel R."
               />
             </label>
             <div className="flex gap-4 text-sm text-slate-300">
@@ -365,13 +350,11 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
 
             {/* Inputs */}
             <section className="border border-slate-700 rounded-lg p-4 space-y-3">
-              <h3 className="text-base font-semibold text-slate-100">
-                Material — washed automatically on upload
-              </h3>
+              <h3 className="text-base font-semibold text-slate-100">Material</h3>
               {detail.inputs.length === 0 && (
                 <p className="text-sm text-slate-400">
-                  Nothing uploaded yet. Add the previous ISP first (it is treated as
-                  history), then current observations and notes.
+                  Nothing uploaded yet. Add any documents you have — a previous
+                  plan, an IPP, notes — or start with the discussion below.
                 </p>
               )}
               <ul className="space-y-2">
@@ -408,7 +391,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                     {inp.washed_text != null && (
                       <details className="mt-2">
                         <summary className="text-xs text-slate-400 cursor-pointer">
-                          See exactly what the system works from (identifying details replaced)
+                          See washed text
                         </summary>
                         <pre className="mt-2 whitespace-pre-wrap text-xs text-slate-300 bg-slate-900 border border-slate-700 rounded-lg p-3 max-h-64 overflow-auto">
                           {inp.washed_text}
@@ -430,8 +413,13 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                   </select>
                 </label>
                 <label className="block text-xs text-slate-400">
-                  Period (e.g. 2025, or October 2026 — a past year marks it historical)
-                  <input className={inputCls} value={inPeriod} onChange={(e) => setInPeriod(e.target.value)} />
+                  Period
+                  <input
+                    className={inputCls}
+                    value={inPeriod}
+                    onChange={(e) => setInPeriod(e.target.value)}
+                    placeholder="e.g. October 2026"
+                  />
                 </label>
                 <label className="block text-xs text-slate-400">
                   File name
@@ -439,16 +427,16 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                     className={inputCls}
                     value={inFilename}
                     onChange={(e) => setInFilename(e.target.value)}
-                    placeholder="previous-isp.txt"
+                    placeholder="e.g. notes.txt"
                   />
                 </label>
                 <label className="block text-xs text-slate-400">
-                  Source (where it came from)
+                  Source
                   <input className={inputCls} value={inSource} onChange={(e) => setInSource(e.target.value)} />
                 </label>
                 <details className="md:col-span-2 text-xs text-slate-400">
                   <summary className="cursor-pointer text-slate-400">
-                    Advanced — protection override for this upload (optional)
+                    Advanced — protection override (optional)
                   </summary>
                   <label className="block mt-2">
                     <select
@@ -462,19 +450,11 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                         </option>
                       ))}
                     </select>
-                    <span className="block mt-1 text-slate-500">
-                      Optional. The system determines each upload's protection
-                      automatically — undetermined material is never cleared for
-                      an external model on its own. Use this only to tighten a
-                      state, or to explicitly clear material you know may go to
-                      an external model. Leaving it on Automatic is the normal
-                      flow; nothing here is required.
-                    </span>
                   </label>
                 </details>
               </div>
               <label className="block text-xs text-slate-400">
-                Document text — paste it, or choose a text or PDF file
+                Document text
                 <textarea
                   className={`${inputCls} min-h-[120px]`}
                   value={inText}
@@ -484,9 +464,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
               </label>
               {pdfFile && (
                 <p className="text-xs text-slate-300 border border-slate-700 rounded-lg px-3 py-2">
-                  PDF staged: <span className="font-medium">{pdfFile.name}</span> — on
-                  upload the system extracts its text on this server and washes it
-                  automatically; the PDF itself is not kept.{' '}
+                  PDF staged: <span className="font-medium">{pdfFile.name}</span>{' '}
                   <button
                     type="button"
                     className="underline text-slate-400"
@@ -531,18 +509,16 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                   }}
                 />
                 <button type="button" className={ghostBtnCls} onClick={() => fileRef.current?.click()}>
-                  Choose a file (text or PDF)
+                  Choose file
                 </button>
               </div>
             </section>
 
             {/* Discussion */}
             <section className="border border-slate-700 rounded-lg p-4 space-y-3">
-              <h3 className="text-base font-semibold text-slate-100">Discuss the material</h3>
+              <h3 className="text-base font-semibold text-slate-100">Discussion</h3>
               <p className="text-xs text-slate-400">
-                Your messages are processed and protected automatically, just like
-                uploads — write naturally. What you establish here feeds the next
-                generation as current material.
+                What you add here counts as current material for the draft.
               </p>
               <div className="space-y-2 max-h-80 overflow-auto pr-1">
                 {messages.length === 0 && (
@@ -635,15 +611,15 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
               </div>
               {draft?.model_errors ? (
                 <p className="text-xs text-amber-300">
-                  {draft.model_errors} section(s) could not reach the model and are
-                  marked incomplete — regenerate to retry them.
+                  {draft.model_errors} section(s) could not reach the model — marked
+                  incomplete. Regenerate to retry.
                 </p>
               ) : null}
               {draft?.dispatch_refusals ? (
                 <p className="text-xs text-red-300">
-                  {draft.dispatch_refusals} section(s) were refused by the governed
-                  release evaluation and are marked incomplete — nothing was sent to
-                  the model for them. The refusal reasons are stated in each section.
+                  {draft.dispatch_refusals} section(s) refused by the release
+                  evaluation — marked incomplete; nothing was sent. Reasons are
+                  stated in each section.
                 </p>
               ) : null}
               {draft && dispatchText(draft.dispatch) && (
@@ -658,24 +634,16 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                 <p className="text-xs text-amber-300">{draft.limitation}</p>
               )}
               {draft?.restrictions && (
-                <p className="text-xs text-slate-400">
-                  {restrictionText(draft.restrictions)} (inherited from the material
-                  composed into this draft)
-                </p>
+                <p className="text-xs text-slate-400">{restrictionText(draft.restrictions)}</p>
               )}
               {draft && draft.unresolved_tokens.length > 0 && (
                 <p className="text-xs text-amber-300">
-                  {draft.unresolved_tokens.length} anonymised reference(s) in this draft
-                  could not be restored and are shown as tokens — they reveal nothing,
-                  but the section may need a manual edit.
+                  {draft.unresolved_tokens.length} reference(s) could not be restored —
+                  shown as tokens; the section may need a manual edit.
                 </p>
               )}
               {!draft && (
-                <p className="text-sm text-slate-400">
-                  No {activeService} draft yet. Generate one from the material you have
-                  supplied — sections without a basis will be left incomplete, with the
-                  questions that would establish them.
-                </p>
+                <p className="text-sm text-slate-400">No {activeService} draft yet.</p>
               )}
               {draft &&
                 draft.sections.map((s, idx) => (
@@ -720,7 +688,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
           </div>
         ) : (
           <p className="text-sm text-slate-400">
-            {user ? 'Start a document from the roster to begin.' : 'Sign in to use the document generator.'}
+            {user ? 'Start a document to begin.' : 'Sign in to use the document generator.'}
           </p>
         )}
       </div>
@@ -781,11 +749,7 @@ function SectionCard(props: {
         <p className="text-sm text-slate-200 whitespace-pre-wrap mt-2">{s.edited_text}</p>
       ) : s.status === 'incomplete' ? (
         <div className="mt-2">
-          <p className="text-sm text-slate-400">
-            Incomplete — no supplied material establishes this section; nothing has been
-            invented to fill it.
-          </p>
-          {s.to_establish.length > 0 && (
+          {s.to_establish.length > 0 ? (
             <>
               <p className="text-xs text-slate-400 mt-1">To establish:</p>
               <ul className="list-disc ml-5 text-sm text-slate-300">
@@ -794,6 +758,8 @@ function SectionCard(props: {
                 ))}
               </ul>
             </>
+          ) : (
+            <p className="text-sm text-slate-400">No material supplied for this section.</p>
           )}
         </div>
       ) : (
@@ -802,10 +768,7 @@ function SectionCard(props: {
             <Group title="Established (current material)" lines={s.established} />
           )}
           {s.historical.length > 0 && (
-            <Group
-              title="Historical (previous ISP / prior period — not current observation)"
-              lines={s.historical}
-            />
+            <Group title="Historical (prior period)" lines={s.historical} />
           )}
           {s.preliminary.length > 0 && (
             <Group title="Preliminary — requires confirmation" lines={s.preliminary} />
@@ -817,7 +780,7 @@ function SectionCard(props: {
           ))}
           {s.status === 'preliminary-only' && s.to_establish.length > 0 && (
             <div>
-              <p className="text-xs text-slate-400">To establish (to move beyond preliminary):</p>
+              <p className="text-xs text-slate-400">To establish:</p>
               <ul className="list-disc ml-5">
                 {s.to_establish.map((q, i) => (
                   <li key={i}>{q}</li>

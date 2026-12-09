@@ -42,7 +42,51 @@ than then also only just not but per via etc""".split())
 
 # Extra match terms per template-section theme (deterministic relevance
 # heuristic for selecting which supplied chunks a section call sees).
+# The template's own vocabulary is formal ("transportation",
+# "navigation"); the material professionals actually supply — session
+# notes, discussion answers — is written in ordinary words ("bus",
+# "travel card", "cook simple meals"). These hints bridge that gap:
+# without them, genuinely relevant current material scores zero
+# against a section and the section reports INCOMPLETE despite the
+# fact having been supplied (the from-scratch failure: a project with
+# discussion-only material populated almost nothing). The heuristic
+# only decides what a section call SEES; the model still answers
+# INSUFFICIENT for material that is not about the section, and the
+# guards still arbitrate every line it returns.
+_TRANSPORT_WORDS = ["bus", "travel", "travels", "travelled", "traveled",
+                    "fare", "trip", "trips", "ride", "rides", "riding",
+                    "drive", "drives", "driving", "walk", "walks",
+                    "walking", "card", "transit", "route", "taxi",
+                    "train", "transport"]
 SECTION_HINTS = [
+    ("family", ["parents", "parent", "mother", "father", "sister", "brother",
+                "family", "lives", "living", "home", "household", "guardian",
+                "spouse", "children"]),
+    ("introduction", ["lives", "living", "enjoys", "interests", "personality",
+                      "cheerful", "quiet", "friendly", "joined", "hobbies"]),
+    ("transportation", _TRANSPORT_WORDS),
+    ("navigation", _TRANSPORT_WORDS),
+    ("community access", ["library", "market", "shop", "shopping", "store",
+                          "stores", "park", "class", "classes", "outing",
+                          "outings", "visit", "visits", "visited", "event",
+                          "events", "church", "group", "groups", "club",
+                          "recreation"]),
+    ("vocational", ["job", "jobs", "work", "works", "working", "volunteer",
+                    "volunteering", "employment", "workplace", "career"]),
+    ("fitness", ["exercise", "exercises", "gym", "swimming", "swim", "swims",
+                 "sport", "sports", "active", "activity", "activities",
+                 "stretching", "yoga", "dance", "hiking"]),
+    ("domestic", ["cook", "cooks", "cooking", "meal", "meals", "laundry",
+                  "cleaning", "cleans", "dishes", "grocery", "groceries",
+                  "hygiene", "shower", "dressing", "chores"]),
+    ("money", ["money", "cash", "budget", "budgets", "pay", "pays", "paid",
+               "price", "prices", "change", "coins", "bills", "bank",
+               "counting", "counts"]),
+    ("education", ["reading", "reads", "read", "books", "book", "letters",
+                   "writing", "writes", "school", "class", "classes",
+                   "learning", "learns", "learned", "study"]),
+    ("diagnosis", ["diagnosed", "condition", "conditions", "disability",
+                   "autism", "developmental", "intellectual", "syndrome"]),
     ("preference", ["prefer", "prefers", "enjoy", "enjoys", "likes", "wants",
                     "chose", "chooses", "said", "asked for"]),
     ("profile", ["lives", "enjoys", "prefers", "family", "sister", "brother"]),

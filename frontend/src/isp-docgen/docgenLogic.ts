@@ -110,12 +110,12 @@ export const INPUT_TYPE_OPTIONS: { value: string; label: string }[] = [
  * user knows may go to an external model.
  */
 export const OVERRIDE_OPTIONS: { value: string; label: string }[] = [
-  { value: 'automatic', label: 'Automatic — the system determines (normal)' },
-  { value: 'cleared', label: 'Override — clear this material for external models' },
-  { value: 'no_external', label: 'Override — never send to an external (cloud) model' },
-  { value: 'local_only', label: 'Override — local processing only' },
-  { value: 'no_training', label: 'Override — never use for training' },
-  { value: 'local_only+no_training', label: 'Override — local only, and never for training' },
+  { value: 'automatic', label: 'Automatic' },
+  { value: 'cleared', label: 'Clear for external models' },
+  { value: 'no_external', label: 'Never send to an external model' },
+  { value: 'local_only', label: 'Local processing only' },
+  { value: 'no_training', label: 'Never use for training' },
+  { value: 'local_only+no_training', label: 'Local only, never for training' },
 ]
 
 /** The restrictions body for an override choice (null = automatic:
@@ -137,26 +137,26 @@ export function restrictionsForOverride(choice: string): string[] | null {
   }
 }
 
-/** One plain line stating an input's restriction state — as a system
- * determination and system actions, not a user duty. */
+/** One short line stating an input's restriction state — a status,
+ * not an explanation. */
 export function restrictionText(env: RestrictionEnvelope | null | undefined): string {
   if (!env) {
-    return 'Protection (automatic): no determination recorded — the system treats this material as not cleared for an external model.'
+    return 'Protection: no determination recorded — not cleared for an external model.'
   }
   const cons = env.constraints ?? []
   if (env.provenance === 'established') {
     if (!cons.length) {
-      return 'Protection: no restrictions recorded for this material — the system may include it in an external dispatch; every dispatch still passes the governed release evaluation.'
+      return 'Protection: no restrictions recorded.'
     }
-    return `Protection: ${cons.join(', ')} — carried with this material and enforced by the system at every dispatch.`
+    return `Protection: ${cons.join(', ')} — enforced by the system at every dispatch.`
   }
   if (cons.length) {
-    return `Protection (automatic): the system determined this material cannot leave the protected environment (${cons.join(', ')}) — a local model processes it, or it is not processed.`
+    return `Protection (automatic): cannot leave the protected environment (${cons.join(', ')}).`
   }
   if (env.provenance === 'partial') {
-    return 'Protection (automatic): provenance only partly determined — the system does not clear this material for an external model.'
+    return 'Protection (automatic): provenance partly determined — the system does not clear this material for an external model.'
   }
-  return 'Protection (automatic): provenance undetermined — the system does not clear this material for an external model; a local model handles it when one is configured.'
+  return 'Protection (automatic): provenance undetermined — the system does not clear this material for an external model.'
 }
 
 /** The recorded dispatch resolution as one plain line, or null. */

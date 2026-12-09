@@ -19,14 +19,21 @@ import {
   type DocGenProject,
   type DocGenProjectDetail,
   type DocGenSection,
+  type DispatchResolution,
+  type WithheldInput,
 } from './api'
 import {
+  ATTESTATION_OPTIONS,
   INPUT_TYPE_OPTIONS,
   captureFormatLabel,
+  dispatchText,
   inputStatusText,
   isPdfFileName,
+  restrictionText,
+  restrictionsForAttestation,
   sectionStatusLabel,
   sectionToEditableText,
+  withheldText,
 } from './docgenLogic'
 
 type Props = {
@@ -68,6 +75,9 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
   const [inFilename, setInFilename] = useState('')
   const [inText, setInText] = useState('')
   const [pdfFile, setPdfFile] = useState<File | null>(null)
+  const [inAttestation, setInAttestation] = useState('unknown')
+  const [discussDispatch, setDiscussDispatch] = useState<DispatchResolution | null>(null)
+  const [discussWithheld, setDiscussWithheld] = useState<WithheldInput[]>([])
   const [chatText, setChatText] = useState('')
   const [editingIdx, setEditingIdx] = useState<number | null>(null)
   const [editText, setEditText] = useState('')
@@ -97,6 +107,8 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
       const [d, msgs] = await Promise.all([getProject(id), listMessages(id)])
       setDetail(d)
       setMessages(msgs.messages)
+      setDiscussDispatch(null)
+      setDiscussWithheld([])
       setActiveService((cur) => (d.services.includes(cur) ? cur : d.services[0] ?? 'ILS'))
       const next: Record<string, DocGenDraft | null> = {}
       for (const svc of d.services) {
@@ -155,6 +167,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
           period: inPeriod.trim(),
           source: inSource.trim(),
           text: inText,
+          restrictions: restrictionsForAttestation(inAttestation),
         })
       }
       setInText('')
@@ -175,6 +188,8 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
     try {
       const out = await discuss(detail.id, chatText.trim())
       setMessages(out.messages)
+      setDiscussDispatch(out.dispatch)
+      setDiscussWithheld(out.withheld_inputs)
       setChatText('')
     } catch (e) {
       fail(e)
@@ -228,6 +243,9 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
             anything else happens, and originals are not kept. Discuss the material
             with the system, generate a draft in the ILS or TDS format, review and
             edit it, then export your document with the details restored into it.
+            Every model dispatch passes a governed release evaluation first:
+            material under restriction is withheld from a cloud model and
+            named on the page — never silently sent and never silently dropped.
             Nothing here trains anything; a section with no supplied basis stays
             incomplete rather than being filled in.
           </p>
@@ -376,6 +394,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                     >
                       {inputStatusText(inp)}
                     </p>
+                    <p className="text-xs mt-1 text-slate-400">{restrictionText(inp.restrictions)}</p>
                     {inp.washed_text != null && (
                       <details className="mt-2">
                         <summary className="text-xs text-slate-400 cursor-pointer">
@@ -416,6 +435,25 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                 <label className="block text-xs text-slate-400">
                   Source (where it came from)
                   <input className={inputCls} value={inSource} onChange={(e) => setInSource(e.target.value)} />
+                </label>
+                <label className="block text-xs text-slate-400 md:col-span-2">
+                  Material restrictions — your attestation about this material
+                  <select
+                    className={inputCls}
+                    value={inAttestation}
+                    onChange={(e) => setInAttestation(e.target.value)}
+                  >
+                    {ATTESTATION_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="block mt-1 text-slate-500">
+                    Recorded with the input and enforced at every model dispatch.
+                    Unattested material is not cleared for a cloud model — it is
+                    withheld from external dispatches, never silently sent.
+                  </span>
                 </label>
               </div>
               <label className="block text-xs text-slate-400">
@@ -508,6 +546,12 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                   </div>
                 ))}
               </div>
+              {dispatchText(discussDispatch) && (
+                <p className="text-xs text-slate-400">{dispatchText(discussDispatch)}</p>
+              )}
+              {withheldText(discussWithheld) && (
+                <p className="text-xs text-amber-300">{withheldText(discussWithheld)}</p>
+              )}
               <div className="flex gap-2 items-start">
                 <textarea
                   className={`${inputCls} min-h-[44px]`}
@@ -575,6 +619,27 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                   marked incomplete — regenerate to retry them.
                 </p>
               ) : null}
+              {draft?.dispatch_refusals ? (
+                <p className="text-xs text-red-300">
+                  {draft.dispatch_refusals} section(s) were refused by the governed
+                  release evaluation and are marked incomplete — nothing was sent to
+                  the model for them. The refusal reasons are stated in each section.
+                </p>
+              ) : null}
+              {draft && dispatchText(draft.dispatch) && (
+                <p className="text-xs text-slate-400">{dispatchText(draft.dispatch)}</p>
+              )}
+              {draft && withheldText(draft.withheld_inputs ?? draft.dispatch?.withheld) && (
+                <p className="text-xs text-amber-300">
+                  {withheldText(draft.withheld_inputs ?? draft.dispatch?.withheld)}
+                </p>
+              )}
+              {draft?.restrictions && (
+                <p className="text-xs text-slate-400">
+                  {restrictionText(draft.restrictions)} (inherited from the material
+                  composed into this draft)
+                </p>
+              )}
               {draft && draft.unresolved_tokens.length > 0 && (
                 <p className="text-xs text-amber-300">
                   {draft.unresolved_tokens.length} anonymised reference(s) in this draft

@@ -50,6 +50,11 @@ class InputBody(BaseModel):
     period: str = ""
     source: str = ""
     text: str
+    # Material-carried restrictions, attested by the founder at
+    # capture (local_only / no_external / no_training). Absent means
+    # unattested: the input records UNKNOWN provenance, which is never
+    # treated as cleared for an external (cloud) model dispatch.
+    restrictions: list[str] | None = None
 
 
 class DiscussBody(BaseModel):
@@ -110,7 +115,8 @@ def add_input(project_id: str, body: InputBody,
         return _svc().add_input(
             _uid(current_user), project_id, filename=body.filename,
             input_type=body.input_type, period=body.period,
-            source=body.source, text=body.text)
+            source=body.source, text=body.text,
+            restrictions=body.restrictions)
     except Exception as exc:  # noqa: BLE001
         raise _http(exc) from exc
 

@@ -8,7 +8,9 @@ What belongs here (and ONLY here):
 - projects — the founder's roster: one row per person-document in
   progress (his own label for the person + the services in play).
 - inputs — uploaded material AFTER the capture wash: the washed text,
-  the wash trace (counts/classes only) and a pointer to its token map.
+  the wash trace (counts/classes only), a pointer to its token map,
+  and its recorded material-restriction state (the C3+C4 carrier's
+  envelope; absent = unknown provenance, never unrestricted).
   Refused inputs keep only their refusal reasons + trace — no payload.
   ORIGINALS ARE NEVER STORED (see the package docstring).
 - token_maps — the opaque-token maps, one per washed piece of material
@@ -66,6 +68,7 @@ CREATE TABLE IF NOT EXISTS inputs (
     washed_text TEXT,
     map_id TEXT,
     trace_json TEXT NOT NULL DEFAULT '{}',
+    restrictions_json TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS drafts (
@@ -74,6 +77,8 @@ CREATE TABLE IF NOT EXISTS drafts (
     sections_json TEXT NOT NULL DEFAULT '[]',
     questions_json TEXT NOT NULL DEFAULT '{}',
     origin TEXT NOT NULL DEFAULT '',
+    restrictions_json TEXT NOT NULL DEFAULT '',
+    resolution_json TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL,
     PRIMARY KEY (project_id, service)
 );
@@ -83,9 +88,30 @@ CREATE TABLE IF NOT EXISTS messages (
     role TEXT NOT NULL,                 -- 'founder' | 'system'
     washed_text TEXT NOT NULL,
     map_id TEXT,
+    restrictions_json TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dispatch_resolutions (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    kind TEXT NOT NULL,                 -- 'discussion' | 'generation'
+    service TEXT NOT NULL DEFAULT '',
+    record_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL
 );
 """
+
+# Columns added after the first ship (strict dispatch composition,
+# 2026-12-09): recorded material restrictions per record, and the
+# governing dispatch resolution on drafts. Existing databases gain
+# them by migration; an empty restrictions value parses as UNKNOWN
+# provenance downstream — never as unrestricted.
+_COLUMN_MIGRATIONS = (
+    ("inputs", "restrictions_json", "TEXT NOT NULL DEFAULT ''"),
+    ("messages", "restrictions_json", "TEXT NOT NULL DEFAULT ''"),
+    ("drafts", "restrictions_json", "TEXT NOT NULL DEFAULT ''"),
+    ("drafts", "resolution_json", "TEXT NOT NULL DEFAULT ''"),
+)
 
 INPUT_TYPES = ("prev-isp", "observations", "coach-note", "client-info", "other")
 
@@ -109,6 +135,12 @@ class DocGenStore:
         self._conn.row_factory = sqlite3.Row
         with self._lock:
             self._conn.executescript(_SCHEMA)
+            for table, column, ddl in _COLUMN_MIGRATIONS:
+                cols = {r[1] for r in self._conn.execute(
+                    f"PRAGMA table_info({table})")}
+                if column not in cols:
+                    self._conn.execute(
+                        f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
             self._conn.commit()
 
     def close(self) -> None:
@@ -148,7 +180,8 @@ class DocGenStore:
         if self.get_project(user_id, project_id) is None:
             return False
         with self._lock:
-            for table in ("inputs", "drafts", "messages", "token_maps"):
+            for table in ("inputs", "drafts", "messages", "token_maps",
+                          "dispatch_resolutions"):
                 self._conn.execute(f"DELETE FROM {table} WHERE project_id = ?",
                                    (project_id,))
             self._conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
@@ -195,18 +228,20 @@ class DocGenStore:
     def add_input(self, project_id: str, *, filename: str, input_type: str,
                   period: str, source: str, historical: bool, status: str,
                   refusal_reasons: list[str], washed_text: Optional[str],
-                  map_id: Optional[str], trace: dict) -> dict:
+                  map_id: Optional[str], trace: dict,
+                  restrictions_json: str = "") -> dict:
         iid = _new_id()
         with self._lock:
             self._conn.execute(
                 "INSERT INTO inputs (id, project_id, filename, input_type,"
                 " period, source, historical, status, refusal_reasons_json,"
-                " washed_text, map_id, trace_json, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " washed_text, map_id, trace_json, restrictions_json,"
+                " created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (iid, project_id, filename, input_type, period, source,
                  1 if historical else 0, status,
                  json.dumps(refusal_reasons), washed_text, map_id,
-                 json.dumps(trace), _iso_now()),
+                 json.dumps(trace), restrictions_json, _iso_now()),
             )
             self._conn.commit()
         self.touch_project(project_id)
@@ -243,18 +278,24 @@ class DocGenStore:
 
     # -- drafts ----------------------------------------------------------
     def save_draft(self, project_id: str, service: str, *, sections: list,
-                   questions: dict, origin: str) -> dict:
+                   questions: dict, origin: str,
+                   restrictions_json: str = "",
+                   resolution_json: str = "") -> dict:
         with self._lock:
             self._conn.execute(
                 "INSERT INTO drafts (project_id, service, sections_json,"
-                " questions_json, origin, updated_at) VALUES (?, ?, ?, ?, ?, ?)"
+                " questions_json, origin, restrictions_json, resolution_json,"
+                " updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(project_id, service) DO UPDATE SET"
                 " sections_json = excluded.sections_json,"
                 " questions_json = excluded.questions_json,"
                 " origin = excluded.origin,"
+                " restrictions_json = excluded.restrictions_json,"
+                " resolution_json = excluded.resolution_json,"
                 " updated_at = excluded.updated_at",
                 (project_id, service, json.dumps(sections),
-                 json.dumps(questions), origin, _iso_now()),
+                 json.dumps(questions), origin, restrictions_json,
+                 resolution_json, _iso_now()),
             )
             self._conn.commit()
         self.touch_project(project_id)
@@ -274,23 +315,30 @@ class DocGenStore:
             "sections": json.loads(row["sections_json"]),
             "questions": json.loads(row["questions_json"]),
             "origin": row["origin"],
+            "restrictions_json": row["restrictions_json"] or "",
+            "resolution": (json.loads(row["resolution_json"])
+                           if row["resolution_json"] else None),
             "updated_at": row["updated_at"],
         }
 
     # -- messages ----------------------------------------------------------
     def add_message(self, project_id: str, *, role: str, washed_text: str,
-                    map_id: Optional[str] = None) -> dict:
+                    map_id: Optional[str] = None,
+                    restrictions_json: str = "") -> dict:
         mid = _new_id()
         with self._lock:
             self._conn.execute(
                 "INSERT INTO messages (id, project_id, role, washed_text,"
-                " map_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (mid, project_id, role, washed_text, map_id, _iso_now()),
+                " map_id, restrictions_json, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (mid, project_id, role, washed_text, map_id,
+                 restrictions_json, _iso_now()),
             )
             self._conn.commit()
         self.touch_project(project_id)
         return {"id": mid, "project_id": project_id, "role": role,
-                "washed_text": washed_text, "map_id": map_id}
+                "washed_text": washed_text, "map_id": map_id,
+                "restrictions_json": restrictions_json}
 
     def list_messages(self, project_id: str) -> list[dict]:
         with self._lock:
@@ -301,6 +349,34 @@ class DocGenStore:
             ).fetchall()
         return [{"id": r["id"], "project_id": r["project_id"], "role": r["role"],
                  "washed_text": r["washed_text"], "map_id": r["map_id"],
+                 "restrictions_json": r["restrictions_json"] or "",
+                 "created_at": r["created_at"]} for r in rows]
+
+    # -- dispatch resolutions (audit) --------------------------------------
+    def add_dispatch_resolution(self, project_id: str, *, kind: str,
+                                service: str, record: dict) -> dict:
+        rid = _new_id()
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO dispatch_resolutions (id, project_id, kind,"
+                " service, record_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (rid, project_id, kind, service, json.dumps(record),
+                 _iso_now()),
+            )
+            self._conn.commit()
+        return {"id": rid, "project_id": project_id, "kind": kind,
+                "service": service, "record": record}
+
+    def list_dispatch_resolutions(self, project_id: str) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM dispatch_resolutions WHERE project_id = ?"
+                " ORDER BY created_at, rowid",
+                (project_id,),
+            ).fetchall()
+        return [{"id": r["id"], "project_id": r["project_id"],
+                 "kind": r["kind"], "service": r["service"],
+                 "record": json.loads(r["record_json"]),
                  "created_at": r["created_at"]} for r in rows]
 
 
@@ -329,5 +405,6 @@ def _input_row(row: sqlite3.Row) -> dict:
         "washed_text": row["washed_text"],
         "map_id": row["map_id"],
         "trace": json.loads(row["trace_json"]),
+        "restrictions_json": row["restrictions_json"] or "",
         "created_at": row["created_at"],
     }

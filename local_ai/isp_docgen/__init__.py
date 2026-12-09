@@ -13,6 +13,20 @@ Privacy architecture (founder rulings, binding):
   population prompts are built ONLY from washed payloads (opaque wash
   tokens). Original identifiers are restored only into the founder's
   own views/exports, server-side, inside his authenticated account.
+- Dispatch is governed, not assumed (founder direction 2026-12-09:
+  local wash -> larger model over the washed representation -> local
+  reintegration). Every model dispatch passes the release evaluation
+  in ``dispatch.py``: each input's material-carried restrictions are
+  recorded at capture (unknown provenance is NOT unrestricted) and
+  enforced by destination — only affirmatively-cleared material is
+  composed into a cloud-destined prompt, withheld material is counted
+  and surfaced, never silently dropped or sent — and the exact
+  outbound payload must clear the washing capability's destination
+  gate, final-payload gate and independent coverage assertions. The
+  resolution (destination, detector identity, assertion count,
+  restrictions honoured) is stored with the draft/discussion record.
+  A refused evaluation dispatches nothing; there is no unevaluated
+  fallback.
 - Uploaded ORIGINALS ARE NOT RETAINED: after the capture wash, the
   store keeps the washed text, the token map (server-side only, never
   serialized to a client or a model) and the trace (counts/classes

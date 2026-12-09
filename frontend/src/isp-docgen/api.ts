@@ -37,6 +37,35 @@ export interface CaptureInfo {
   extracted_chars?: number
 }
 
+export interface RestrictionEnvelope {
+  v: number
+  provenance: 'established' | 'partial' | 'unknown'
+  constraints: string[]
+  via: string | null
+}
+
+export interface WithheldInput {
+  id: string
+  label: string
+  reason: string
+}
+
+export interface DispatchResolution {
+  kind: string
+  outcome: string
+  destination: 'local' | 'external'
+  provider: string
+  model: string | null
+  tier: string
+  detector_identity?: string
+  assurance_version?: string
+  assertion_count?: number
+  gate_reasons?: string[]
+  refusal_reasons?: string[]
+  restrictions: RestrictionEnvelope | null
+  withheld: WithheldInput[]
+}
+
 export interface DocGenInput {
   id: string
   filename: string
@@ -51,6 +80,7 @@ export interface DocGenInput {
   substitutions: Record<string, number>
   recognizer_available: boolean | null
   identity_version: string | null
+  restrictions: RestrictionEnvelope
   created_at: string
 }
 
@@ -67,7 +97,11 @@ export interface DocGenSection {
   changes: string[]
   to_establish: string[]
   edited_text: string | null
-  generation: { error?: string } | null
+  generation: {
+    error?: string
+    dispatch_refused?: boolean
+    refusal_reasons?: string[]
+  } | null
 }
 
 export interface DocGenDraft {
@@ -80,6 +114,10 @@ export interface DocGenDraft {
   updated_at: string
   unresolved_tokens: string[]
   model_errors?: number
+  restrictions?: RestrictionEnvelope
+  dispatch?: DispatchResolution | null
+  dispatch_refusals?: number
+  withheld_inputs?: WithheldInput[]
 }
 
 export interface DocGenMessage {
@@ -123,7 +161,14 @@ export function deleteProject(id: string): Promise<void> {
 
 export function addInput(
   projectId: string,
-  body: { filename: string; input_type: string; period: string; source: string; text: string },
+  body: {
+    filename: string
+    input_type: string
+    period: string
+    source: string
+    text: string
+    restrictions?: string[] | null
+  },
 ): Promise<DocGenInput> {
   return req(`/projects/${projectId}/inputs`, {
     method: 'POST',
@@ -169,7 +214,12 @@ export function listMessages(projectId: string): Promise<{ messages: DocGenMessa
 export function discuss(
   projectId: string,
   message: string,
-): Promise<{ reply: string; messages: DocGenMessage[] }> {
+): Promise<{
+  reply: string
+  messages: DocGenMessage[]
+  dispatch: DispatchResolution
+  withheld_inputs: WithheldInput[]
+}> {
   return req(`/projects/${projectId}/discuss`, {
     method: 'POST',
     body: JSON.stringify({ message }),

@@ -4,7 +4,9 @@
  * tests for buildYouDirectory — no rendering.
  *
  * The directory is navigation only: a universal section (5 working
- * destinations + 1 info row + the Log in / out action row), then
+ * destinations + 1 info row + 1 inline row — the Living sky
+ * switches, relocated here 2026-12-09 — + the Log in / out action
+ * row), then
  * seven seat groups in the accepted map's order, each with its
  * distinctive rows; every group's scoped strip (Today / Review /
  * Upload through the seat) is structural and never appears as rows.
@@ -56,7 +58,7 @@ function titles(rows: YouDirectoryRow[]): string[] {
 }
 
 describe('buildYouDirectory', () => {
-  it('the universal section holds the five universal destinations, one info row and the Log in / out action row — no seat-group rows leak up', () => {
+  it('the universal section holds the five universal destinations, one info row, the Living sky inline row and the Log in / out action row — no seat-group rows leak up', () => {
     const { universal } = buildYouDirectory({ isAdmin: true })
     expect(titles(universal)).toEqual([
       'Today',
@@ -65,11 +67,20 @@ describe('buildYouDirectory', () => {
       'Upload source materials',
       'Settings',
       'Snapshot era',
+      'Living sky',
       'Log in / out',
     ])
     const destinations = universal.filter((r) => r.kind === 'sheet' || r.kind === 'nav')
     expect(destinations).toHaveLength(5)
     expect(universal.filter((r) => r.kind === 'info')).toHaveLength(1)
+    // The Living Sky switches live in the universal section as their
+    // own inline row (founder fix, 2026-12-09 — they were first
+    // buried inside the mentor group's Stats expansion).
+    expect(universal.filter((r) => r.kind === 'inline')).toHaveLength(1)
+    expect(universal.find((r) => r.title === 'Living sky')).toMatchObject({
+      kind: 'inline',
+      id: 'sky',
+    })
     // Log in / out must ACT (call the shell's logout), not just
     // expand a description — the 2026-11-24 founder bug.
     expect(universal.find((r) => r.title === 'Log in / out')).toMatchObject({

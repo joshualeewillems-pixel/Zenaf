@@ -506,7 +506,7 @@ export function buildSeatHeaderMenu(args: {
 export type YouDirectoryRow =
   | { kind: 'sheet'; id: NodeMenuItemId; title: string; desc: string; scopeSeat?: string }
   | { kind: 'nav'; nav: SheetNavView; title: string; desc: string }
-  | { kind: 'inline'; id: 'stats'; title: string; desc: string }
+  | { kind: 'inline'; id: 'stats' | 'sky'; title: string; desc: string }
   | { kind: 'info'; id: 'snapshot'; title: string; desc: string }
   | { kind: 'action'; id: 'login'; title: string; desc: string }
 
@@ -542,6 +542,12 @@ export function buildYouDirectory(args: { isAdmin: boolean }): {
       id: 'snapshot',
       title: 'Snapshot era',
       desc: 'Snapshots freeze your profile as a rentable era — automatic each year, plus after big training leaps. Eras begin once training does.',
+    },
+    {
+      kind: 'inline',
+      id: 'sky',
+      title: 'Living sky',
+      desc: "The painting's switches — ensō turns, clock ticks, constellation lines and the wide sky.",
     },
     { kind: 'action', id: 'login', title: 'Log in / out', desc: 'You are signed in on this device.' },
   ]
@@ -1592,9 +1598,11 @@ export function LivingTreeView({
   /**
    * The Living Sky toggles (port plan §8 Increment 3, §10 D4): the
    * study's four switches as persisted preferences, placed in the
-   * YOU sheet's tree options beside the council-depth stats block
-   * above — not on the scene. Each switch applies to the painting
-   * at once and is remembered on this device.
+   * YOU sheet — not on the scene. Each switch applies to the painting
+   * at once and is remembered on this device. Placement: their own
+   * top-level "Living sky" row in the sheet's universal section
+   * (founder fix, 2026-12-09 — they first landed inside the mentor
+   * group's Stats expansion, where the founder could not find them).
    */
   const renderSkyOptionsBlock = () => {
     const rows: Array<{ key: keyof SkyPrefs; label: string; desc: string }> = [
@@ -1999,7 +2007,8 @@ export function LivingTreeView({
   /** One directory row (YOU directory): sheet rows mount in-sheet
       (scoped when the row carries a scopeSeat), nav rows navigate the
       shell, inline/info rows expand in place — the old tree-options
-      behavior, kept for Stats and the Snapshot era row — and the one
+      behavior, kept for Stats, the Living sky switches and the
+      Snapshot era row — and the one
       action row (Log in / out) performs the shell's logout. */
   const renderDirectoryRow = (row: YouDirectoryRow) => {
     if (row.kind === 'action') {
@@ -2071,15 +2080,18 @@ export function LivingTreeView({
           aria-expanded={open}
           onClick={() => setLegacyOpen(open ? null : row.id)}
         >
-          <span>{row.title}</span>
+          {row.kind === 'inline' && row.id === 'sky' ? (
+            <span>
+              <span className="lrow-t">{row.title}</span>
+              <span className="lrow-d">{row.desc}</span>
+            </span>
+          ) : (
+            <span>{row.title}</span>
+          )}
           <span className="lchev">{open ? '‹' : '›'}</span>
         </button>
-        {open && row.kind === 'inline' && (
-          <>
-            {renderStatsBlock()}
-            {renderSkyOptionsBlock()}
-          </>
-        )}
+        {open && row.kind === 'inline' && row.id === 'stats' && renderStatsBlock()}
+        {open && row.kind === 'inline' && row.id === 'sky' && renderSkyOptionsBlock()}
         {open && row.kind === 'info' && row.desc && <p className="lsub">{row.desc}</p>}
       </div>
     )

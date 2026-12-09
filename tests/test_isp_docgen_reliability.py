@@ -267,6 +267,11 @@ def test_retry_unknown_section_is_a_plain_not_found(service, project):
 
 def test_edited_section_survives_whole_document_regeneration(
         service, project, model):
+    # Transport's first-pass call fails, so it stands INCOMPLETE — an
+    # unedited section regeneration remains free to re-roll. (An
+    # unedited COMPLETED section is preserved too; that is pinned by
+    # the completed-preservation tests below.)
+    model.fail_titles = {TRANSPORT}
     service.generate(USER, project["id"], "ILS")
     intro_idx = _index_of(_stored_sections(service, project["id"]), INTRO)
     service.edit_section(
@@ -277,6 +282,7 @@ def test_edited_section_survives_whole_document_regeneration(
     assert edited_before["edited_text"] is not None
 
     # The model would now say something different about BOTH sections.
+    model.fail_titles = set()
     model.behaviour = {INTRO: intro_v2, TRANSPORT: transport_v2}
     view = service.generate(USER, project["id"], "ILS")
 
@@ -285,7 +291,8 @@ def test_edited_section_survives_whole_document_regeneration(
     assert after[intro_idx] == edited_before
     assert after[intro_idx]["edited_text"] is not None
     assert view["preserved_edited_sections"] == 1
-    # The unedited section really did regenerate to the new content.
+    # The unedited (incomplete) section really did regenerate to the
+    # new content.
     transport = view["sections"][_index_of(view["sections"], TRANSPORT)]
     assert any("carried his own list at the market" in line
                for line in transport["established"])
@@ -304,6 +311,135 @@ def test_retry_on_an_edited_section_is_refused_and_changes_nothing(
         service.regenerate_section(USER, project["id"], "ILS", idx)
     assert _stored_sections(service, project["id"]) == before
     assert len(model.prompts) == prompts_before  # no model call was made
+
+
+# --- completed-section preservation -------------------------------------------------
+#
+# Founder principle (2026-12-09 09:45 PT): preserve successfully
+# generated sections. The 2026-12-09 clean-run verification showed
+# whole-document regeneration re-rolling EVERY unedited section and
+# destroying completed work when the regeneration pass's calls failed
+# (9 of 10 errored; four retry-recovered sections were lost). These
+# tests pin the correction: regeneration carries completed sections
+# over byte-identical WITHOUT a model call, re-rolls only missing /
+# incomplete / errored sections, and can never leave the document
+# worse than it was. The deliberate re-roll path for a completed
+# section is its individual retry.
+
+HEALTH = "Health, Wellness & Fitness"
+DIAGNOSIS = "Diagnosis"
+
+
+def health_preliminary(prompt: str) -> str:
+    return (f"[PRELIMINARY] {_token(prompt)} swims at the pool and "
+            "appears to enjoy swimming.")
+
+
+def _prompt_titles(prompts) -> set:
+    titles = set()
+    for p in prompts:
+        m = re.search(r"Section: (.+)", p)
+        if m:
+            titles.add(m.group(1).strip())
+    return titles
+
+
+def _completed_titles(sections) -> set:
+    return {s["title"] for s in sections if s["status"] == "complete"}
+
+
+def test_regeneration_preserves_completed_sections_without_calling(
+        service, project, model):
+    model.behaviour = {INTRO: intro_v1, TRANSPORT: transport_v1,
+                       HEALTH: health_preliminary}
+    service.generate(USER, project["id"], "ILS")
+    before = copy.deepcopy(_stored_sections(service, project["id"]))
+    assert _completed_titles(before) == {INTRO, TRANSPORT}
+    health_before = before[_index_of(before, HEALTH)]
+    assert health_before["status"] == "preliminary-only"
+    attempted_before = _prompt_titles(model.prompts)
+    prompts_before = len(model.prompts)
+
+    # The model would now say something different about all three.
+    model.behaviour = {INTRO: intro_v2, TRANSPORT: transport_v2}
+    view = service.generate(USER, project["id"], "ILS")
+
+    after = _stored_sections(service, project["id"])
+    # Completed AND preliminary-only sections are carried byte-identical.
+    for title in (INTRO, TRANSPORT, HEALTH):
+        assert after[_index_of(after, title)] == \
+            before[_index_of(before, title)], f"{title} was re-rolled"
+    assert view["preserved_completed_sections"] == 3
+    assert view["preserved_edited_sections"] == 0
+    # No model call was made for any carried section, while every
+    # section the first pass attempted and left incomplete WAS
+    # re-rolled in this pass.
+    new_titles = _prompt_titles(model.prompts[prompts_before:])
+    for title in (INTRO, TRANSPORT, HEALTH):
+        assert title not in new_titles, \
+            f"{title} was sent to the model despite being complete"
+    carried = {INTRO, TRANSPORT, HEALTH}
+    assert attempted_before - carried <= new_titles, \
+        "incomplete sections must still be re-rolled"
+    assert new_titles, "the regeneration pass made no calls at all"
+    # The carried transport section kept its v1 content, not v2's.
+    transport = view["sections"][_index_of(view["sections"], TRANSPORT)]
+    assert not any("carried his own list at the market" in line
+                   for line in transport["established"])
+
+
+def test_regeneration_with_all_calls_failing_loses_nothing(
+        service, project, model):
+    service.generate(USER, project["id"], "ILS")
+    before = copy.deepcopy(_stored_sections(service, project["id"]))
+    completed_before = _completed_titles(before)
+    assert completed_before == {INTRO, TRANSPORT}
+    attempted_before = _prompt_titles(model.prompts)
+    rolled_titles = attempted_before - completed_before
+    assert rolled_titles, "fixture must attempt some incomplete sections"
+
+    # Every call the regeneration pass makes now fails — the shape of
+    # the clean run's regeneration pass (9 of 10 calls errored).
+    model.fail_titles = {s["title"] for s in before}
+    view = service.generate(USER, project["id"], "ILS")
+
+    after = _stored_sections(service, project["id"])
+    # The completed set did not shrink, and its sections are untouched.
+    assert _completed_titles(after) == completed_before
+    for title in completed_before:
+        assert after[_index_of(after, title)] == \
+            before[_index_of(before, title)]
+    assert view["preserved_completed_sections"] == len(completed_before)
+    # The re-rolled sections carry this pass's errors, honestly.
+    assert view["model_errors"] == len(rolled_titles)
+    for title in rolled_titles:
+        rolled = after[_index_of(after, title)]
+        assert rolled["status"] == "incomplete"
+        assert "HTTP 500" in (rolled["generation"] or {}).get("error", "")
+
+
+def test_retry_on_a_completed_section_is_the_deliberate_reroll(
+        service, project, model):
+    service.generate(USER, project["id"], "ILS")
+    before = copy.deepcopy(_stored_sections(service, project["id"]))
+    idx = _index_of(before, TRANSPORT)
+    assert before[idx]["status"] == "complete"
+
+    model.behaviour = {INTRO: intro_v1, TRANSPORT: transport_v2}
+    view = service.regenerate_section(USER, project["id"], "ILS", idx)
+
+    after = _stored_sections(service, project["id"])
+    # The retried section really did re-roll to the new content...
+    retried = after[idx]
+    assert retried["status"] == "complete"
+    assert any("carried his own list at the market" in line
+               for line in retried["established"])
+    assert retried != before[idx]
+    # ...and every other section is byte-identical.
+    for i, (old, new) in enumerate(zip(before, after)):
+        if i != idx:
+            assert new == old, f"section {i} ({old['title']}) changed"
+    assert view["model_errors"] == 0
 
 
 # --- the draft as an evolving document ----------------------------------------------

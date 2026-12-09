@@ -1,0 +1,195 @@
+"""ISP Document Generator API — the founder's document workspace.
+
+Upload -> washed at capture -> discuss -> generate (ILS/TDS formats)
+-> review/edit -> export. Authenticated throughout; every project is
+owner-scoped to the signed-in account.
+
+Privacy shape (see local_ai/isp_docgen/__init__.py): no endpoint ever
+returns a token map or any unwashed stored text (none is stored).
+Founder-facing draft/message views are RESTORED server-side into the
+founder's own session — his own document — while every model call the
+service makes is built from washed payloads only.
+"""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+
+from api.routes.auth_routes import get_current_user
+from local_ai.isp_docgen.service import DocGenError, DocGenService
+
+router = APIRouter(prefix="/isp-docgen", tags=["isp-docgen"])
+
+
+def _svc() -> DocGenService:
+    return DocGenService()
+
+
+def _uid(user: dict) -> str:
+    uid = (user or {}).get("id") or (user or {}).get("user_id")
+    if not uid:
+        raise HTTPException(status_code=401, detail="Sign in to use the document generator.")
+    return uid
+
+
+def _http(exc: Exception) -> HTTPException:
+    if isinstance(exc, DocGenError):
+        return HTTPException(status_code=exc.status, detail=str(exc))
+    return HTTPException(status_code=500, detail="document generator error")
+
+
+class ProjectBody(BaseModel):
+    label: str
+    services: list[str] = Field(default_factory=list)
+
+
+class InputBody(BaseModel):
+    filename: str = "pasted-text"
+    input_type: str
+    period: str = ""
+    source: str = ""
+    text: str
+
+
+class DiscussBody(BaseModel):
+    message: str
+
+
+class GenerateBody(BaseModel):
+    service: str
+
+
+class EditSectionBody(BaseModel):
+    text: str
+
+
+@router.get("/projects")
+def list_projects(current_user: dict = Depends(get_current_user)):
+    try:
+        return {"projects": _svc().list_projects(_uid(current_user))}
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.post("/projects", status_code=201)
+def create_project(body: ProjectBody,
+                   current_user: dict = Depends(get_current_user)):
+    try:
+        return _svc().create_project(_uid(current_user), body.label, body.services)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.get("/projects/{project_id}")
+def get_project(project_id: str, current_user: dict = Depends(get_current_user)):
+    try:
+        return _svc().get_project(_uid(current_user), project_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.delete("/projects/{project_id}")
+def delete_project(project_id: str,
+                   current_user: dict = Depends(get_current_user)):
+    try:
+        _svc().delete_project(_uid(current_user), project_id)
+        return {"project_id": project_id, "deleted": True}
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.post("/projects/{project_id}/inputs", status_code=201)
+def add_input(project_id: str, body: InputBody,
+              current_user: dict = Depends(get_current_user)):
+    """Upload one document. It is washed at capture by the shared
+    washing capability; the original is not retained. A refused wash
+    returns the input record with status 'refused' and the gate's
+    reasons — the material goes nowhere."""
+    try:
+        return _svc().add_input(
+            _uid(current_user), project_id, filename=body.filename,
+            input_type=body.input_type, period=body.period,
+            source=body.source, text=body.text)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.delete("/projects/{project_id}/inputs/{input_id}")
+def delete_input(project_id: str, input_id: str,
+                 current_user: dict = Depends(get_current_user)):
+    try:
+        _svc().delete_input(_uid(current_user), project_id, input_id)
+        return {"input_id": input_id, "deleted": True}
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.get("/projects/{project_id}/messages")
+def list_messages(project_id: str,
+                  current_user: dict = Depends(get_current_user)):
+    try:
+        return {"messages": _svc().list_messages(_uid(current_user), project_id)}
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.post("/projects/{project_id}/discuss")
+def discuss(project_id: str, body: DiscussBody,
+            current_user: dict = Depends(get_current_user)):
+    """One discussion turn. The founder's message is washed at capture;
+    the model sees washed material only; the reply is restored into
+    the founder's own view."""
+    try:
+        return _svc().discuss(_uid(current_user), project_id, body.message)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.post("/projects/{project_id}/generate")
+def generate(project_id: str, body: GenerateBody,
+             current_user: dict = Depends(get_current_user)):
+    """Populate a draft in the chosen format from the washed inputs.
+    Sections without a supplied basis come back INCOMPLETE — nothing
+    is manufactured."""
+    try:
+        return _svc().generate(_uid(current_user), project_id, body.service)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.get("/projects/{project_id}/draft/{service}")
+def get_draft(project_id: str, service: str,
+              current_user: dict = Depends(get_current_user)):
+    try:
+        return _svc().get_draft(_uid(current_user), project_id, service)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.put("/projects/{project_id}/draft/{service}/sections/{section_index}")
+def edit_section(project_id: str, service: str, section_index: int,
+                 body: EditSectionBody,
+                 current_user: dict = Depends(get_current_user)):
+    """Save a reviewer edit. The founder edits restored text; what is
+    stored is its washed form."""
+    try:
+        return _svc().edit_section(_uid(current_user), project_id, service,
+                                   section_index, body.text)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.get("/projects/{project_id}/export/{service}")
+def export_document(project_id: str, service: str, format: str = "md",
+                    current_user: dict = Depends(get_current_user)):
+    """Download the founder's own document (Markdown or HTML) with
+    identifiers restored into it."""
+    try:
+        filename, content, media_type = _svc().export_document(
+            _uid(current_user), project_id, service, format)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+    return Response(
+        content=content, media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'})

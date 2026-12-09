@@ -1,0 +1,201 @@
+// @vitest-environment jsdom
+/**
+ * Document Generator view — jsdom render verification against a
+ * stubbed /isp-docgen API carrying the shapes the backend serves.
+ *
+ * The stub's washed material contains an opaque wash token where the
+ * synthetic person's name stood; the draft the stub serves is the
+ * RESTORED founder-facing view (as the backend composes it), so the
+ * assertions check: the settings-linked page renders the roster, the
+ * workspace shows the washed-at-capture status and the washed text
+ * itself, generation renders populated + honestly-incomplete
+ * sections, and the discussion pane posts and renders.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import * as React from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react-dom/test-utils'
+import { DocumentGeneratorView } from './DocumentGeneratorView'
+
+const TOKEN = '[[WASH_REF:person_name:0123456789abcdef0123456789abcdef]]'
+
+const project = {
+  id: 'p1',
+  label: 'Daniel R. — ILS renewal',
+  services: ['ILS'],
+  created_at: '2026-12-09T00:00:00Z',
+  updated_at: '2026-12-09T00:00:00Z',
+  drafts: {},
+}
+
+const detail = {
+  ...project,
+  inputs: [
+    {
+      id: 'i1',
+      filename: 'previous-isp.txt',
+      input_type: 'prev-isp',
+      period: '2025',
+      source: 'previous plan',
+      historical: true,
+      status: 'washed',
+      refusal_reasons: [],
+      washed_text: `${TOKEN} lives with family.`,
+      substitutions: { 'identity:person_name': 2 },
+      recognizer_available: true,
+      identity_version: 'identity_wash_v5',
+      created_at: '2026-12-09T00:00:00Z',
+    },
+  ],
+}
+
+const draft = {
+  project_id: 'p1',
+  service: 'ILS',
+  label: project.label,
+  origin: 'model-synthesis (washed material only)',
+  updated_at: '2026-12-09T00:00:00Z',
+  unresolved_tokens: [],
+  sections: [
+    {
+      title: 'Introduction',
+      status: 'complete',
+      established: ['Daniel Reyes enjoys swimming and library visits.'],
+      historical: [],
+      preliminary: [],
+      changes: [],
+      to_establish: [],
+      edited_text: null,
+      generation: null,
+    },
+    {
+      title: 'Diagnosis',
+      status: 'incomplete',
+      established: [],
+      historical: [],
+      preliminary: [],
+      changes: [],
+      to_establish: ['What diagnosis is documented?'],
+      edited_text: null,
+      generation: null,
+    },
+  ],
+  questions: { coaches: ['Diagnosis: What diagnosis is documented?'], client: [] },
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function installFetch() {
+  const calls: { url: string; method: string }[] = []
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET'
+    calls.push({ url: String(url), method })
+    const u = String(url)
+    if (u === '/isp-docgen/projects' && method === 'GET') return json({ projects: [project] })
+    if (u === '/isp-docgen/projects/p1' && method === 'GET') return json(detail)
+    if (u === '/isp-docgen/projects/p1/messages') return json({ messages: [] })
+    if (u === '/isp-docgen/projects/p1/draft/ILS') return json(draft)
+    if (u === '/isp-docgen/projects/p1/generate' && method === 'POST') return json(draft)
+    if (u === '/isp-docgen/projects/p1/discuss' && method === 'POST')
+      return json({
+        reply: 'The Diagnosis section still has no supplied basis.',
+        messages: [
+          { id: 'm1', role: 'founder', text: 'What is missing?', created_at: '' },
+          {
+            id: 'm2',
+            role: 'system',
+            text: 'The Diagnosis section still has no supplied basis.',
+            created_at: '',
+          },
+        ],
+      })
+    return json({ detail: `unstubbed ${method} ${u}` }, 404)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return calls
+}
+
+let container: HTMLDivElement
+let root: Root
+
+async function mount() {
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  await act(async () => {
+    root.render(
+      React.createElement(DocumentGeneratorView, { user: null, onBack: () => {} }),
+    )
+  })
+  // let the mount effects (projects -> project -> draft) settle
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0))
+  })
+}
+
+beforeEach(() => {
+  installFetch()
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+  vi.unstubAllGlobals()
+})
+
+describe('DocumentGeneratorView', () => {
+  it('renders the roster, the washed material and the draft loop', async () => {
+    await mount()
+    const text = container.textContent ?? ''
+    // Roster + workspace for the synthetic person.
+    expect(text).toContain('Daniel R. — ILS renewal')
+    expect(text).toContain('Material — washed at capture')
+    // The washed status reports the substitution counts...
+    expect(text).toContain('Washed at capture')
+    expect(text).toContain('person_name ×2')
+    // ...and the draft renders populated + incomplete honestly.
+    expect(text).toContain('Daniel Reyes enjoys swimming')
+    expect(text).toContain('Incomplete — nothing invented')
+    expect(text).toContain('What diagnosis is documented?')
+    expect(text).toContain('Questions for coaches')
+    // Export links point at the backend export for this project.
+    const links = Array.from(container.querySelectorAll('a')).map((a) =>
+      a.getAttribute('href'),
+    )
+    expect(links).toContain('/isp-docgen/projects/p1/export/ILS?format=md')
+    expect(links).toContain('/isp-docgen/projects/p1/export/ILS?format=html')
+  })
+
+  it('posts a discussion message and renders the reply', async () => {
+    await mount()
+    const textarea = Array.from(container.querySelectorAll('textarea')).find(
+      (t) => t.placeholder.includes('Ask about the material'),
+    )
+    expect(textarea).toBeTruthy()
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )?.set
+      setter?.call(textarea, 'What is missing?')
+      textarea!.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const send = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Send',
+    )
+    await act(async () => {
+      send!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(container.textContent).toContain(
+      'The Diagnosis section still has no supplied basis.',
+    )
+  })
+})

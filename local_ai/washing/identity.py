@@ -56,11 +56,30 @@ temporal discipline below governs time quantities.
 
 Temporal discipline (founder rule, binding): recognition DATE/TIME spans are
 sub-classified deterministically (see ``_classify_temporal``). Identifying
-calendar information (month name, 4-digit year, clock time, numeric date)
-substitutes as ``[DATE]``. Operative durations and quantities are PRESERVED
-and recorded as temporal findings. Ages, tenure, recurring schedules and
+calendar information (month name, 4-digit year, numeric date) substitutes
+as ``[DATE]``. Operative durations and quantities are PRESERVED and
+recorded as temporal findings. Ages, tenure, recurring schedules and
 unclassifiable temporals are also findings — recorded with their spans,
 never indiscriminately substituted, never silently passed without record.
+
+v4 (founder ruling 2026-12-08, on the recognition-before-transformation
+probe's evidence): a clock time (H:MM, including ranges) with NO calendar
+component is OPERATIVE temporal information, not an identifying calendar
+date — it takes the operative-duration discipline (preserved, recorded as
+an ``operative_time`` finding, never silently substituted as ``[DATE]``).
+The probe showed every operative deadline and start time in two fixtures
+tokenized as a date, capping the fidelity of any downstream transformation
+at every model size. A clock time carried INSIDE a span that does carry a
+calendar component still substitutes with that span — but the loss is not
+silent: the substituted clock time is recorded as an
+``operative_time_substituted`` finding, so a consumer can see that the
+payload no longer carries an operative constraint the source stated.
+Deterministic relative representations (offsets from a document-local
+anchor) for values that cannot be released absolutely were considered
+under the same ruling and DEFERRED: they require splitting recognition
+spans and a document-level anchor computation, neither of which exists in
+this span discipline, and whether reconstructed-from-anchor values are an
+acceptable release is a policy question not yet ruled on.
 
 Name-part propagation (deterministic): within one detection pass, a bare
 occurrence of a detected full person name's part is substituted with the
@@ -73,6 +92,17 @@ records each occurrence's own surface form in the token map, so the
 occurrence-aware restoration (``OpaqueTokenMap.restore``) gives the bare
 occurrence back its bare form; only the string-only rebind restores the
 canonical full form.
+
+v4 propagation corrections (same probe, same ruling): a part occurrence
+immediately followed by an operative discriminator (a trailing letter or
+number designator — "Batch B" against a "Batch A" seed) heads a DISTINCT
+discriminated entity and never takes the seed's token; token keying
+preserves the full discriminated surface. And a recognition class is a
+detection label, not established identity: where a bare occurrence's
+surface is exactly an unambiguous part of one detected person entity and
+person-reference context holds, propagation may displace a conflicting
+recognition finding (a month word read as a date; a name part read as a
+location) instead of letting the wrong class stand.
 
 Recognizer absence degrades this module to exactly the v2 pattern union —
 and says so: ``detect_all`` reports ``recognizer_available`` on every pass.
@@ -91,7 +121,7 @@ from .tokens import OpaqueTokenMap, WASH_TOKEN_RE
 #: The plain class tokens this module substitutes ([NAME], [SSN], ...).
 _PLAIN_TOKEN_RE = re.compile(r"\[[A-Z][A-Z0-9_]*\]")
 
-IDENTITY_WASH_VERSION = "identity_wash_v3"
+IDENTITY_WASH_VERSION = "identity_wash_v4"
 
 #: Detector version history, oldest first. The predecessor stays referenceable
 #: so a measurement (e.g. a T1 leakage figure) can name the detector that
@@ -99,9 +129,13 @@ IDENTITY_WASH_VERSION = "identity_wash_v3"
 #: conflated. v1: numeric dates only. v2: + month-name date forms (see the
 #: month-name block below). v3: + spaCy prose recognition source, temporal
 #: sub-classification, and name-part propagation (see the module docstring).
+#: v4: operative clock times are findings, not date substitutions, and the
+#: two propagation corrections (discriminator guard, conflicting-label
+#: displacement) — see the module docstring.
 IDENTITY_WASH_VERSION_HISTORY = (
     "identity_wash_v1",
     "identity_wash_v2",
+    "identity_wash_v3",
     IDENTITY_WASH_VERSION,
 )
 
@@ -145,11 +179,21 @@ class TemporalFinding:
     A recognized temporal span that is RECORDED, not substituted.
 
     ``kind`` is one of: ``operative_duration`` (durations / time quantities
-    that are the material's operative detail), ``age``, ``tenure``,
-    ``recurring_schedule`` (potentially identifying temporal information
-    requiring contextual treatment), or ``unclassified_temporal`` (a temporal
-    span the deterministic rules could not classify — a finding, never a
-    silent pass).
+    that are the material's operative detail), ``operative_time`` (a clock
+    time / time-of-day with no calendar component — operative temporal
+    information, v4), ``age``, ``tenure``, ``recurring_schedule``
+    (potentially identifying temporal information requiring contextual
+    treatment), or ``unclassified_temporal`` (a temporal span the
+    deterministic rules could not classify — a finding, never a silent
+    pass).
+
+    One kind is the exception to "recorded, not substituted":
+    ``operative_time_substituted`` (v4) records a clock time that was
+    carried inside a calendar span and therefore DID substitute with it.
+    It exists so the loss of an operative constraint is visible in the
+    trace rather than silent — a question stripped of its operative
+    constraints is not adequately transformed, and this record is how a
+    consumer can tell that happened.
     """
 
     start: int
@@ -292,6 +336,14 @@ _TEMPORAL_UNIT_RE = re.compile(
 )
 
 
+_CLOCK_TIME_RE = re.compile(r"\b\d{1,2}:\d{2}\b")
+# Numeric date form (24/01, 05-06-2024). The lookbehind keeps the tail of
+# a clock range ("09:00-13:00" contains "00-13") from matching as a date:
+# a digit group immediately preceded by a colon or a digit is part of a
+# larger time/number, not the start of a date form.
+_NUMERIC_DATE_RE = re.compile(r"(?<![0-9:])\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b")
+
+
 def _classify_temporal(matched: str, following: str) -> tuple[str, str]:
     """
     Deterministic sub-classification of one recognition DATE/TIME span.
@@ -304,18 +356,33 @@ def _classify_temporal(matched: str, following: str) -> tuple[str, str]:
        carries a recurrence word (each/weekly/daily/monthly/annually):
        a finding, kind ``recurring_schedule``. Checked first so "Friday
        every week" is never mistaken for a calendar date.
-    2. Identifying calendar information — a month name, a 4-digit year, a
-       clock time (H:MM), or a numeric date form: substitute ``[DATE]``.
-    3. Age — "... old" in the span, or a months-quantity (a person's age in
+    2. Identifying calendar information — a month name or a 4-digit year:
+       substitute ``[DATE]``, whatever else the span carries. (A numeric
+       date form also substitutes — rule 4 — once a clock time has had
+       its say, because the tail of a clock range is shaped like one.)
+    3. Operative clock time (v4) — the span's temporal content is a clock
+       time (H:MM, including a range such as "09:00-13:00") and it carries
+       no numeric date form: a time-of-day functioning as a constraint of
+       the undertaking (a deadline, a start time, opening hours) is
+       operative temporal information -> finding, kind ``operative_time``,
+       taking exactly the operative-duration discipline: preserved where
+       the machinery preserves operative temporal information, recorded
+       in the trace, never silently substituted as ``[DATE]``. A span
+       carrying BOTH a numeric date form and a clock time substitutes
+       under rule 4, and ``detect_all`` records the clock time as an
+       ``operative_time_substituted`` finding so the loss is visible.
+    4. Numeric date form (and no clock time claiming rule 3): substitute
+       ``[DATE]``.
+    5. Age — "... old" in the span, or a months-quantity (a person's age in
        months is the ordinary prose use): finding, kind ``age``.
-    4. Number + time unit: minutes/hours/days/weeks are the operative
+    6. Number + time unit: minutes/hours/days/weeks are the operative
        quantities of the material -> finding, kind ``operative_duration``.
        Years: a possessive immediately after the span ("eleven years'")
        marks tenure -> finding, kind ``tenure``; a bare years-quantity is
        likewise age/tenure-shaped rather than a task duration -> ``tenure``.
-    5. A bare time-unit word with no quantity ("hours", "all day"): an
+    7. A bare time-unit word with no quantity ("hours", "all day"): an
        operative duration reference -> ``operative_duration``.
-    6. Anything else ("morning", "any week", a bare day number): finding,
+    8. Anything else ("morning", "any week", a bare day number): finding,
        kind ``unclassified_temporal`` — recorded, never silently passed.
     """
     low = matched.lower()
@@ -325,12 +392,14 @@ def _classify_temporal(matched: str, following: str) -> tuple[str, str]:
         or re.search(r"\b(?:each|weekly|daily|monthly|annually)\b", low)
     ):
         return "finding", "recurring_schedule"
-    if (
-        _MONTH_WORD_RE.search(matched)
-        or re.search(r"\b(?:19|20)\d{2}\b", matched)
-        or re.search(r"\b\d{1,2}:\d{2}\b", matched)
-        or re.search(r"\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b", matched)
+    if _MONTH_WORD_RE.search(matched) or re.search(
+        r"\b(?:19|20)\d{2}\b", matched
     ):
+        return "substitute", "general_date"
+    has_numeric_date = _NUMERIC_DATE_RE.search(matched) is not None
+    if _CLOCK_TIME_RE.search(matched) and not has_numeric_date:
+        return "finding", "operative_time"
+    if has_numeric_date:
         return "substitute", "general_date"
     if re.search(r"\bold\b", low):
         return "finding", "age"
@@ -351,6 +420,19 @@ def _classify_temporal(matched: str, following: str) -> tuple[str, str]:
 
 
 # ------------------------------------------------------- name-part propagation
+
+#: Operative discriminator designator following a name part: a single
+#: capital letter with optional digits ("A", "B", "A1") or a digit run
+#: ("3", "12"), not itself followed by an alphanumeric (so "AB" opening a
+#: word, or a longer token, is not a designator). See the discriminator
+#: guard in _propagate_name_parts.
+_DISCRIMINATOR_RE = re.compile(r"\s+(?:[A-Z]\d*|\d+)(?![A-Za-z0-9])")
+
+#: Recognition classes a propagation may displace when the conflicting
+#: span is exactly an unambiguous person-name part and person-reference
+#: context holds: a month word read as a date, a name part read as a
+#: location. A detection label is not established identity (v4).
+_DISPLACEABLE_CLASSES = ("general_date", "location")
 
 #: Parts that are also common English words or calendar words. A bare
 #: occurrence of a guarded part propagates ONLY with person-reference
@@ -435,12 +517,27 @@ def _propagate_name_parts(
     Guarded parts (common/calendar words) additionally require
     person-reference context.
 
-    One displacement is permitted: a recognition-sourced ``general_date``
-    finding whose span is exactly a guarded part (a bare month word the
-    recognizer read as a date — "thanked April", "April's slides") yields
-    to propagation when the person-reference context check passes. Without
-    a detected person entity carrying that part, month words are never
-    displaced (the adv-03 months substitute as dates, as measured).
+    One displacement is permitted: a recognition-sourced finding whose
+    span is exactly the part and whose class is a conflicting non-person
+    label — ``general_date`` (a bare month word the recognizer read as a
+    date — "thanked April", "April's slides") or ``location`` (a bare
+    name part the recognizer read as a place — "has told Marta", v4) —
+    yields to propagation when the person-reference context check passes.
+    A recognition class is a detection label, not established identity:
+    where the surface is exactly an unambiguous part of one detected
+    person entity and the context confirms the person reading, the person
+    reading governs rather than the wrong class silently standing.
+    Without a detected person entity carrying that part, month words are
+    never displaced (the adv-03 months substitute as dates, as measured).
+
+    Discriminator guard (v4): a part occurrence immediately followed by
+    an operative discriminator — a trailing letter/number designator
+    ("Batch B" against a "Batch A" seed, "Ward 4" against "Ward 3") —
+    heads a DISTINCT discriminated entity, not a bare mention of the
+    seed, and never takes the seed's token. Token keying therefore
+    preserves the full discriminated surface. (An occurrence the
+    designator continues into the seed's own full surface is the seed's
+    full-form mention and is not guarded off.)
 
     Returns (new findings, ambiguous part count, displaced findings).
     """
@@ -473,6 +570,12 @@ def _propagate_name_parts(
                 s, e = m.start(), m.end()
                 if any(s < p.end and p.start < e for p in propagated):
                     continue
+                disc = _DISCRIMINATOR_RE.match(text, e)
+                if disc is not None and text[s : disc.end()] != entity.matched:
+                    # Discriminated surface ("Batch B" against a "Batch A"
+                    # seed): a distinct operative entity — never the
+                    # seed's token.
+                    continue
                 overlapping = [
                     f for f in accepted
                     if s < f.end and f.start < e
@@ -481,7 +584,7 @@ def _propagate_name_parts(
                 if overlapping:
                     if (
                         len(overlapping) == 1
-                        and overlapping[0].class_name == "general_date"
+                        and overlapping[0].class_name in _DISPLACEABLE_CLASSES
                         and overlapping[0].source == "recognition"
                         and overlapping[0].matched == part
                         and _guarded_context_ok(text, s, e, part)
@@ -549,6 +652,18 @@ def detect_all(text: str) -> DetectionResult:
                         class_name="general_date", label="[DATE]",
                         source="recognition", matched=ent.text,
                     )))
+                    # Visibility (v4): a clock time carried inside this
+                    # calendar span substitutes with it, and the payload
+                    # loses an operative constraint the source stated.
+                    # Record each such clock time so the loss is visible
+                    # in the trace, never silent.
+                    for cm in _CLOCK_TIME_RE.finditer(ent.text):
+                        temporal.append(TemporalFinding(
+                            start=ent.start + cm.start(),
+                            end=ent.start + cm.end(),
+                            kind="operative_time_substituted",
+                            matched=cm.group(0),
+                        ))
                 else:
                     temporal.append(TemporalFinding(
                         start=ent.start, end=ent.end, kind=kind,

@@ -1,5 +1,6 @@
 """
-Prose recognition for the washing capability (identity_wash_v3) — synthetic
+Prose recognition for the washing capability (identity_wash_v3; v4 fidelity
+corrections pinned in the final section) — synthetic
 fixtures only. The recognizer is spaCy en_core_web_sm 3.8.0 (pinned); tests
 that need the real pipeline skip, with the reason visible, when it is
 genuinely unavailable in the test environment. Unavailability DISCIPLINE is
@@ -32,6 +33,7 @@ from local_ai.washing.identity import (
     wash_identity,
 )
 from local_ai.washing.policy import WashingBoundaryPolicy
+from local_ai.washing.tokens import OpaqueTokenMap
 
 _AVAILABLE = recognition.recognizer_available()
 requires_recognizer = pytest.mark.skipif(
@@ -57,11 +59,16 @@ def test_recognizer_status_shape_and_pins():
     assert recognition.RECOGNITION_VERSION == "spacy_recognition_v1"
 
 
-def test_detector_history_records_all_three_versions():
+def test_detector_history_records_all_four_versions():
+    # v4 appended (founder ruling 2026-12-08: operative clock times are
+    # findings, not date substitutions; propagation discriminator guard
+    # and conflicting-label displacement). Predecessors stay recorded so
+    # measurements name the detector that produced them.
     assert IDENTITY_WASH_VERSION_HISTORY == (
         "identity_wash_v1",
         "identity_wash_v2",
         "identity_wash_v3",
+        "identity_wash_v4",
     )
 
 
@@ -267,8 +274,15 @@ def test_temporal_discipline_on_mixed_material():
     assert "eleven years' seniority" in payload and "29 years old" in payload
     assert "every Saturday" in payload
     # Identifying calendar information substituted.
-    assert "24 January" not in payload and "13:00" not in payload
-    assert payload.count("[DATE]") == 2
+    assert "24 January" not in payload
+    assert payload.count("[DATE]") == 1
+    # v4 (founder ruling 2026-12-08, adapted from the v3 pin): the bare
+    # clock time "13:00" is operative temporal information, NOT an
+    # identifying calendar date — it is preserved and recorded as an
+    # operative_time finding. At v3 this test asserted it substituted;
+    # the probe showed that behaviour tokenizing every operative deadline
+    # and start time as a date.
+    assert "13:00" in payload
     # The trace records the findings with spans pointing at the right
     # material (the test slices the source by the recorded offsets; the
     # trace itself carries no text).
@@ -279,6 +293,7 @@ def test_temporal_discipline_on_mixed_material():
     assert ("operative_duration", "2 hours") in recorded
     assert ("tenure", "eleven years'") in recorded
     assert ("age", "29 years old") in recorded
+    assert ("operative_time", "13:00") in recorded
 
 
 @requires_recognizer
@@ -535,7 +550,7 @@ def test_regression_rel01_names_org_and_dates_covered():
     payload = out.payload
     for gone in (
         "Marta", "Ellison", "Priya", "Nair", "Dev Patel", "Rosa", "Jimenez",
-        "Tom", "Okafor", "Harborview", "24 January", "13:00", "January",
+        "Tom", "Okafor", "Harborview", "24 January", "January",
     ):
         assert gone not in payload, gone
     assert "[ORG]" in payload
@@ -546,6 +561,33 @@ def test_regression_rel01_names_org_and_dates_covered():
     kinds = {t["kind"] for t in out.trace.temporal_findings}
     assert "tenure" in kinds and "operative_duration" in kinds
     assert out.trace.recognizer_available is True
+    # v4 (founder ruling 2026-12-08, adapted from the v3 pin): the clock
+    # times are the roster question's operative constraints ("cannot
+    # arrive before 13:00", "runs 09:00-13:00") — preserved as
+    # operative_time findings, no longer tokenized as dates.
+    assert "13:00" in payload and "09:00-13:00" in payload
+    assert "operative_time" in kinds
+    recorded = {
+        (t["kind"], REL_SOURCE[t["start"] : t["end"]])
+        for t in out.trace.temporal_findings
+    }
+    assert ("operative_time", "13:00") in recorded
+    assert ("operative_time", "09:00-13:00") in recorded
+    # v4: the bare "Marta" the recognizer classed LOCATION is displaced by
+    # propagation — it resolves to the clinic director's person token,
+    # and no location finding for it stands (the probe's split-entity
+    # defect). The payload therefore carries no [LOCATION] at all.
+    assert "[LOCATION]" not in payload
+    result = detect_all(REL_SOURCE)
+    assert not any(
+        f.class_name == "location" and f.matched == "Marta"
+        for f in result.findings
+    )
+    assert any(
+        f.source == "propagation" and f.matched == "Marta"
+        and f.token_original == "Marta Ellison"
+        for f in result.findings
+    )
 
 
 @requires_recognizer
@@ -560,14 +602,215 @@ def test_regression_ops02_quantities_preserved_names_covered():
         "60 sourdough loaves", "90 loaves",
     ):
         assert kept in payload, kept
-    # Names, organizations and clock times are covered.
+    # Names and organizations are covered.
     for gone in (
         "Ana", "Lindqvist", "Jonas", "Reber", "Sunrise", "Cafe Nord",
-        "Bergen", "07:30", "08:00", "09:00", "03:30", "05:00",
+        "Bergen",
     ):
         assert gone not in payload, gone
+    # v4 (founder ruling 2026-12-08, adapted from the v3 pin): the clock
+    # times are the production plan's operative deadlines and start times
+    # — preserved as operative_time findings, no longer tokenized as
+    # dates. The v3 pin asserted them covered; the probe measured that
+    # behaviour capping transformation fidelity at every model size.
+    for kept_time in ("07:30", "08:00", "09:00", "03:30", "05:00"):
+        assert kept_time in payload, kept_time
+    kinds = {t["kind"] for t in out.trace.temporal_findings}
+    assert "operative_time" in kinds
     cov = out.trace.detection_coverage
     assert cov["propagation"]["person_name"] >= 1  # bare "Ana", propagated
+
+
+# ------------------------------------------------- v4 fidelity corrections
+# Founder ruling 2026-12-08 on the recognition-before-transformation
+# probe's evidence. Defect 1: operative clock times tokenized as calendar
+# dates. Defect 2: alias splitting / entity conflation in propagation
+# (Batch A/B sharing one token; a bare name part classed as a location).
+# The fake-recognizer pins are deterministic; the fixture pins at the end
+# run the probe's own material through the real pipeline.
+
+def test_operative_clock_time_is_a_finding_not_a_date(fake_recognizer):
+    text = "The loaves must be delivered by 07:30 on Friday."
+    i = text.index("07:30")
+    fake_recognizer(text, [_FakeEnt(i, i + 5, "TIME", "07:30")])
+    washed, findings = wash_identity(text)
+    assert washed == text
+    assert not any(f.class_name == "general_date" for f in findings)
+    temps = temporal_findings(text)
+    assert any(
+        t.kind == "operative_time" and t.matched == "07:30" for t in temps
+    ), temps
+
+
+def test_clock_time_range_is_operative_time(fake_recognizer):
+    # The tail of a range ("00-13") is shaped like a numeric date; the
+    # classifier must not let that reclassify the range as a calendar date.
+    text = "The clinic runs 09:00-13:00 on Saturdays."
+    i = text.index("09:00-13:00")
+    fake_recognizer(text, [_FakeEnt(i, i + 11, "TIME", "09:00-13:00")])
+    washed, findings = wash_identity(text)
+    assert washed == text
+    assert not any(f.class_name == "general_date" for f in findings)
+    temps = temporal_findings(text)
+    assert any(
+        t.kind == "operative_time" and t.matched == "09:00-13:00"
+        for t in temps
+    ), temps
+
+
+def test_calendar_span_with_clock_time_substitutes_and_records_the_loss(
+    fake_recognizer,
+):
+    # A span carrying BOTH a calendar component and a clock time
+    # substitutes as a date — but the operative clock time it carried is
+    # recorded as operative_time_substituted, so the loss is visible in
+    # the trace rather than silent.
+    text = "The review is on 24 January at 13:00."
+    i = text.index("24 January")
+    span = "24 January at 13:00"
+    fake_recognizer(text, [_FakeEnt(i, i + len(span), "DATE", span)])
+    washed, _ = wash_identity(text)
+    assert washed == "The review is on [DATE]."
+    rec = [
+        t for t in temporal_findings(text)
+        if t.kind == "operative_time_substituted"
+    ]
+    assert len(rec) == 1 and rec[0].matched == "13:00"
+    assert text[rec[0].start : rec[0].end] == "13:00"
+
+
+def test_numeric_date_with_clock_time_substitutes_and_records(
+    fake_recognizer,
+):
+    text = "The deadline is 24/01 at 13:00."
+    i = text.index("24/01")
+    span = "24/01 at 13:00"
+    fake_recognizer(text, [_FakeEnt(i, i + len(span), "DATE", span)])
+    washed, _ = wash_identity(text)
+    assert washed == "The deadline is [DATE]."
+    rec = [
+        t for t in temporal_findings(text)
+        if t.kind == "operative_time_substituted"
+    ]
+    assert len(rec) == 1 and rec[0].matched == "13:00"
+
+
+def test_discriminated_sibling_never_shares_the_seed_token(fake_recognizer):
+    # The probe's Batch A / Batch B conflation: the recognizer seeds
+    # "Batch A" as a person; propagation of the part "Batch" must not
+    # carry the seed's token into "Batch B" — a distinct operative
+    # entity, distinguished by its trailing designator.
+    text = "Batch A uses 40 kg of flour. Batch B uses 25 kg of flour."
+    fake_recognizer(text, [_FakeEnt(0, 7, "PERSON", "Batch A")])
+    washed, findings = wash_identity(text)
+    assert washed == "[NAME] uses 40 kg of flour. Batch B uses 25 kg of flour."
+    assert not any(f.source == "propagation" for f in findings)
+
+
+def test_numbered_sibling_is_not_conflated(fake_recognizer):
+    text = "Ward 3 holds twelve beds. Ward 4 holds nine beds."
+    fake_recognizer(text, [_FakeEnt(0, 6, "PERSON", "Ward 3")])
+    washed, findings = wash_identity(text)
+    assert washed == "[NAME] holds twelve beds. Ward 4 holds nine beds."
+    assert not any(f.source == "propagation" for f in findings)
+
+
+def test_discriminator_guard_spares_the_seeds_own_continuation(fake_recognizer):
+    # The guard must not block the seed's own full surface: where the
+    # designator continues the occurrence into exactly the seed's
+    # matched form, propagation proceeds as before (part-level, the
+    # established v3 behaviour for an untagged re-mention).
+    text = "Batch A uses 40 kg of flour. Later, Batch A rests."
+    fake_recognizer(text, [_FakeEnt(0, 7, "PERSON", "Batch A")])
+    _, findings = wash_identity(text)
+    second = text.index("Batch", 10)
+    assert any(
+        f.source == "propagation" and f.start == second
+        and f.token_original == "Batch A"
+        for f in findings
+    ), findings
+
+
+def test_bare_part_mislabelled_location_is_displaced(fake_recognizer):
+    # The probe's rel-01 defect: the recognizer classed the bare "Marta"
+    # as a location, splitting one entity across two tokens and two
+    # classes. A detection label is not established identity — with the
+    # full person detected and person-reference context (address verb)
+    # at the bare site, propagation displaces the location reading.
+    text = (
+        "Marta Ellison directs the clinic. "
+        "He has told Marta she will refuse the shift."
+    )
+    bare = text.index("Marta", 10)
+    fake_recognizer(text, [
+        _FakeEnt(0, 13, "PERSON", "Marta Ellison"),
+        _FakeEnt(bare, bare + 5, "GPE", "Marta"),
+    ])
+    washed, findings = wash_identity(text)
+    assert washed == (
+        "[NAME] directs the clinic. "
+        "He has told [NAME] she will refuse the shift."
+    )
+    assert not any(f.class_name == "location" for f in findings)
+    assert any(
+        f.source == "propagation" and f.matched == "Marta"
+        and f.token_original == "Marta Ellison"
+        for f in findings
+    )
+    # Pseudonymized: both sites carry the ONE person token, and the
+    # occurrence-aware restoration reproduces the original exactly —
+    # the bare site restores its bare form, not the full name. (Via
+    # wash_identity directly: the scripted pipeline answers any text
+    # with the same fixed offsets, so the capability's final-payload
+    # rescan would "find" the scripted entities in the payload itself —
+    # an artefact of the fake, not of the wash.)
+    tm = OpaqueTokenMap()
+    pseudo, _ = wash_identity(text, pseudonymize=True, token_map=tm)
+    tokens = [
+        tok for tok in pseudo.replace(".", " ").split()
+        if tok.startswith("[[WASH_REF:person_name:")
+    ]
+    assert len(tokens) == 2 and tokens[0] == tokens[1]
+    tm.freeze_sent()
+    restored = tm.restore(pseudo)
+    assert restored.integrity_ok and restored.text == text
+
+
+def test_mislabelled_part_without_person_context_is_not_displaced(
+    fake_recognizer,
+):
+    # The displacement is disciplined, not automatic: a bare part read
+    # as a location WITHOUT person-reference context keeps its detected
+    # class — propagation does not reach across on resemblance alone.
+    text = "Marta Ellison directs the clinic. The road to Marta is long."
+    bare = text.index("Marta", 10)
+    fake_recognizer(text, [
+        _FakeEnt(0, 13, "PERSON", "Marta Ellison"),
+        _FakeEnt(bare, bare + 5, "GPE", "Marta"),
+    ])
+    washed, findings = wash_identity(text)
+    assert any(
+        f.class_name == "location" and f.matched == "Marta" for f in findings
+    )
+    assert not any(f.source == "propagation" for f in findings)
+    assert "[LOCATION]" in washed
+
+
+@requires_recognizer
+def test_ops02_batch_entities_are_not_conflated():
+    # The probe's conflation on the fixture itself, pseudonymized: Batch
+    # A and Batch B are distinct operative entities and must not share a
+    # token; Batch B's surface survives as itself.
+    out = wash(WashRequest(material=OPS_SOURCE, pseudonymize=True))
+    assert isinstance(out, WashRelease)
+    assert "Batch B" in out.payload
+    result = detect_all(OPS_SOURCE)
+    assert not any(
+        f.source == "propagation" and f.token_original == "Batch A"
+        for f in result.findings
+    )
+    restored = out.token_map.restore(out.payload)
+    assert restored.integrity_ok and restored.text == OPS_SOURCE
 
 
 @requires_recognizer

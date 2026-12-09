@@ -23,6 +23,21 @@
  * of every dimmer table). The paper-moon variant is NOT ported
  * (founder reverted it 2026-11-16 01:11 PT: "purple was better").
  *
+ * Increment 2 (2026-12-09): the weather is live. skyWeather.ts
+ * fetches Open-Meteo for the D1 default location and maps the WMO
+ * code onto the study's six states; this component paints the
+ * study's weather layers in the study's own order (sky svg →
+ * cloud shadows → clouds → painted stack → fog → precip canvas →
+ * hit overlay): paper-toned cloud divs drifting on the study's
+ * wind with their terrain shadows, the rain/snow/storm grades and
+ * the snow band, the fog gradient, one shared precip canvas (rain
+ * ≤ 200 drops, snow ≤ 130 flakes), storm lightning as opacity
+ * pulses on two rects (≥ ~3.8 s apart, softened peaks), and the
+ * study's per-state moon/wash dimmer tables. WebAudio thunder is
+ * NOT ported (D5) — the lightning is visual only. Reduced motion
+ * stills the weather motion too: no drift, no falling precip, no
+ * bolts; the grades, dimmers and fog (state, not motion) remain.
+ *
  * Increment 3 (2026-12-08): the study's four toggles are live
  * preferences (skyPrefs.ts, persisted in localStorage; defaults
  * unchanged — turns ON, ticks ON, lines OFF, Wide OFF), switched
@@ -64,6 +79,7 @@ import {
   usePrefersReducedMotion,
   type SkyPrefs,
 } from './skyPrefs'
+import { useSkyWeather, type SkyWeatherState } from './skyWeather'
 import { SKY_PATH_D, STARS } from './skyData'
 import { HIT_NODES, PAINTSTACK_TRANSFORM, SKY_PLATE_RECT } from './skyGeometry'
 import { USER_WEAVE_COLOR } from '../council/colors'
@@ -106,6 +122,76 @@ export interface LivingSkySceneProps {
   /** The study toggles (Increment 3). Optional: absent = the study
    *  defaults, so existing mounts and tests are untouched. */
   prefs?: SkyPrefs
+  /** Live weather (Increment 2). Optional: absent = the scene reads
+   *  its own skyWeather hook (Open-Meteo, fail-soft to Clear);
+   *  present = the given state is painted as-is (tests). */
+  weather?: SkyWeatherState
+}
+
+/* The study's per-state dimmer tables (gen-page.py:936, :972):
+ * how much of the moon / the dawn-dusk wash survives each weather
+ * state. Clear is the Increment 1 constant row. */
+const MOON_DIM: Record<SkyWeatherState, number> = {
+  Clear: 1,
+  Cloud: 0.55,
+  Fog: 0.3,
+  Rain: 0.25,
+  Storm: 0.18,
+  Snow: 0.35,
+}
+const WASH_DIM: Record<SkyWeatherState, number> = {
+  Clear: 1,
+  Cloud: 0.65,
+  Fog: 0.4,
+  Rain: 0.45,
+  Storm: 0.35,
+  Snow: 0.6,
+}
+
+/* The study's cloud field (gen-page.py:760): six pre-rendered soft
+ * shapes — left/top/width/height in %, a drift speed and a phase —
+ * shared by the clouds and their terrain shadows (the shadow of a
+ * cloud is the same spec, offset and enlarged, in the markup). */
+const CLOUD_SPEC = [
+  { l: -12, t: 4, w: 62, h: 9, sp: 0.011, ph: 0.0 },
+  { l: 30, t: 9, w: 55, h: 8, sp: 0.008, ph: 2.1 },
+  { l: 58, t: 2, w: 66, h: 10, sp: 0.013, ph: 4.2 },
+  { l: 8, t: 15, w: 48, h: 7, sp: 0.009, ph: 1.2 },
+  { l: 66, t: 16, w: 52, h: 7, sp: 0.007, ph: 5.3 },
+  { l: 40, t: 20, w: 44, h: 6, sp: 0.01, ph: 3.4 },
+] as const
+
+/* The study's shared wind (gen-page.py:768): clouds and shadows
+ * ride the same drift function of the frame timestamp. */
+function driftX(cd: { sp: number; ph: number }, ts: number): number {
+  return (
+    Math.sin(ts * 0.0001 * cd.sp * 60 + cd.ph) * 26 +
+    Math.sin(ts * 0.000013 + cd.ph) * 14
+  )
+}
+
+/* The study's lightning envelope (gen-page.py:840): a fast strike
+ * decaying over ~70 ms with a softer second peak at +130 ms —
+ * the softened-peak, light-sensitivity discipline of the study. */
+function boltEnv(dt: number): number {
+  if (dt < 0) return 0
+  let e = Math.exp(-dt / 70)
+  if (dt > 130) e += 0.55 * Math.exp(-(dt - 130) / 110)
+  return Math.min(1, e)
+}
+
+interface Drop {
+  x: number
+  y: number
+  v: number
+  l: number
+}
+interface Flake {
+  x: number
+  y: number
+  v: number
+  ph: number
+  r: number
 }
 
 const YOU_NODE = HIT_NODES.find((n) => n.id === 'you')!
@@ -169,8 +255,14 @@ export function LivingSkyScene({
   onYouImgError,
   onTap,
   prefs = SKY_PREFS_DEFAULTS,
+  weather: weatherProp,
 }: LivingSkySceneProps) {
   const reducedMotion = usePrefersReducedMotion()
+  /* The weather input: the live hook unless a state is handed in
+   * (tests). The hook fails soft to Clear, so an absent prop can
+   * never break the sky. */
+  const hookWeather = useSkyWeather()
+  const weather = weatherProp ?? hookWeather
   const washRef = useRef<SVGImageElement | null>(null)
   const gradeNightRef = useRef<SVGRectElement | null>(null)
   const gradeTintRef = useRef<SVGRectElement | null>(null)
@@ -194,6 +286,18 @@ export function LivingSkyScene({
   const glowWhiteRef = useRef<HTMLImageElement | null>(null)
   const ticksRef = useRef<SVGGElement | null>(null)
   const linesRef = useRef<SVGPathElement | null>(null)
+  /* Weather layers (Increment 2): the rain/snow grades and the
+   * lightning rects in the sky svg, the cloud + shadow divs, the
+   * fog div and the shared precip canvas. */
+  const gradeRainRef = useRef<SVGRectElement | null>(null)
+  const gradeSnowRef = useRef<SVGRectElement | null>(null)
+  const gradeSnowBandRef = useRef<SVGRectElement | null>(null)
+  const boltSkyRef = useRef<SVGRectElement | null>(null)
+  const boltAllRef = useRef<SVGRectElement | null>(null)
+  const cloudElsRef = useRef<Array<HTMLDivElement | null>>([])
+  const shadowElsRef = useRef<Array<HTMLDivElement | null>>([])
+  const fogRef = useRef<HTMLDivElement | null>(null)
+  const precipRef = useRef<HTMLCanvasElement | null>(null)
   /* The animation loop below is built once (empty deps); the
    * Increment 3 preferences reach it through these refs, and a
    * change repaints immediately through repaintRef rather than
@@ -201,6 +305,7 @@ export function LivingSkyScene({
    * re-ran update() on change. */
   const prefsRef = useRef(prefs)
   const reducedRef = useRef(reducedMotion)
+  const weatherRef = useRef(weather)
   const repaintRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
@@ -211,6 +316,55 @@ export function LivingSkyScene({
     let lastLitKey = -1
     let lastSec = -1
     let raf = 0
+
+    /* Precipitation (Increment 2): ONE canvas, capped pools —
+     * rain 200 drops, snow 130 flakes (the study's budget,
+     * gen-page.py:782). The context is guarded exactly as the
+     * study guards it: where a canvas cannot draw (jsdom), every
+     * precip path below is a no-op and the rest of the sky is
+     * unaffected. */
+    let precipCtx: CanvasRenderingContext2D | null = null
+    let sizePrecip: (() => void) | null = null
+    const drops: Drop[] = []
+    const flakes: Flake[] = []
+    const cv = precipRef.current
+    if (cv) {
+      try {
+        precipCtx = cv.getContext('2d')
+      } catch {
+        precipCtx = null
+      }
+      if (precipCtx) {
+        sizePrecip = () => {
+          const r = cv.getBoundingClientRect()
+          cv.width = Math.max(2, Math.round(r.width))
+          cv.height = Math.max(2, Math.round(r.height))
+        }
+        sizePrecip()
+        if (typeof window !== 'undefined')
+          window.addEventListener('resize', sizePrecip)
+        for (let i = 0; i < 200; i++)
+          drops.push({
+            x: Math.random(),
+            y: Math.random(),
+            v: 0.55 + Math.random() * 0.5,
+            l: 9 + Math.random() * 8,
+          })
+        for (let j = 0; j < 130; j++)
+          flakes.push({
+            x: Math.random(),
+            y: Math.random(),
+            v: 0.16 + Math.random() * 0.22,
+            ph: Math.random() * 6.283,
+            r: 0.8 + Math.random() * 1.5,
+          })
+      }
+    }
+    /* Lightning state: a bolt's start timestamp and the earliest
+     * the next may strike (≥ ~3.8 s later, the study's cadence). */
+    let boltT0 = 0
+    let nextBoltAt = 0
+    let lastTs: number | null = null
 
     /* A path tangent's unit normal, for the Wide clock geometry. */
     const wideNormal = (tx: number, ty: number): { nx: number; ny: number } => {
@@ -306,9 +460,55 @@ export function LivingSkyScene({
       el.setAttribute('d', idx < 0 ? '' : stationSeg(stations[idx], 11))
     }
 
-    /* One astronomy step (1 Hz): positions, phases, grades, clocks.
-     * Weather is fixed to Clear in Increment 1 — the study's Clear
-     * dimmers (moon 1, wash 1) are the constants here. */
+    /* The weather's 1 Hz paint (Increment 2): everything about the
+     * state that is not motion — the cloud/shadow/fog opacities,
+     * the rain/snow grades, the snow band. The dimmers ride along
+     * in update() itself (moon + wash). Verbatim from the study's
+     * update() (gen-page.py:978-1001): clouds show in Cloud (0.88)
+     * and Storm (0.6, darkened), their shadows only while the sun
+     * can cast them (nightF fades them out), fog at 0.95. Leaving
+     * Storm resets the bolt, as the study does. */
+    const paintWeather = (st: ReturnType<typeof stateAt>) => {
+      const w = weatherRef.current
+      const nightDim = 1 - 0.5 * st.grades.nightF
+      cloudElsRef.current.forEach((el) => {
+        if (!el) return
+        el.style.opacity = w === 'Cloud' ? '0.88' : w === 'Storm' ? '0.6' : '0'
+        el.style.filter =
+          'blur(9px) brightness(' +
+          (nightDim * (w === 'Storm' ? 0.8 : 1)).toFixed(2) +
+          ')'
+      })
+      const shadowMaster =
+        w === 'Cloud'
+          ? 0.95 * (1 - st.grades.nightF)
+          : w === 'Storm'
+            ? 0.38 * (1 - st.grades.nightF)
+            : 0
+      shadowElsRef.current.forEach((el) => {
+        if (el) el.style.opacity = shadowMaster.toFixed(3)
+      })
+      if (fogRef.current)
+        fogRef.current.style.opacity = w === 'Fog' ? '0.95' : '0'
+      gradeRainRef.current?.setAttribute(
+        'opacity',
+        w === 'Rain' ? '0.16' : w === 'Storm' ? '0.34' : '0',
+      )
+      gradeSnowRef.current?.setAttribute('opacity', w === 'Snow' ? '0.18' : '0')
+      gradeSnowBandRef.current?.setAttribute(
+        'opacity',
+        w === 'Snow' ? '0.5' : '0',
+      )
+      if (w !== 'Storm') {
+        boltT0 = 0
+        boltSkyRef.current?.setAttribute('opacity', '0')
+        boltAllRef.current?.setAttribute('opacity', '0')
+      }
+    }
+
+    /* One astronomy step (1 Hz): positions, phases, grades, clocks,
+     * and the weather state's still paint. The moon and the wash
+     * dim by the study's per-state tables (MOON_DIM / WASH_DIM). */
     const update = (now: Date) => {
       const minutes =
         now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60
@@ -386,7 +586,10 @@ export function LivingSkyScene({
           const mp = prefsRef.current.wide
             ? projectWide(st.moon.az, st.moon.alt)
             : st.moon
-          mg.setAttribute('opacity', '1')
+          mg.setAttribute(
+            'opacity',
+            MOON_DIM[weatherRef.current].toFixed(2),
+          )
           mg.setAttribute(
             'transform',
             `translate(${mp.x.toFixed(1)} ${mp.y.toFixed(1)})`,
@@ -429,7 +632,10 @@ export function LivingSkyScene({
        * the day's midpoint so the blaze follows the setting sun */
       const wEl = washRef.current
       if (wEl) {
-        wEl.setAttribute('opacity', (washF(st.sun.elev) * 0.88).toFixed(3))
+        wEl.setAttribute(
+          'opacity',
+          (washF(st.sun.elev) * 0.88 * WASH_DIM[weatherRef.current]).toFixed(3),
+        )
         const T = st.times
         wEl.setAttribute(
           'transform',
@@ -442,6 +648,8 @@ export function LivingSkyScene({
       }
       gradeNightRef.current?.setAttribute('opacity', st.grades.nightOp.toFixed(3))
       gradeTintRef.current?.setAttribute('opacity', st.grades.tintOp.toFixed(3))
+
+      paintWeather(st)
     }
 
     /* The ensō rotations are pure functions of the (fractional)
@@ -490,15 +698,105 @@ export function LivingSkyScene({
       el.style.opacity = (p < 0.5 ? 0.1 + 0.9 * e : 1 - 0.9 * e).toFixed(3)
     }
 
-    const loop = () => {
+    /* The weather's per-frame paint (Increment 2): the motion —
+     * cloud/shadow drift on the shared wind, storm lightning, and
+     * the precip canvas — verbatim from the study's loop
+     * (gen-page.py:1014-1070). Reduced motion stills all of it:
+     * the drift freezes, the canvas clears, no bolt strikes; the
+     * state's still paint (grades, dimmers, fog) is update()'s
+     * and is unaffected. Weather elements sit in % / full-frame
+     * layers, so the Wide projection has nothing to remap here —
+     * the projected things (sun, moon, stars, tracks) already pass
+     * through the single mapping point in update(). */
+    const paintWeatherMotion = (ts: number) => {
+      const w = weatherRef.current
+      const reduced = reducedRef.current
+      if (!reduced && (w === 'Cloud' || w === 'Storm')) {
+        cloudElsRef.current.forEach((el, i) => {
+          if (el)
+            el.style.transform =
+              'translateX(' + driftX(CLOUD_SPEC[i], ts).toFixed(1) + 'px)'
+        })
+        shadowElsRef.current.forEach((el, i) => {
+          if (el)
+            el.style.transform =
+              'translateX(' + driftX(CLOUD_SPEC[i], ts).toFixed(1) + 'px)'
+        })
+      }
+      if (!reduced && w === 'Storm') {
+        if (!boltT0 && ts >= nextBoltAt) {
+          boltT0 = ts
+          nextBoltAt = ts + 3800 + Math.random() * 7200
+        }
+        if (boltT0) {
+          const env = boltEnv(ts - boltT0)
+          boltSkyRef.current?.setAttribute('opacity', (env * 0.3).toFixed(3))
+          boltAllRef.current?.setAttribute('opacity', (env * 0.09).toFixed(3))
+          if (ts - boltT0 > 700) {
+            boltT0 = 0
+            boltSkyRef.current?.setAttribute('opacity', '0')
+            boltAllRef.current?.setAttribute('opacity', '0')
+          }
+        }
+      }
+      const canvas = precipRef.current
+      if (!precipCtx || !canvas) return
+      const dt = lastTs === null ? 0 : Math.min(100, ts - lastTs)
+      if (!reduced && (w === 'Rain' || w === 'Storm')) {
+        const W = canvas.width
+        const H = canvas.height
+        precipCtx.clearRect(0, 0, W, H)
+        precipCtx.strokeStyle = 'rgba(96,72,48,0.45)'
+        precipCtx.lineWidth = 1
+        precipCtx.beginPath()
+        for (const dr of drops) {
+          dr.y += (dr.v * dt) / 420
+          dr.x -= dt / 9000
+          if (dr.y > 1) {
+            dr.y = -0.03
+            dr.x = Math.random() * 1.05
+          }
+          const x = dr.x * W
+          const y = dr.y * H
+          const len = dr.l * (H / 660)
+          precipCtx.moveTo(x, y)
+          precipCtx.lineTo(x - len * 0.18, y + len)
+        }
+        precipCtx.stroke()
+      } else if (!reduced && w === 'Snow') {
+        const W = canvas.width
+        const H = canvas.height
+        precipCtx.clearRect(0, 0, W, H)
+        precipCtx.fillStyle = 'rgba(243,203,148,0.88)'
+        for (const f of flakes) {
+          f.y += (f.v * dt) / 2400
+          if (f.y > 1.02) {
+            f.y = -0.02
+            f.x = Math.random()
+          }
+          const x = (f.x + Math.sin(ts * 0.0006 + f.ph) * 0.006) * W
+          const y = f.y * H
+          precipCtx.beginPath()
+          precipCtx.arc(x, y, Math.max(0.5, f.r * (H / 660)), 0, 6.2832)
+          precipCtx.fill()
+        }
+      } else {
+        precipCtx.clearRect(0, 0, canvas.width, canvas.height)
+      }
+    }
+
+    const loop = (ts: number) => {
       raf = requestAnimationFrame(loop)
       if (typeof document !== 'undefined' && document.hidden) {
         lastSec = -1
+        lastTs = null
         return
       }
       const now = new Date()
       paintRotations(now)
       paintGlowPulse(now)
+      paintWeatherMotion(ts)
+      lastTs = ts
       if (now.getSeconds() !== lastSec) {
         lastSec = now.getSeconds()
         update(now)
@@ -521,6 +819,8 @@ export function LivingSkyScene({
     return () => {
       repaintRef.current = null
       cancelAnimationFrame(raf)
+      if (sizePrecip && typeof window !== 'undefined')
+        window.removeEventListener('resize', sizePrecip)
     }
   }, [])
 
@@ -534,6 +834,13 @@ export function LivingSkyScene({
     reducedRef.current = reducedMotion
     repaintRef.current?.()
   }, [reducedMotion])
+  /* Weather changes likewise repaint at once (the 1 Hz paint
+   * carries the new state's grades/dimmers/opacities; the frame
+   * loop picks up its motion from the same ref). */
+  useEffect(() => {
+    weatherRef.current = weather
+    repaintRef.current?.()
+  }, [weather])
 
   const youPhoto = userAvatarUrl && !youImgBroken ? userAvatarUrl : null
 
@@ -545,6 +852,11 @@ export function LivingSkyScene({
 .lsky-paint{position:absolute;inset:0;pointer-events:none;transform-origin:0 0}
 .lsky-paint img{position:absolute;inset:0;width:100%;height:100%}
 .lsky svg.lsky-hit{position:absolute;inset:0;width:100%;height:100%;display:block}
+.lsky-clouds,.lsky-shadows{position:absolute;inset:0;pointer-events:none}
+.lsky-cloud{position:absolute;border-radius:50%;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 32%, rgba(243,203,148,.95) 0%, rgba(233,183,122,.62) 45%, rgba(233,183,122,0) 72%),radial-gradient(ellipse at 50% 82%, rgba(178,138,92,.45) 0%, rgba(178,138,92,0) 62%);transition:opacity 1.2s ease;will-change:transform}
+.lsky-shadow{position:absolute;border-radius:50%;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center, rgba(43,29,18,.42) 0%, rgba(43,29,18,.20) 52%, rgba(43,29,18,0) 74%);filter:blur(14px);-webkit-filter:blur(14px);transition:opacity 1.1s ease;will-change:transform}
+.lsky-fog{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 1.4s ease;background:linear-gradient(to bottom, rgba(233,183,122,0) 28%, rgba(233,183,122,.46) 50%, rgba(218,164,102,.70) 66%, rgba(199,150,95,.32) 84%, rgba(199,150,95,0) 98%);backdrop-filter:blur(1.6px);-webkit-backdrop-filter:blur(1.6px)}
+.lsky-precip{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .lsky .lnode{cursor:pointer}
 .lsky .lnode text{fill:#f5f0e8;text-anchor:middle;pointer-events:none}
       `}</style>
@@ -575,6 +887,21 @@ export function LivingSkyScene({
             <stop offset="0%" stopColor="#dcbfff" stopOpacity=".3" />
             <stop offset="100%" stopColor="#dcbfff" stopOpacity="0" />
           </radialGradient>
+          {/* The snow band's ground-line lightening (the study's
+              snowBandGrad, verbatim stops). A gradient def — no
+              raster sits in it, per the mask law. */}
+          <linearGradient
+            id="lsky-snow-band"
+            gradientUnits="userSpaceOnUse"
+            x1={0}
+            y1={476}
+            x2={0}
+            y2={508}
+          >
+            <stop offset="0%" stopColor="#f3cb94" stopOpacity={0} />
+            <stop offset="50%" stopColor="#f3cb94" stopOpacity={0.8} />
+            <stop offset="100%" stopColor="#f3cb94" stopOpacity={0} />
+          </linearGradient>
           {/* Moon phase clip: the sampled lit-boundary path clips the
               static face asset, so the terminator crops the face
               itself. Vector path only — no image inside this clip. */}
@@ -624,6 +951,38 @@ export function LivingSkyScene({
             width={400}
             height={660}
             fill="#26365e"
+            opacity={0}
+          />
+          {/* Weather grades (Increment 2): plate-only, like the
+              night/tint pair — the study's gradeRain / gradeSnow /
+              gradeSnowBand, opacities set by paintWeather. */}
+          <rect
+            ref={gradeRainRef}
+            x={0}
+            y={0}
+            width={400}
+            height={660}
+            fill="#3c4652"
+            opacity={0}
+            style={{ mixBlendMode: 'multiply' }}
+          />
+          <rect
+            ref={gradeSnowRef}
+            x={0}
+            y={0}
+            width={400}
+            height={660}
+            fill="#becbc4"
+            opacity={0}
+            style={{ mixBlendMode: 'multiply' }}
+          />
+          <rect
+            ref={gradeSnowBandRef}
+            x={0}
+            y={476}
+            width={400}
+            height={32}
+            fill="url(#lsky-snow-band)"
             opacity={0}
           />
           <g mask="url(#lsky-sky-mask)">
@@ -752,9 +1111,74 @@ export function LivingSkyScene({
                 height={126}
               />
             </g>
+            {/* Lightning, sky pass (Increment 2): the study's
+                boltSky — a screen-blend brightening inside the sky
+                mask, driven by boltEnv in the frame loop. Visual
+                only; thunder is not ported (D5). */}
+            <rect
+              ref={boltSkyRef}
+              x={0}
+              y={0}
+              width={400}
+              height={660}
+              fill="#f3cb94"
+              opacity={0}
+              style={{ mixBlendMode: 'screen' }}
+            />
           </g>
+          {/* Lightning, full-frame pass: the study's boltAll, a
+              ninth of the sky pass's strength. */}
+          <rect
+            ref={boltAllRef}
+            x={0}
+            y={0}
+            width={400}
+            height={660}
+            fill="#f3cb94"
+            opacity={0}
+            style={{ mixBlendMode: 'screen' }}
+          />
         </g>
       </svg>
+      {/* Weather HTML layers (Increment 2), in the study's order:
+          the clouds' terrain shadows and the clouds themselves
+          drift between the sky and the painted tree; fog and the
+          precip canvas sit above the paint. All pointer-events
+          none — the hit overlay above them takes every tap. */}
+      <div className="lsky-shadows" aria-hidden="true">
+        {CLOUD_SPEC.map((cs, i) => (
+          <div
+            key={i}
+            className="lsky-shadow"
+            ref={(el) => {
+              shadowElsRef.current[i] = el
+            }}
+            style={{
+              left: `${cs.l + 2}%`,
+              top: `${cs.t + 37}%`,
+              width: `${cs.w * 1.35}%`,
+              height: `${cs.h * 2.1}%`,
+            }}
+          />
+        ))}
+      </div>
+      <div className="lsky-clouds" aria-hidden="true">
+        {CLOUD_SPEC.map((cs, i) => (
+          <div
+            key={i}
+            className="lsky-cloud"
+            ref={(el) => {
+              cloudElsRef.current[i] = el
+            }}
+            style={{
+              left: `${cs.l}%`,
+              top: `${cs.t}%`,
+              width: `${cs.w}%`,
+              height: `${cs.h}%`,
+            }}
+          />
+        ))}
+      </div>
       <div className="lsky-paint" style={{ transform: PAINTSTACK_TRANSFORM }}>
         <img src={canopyBackUrl} alt="" />
         <img src={glowColourUrl} alt="" />
@@ -762,6 +1186,8 @@ export function LivingSkyScene({
         <img src={treePaintedUrl} alt="" />
         <img src={canopyForeUrl} alt="" />
       </div>
+      <div ref={fogRef} className="lsky-fog" aria-hidden="true" />
+      <canvas ref={precipRef} className="lsky-precip" aria-hidden="true" />
       <svg
         className="lsky-hit"
         viewBox="0 0 400 660"

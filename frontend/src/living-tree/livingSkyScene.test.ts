@@ -18,6 +18,7 @@ import { LivingSkyScene, type SkyBadge } from './LivingSkyScene'
 import { HIT_NODES } from './skyGeometry'
 import { APTOS_LAT, APTOS_LON, projectWide, stateAt, wideX } from './astro'
 import { SKY_PREFS_DEFAULTS, type SkyPrefs } from './skyPrefs'
+import type { SkyWeatherState } from './skyWeather'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -31,6 +32,7 @@ function renderScene(opts?: {
   badges?: Record<string, SkyBadge>
   userAvatarUrl?: string
   prefs?: SkyPrefs
+  weather?: SkyWeatherState
   /** Pin the scene's clock (only Date is faked; rAF stays real). */
   fakeNow?: Date
 }) {
@@ -50,6 +52,7 @@ function renderScene(opts?: {
           taps.push(id)
         },
         prefs: opts?.prefs,
+        weather: opts?.weather,
       }),
     )
   })
@@ -322,5 +325,151 @@ describe('the study toggles (Increment 3)', () => {
     } finally {
       window.matchMedia = original
     }
+  })
+})
+
+describe('live weather (Increment 2)', () => {
+  /* Night: 2026-11-10 00:00 — the moon is up and nightF is 1, so
+   * the moon dimmer table reads directly off the moon group and
+   * cloud shadows are fully faded. (In the suite's TZ=UTC frame
+   * the Aptos day straddles UTC midnight, so stateAt's arc law
+   * keeps every hour of this date on the night curve — the
+   * nightF-following test below derives its expectations from
+   * stateAt itself, as the Increment 3 tests do.) */
+  const NIGHT = new Date(2026, 10, 10, 0, 0, 0)
+
+  function moonGroup(): Element {
+    const glow = container.querySelector('circle[r="42"]')
+    if (!glow) throw new Error('moon glow not found')
+    let el: Element | null = glow.parentElement
+    while (el && !(el.getAttribute('transform') ?? '').startsWith('translate(')) {
+      el = el.parentElement
+    }
+    if (!el) throw new Error('moon group not found')
+    return el
+  }
+  function clouds(): HTMLElement[] {
+    return Array.from(container.querySelectorAll('.lsky-cloud')) as unknown as HTMLElement[]
+  }
+  function shadows(): HTMLElement[] {
+    return Array.from(container.querySelectorAll('.lsky-shadow')) as unknown as HTMLElement[]
+  }
+  function skyRects(): SVGRectElement[] {
+    return Array.from(
+      container.querySelectorAll('svg.lsky-sky rect'),
+    ) as unknown as SVGRectElement[]
+  }
+  function gradeRect(fill: string): SVGRectElement {
+    const r = skyRects().find((el) => el.getAttribute('fill') === fill)
+    if (!r) throw new Error(`grade rect ${fill} not found`)
+    return r
+  }
+
+  it('paints the study layer stack: 6 clouds, 6 shadows, fog, one precip canvas', () => {
+    renderScene({ weather: 'Cloud' })
+    expect(clouds()).toHaveLength(6)
+    expect(shadows()).toHaveLength(6)
+    expect(container.querySelector('.lsky-fog')).not.toBeNull()
+    expect(container.querySelectorAll('canvas.lsky-precip')).toHaveLength(1)
+    // The weather layers sit between the sky and the hit overlay:
+    // shadows + clouds below the paint stack, fog + canvas above it.
+    const order = Array.from(container.querySelector('.lsky')!.children)
+    const idx = (sel: string) => order.findIndex((el) => el.matches(sel))
+    expect(idx('.lsky-shadows')).toBeGreaterThan(idx('svg.lsky-sky'))
+    expect(idx('.lsky-clouds')).toBeGreaterThan(idx('.lsky-shadows'))
+    expect(idx('.lsky-paint')).toBeGreaterThan(idx('.lsky-clouds'))
+    expect(idx('.lsky-fog')).toBeGreaterThan(idx('.lsky-paint'))
+    expect(idx('canvas.lsky-precip')).toBeGreaterThan(idx('.lsky-fog'))
+    expect(idx('svg.lsky-hit')).toBeGreaterThan(idx('canvas.lsky-precip'))
+  })
+
+  it('Clear (the default) shows no weather at all', () => {
+    renderScene({ fakeNow: NIGHT })
+    for (const c of clouds()) expect(c.style.opacity).toBe('0')
+    for (const s of shadows()) expect(parseFloat(s.style.opacity)).toBe(0)
+    expect(
+      (container.querySelector('.lsky-fog') as unknown as HTMLElement).style.opacity,
+    ).toBe('0')
+    expect(gradeRect('#3c4652').getAttribute('opacity')).toBe('0')
+    expect(gradeRect('#becbc4').getAttribute('opacity')).toBe('0')
+    // The moon rides at the Clear row of the dimmer table: full.
+    expect(moonGroup().getAttribute('opacity')).toBe('1.00')
+  })
+
+  it('Cloud: paper clouds at 0.88; shadows and brightness follow nightF', () => {
+    const DAWN = new Date(2026, 10, 10, 4, 0, 0)
+    renderScene({ fakeNow: DAWN, weather: 'Cloud' })
+    const st = stateAt(240, new Date(2026, 10, 10), APTOS_LAT, APTOS_LON)
+    expect(st.grades.nightF).toBeGreaterThan(0)
+    expect(st.grades.nightF).toBeLessThan(1)
+    const nightDim = 1 - 0.5 * st.grades.nightF
+    for (const c of clouds()) {
+      expect(c.style.opacity).toBe('0.88')
+      expect(c.style.filter).toBe(
+        `blur(9px) brightness(${nightDim.toFixed(2)})`,
+      )
+    }
+    for (const s of shadows())
+      expect(parseFloat(s.style.opacity)).toBeCloseTo(
+        0.95 * (1 - st.grades.nightF),
+        2,
+      )
+    expect(gradeRect('#3c4652').getAttribute('opacity')).toBe('0')
+  })
+
+  it('cloud shadows fade out at night (nightF), as the study fades them', () => {
+    renderScene({ fakeNow: NIGHT, weather: 'Cloud' })
+    for (const s of shadows()) expect(parseFloat(s.style.opacity)).toBe(0)
+    for (const c of clouds()) expect(c.style.opacity).toBe('0.88')
+  })
+
+  it('Fog: the fog layer at 0.95 and the moon dimmed to its Fog row', () => {
+    renderScene({ fakeNow: NIGHT, weather: 'Fog' })
+    expect(
+      (container.querySelector('.lsky-fog') as unknown as HTMLElement).style.opacity,
+    ).toBe('0.95')
+    expect(moonGroup().getAttribute('opacity')).toBe('0.30')
+    for (const c of clouds()) expect(c.style.opacity).toBe('0')
+  })
+
+  it('Rain: the rain grade at 0.16 and the moon at its Rain row', () => {
+    renderScene({ fakeNow: NIGHT, weather: 'Rain' })
+    expect(gradeRect('#3c4652').getAttribute('opacity')).toBe('0.16')
+    expect(gradeRect('#becbc4').getAttribute('opacity')).toBe('0')
+    expect(moonGroup().getAttribute('opacity')).toBe('0.25')
+  })
+
+  it('Storm: the darker rain grade, dimmer clouds, the moon at its Storm row', () => {
+    renderScene({ fakeNow: NIGHT, weather: 'Storm' })
+    expect(gradeRect('#3c4652').getAttribute('opacity')).toBe('0.34')
+    for (const c of clouds()) {
+      expect(c.style.opacity).toBe('0.6')
+      expect(c.style.filter).toBe('blur(9px) brightness(0.40)')
+    }
+    expect(moonGroup().getAttribute('opacity')).toBe('0.18')
+    // Both lightning rects exist and rest at 0 between bolts.
+    const bolts = skyRects().filter(
+      (el) => el.getAttribute('fill') === '#f3cb94',
+    )
+    expect(bolts).toHaveLength(2)
+    for (const b of bolts) expect(b.getAttribute('opacity')).toBe('0')
+  })
+
+  it('Snow: the pale grade, the ground band, and the moon at its Snow row', () => {
+    renderScene({ fakeNow: NIGHT, weather: 'Snow' })
+    expect(gradeRect('#becbc4').getAttribute('opacity')).toBe('0.18')
+    const band = skyRects().find(
+      (el) => el.getAttribute('fill') === 'url(#lsky-snow-band)',
+    )
+    expect(band).toBeDefined()
+    expect(band!.getAttribute('opacity')).toBe('0.5')
+    expect(moonGroup().getAttribute('opacity')).toBe('0.35')
+    expect(gradeRect('#3c4652').getAttribute('opacity')).toBe('0')
+  })
+
+  it('mounting a precip state under jsdom (no canvas context) never throws', () => {
+    expect(() => renderScene({ weather: 'Rain' })).not.toThrow()
+    expect(() => renderScene({ weather: 'Snow' })).not.toThrow()
+    expect(container.querySelector('canvas.lsky-precip')).not.toBeNull()
   })
 })

@@ -302,6 +302,15 @@ except Exception as e:
     print(f"Ingest routes not loaded: {e}")
     _router_load_errors.append(f"ingest: {e}")
 
+# ISP Document Generator: the founder's document workspace — upload
+# (washed at capture), discuss, generate ILS/TDS drafts, review, export.
+try:
+    from api.routes.isp_docgen_routes import router as isp_docgen_router
+    app.include_router(isp_docgen_router)
+except Exception as e:
+    print(f"ISP docgen routes not loaded: {e}")
+    _router_load_errors.append(f"isp_docgen: {e}")
+
 # Agent Intake & Sorting ("The Sorting"): connect external AI agents, sort
 # them into strand agents as skills/talents/projects, review before anything
 # trains.

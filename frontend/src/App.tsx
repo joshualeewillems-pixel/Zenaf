@@ -196,6 +196,7 @@ import { ProfileAvatarControl } from './components/ProfileAvatarControl'
 import { SettingsView } from './settings/SettingsView'
 import { PauseBanner } from './settings/PauseBanner'
 import { BuildCouncilSubmitView } from './build-council/BuildCouncilSubmitView'
+import { DocumentGeneratorView } from './isp-docgen/DocumentGeneratorView'
 import {
   fetchLLMSettings,
   fetchUserPermissionsSettings,
@@ -4537,6 +4538,7 @@ function App() {
           onLogout={handleLogout}
           onUserUpdated={setCurrentUser}
           onOpenBuildCouncilSubmit={() => setMainView('build_council_submit')}
+          onOpenDocumentGenerator={() => setMainView('isp_docgen')}
           onOpenToday={() => setMainView('today')}
         />
       )
@@ -4567,6 +4569,7 @@ function App() {
     | 'provenance'
     | 'settings'
     | 'build_council_submit'
+    | 'isp_docgen'
   const [mainView, setMainView] = useState<MainView>('living_tree')
   /** Subject carriage through a cross-environment follow (Visual
       Program Consolidation Rulings, 2026-12-02, ruling 9): when a
@@ -5530,11 +5533,19 @@ function App() {
             onLogout={handleLogout}
             onUserUpdated={setCurrentUser}
             onOpenBuildCouncilSubmit={() => setMainView('build_council_submit')}
+            onOpenDocumentGenerator={() => setMainView('isp_docgen')}
             onOpenToday={() => setMainView('today')}
           />
         ) : mainView === 'build_council_submit' ? (
           <div className="flex-1 flex flex-col min-h-0">
             <BuildCouncilSubmitView
+              user={currentUser}
+              onBack={() => setMainView('settings')}
+            />
+          </div>
+        ) : mainView === 'isp_docgen' ? (
+          <div className="flex-1 flex flex-col min-h-0">
+            <DocumentGeneratorView
               user={currentUser}
               onBack={() => setMainView('settings')}
             />

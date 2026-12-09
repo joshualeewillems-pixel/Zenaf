@@ -10,6 +10,7 @@ import { PermissionsSection } from './sections/PermissionsSection'
 import { PermissionHomeSection } from './sections/PermissionHomeSection'
 import { InvitesSection } from './sections/InvitesSection'
 import { BuildCouncilSection } from './sections/BuildCouncilSection'
+import { DocumentGeneratorSection } from './sections/DocumentGeneratorSection'
 
 type Props = {
   user: CurrentUser
@@ -18,9 +19,11 @@ type Props = {
   onOpenBuildCouncilSubmit: () => void
   /** Navigate to the Today deck (R6 Review in the permissions surface). */
   onOpenToday: () => void
+  /** Navigate to the ISP Document Generator page. */
+  onOpenDocumentGenerator: () => void
 }
 
-export function SettingsView({ user, onLogout, onUserUpdated, onOpenBuildCouncilSubmit, onOpenToday }: Props) {
+export function SettingsView({ user, onLogout, onUserUpdated, onOpenBuildCouncilSubmit, onOpenToday, onOpenDocumentGenerator }: Props) {
   const items: AccordionItemSpec[] = [
     {
       id: 'account',
@@ -50,6 +53,11 @@ export function SettingsView({ user, onLogout, onUserUpdated, onOpenBuildCouncil
       content: <ModelConnectionsSection />,
     },
     { id: 'notifications', title: 'Notifications', content: <NotificationsSection /> },
+    {
+      id: 'document-generator',
+      title: 'Document generator — ISP (ILS / TDS)',
+      content: <DocumentGeneratorSection onOpen={onOpenDocumentGenerator} />,
+    },
   ]
   if (user.is_admin) {
     items.push(

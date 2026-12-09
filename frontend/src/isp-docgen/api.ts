@@ -1,0 +1,168 @@
+/**
+ * ISP Document Generator — API client.
+ *
+ * Same-origin, cookie-authenticated, following the settings api.ts
+ * convention. The endpoints never return a token map or unwashed
+ * stored text (none is stored); draft/message views arrive restored
+ * into the founder's own session server-side.
+ */
+
+const BASE = '/isp-docgen'
+
+export interface DocGenProject {
+  id: string
+  label: string
+  services: string[]
+  created_at: string
+  updated_at: string
+  drafts?: Record<string, DraftSummary>
+}
+
+export interface DraftSummary {
+  complete: number
+  preliminary: number
+  incomplete: number
+  edited: number
+  total: number
+  questions: number
+  origin: string
+  updated_at: string
+}
+
+export interface DocGenInput {
+  id: string
+  filename: string
+  input_type: string
+  period: string
+  source: string
+  historical: boolean
+  status: 'washed' | 'refused'
+  refusal_reasons: string[]
+  washed_text: string | null
+  substitutions: Record<string, number>
+  recognizer_available: boolean | null
+  identity_version: string | null
+  created_at: string
+}
+
+export interface DocGenProjectDetail extends DocGenProject {
+  inputs: DocGenInput[]
+}
+
+export interface DocGenSection {
+  title: string
+  status: 'complete' | 'preliminary-only' | 'incomplete'
+  established: string[]
+  historical: string[]
+  preliminary: string[]
+  changes: string[]
+  to_establish: string[]
+  edited_text: string | null
+  generation: { error?: string } | null
+}
+
+export interface DocGenDraft {
+  project_id: string
+  service: string
+  label: string
+  sections: DocGenSection[]
+  questions: { coaches: string[]; client: string[] }
+  origin: string
+  updated_at: string
+  unresolved_tokens: string[]
+  model_errors?: number
+}
+
+export interface DocGenMessage {
+  id: string
+  role: 'founder' | 'system'
+  text: string
+  created_at: string
+}
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    ...init,
+  })
+  if (!res.ok) {
+    const d = await res.json().catch(() => ({}))
+    throw new Error(d.detail || `Request failed (${res.status})`)
+  }
+  return res.json() as Promise<T>
+}
+
+export function listProjects(): Promise<{ projects: DocGenProject[] }> {
+  return req('/projects')
+}
+
+export function createProject(label: string, services: string[]): Promise<DocGenProjectDetail> {
+  return req('/projects', {
+    method: 'POST',
+    body: JSON.stringify({ label, services }),
+  })
+}
+
+export function getProject(id: string): Promise<DocGenProjectDetail> {
+  return req(`/projects/${id}`)
+}
+
+export function deleteProject(id: string): Promise<void> {
+  return req(`/projects/${id}`, { method: 'DELETE' })
+}
+
+export function addInput(
+  projectId: string,
+  body: { filename: string; input_type: string; period: string; source: string; text: string },
+): Promise<DocGenInput> {
+  return req(`/projects/${projectId}/inputs`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+export function deleteInput(projectId: string, inputId: string): Promise<void> {
+  return req(`/projects/${projectId}/inputs/${inputId}`, { method: 'DELETE' })
+}
+
+export function listMessages(projectId: string): Promise<{ messages: DocGenMessage[] }> {
+  return req(`/projects/${projectId}/messages`)
+}
+
+export function discuss(
+  projectId: string,
+  message: string,
+): Promise<{ reply: string; messages: DocGenMessage[] }> {
+  return req(`/projects/${projectId}/discuss`, {
+    method: 'POST',
+    body: JSON.stringify({ message }),
+  })
+}
+
+export function generate(projectId: string, service: string): Promise<DocGenDraft> {
+  return req(`/projects/${projectId}/generate`, {
+    method: 'POST',
+    body: JSON.stringify({ service }),
+  })
+}
+
+export function getDraft(projectId: string, service: string): Promise<DocGenDraft> {
+  return req(`/projects/${projectId}/draft/${service}`)
+}
+
+export function editSection(
+  projectId: string,
+  service: string,
+  sectionIndex: number,
+  text: string,
+): Promise<DocGenDraft> {
+  return req(`/projects/${projectId}/draft/${service}/sections/${sectionIndex}`, {
+    method: 'PUT',
+    body: JSON.stringify({ text }),
+  })
+}
+
+export function exportUrl(projectId: string, service: string, format: 'md' | 'html'): string {
+  return `${BASE}/projects/${projectId}/export/${service}?format=${format}`
+}

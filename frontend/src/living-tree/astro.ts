@@ -187,6 +187,38 @@ function project(alt: number, az: number): { x: number; y: number } {
   return { x: 200 - (az - 180) * (400 / 150), y: 300 - alt * 3.267 }
 }
 
+/* The Wide sky projection (port plan §8 Increment 3): a smooth
+ * compressive remap of azimuth — gentle at the centre, squeezed at
+ * the margins — fitted so the moon's whole ~241° arc fits inside
+ * the frame (no 150° window can hold it). Ported verbatim from the
+ * study's wide.js, the ONE source of the mapping; parameters from
+ * the study's wide.json fit (family atan, k = 1.38, D = 138):
+ *   x = 200 − 200 · atan(k·(az − 180)/D) / atan(k)
+ *   y = 300 − alt × 3.267            (altitude mapping unchanged)
+ * x(180) = 200 exactly; the curve is odd about az 180 and strictly
+ * monotonic. `wideX` is the same mapping in screen space, for
+ * elements whose source is an already-projected coordinate (the
+ * sun's arc, star/line points from stateAt, clock geometry): the
+ * two agree to float precision — the parity the study's
+ * check-wide-parity.js asserted, re-pinned in astro.test.ts. The
+ * scene passes every celestial x through wideX/projectWide when
+ * the Wide toggle is on, and through nothing when it is off — the
+ * single mapping point the plan requires. */
+const WIDE_K = 1.38
+const WIDE_D = 138
+
+function wideG(u: number): number {
+  return Math.atan(WIDE_K * u) / Math.atan(WIDE_K)
+}
+
+export function projectWide(az: number, alt: number): { x: number; y: number } {
+  return { x: 200 - 200 * wideG((az - 180) / WIDE_D), y: 300 - alt * 3.267 }
+}
+
+export function wideX(x: number): number {
+  return projectWide(180 - (x - 200) * (150 / 400), 0).x
+}
+
 /* Rise/set scan at 2-minute steps over the given local date. */
 function crossings(
   bodyFn: (m: number) => number,

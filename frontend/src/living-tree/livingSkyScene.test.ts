@@ -16,6 +16,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
 import { LivingSkyScene, type SkyBadge } from './LivingSkyScene'
 import { HIT_NODES } from './skyGeometry'
+import { APTOS_LAT, APTOS_LON, projectWide, stateAt, wideX } from './astro'
+import { SKY_PREFS_DEFAULTS, type SkyPrefs } from './skyPrefs'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -28,8 +30,15 @@ let taps: string[]
 function renderScene(opts?: {
   badges?: Record<string, SkyBadge>
   userAvatarUrl?: string
+  prefs?: SkyPrefs
+  /** Pin the scene's clock (only Date is faked; rAF stays real). */
+  fakeNow?: Date
 }) {
   taps = []
+  if (opts?.fakeNow) {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(opts.fakeNow)
+  }
   act(() => {
     root.render(
       React.createElement(LivingSkyScene, {
@@ -40,6 +49,7 @@ function renderScene(opts?: {
         onTap: (id: string) => {
           taps.push(id)
         },
+        prefs: opts?.prefs,
       }),
     )
   })
@@ -66,6 +76,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  vi.useRealTimers()
 })
 
 describe('the hit overlay', () => {
@@ -184,5 +195,132 @@ describe('the painted scene itself', () => {
     expect(paint).not.toBeNull()
     expect(paint!.querySelectorAll('img')).toHaveLength(5)
     expect(sky!.textContent).toContain('XII')
+  })
+})
+
+describe('the study toggles (Increment 3)', () => {
+  /* A probed night instant: 2026-11-10 00:00 (the scene pairs the
+   * viewer's clock with Aptos longitude; stateAt there has starF 1,
+   * 84 figure chains and the moon up — verified against astro). */
+  const NIGHT = new Date(2026, 10, 10, 0, 0, 0)
+  const nightState = () => stateAt(0, new Date(2026, 10, 10), APTOS_LAT, APTOS_LON)
+
+  function linesPath(): SVGPathElement {
+    const p = container.querySelector('path.lsky-lines')
+    if (!p) throw new Error('lines path not found')
+    return p as unknown as SVGPathElement
+  }
+
+  function moonGroup(): Element {
+    const glow = container.querySelector('circle[r="42"]')
+    if (!glow) throw new Error('moon glow not found')
+    let el: Element | null = glow.parentElement
+    while (el && !(el.getAttribute('transform') ?? '').startsWith('translate(')) {
+      el = el.parentElement
+    }
+    if (!el) throw new Error('moon group not found')
+    return el
+  }
+
+  function translateX(el: Element): number {
+    const m = /translate\((-?[\d.]+)/.exec(el.getAttribute('transform') ?? '')
+    if (!m) throw new Error('no translate on element')
+    return parseFloat(m[1])
+  }
+
+  it('constellation lines stay empty at the study default (toggle off)', () => {
+    renderScene({ fakeNow: NIGHT })
+    expect(linesPath().getAttribute('d')).toBe('')
+  })
+
+  it('constellation lines draw the figures once night has fallen', () => {
+    renderScene({
+      fakeNow: NIGHT,
+      prefs: { ...SKY_PREFS_DEFAULTS, lines: true },
+    })
+    const d = linesPath().getAttribute('d') ?? ''
+    expect(d.startsWith('M')).toBe(true)
+    expect(d).toContain('L')
+    expect(linesPath().getAttribute('opacity')).toBe('1')
+    // The first point is the first projected figure point, verbatim.
+    const st = nightState()
+    const first = st.lines[0][0]
+    expect(d.startsWith(`M${first[0].toFixed(1)} ${first[1].toFixed(1)}`)).toBe(true)
+  })
+
+  it('clock ticks hide when the ticks toggle is off', () => {
+    renderScene({ prefs: { ...SKY_PREFS_DEFAULTS, ticks: false } })
+    const ticks = container.querySelector('.lsky-ticks') as unknown as SVGGElement
+    expect(ticks).not.toBeNull()
+    expect(ticks.style.display).toBe('none')
+  })
+
+  it('clock ticks show at the study default', () => {
+    renderScene()
+    const ticks = container.querySelector('.lsky-ticks') as unknown as SVGGElement
+    expect(ticks.style.display).not.toBe('none')
+  })
+
+  it('the ensō rings rest at zero when the turns toggle is off', () => {
+    renderScene({ prefs: { ...SKY_PREFS_DEFAULTS, turns: false } })
+    const sky = container.querySelector('svg.lsky-sky')!
+    const sun = Array.from(sky.querySelectorAll('image')).find((el) =>
+      (el.getAttribute('href') ?? '').includes('enso-sun'),
+    )
+    expect(sun?.getAttribute('transform')).toBe('rotate(0)')
+  })
+
+  it('wide sky places the moon and the figures through the wide mapping', () => {
+    renderScene({
+      fakeNow: NIGHT,
+      prefs: { ...SKY_PREFS_DEFAULTS, lines: true, wide: true },
+    })
+    const st = nightState()
+    expect(st.moon.up).toBe(true)
+    const expectedMoonX = projectWide(st.moon.az, st.moon.alt).x
+    expect(translateX(moonGroup())).toBeCloseTo(expectedMoonX, 0)
+    // …and it is NOT the true-projection x.
+    expect(Math.abs(translateX(moonGroup()) - st.moon.x)).toBeGreaterThan(1)
+    const d = linesPath().getAttribute('d') ?? ''
+    const first = st.lines[0][0]
+    expect(d.startsWith(`M${wideX(first[0]).toFixed(1)} ${first[1].toFixed(1)}`)).toBe(
+      true,
+    )
+  })
+
+  it('without wide sky the moon keeps her true-projection place (control)', () => {
+    renderScene({ fakeNow: NIGHT })
+    const st = nightState()
+    expect(translateX(moonGroup())).toBeCloseTo(st.moon.x, 0)
+  })
+
+  it('reduced motion stills the ensō creep and holds the glow pulse', () => {
+    const original = window.matchMedia
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia
+    try {
+      renderScene()
+      const sky = container.querySelector('svg.lsky-sky')!
+      const sun = Array.from(sky.querySelectorAll('image')).find((el) =>
+        (el.getAttribute('href') ?? '').includes('enso-sun'),
+      )
+      expect(sun?.getAttribute('transform')).toBe('rotate(0)')
+      const paint = container.querySelector('.lsky-paint')!
+      const glow = Array.from(paint.querySelectorAll('img')).find((el) =>
+        (el.getAttribute('src') ?? '').includes('glow-white'),
+      )
+      expect(glow).toBeDefined()
+      expect(glow!.style.opacity).toBe('0.55')
+    } finally {
+      window.matchMedia = original
+    }
   })
 })

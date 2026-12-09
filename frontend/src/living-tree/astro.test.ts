@@ -12,8 +12,10 @@ import {
   ensoAngleDeg,
   fmt,
   moonRingAngleDeg,
+  projectWide,
   stateAt,
   tickMarks,
+  wideX,
 } from './astro'
 
 /** A mid-November day (the study's season). The astronomy is
@@ -114,5 +116,50 @@ describe('clock ticks', () => {
     expect(fmt(0)).toBe('00:00')
     expect(fmt(720)).toBe('12:00')
     expect(fmt(null)).toBe('—')
+  })
+})
+
+describe('the wide sky projection (Increment 3)', () => {
+  /* The study's check-wide-parity.js, re-pinned: wideX (screen
+   * space) and projectWide (azimuth space) are the one mapping in
+   * two clothes, and the fitted gates from wide.json hold. */
+  it('wideX === projectWide across the az/alt grid, to float precision', () => {
+    let maxDiff = 0
+    for (let az = 30; az <= 330; az += 0.37) {
+      for (const alt of [-5, 0, 23.5, 60, 89]) {
+        const viaAz = projectWide(az, alt).x
+        const xTrue = 200 - (az - 180) * (400 / 150)
+        maxDiff = Math.max(maxDiff, Math.abs(viaAz - wideX(xTrue)))
+      }
+    }
+    expect(maxDiff).toBeLessThan(1e-9)
+  })
+
+  it('is strictly monotonic in azimuth and centred exactly', () => {
+    let prev = Infinity
+    for (let az = 20; az <= 340; az += 0.5) {
+      const x = projectWide(az, 10).x
+      expect(x).toBeLessThan(prev)
+      prev = x
+    }
+    expect(projectWide(180, 42).x).toBe(200)
+  })
+
+  it("holds the fit's gates: the moon's arc ends just inside the edges", () => {
+    // wide.json's fitted values for the study moon (az 60.3 / 301.6).
+    expect(projectWide(60.3, 0).x).toBeCloseTo(385.4, 0)
+    expect(projectWide(60.3, 0).x).toBeGreaterThanOrEqual(380)
+    expect(projectWide(60.3, 0).x).toBeLessThanOrEqual(394)
+    expect(projectWide(301.6, 0).x).toBeCloseTo(13.0, 0)
+    expect(projectWide(301.6, 0).x).toBeGreaterThanOrEqual(6)
+    expect(projectWide(301.6, 0).x).toBeLessThanOrEqual(22)
+    // The sun's arc ends land ~2/3 out, as the study notes promise.
+    expect(wideX(384)).toBeCloseTo(328, 0)
+    expect(wideX(16)).toBeCloseTo(72, 0)
+  })
+
+  it('leaves the altitude mapping untouched', () => {
+    expect(projectWide(120, 30).y).toBeCloseTo(300 - 30 * 3.267, 9)
+    expect(projectWide(255, 0).y).toBe(300)
   })
 })

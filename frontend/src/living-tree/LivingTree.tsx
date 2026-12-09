@@ -52,6 +52,7 @@ import { NodeSheet } from '../tree/NodeSheet'
 import { YouEchoPanel } from './YouEchoPanel'
 import { MeetingView } from './MeetingView'
 import { LivingSkyScene, type SkyBadge } from './LivingSkyScene'
+import { useSkyPrefs, type SkyPrefs } from './skyPrefs'
 
 /* ------------------------------------------------------------------ */
 /* Tree-as-organism: node sheets (phase 1)                             */
@@ -1174,6 +1175,10 @@ export function LivingTreeView({
   /** The you-node photo failed to load — fall back to the "YOU" letters
       (mirrors the header avatar's broken-image fallback). */
   const [youImgBroken, setYouImgBroken] = useState(false)
+  /** The Living Sky toggles (port plan §8 Increment 3): persisted
+   *  preferences shared by the scene (which renders by them) and
+   *  the YOU sheet's tree options (which switch them). */
+  const [skyPrefs, setSkyPrefs] = useSkyPrefs()
   useEffect(() => {
     setYouImgBroken(false)
   }, [userAvatarUrl])
@@ -1583,6 +1588,56 @@ export function LivingTreeView({
       })}
     </div>
   )
+
+  /**
+   * The Living Sky toggles (port plan §8 Increment 3, §10 D4): the
+   * study's four switches as persisted preferences, placed in the
+   * YOU sheet's tree options beside the council-depth stats block
+   * above — not on the scene. Each switch applies to the painting
+   * at once and is remembered on this device.
+   */
+  const renderSkyOptionsBlock = () => {
+    const rows: Array<{ key: keyof SkyPrefs; label: string; desc: string }> = [
+      {
+        key: 'turns',
+        label: 'Ensō turns',
+        desc: 'The sun and moon rings turn with the minute.',
+      },
+      {
+        key: 'ticks',
+        label: 'Clock ticks',
+        desc: "Hour stations along the sun's and moon's paths.",
+      },
+      {
+        key: 'lines',
+        label: 'Constellation lines',
+        desc: 'The figures joining the stars, after dark.',
+      },
+      {
+        key: 'wide',
+        label: 'Wide sky',
+        desc: "Squeeze the sky so the moon's whole arc fits the frame.",
+      },
+    ]
+    return (
+      <div className="lskyopts">
+        <p className="lnote">
+          Living sky — the painting's own switches, remembered on this device.
+        </p>
+        {rows.map((r) => (
+          <label key={r.key} className="lskyopt">
+            <input
+              type="checkbox"
+              checked={skyPrefs[r.key]}
+              onChange={(e) => setSkyPrefs({ [r.key]: e.target.checked })}
+            />
+            <span className="lskyopt-t">{r.label}</span>
+            <span className="lskyopt-d">{r.desc}</span>
+          </label>
+        ))}
+      </div>
+    )
+  }
 
   /**
    * The seat's identity row — Other actions, the emblem circle, and
@@ -2019,7 +2074,12 @@ export function LivingTreeView({
           <span>{row.title}</span>
           <span className="lchev">{open ? '‹' : '›'}</span>
         </button>
-        {open && row.kind === 'inline' && renderStatsBlock()}
+        {open && row.kind === 'inline' && (
+          <>
+            {renderStatsBlock()}
+            {renderSkyOptionsBlock()}
+          </>
+        )}
         {open && row.kind === 'info' && row.desc && <p className="lsub">{row.desc}</p>}
       </div>
     )
@@ -2342,6 +2402,11 @@ export function LivingTreeView({
 .lstat .lpct{font-size:11px;color:rgba(245,240,232,.55);min-width:30px;text-align:right}
 .lstat .lbar{flex:1;height:6px;border-radius:3px;background:rgba(245,240,232,.1);overflow:hidden}
 .lstat .lfill{height:100%;border-radius:3px}
+.lskyopts{margin-top:12px}
+.lskyopt{display:flex;align-items:center;gap:9px;margin:9px 0;cursor:pointer;font-style:normal}
+.lskyopt input{width:17px;height:17px;flex:none;accent-color:#c9a86a;cursor:pointer}
+.lskyopt .lskyopt-t{font-size:12.5px;font-weight:600;color:#f5f0e8;flex:none}
+.lskyopt .lskyopt-d{font-size:11.5px;color:rgba(245,240,232,.55)}
 .lsect{margin:12px 0 4px;font-size:10.5px;font-weight:700;letter-spacing:.1em;color:rgba(${TREE_DEFAULT_RGB},.85);text-transform:uppercase}
 .lblend{margin-top:2px}
 .ltwigs{margin-top:2px}
@@ -2417,6 +2482,7 @@ export function LivingTreeView({
           youImgBroken={youImgBroken}
           onYouImgError={() => setYouImgBroken(true)}
           onTap={onTap}
+          prefs={skyPrefs}
         />
       </div>
       {/* The draft store provider wraps the narrative panel AND the

@@ -20,11 +20,19 @@
  * the YOU disc.
  *
  * Increment 1 scope: weather fixed to Clear (the study's Clear row
- * of every dimmer table); the study's toggles (Ensō turns, Clock
- * ticks, Constellation lines, Wide sky) keep their study defaults —
- * turns ON, ticks ON, lines OFF, Wide OFF — with the toggle UI itself
- * arriving in Increment 3. The paper-moon variant is NOT ported
+ * of every dimmer table). The paper-moon variant is NOT ported
  * (founder reverted it 2026-11-16 01:11 PT: "purple was better").
+ *
+ * Increment 3 (2026-12-08): the study's four toggles are live
+ * preferences (skyPrefs.ts, persisted in localStorage; defaults
+ * unchanged — turns ON, ticks ON, lines OFF, Wide OFF), switched
+ * from the YOU sheet's tree options per §10 D4. The constellation
+ * lines draw through the live path below (the projected figures
+ * stateAt already computes), in the study's style: one path, paper
+ * tones, full opacity once night has fallen. Wide sky remaps every
+ * celestial x through astro's wideX/projectWide — the single
+ * mapping point; with Wide off the original paths are untouched.
+ * prefers-reduced-motion stills the glow pulse and the ensō creep.
  *
  * Animation discipline (the study's): the SVG is built once and
  * mutated via refs from one rAF loop — astronomy recomputed at 1 Hz,
@@ -42,13 +50,20 @@ import {
   moonLitKey,
   moonPathD,
   moonRingAngleDeg,
+  projectWide,
   stateAt,
   starFill,
   sunArcPos,
   tickMarks,
   washF,
+  wideX,
   type TickSeg,
 } from './astro'
+import {
+  SKY_PREFS_DEFAULTS,
+  usePrefersReducedMotion,
+  type SkyPrefs,
+} from './skyPrefs'
 import { SKY_PATH_D, STARS } from './skyData'
 import { HIT_NODES, PAINTSTACK_TRANSFORM, SKY_PLATE_RECT } from './skyGeometry'
 import { USER_WEAVE_COLOR } from '../council/colors'
@@ -88,6 +103,9 @@ export interface LivingSkySceneProps {
   onYouImgError: () => void
   /** The view's existing tap handler, receiving production datum ids. */
   onTap: (id: string) => void
+  /** The study toggles (Increment 3). Optional: absent = the study
+   *  defaults, so existing mounts and tests are untouched. */
+  prefs?: SkyPrefs
 }
 
 const YOU_NODE = HIT_NODES.find((n) => n.id === 'you')!
@@ -150,7 +168,9 @@ export function LivingSkyScene({
   youImgBroken,
   onYouImgError,
   onTap,
+  prefs = SKY_PREFS_DEFAULTS,
 }: LivingSkySceneProps) {
+  const reducedMotion = usePrefersReducedMotion()
   const washRef = useRef<SVGImageElement | null>(null)
   const gradeNightRef = useRef<SVGRectElement | null>(null)
   const gradeTintRef = useRef<SVGRectElement | null>(null)
@@ -172,6 +192,16 @@ export function LivingSkyScene({
   const sunGRef = useRef<SVGGElement | null>(null)
   const sunDiscRef = useRef<SVGImageElement | null>(null)
   const glowWhiteRef = useRef<HTMLImageElement | null>(null)
+  const ticksRef = useRef<SVGGElement | null>(null)
+  const linesRef = useRef<SVGPathElement | null>(null)
+  /* The animation loop below is built once (empty deps); the
+   * Increment 3 preferences reach it through these refs, and a
+   * change repaints immediately through repaintRef rather than
+   * waiting for the next 1 Hz tick — the study's toggles likewise
+   * re-ran update() on change. */
+  const prefsRef = useRef(prefs)
+  const reducedRef = useRef(reducedMotion)
+  const repaintRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     let clockKey = ''
@@ -182,12 +212,46 @@ export function LivingSkyScene({
     let lastSec = -1
     let raf = 0
 
-    /* Static-per-date clock geometry: tracks, stations, the XII. */
+    /* A path tangent's unit normal, for the Wide clock geometry. */
+    const wideNormal = (tx: number, ty: number): { nx: number; ny: number } => {
+      const L = Math.hypot(tx, ty) || 1
+      return { nx: -ty / L, ny: tx / L }
+    }
+
+    /* Static-per-date clock geometry: tracks, stations, the XII.
+     * Under Wide sky the geometry follows the study's rule (its
+     * dump-wide.js, mirrored in gen-page.py): each station point
+     * is carried through wideX and its crossbar normal is
+     * recomputed from the tangent of the wide path — not merely by
+     * squeezing the true-projection segment. With Wide off, the
+     * stations are the true ones, exactly as Increment 1 built
+     * them. */
     const buildClock = (now: Date) => {
       const TK = tickMarks(now, APTOS_LAT, APTOS_LON)
       clock = TK
-      sunStations = TK.sun.map(stationOf)
-      moonStations = TK.moon.map(stationOf)
+      const wide = prefsRef.current.wide
+      if (wide) {
+        const T0 = bodyTimes(now, APTOS_LAT, APTOS_LON)
+        sunStations = TK.sun.map((s, i) => {
+          if (T0.sunrise === null || T0.sunset === null) return stationOf(s)
+          const t = (TK.sunHours[i] * 60 - T0.sunrise) / (T0.sunset - T0.sunrise)
+          const p = sunArcPos(t)
+          const pa = sunArcPos(Math.max(0, t - 0.004))
+          const pb = sunArcPos(Math.min(1, t + 0.004))
+          const n = wideNormal(wideX(pb.x) - wideX(pa.x), pb.y - pa.y)
+          return { x: wideX(p.x), y: p.y, nx: n.nx, ny: n.ny }
+        })
+        const mPts = TK.moon.map((s) => ({ x: wideX(s.x1), y: s.y1 }))
+        moonStations = mPts.map((p, i) => {
+          const pa = mPts[Math.max(0, i - 1)]
+          const pb = mPts[Math.min(mPts.length - 1, i + 1)]
+          const n = wideNormal(pb.x - pa.x, pb.y - pa.y)
+          return { x: p.x, y: p.y, nx: n.nx, ny: n.ny }
+        })
+      } else {
+        sunStations = TK.sun.map(stationOf)
+        moonStations = TK.moon.map(stationOf)
+      }
       tickSunRef.current?.setAttribute(
         'd',
         sunStations.map((s) => stationSeg(s, 8)).join(''),
@@ -199,7 +263,7 @@ export function LivingSkyScene({
       let d = ''
       for (let i = 0; i <= 60; i++) {
         const p = sunArcPos(i / 60)
-        d += (i ? 'L' : 'M') + p.x.toFixed(1) + ' ' + p.y.toFixed(1)
+        d += (i ? 'L' : 'M') + (wide ? wideX(p.x) : p.x).toFixed(1) + ' ' + p.y.toFixed(1)
       }
       sunTrackRef.current?.setAttribute('d', d)
       moonTrackRef.current?.setAttribute(
@@ -249,11 +313,18 @@ export function LivingSkyScene({
       const minutes =
         now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60
       const st = stateAt(minutes, now, APTOS_LAT, APTOS_LON)
-      const key = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`
+      /* The clock geometry is static per date AND per projection:
+       * toggling Wide sky rebuilds it through the same path a date
+       * change takes. */
+      const key = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}|${prefsRef.current.wide ? 'w' : 't'}`
       if (key !== clockKey) {
         clockKey = key
         buildClock(now)
       }
+      /* The single Wide mapping point for positions: every
+       * celestial x passes through PX; with Wide off PX is the
+       * identity and the original paths are untouched. */
+      const PX = (x: number) => (prefsRef.current.wide ? wideX(x) : x)
 
       /* sun — the founder's arc, masked by the mountains */
       const sunG = sunGRef.current
@@ -262,7 +333,7 @@ export function LivingSkyScene({
           sunG.setAttribute('opacity', '1')
           sunG.setAttribute(
             'transform',
-            `translate(${st.sun.pos.x.toFixed(1)} ${st.sun.pos.y.toFixed(1)})`,
+            `translate(${PX(st.sun.pos.x).toFixed(1)} ${st.sun.pos.y.toFixed(1)})`,
           )
         } else {
           sunG.setAttribute('opacity', '0')
@@ -277,7 +348,7 @@ export function LivingSkyScene({
         if (!el) return
         const rec = vis.get(idx)
         if (rec && night) {
-          el.setAttribute('cx', rec.x.toFixed(1))
+          el.setAttribute('cx', PX(rec.x).toFixed(1))
           el.setAttribute('cy', rec.y.toFixed(1))
           el.setAttribute('r', rec.r.toFixed(2))
           el.setAttribute('opacity', '1')
@@ -286,14 +357,39 @@ export function LivingSkyScene({
         }
       })
 
-      /* moon — lavender face clipped by the live terminator */
+      /* constellation lines: the study's single path over the star
+       * field — the projected figures stateAt computes, drawn in
+       * full paper tones once night has fallen (the same starF
+       * gate as the stars, never a fade), and emptied when the
+       * toggle is off. */
+      const lp = linesRef.current
+      if (lp) {
+        let ld = ''
+        if (prefsRef.current.lines) {
+          for (const chain of st.lines) {
+            chain.forEach((p, i2) => {
+              ld += (i2 ? 'L' : 'M') + PX(p[0]).toFixed(1) + ' ' + p[1].toFixed(1)
+            })
+          }
+        }
+        lp.setAttribute('d', ld)
+        lp.setAttribute('opacity', night ? '1' : '0')
+      }
+
+      /* moon — lavender face clipped by the live terminator. Under
+       * Wide sky she is placed by projectWide from her alt/az (the
+       * study's own choice for the moon; wideX of her projected x
+       * agrees to float precision). */
       const mg = moonGRef.current
       if (mg) {
         if (st.moon.up) {
+          const mp = prefsRef.current.wide
+            ? projectWide(st.moon.az, st.moon.alt)
+            : st.moon
           mg.setAttribute('opacity', '1')
           mg.setAttribute(
             'transform',
-            `translate(${st.moon.x.toFixed(1)} ${st.moon.y.toFixed(1)})`,
+            `translate(${mp.x.toFixed(1)} ${mp.y.toFixed(1)})`,
           )
           moonRotRef.current?.setAttribute(
             'transform',
@@ -314,7 +410,10 @@ export function LivingSkyScene({
       }
 
       /* clock discipline: the sun's clock shows while the sun is up
-       * or in twilight; the moon's while she is up at night */
+       * or in twilight; the moon's while she is up at night. The
+       * Clock ticks toggle governs the whole layer above both. */
+      if (ticksRef.current)
+        ticksRef.current.style.display = prefsRef.current.ticks ? '' : 'none'
       if (sunClockRef.current)
         sunClockRef.current.style.display = st.sun.elev > -12 ? '' : 'none'
       if (moonClockRef.current)
@@ -346,8 +445,17 @@ export function LivingSkyScene({
     }
 
     /* The ensō rotations are pure functions of the (fractional)
-     * minute — applied every frame so the creep stays smooth. */
+     * minute — applied every frame so the creep stays smooth.
+     * Two stillings: the Ensō turns toggle off rests both rings at
+     * zero (the study's own off state), and reduced motion rests
+     * them likewise — the creep is the scene's continuous motion,
+     * so it is what a reduced-motion visitor is spared. */
     const paintRotations = (now: Date) => {
+      if (!prefsRef.current.turns || reducedRef.current) {
+        sunDiscRef.current?.setAttribute('transform', 'rotate(0)')
+        moonRingRef.current?.setAttribute('transform', 'rotate(0)')
+        return
+      }
       const minutes =
         now.getHours() * 60 +
         now.getMinutes() +
@@ -372,6 +480,11 @@ export function LivingSkyScene({
     const paintGlowPulse = (now: Date) => {
       const el = glowWhiteRef.current
       if (!el) return
+      if (reducedRef.current) {
+        /* Stilled: the crossfade held at its midpoint blend. */
+        el.style.opacity = '0.55'
+        return
+      }
       const p = (now.getTime() % 1650) / 1650
       const e = easeInOutCubic(p < 0.5 ? p * 2 : p * 2 - 1)
       el.style.opacity = (p < 0.5 ? 0.1 + 0.9 * e : 1 - 0.9 * e).toFixed(3)
@@ -395,9 +508,32 @@ export function LivingSkyScene({
     update(t0)
     paintRotations(t0)
     paintGlowPulse(t0)
+    /* Preference changes repaint through here (see the refs above):
+     * one full paint with the new settings, clock rebuild included
+     * when Wide flipped (the rebuild key carries the projection). */
+    repaintRef.current = () => {
+      const now = new Date()
+      update(now)
+      paintRotations(now)
+      paintGlowPulse(now)
+    }
     raf = requestAnimationFrame(loop)
-    return () => cancelAnimationFrame(raf)
+    return () => {
+      repaintRef.current = null
+      cancelAnimationFrame(raf)
+    }
   }, [])
+
+  /* Preference + reduced-motion changes reach the loop through the
+   * refs and repaint at once. */
+  useEffect(() => {
+    prefsRef.current = prefs
+    repaintRef.current?.()
+  }, [prefs])
+  useEffect(() => {
+    reducedRef.current = reducedMotion
+    repaintRef.current?.()
+  }, [reducedMotion])
 
   const youPhoto = userAvatarUrl && !youImgBroken ? userAvatarUrl : null
 
@@ -491,7 +627,7 @@ export function LivingSkyScene({
             opacity={0}
           />
           <g mask="url(#lsky-sky-mask)">
-            <g>
+            <g ref={ticksRef} className="lsky-ticks">
               <g ref={sunClockRef}>
                 <path
                   ref={sunTrackRef}
@@ -554,9 +690,18 @@ export function LivingSkyScene({
                 />
               </g>
             </g>
-            {/* Constellation lines: toggle default OFF — the toggle
-                UI and the live path arrive in Increment 3. */}
-            <path d="" fill="none" stroke="#e9b77a" strokeWidth={0.55} opacity={0} />
+            {/* Constellation lines (Increment 3): the live path —
+                update() fills it from stateAt's projected figures
+                when the toggle is on, gated by nightfall like the
+                stars; the study's stroke, verbatim. */}
+            <path
+              ref={linesRef}
+              className="lsky-lines"
+              fill="none"
+              stroke="#e9b77a"
+              strokeWidth={0.55}
+              opacity={0}
+            />
             <g>
               {STARS.map((s, i) => (
                 <circle

@@ -35,6 +35,12 @@ from .policy import (
     check_destination,
     load_boundary_policy,
 )
+from .presentation import (
+    PRESENTATION_VERSION,
+    PresentationEntry,
+    PresentationResult,
+    render_presentation,
+)
 from .recognition import (
     MODEL_NAME as RECOGNIZER_MODEL_NAME,
     MODEL_VERSION as RECOGNIZER_MODEL_VERSION,
@@ -68,6 +74,9 @@ __all__ = [
     "WashRequest",
     "WashTrace",
     "WashingBoundaryPolicy",
+    "PRESENTATION_VERSION",
+    "PresentationEntry",
+    "PresentationResult",
     "check_destination",
     "detect",
     "detect_all",
@@ -75,6 +84,7 @@ __all__ = [
     "load_boundary_policy",
     "recognizer_available",
     "redact",
+    "render_presentation",
     "temporal_findings",
     "verify_identity_clean",
     "verify_payload_clean",

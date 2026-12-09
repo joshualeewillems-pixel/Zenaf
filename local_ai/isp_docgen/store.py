@@ -15,7 +15,14 @@ What belongs here (and ONLY here):
   ORIGINALS ARE NEVER STORED (see the package docstring).
 - token_maps — the opaque-token maps, one per washed piece of material
   (document-scoped, the washing capability's discipline). Server-side
-  only: routes never serialize a map to a client.
+  only: routes never serialize a map to a client. A map is the
+  restoration key for its document (token -> original), so map payloads
+  are stored ENCRYPTED at rest with the app's settings-encryption
+  helper (Fernet, the established ``cryptography`` path already used
+  for BYOK credentials — see ``_encrypt_map_payload``). Honest scope:
+  this is server-held-key encryption at rest — it protects the
+  database/volume file; the server process holds the key and decrypts
+  in-process only. It is NOT visitor-controlled decryption.
 - drafts — the generated documents, stored WASHED (structured sections
   + questions, the prototype's sidecar shape). Restoration happens at
   read/export time, server-side.
@@ -124,6 +131,56 @@ def _new_id() -> str:
     return uuid.uuid4().hex
 
 
+# --- token map encryption at rest -------------------------------------------
+# Envelope marker stored in the map_json column. New writes are always
+# the envelope; rows written before this change hold the bare map dict
+# as plaintext JSON and are detected by the ABSENCE of the marker.
+_TOKEN_MAP_ENVELOPE_FORMAT = "fernet-settings-v1"
+
+
+def _encrypt_map_payload(map_json: dict) -> str:
+    """Encrypt a serialized token map for storage, via the app's
+    existing settings-encryption helper (Fernet from the established
+    ``cryptography`` library — the same helper and key source that
+    protect BYOK credentials in Settings: env
+    ``ZENAF_SETTINGS_ENCRYPTION_KEY`` or the settings key file).
+
+    Fail-closed: when no encryption key is available the helper raises
+    and so do we — a token map is never written as plaintext.
+    """
+    from local_ai.vision_execution import storage as _settings_storage
+
+    try:
+        ciphertext = _settings_storage.encrypt_credential_secret(
+            json.dumps(map_json))
+    except ValueError as exc:
+        raise ValueError(
+            "Cannot store a token map: the settings encryption key is "
+            "unavailable, and token maps are never written unencrypted. "
+            f"({exc})"
+        ) from exc
+    return json.dumps({"format": _TOKEN_MAP_ENVELOPE_FORMAT,
+                       "ciphertext": ciphertext})
+
+
+def _decrypt_map_payload(stored: str) -> dict:
+    """Decrypt an envelope payload written by ``_encrypt_map_payload``.
+    Raises when the key is unavailable or the ciphertext does not
+    verify — an encrypted map that cannot be decrypted cannot restore,
+    and there is no plaintext fallback."""
+    from local_ai.vision_execution import storage as _settings_storage
+
+    envelope = json.loads(stored)
+    plaintext = _settings_storage.decrypt_credential_secret(
+        envelope["ciphertext"])
+    return json.loads(plaintext)
+
+
+def _is_encrypted_map_payload(parsed: Any) -> bool:
+    return (isinstance(parsed, dict)
+            and parsed.get("format") == _TOKEN_MAP_ENVELOPE_FORMAT)
+
+
 class DocGenStore:
     """Owner-scoped durable store for docgen working papers."""
 
@@ -196,15 +253,40 @@ class DocGenStore:
 
     # -- token maps ------------------------------------------------------
     def add_token_map(self, project_id: str, map_json: dict) -> str:
+        # Encrypt BEFORE taking the lock (key loading may do file IO);
+        # if the key is unavailable this raises and nothing is written.
+        payload = _encrypt_map_payload(map_json)
         mid = _new_id()
         with self._lock:
             self._conn.execute(
                 "INSERT INTO token_maps (id, project_id, map_json, created_at)"
                 " VALUES (?, ?, ?, ?)",
-                (mid, project_id, json.dumps(map_json), _iso_now()),
+                (mid, project_id, payload, _iso_now()),
             )
             self._conn.commit()
         return mid
+
+    def _decode_map_row(self, map_id: str, stored: str) -> dict:
+        """Parse one stored map payload. Encrypted envelopes decrypt;
+        legacy plaintext rows (written before token-map encryption)
+        still parse — and are rewritten encrypted in place, so the
+        database migrates as rows are read. The rewrite is
+        best-effort: a read of legacy data must not fail because the
+        key is momentarily unavailable (the WRITE path is the
+        fail-closed one). Caller holds the lock."""
+        parsed = json.loads(stored)
+        if _is_encrypted_map_payload(parsed):
+            return _decrypt_map_payload(stored)
+        try:
+            upgraded = _encrypt_map_payload(parsed)
+        except ValueError:
+            upgraded = None
+        if upgraded is not None:
+            self._conn.execute(
+                "UPDATE token_maps SET map_json = ? WHERE id = ?",
+                (upgraded, map_id))
+            self._conn.commit()
+        return parsed
 
     def get_token_map_json(self, map_id: Optional[str]) -> Optional[dict]:
         if not map_id:
@@ -213,16 +295,19 @@ class DocGenStore:
             row = self._conn.execute(
                 "SELECT map_json FROM token_maps WHERE id = ?", (map_id,)
             ).fetchone()
-        return json.loads(row["map_json"]) if row else None
+            if row is None:
+                return None
+            return self._decode_map_row(map_id, row["map_json"])
 
     def list_project_map_jsons(self, project_id: str) -> list[dict]:
         with self._lock:
             rows = self._conn.execute(
-                "SELECT map_json FROM token_maps WHERE project_id = ?"
+                "SELECT id, map_json FROM token_maps WHERE project_id = ?"
                 " ORDER BY created_at, rowid",
                 (project_id,),
             ).fetchall()
-        return [json.loads(r["map_json"]) for r in rows]
+            return [self._decode_map_row(r["id"], r["map_json"])
+                    for r in rows]
 
     # -- inputs ----------------------------------------------------------
     def add_input(self, project_id: str, *, filename: str, input_type: str,

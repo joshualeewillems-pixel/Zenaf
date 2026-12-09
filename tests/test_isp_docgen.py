@@ -32,6 +32,81 @@ from local_ai.isp_docgen.store import DocGenStore
 from local_ai.isp_docgen.templates import load_template
 from local_ai.isp_docgen.washing_glue import CaptureResult
 
+
+def _install_fake_fernet(monkeypatch):
+    """Reversible, key-bound stand-in for cryptography.fernet, for
+    environments where the real package (a production dependency) is
+    not installed — the test_settings_key_persistence.py pattern."""
+    import base64
+    import hashlib
+    import sys
+    import types
+
+    class InvalidToken(Exception):
+        pass
+
+    class _FakeFernet:
+        def __init__(self, key):
+            raw = base64.urlsafe_b64decode(key)
+            if len(raw) != 32:
+                raise ValueError(
+                    "Fernet key must be 32 url-safe base64 bytes")
+            self._raw = raw
+
+        @classmethod
+        def generate_key(cls):
+            return base64.urlsafe_b64encode(
+                hashlib.sha256(b"docgen-test-fernet-key").digest())
+
+        def _stream(self, n):
+            out, counter = b"", 0
+            while len(out) < n:
+                out += hashlib.sha256(
+                    self._raw + counter.to_bytes(4, "big")).digest()
+                counter += 1
+            return out
+
+        def encrypt(self, data):
+            stream = self._stream(len(data))
+            body = bytes(b ^ s for b, s in zip(data, stream))
+            return (b"FAKEFERNET1"
+                    + hashlib.sha256(self._raw).digest()[:8] + body)
+
+        def decrypt(self, token):
+            head = b"FAKEFERNET1"
+            fingerprint = hashlib.sha256(self._raw).digest()[:8]
+            if not token.startswith(head) or \
+                    token[len(head):len(head) + 8] != fingerprint:
+                raise InvalidToken("bad token")
+            body = token[len(head) + 8:]
+            stream = self._stream(len(body))
+            return bytes(b ^ s for b, s in zip(body, stream))
+
+    pkg = types.ModuleType("cryptography")
+    pkg.__path__ = []
+    sub = types.ModuleType("cryptography.fernet")
+    sub.Fernet = _FakeFernet
+    sub.InvalidToken = InvalidToken
+    monkeypatch.setitem(sys.modules, "cryptography", pkg)
+    monkeypatch.setitem(sys.modules, "cryptography.fernet", sub)
+
+
+@pytest.fixture(autouse=True)
+def _docgen_settings_key(monkeypatch):
+    """Token maps are stored encrypted at rest via the app's
+    settings-encryption helper (Fernet). Pin a test-only key through
+    the env var the helper honours so store writes can encrypt."""
+    try:
+        from cryptography.fernet import Fernet
+    except ImportError:
+        _install_fake_fernet(monkeypatch)
+        from cryptography.fernet import Fernet
+    monkeypatch.setenv("ZENAF_SETTINGS_ENCRYPTION_KEY",
+                       Fernet.generate_key().decode())
+    from local_ai.vision_execution import storage as _ve_storage
+    monkeypatch.setattr(_ve_storage, "_settings_key_cache", None)
+
+
 USER_A = "user-a"
 USER_B = "user-b"
 

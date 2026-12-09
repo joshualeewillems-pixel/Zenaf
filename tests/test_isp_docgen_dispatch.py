@@ -196,7 +196,11 @@ def test_unrestricted_input_dispatches_with_recorded_resolution(tmp_path, fake):
     assert record["outcome"] == "dispatched"
     assert record["destination"] == "external"
     assert record["provider"] == "openai"
-    assert record["detector_identity"] == "identity_wash_v5"
+    # Detector identity advanced to v6 by the S6 iterative-remediation
+    # build (v1-v5 attribution preserved in the identity HISTORY); the
+    # dispatch audit records the identity that actually evaluated the
+    # payload, so the pin follows the advance.
+    assert record["detector_identity"] == "identity_wash_v6"
     assert record["assurance_version"] == "coverage_assurance_v1"
     assert record["assertion_count"] == 0
     assert record["restrictions"]["provenance"] == "established"

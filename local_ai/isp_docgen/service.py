@@ -2,15 +2,31 @@
 the population engine and the account's governed LLM adapter.
 
 Every model-facing string in this module is built from WASHED payloads
-only. Restoration (token -> original) happens here, server-side, when
-composing the founder's own views and exports — the routes return
+only, and every model dispatch passes the governed release evaluation
+in ``dispatch.py`` first. The protection is automatic (founder ruling
+2026-12-09 07:58 PT): the founder uploads documents; the system washes
+them, determines each input's restriction state from the washing
+capability's policy machinery (an optional override control may
+tighten or explicitly clear it — never a required step), allocates
+each dispatch to the destination the material is eligible for —
+including an authorized local tier when material cannot leave the
+protected environment — and states any specific limitation in
+system-action language rather than handing the administration back.
+The exact outbound payload must clear the washing capability's
+destination gate, final-payload gate and independent coverage
+assertions before the model is called. A refused evaluation dispatches
+nothing. Restoration (token -> original) happens here, server-side,
+when composing the founder's own views and exports — the routes return
 restored text to the founder's authenticated session and washed text
 nowhere else.
 """
 from __future__ import annotations
 
+import json
 from typing import Callable, Optional
 
+from ..policy.material_restrictions import RestrictionState, inherit
+from . import dispatch as dispatch_mod
 from . import populate
 from .extract import PdfExtractionError, extract_pdf_text
 from .store import INPUT_TYPES, DocGenStore
@@ -65,16 +81,25 @@ def _default_model_factory(user_id: str) -> Callable[[str], str]:
 
 DISCUSSION_INSTRUCTIONS = """You are the document-preparation assistant inside a private workspace where a professional is preparing an Individual Service Plan (ISP) draft for one person. You work ONLY from the washed material below.
 
-The material has been privacy-washed: names and identifying details appear as opaque tokens like [[WASH_REF:person_name:0123abcd...]]. Each distinct token stands for one specific person, place or detail. Keep every token EXACTLY as written — never shorten, alter or guess what a token stands for, and never replace a token with a name.
+The material has been privacy-washed: names and identifying details appear as opaque tokens in double brackets, marked WASH_REF with a class such as person_name. Each distinct token stands for one specific person, place or detail. Keep every token EXACTLY as written — never shorten, alter or guess what a token stands for, and never replace a token with a name.
 
 Your job in this discussion: answer the professional's questions about the material; point out what is missing for the plan's sections; ask for the specific information that would establish an incomplete section; and help reconcile differences between the historical (previous plan) and current material. Never invent facts, abilities, risks, preferences, people or plans that are not in the material. If the material does not establish something, say so plainly and name what would establish it. Historical material is history, not current observation — keep that distinction whenever you summarise."""
 
 
 class DocGenService:
     def __init__(self, store: Optional[DocGenStore] = None,
-                 model_factory: Optional[Callable[[str], Callable[[str], str]]] = None):
+                 model_factory: Optional[Callable[[str], Callable[[str], str]]] = None,
+                 target_resolver: Optional[dispatch_mod.TargetResolver] = None,
+                 boundary_policy=None,
+                 local_dispatch_factory=None):
         self.store = store or DocGenStore()
         self._model_factory = model_factory or _default_model_factory
+        self._target_resolver = target_resolver
+        self._boundary_policy = boundary_policy
+        # Optional seam: user_id -> (DispatchTarget, generate) for the
+        # account's authorized LOCAL-tier resource, or None when none
+        # is configured. Production resolves dispatch.default_local_dispatch.
+        self._local_dispatch_factory = local_dispatch_factory
 
     # -- helpers ---------------------------------------------------------
     def _project(self, user_id: str, project_id: str) -> dict:
@@ -88,6 +113,117 @@ class DocGenService:
             return self._model_factory(user_id)
         except Exception as exc:  # noqa: BLE001 — surfaced as 503, never faked
             raise ModelUnavailableError(f"Model unavailable: {exc}") from exc
+
+    def _dispatch_target(self, user_id: str) -> dispatch_mod.DispatchTarget:
+        """Where this account's model calls are actually served from.
+        An injected resolver wins; the production factory describes the
+        real adapter routing; a caller-supplied in-process callable
+        (tests) is local by construction."""
+        if self._target_resolver is not None:
+            return self._target_resolver(user_id)
+        if self._model_factory is _default_model_factory:
+            return dispatch_mod.default_target_resolver(user_id)
+        return dispatch_mod.in_process_target()
+
+    def _evaluate(self, payload: str, target: dispatch_mod.DispatchTarget,
+                  material_reasons: tuple = ()):
+        return dispatch_mod.evaluate_dispatch(
+            payload, target=target, policy=self._boundary_policy,
+            material_reasons=material_reasons)
+
+    def _policy(self):
+        """The deployment-pinned boundary policy governing this
+        service (an injected one wins; otherwise the pinned load)."""
+        if self._boundary_policy is not None:
+            return self._boundary_policy
+        from ..washing.policy import load_boundary_policy
+        return load_boundary_policy()
+
+    def _local_dispatch(self, user_id: str):
+        """The account's authorized local-tier dispatch, if configured:
+        ``(DispatchTarget, generate_callable)`` or None. An injected
+        factory wins; the production factory probes the account's own
+        configured Ollama connection; a caller-supplied in-process
+        primary (tests) configures no separate local resource."""
+        if self._local_dispatch_factory is not None:
+            return self._local_dispatch_factory(user_id)
+        if self._model_factory is _default_model_factory:
+            return dispatch_mod.default_local_dispatch(user_id)
+        return None
+
+    @staticmethod
+    def _limitation_text(withheld: list) -> str:
+        """The specific limitation, stated as a system fact — which
+        material cannot leave the protected environment, and that no
+        authorized local model is configured — never as a task for
+        the user (no washing, attesting or pre-processing is theirs
+        to do)."""
+        names = "; ".join(f"{w.label} ({w.reason})" for w in withheld)
+        return (
+            "Specific limitation: " + names + " — this material cannot "
+            "leave the protected environment, and no authorized local "
+            "model is configured for this account, so the system could "
+            "not include it in this work. It was not sent to the "
+            "external model.")
+
+    def _plan_dispatch(self, user_id: str, records: list[dict]) -> dict:
+        """Allocate one operation (discussion turn or generation) to a
+        destination, automatically:
+
+        - the account's configured destination takes every record
+          eligible for it;
+        - if that destination is external and some material is
+          ineligible for it, an authorized local-tier resource — when
+          configured — takes the WHOLE operation over the full washed
+          material (the allocation is recorded, with what the external
+          destination could not take);
+        - with no local resource configured, the operation proceeds
+          over the eligible material only, and the plan carries the
+          specific limitation for the surface.
+
+        Returns {target, get_generate, included, withheld, allocation,
+        limitation}. ``get_generate`` resolves the model callable for
+        the allocated destination (lazily, so a local allocation never
+        touches the primary adapter)."""
+        target = self._dispatch_target(user_id)
+        included, withheld = dispatch_mod.eligibility(
+            records, destination=target.destination)
+        allocation = None
+        limitation = None
+        get_generate = lambda: self._model(user_id)  # noqa: E731
+        if withheld and target.destination == dispatch_mod.DESTINATION_EXTERNAL:
+            local = self._local_dispatch(user_id)
+            if local is not None:
+                local_target, local_generate = local
+                allocation = {
+                    "mode": "local_fallback",
+                    "primary_destination": target.destination,
+                    "primary_provider": target.provider,
+                    "external_withheld": [w.to_dict() for w in withheld],
+                }
+                target = local_target
+                get_generate = lambda: local_generate  # noqa: E731
+                included, withheld = list(records), []
+            else:
+                limitation = self._limitation_text(withheld)
+        return {"target": target, "get_generate": get_generate,
+                "included": included, "withheld": withheld,
+                "allocation": allocation, "limitation": limitation}
+
+    @staticmethod
+    def _state_of_row(row: dict) -> RestrictionState:
+        return dispatch_mod.state_of(row.get("restrictions_json"))
+
+    def _input_records(self, project_id: str) -> list[dict]:
+        """Washed inputs as dispatch material records (restriction
+        state attached, in the shape dispatch.eligibility reads)."""
+        records = []
+        for i in self._washed_inputs(project_id):
+            records.append({
+                "record_id": i["id"], "label": i["filename"],
+                "restriction_state": self._state_of_row(i), "row": i,
+            })
+        return records
 
     def _project_maps(self, project_id: str) -> list:
         return [deserialize_map(d)
@@ -177,12 +313,15 @@ class DocGenService:
             "substitutions": trace.get("transform_summary", {}),
             "recognizer_available": trace.get("recognizer_available"),
             "identity_version": trace.get("identity_version"),
+            "restriction_determination": trace.get("restriction_determination"),
+            "restrictions": self._state_of_row(row).to_envelope(),
             "created_at": row["created_at"],
         }
 
     def add_input(self, user_id: str, project_id: str, *, filename: str,
                   input_type: str, period: str, source: str, text: str,
-                  capture: Optional[dict] = None) -> dict:
+                  capture: Optional[dict] = None,
+                  restrictions=None) -> dict:
         self._project(user_id, project_id)
         input_type = (input_type or "").strip().lower()
         if input_type not in INPUT_TYPES:
@@ -197,8 +336,26 @@ class DocGenService:
                 "one upload; split it into parts.")
         entry = {"input_type": input_type, "period": period or ""}
         historical = populate.is_historical(entry)
+        # Material-carried restrictions (the C3+C4 carrier), recorded
+        # at capture as a SYSTEM determination: derived from the
+        # washing capability's boundary policy, asking the user
+        # nothing. `restrictions` is the OPTIONAL override (tighten or
+        # explicitly clear) merged tighten-only over that
+        # determination — never a required step, and absence of it
+        # yields the fully automatic protected default (unknown
+        # provenance, which is never read as unrestricted).
+        policy = self._policy()
+        try:
+            restriction_state = dispatch_mod.capture_state(
+                restrictions, policy=policy)
+        except ValueError as exc:
+            raise DocGenError(str(exc)) from exc
+        restrictions_json = restriction_state.serialize()
         result = wash_capture(text)
-        trace = result.trace
+        trace = {**result.trace,
+                 "restriction_determination": dispatch_mod.determination_record(
+                     restriction_state, policy=policy,
+                     override_applied=restrictions is not None)}
         if capture is not None:
             # Provenance: how this material arrived (e.g. extracted
             # from an uploaded PDF). Recorded alongside the wash
@@ -209,7 +366,8 @@ class DocGenService:
                 project_id, filename=filename, input_type=input_type,
                 period=period or "", source=source or "", historical=historical,
                 status="refused", refusal_reasons=list(result.refusal_reasons),
-                washed_text=None, map_id=None, trace=trace)
+                washed_text=None, map_id=None, trace=trace,
+                restrictions_json=restrictions_json)
             return self._input_view(row)
         map_id = self.store.add_token_map(
             project_id, serialize_map(result.token_map))
@@ -217,12 +375,13 @@ class DocGenService:
             project_id, filename=filename, input_type=input_type,
             period=period or "", source=source or "", historical=historical,
             status="washed", refusal_reasons=[],
-            washed_text=result.payload, map_id=map_id, trace=trace)
+            washed_text=result.payload, map_id=map_id, trace=trace,
+            restrictions_json=restrictions_json)
         return self._input_view(row)
 
     def add_input_pdf(self, user_id: str, project_id: str, *, filename: str,
                       input_type: str, period: str, source: str,
-                      data: bytes) -> dict:
+                      data: bytes, restrictions=None) -> dict:
         """Upload one PDF document into the SAME protected capture
         path as pasted text: its text is extracted in-process (see
         extract.py — no external service, no OCR), then handed to
@@ -254,6 +413,7 @@ class DocGenService:
         return self.add_input(
             user_id, project_id, filename=filename, input_type=input_type,
             period=period, source=source, text=text,
+            restrictions=restrictions,
             capture={"format": "pdf", "pages": pages,
                      "extracted_chars": len(text)})
 
@@ -264,9 +424,11 @@ class DocGenService:
         return True
 
     # -- discussion ----------------------------------------------------------
-    def _discussion_context(self, project: dict) -> str:
+    def _discussion_context(self, project: dict,
+                            inputs: Optional[list] = None) -> str:
         parts = []
-        washed = self._washed_inputs(project["id"])
+        washed = (self._washed_inputs(project["id"]) if inputs is None
+                  else inputs)
         for i in washed:
             parts.append(
                 f"--- INPUT [{i['input_type']} · {i['period'] or 'undated'} · "
@@ -300,20 +462,55 @@ class DocGenService:
                 f"({'; '.join(result.refusal_reasons)}). It was not sent "
                 "or stored. Try rephrasing, or add the information as an "
                 "uploaded input instead.")
-        map_id = self.store.add_token_map(
-            project_id, serialize_map(result.token_map))
-        self.store.add_message(project_id, role="founder",
-                               washed_text=result.payload, map_id=map_id)
-        history = self.store.list_messages(project_id)[-12:]
+        # Governed, automatically allocated dispatch: the plan picks
+        # the destination the material is eligible for (an authorized
+        # local tier takes the whole turn when material cannot leave
+        # the protected environment), and the EXACT prompt passes the
+        # release evaluation before anything is stored or sent. A
+        # refusal stores the resolution (audit), stores no message,
+        # and dispatches nothing.
+        records = self._input_records(project_id)
+        plan = self._plan_dispatch(user_id, records)
+        target = plan["target"]
+        included, withheld = plan["included"], plan["withheld"]
+        history = self.store.list_messages(project_id)[-11:]
         convo = "\n".join(
-            f"{'Professional' if m['role'] == 'founder' else 'Assistant'}: "
-            f"{m['washed_text']}" for m in history)
+            [f"{'Professional' if m['role'] == 'founder' else 'Assistant'}: "
+             f"{m['washed_text']}" for m in history]
+            + [f"Professional: {result.payload}"])
         prompt = (
             f"{DISCUSSION_INSTRUCTIONS}\n\n"
-            f"WASHED MATERIAL AND DRAFT STATE:\n{self._discussion_context(project)}\n\n"
+            f"WASHED MATERIAL AND DRAFT STATE:\n"
+            f"{self._discussion_context(project, inputs=[r['row'] for r in included])}\n\n"
             f"DISCUSSION SO FAR:\n{convo}\n\n"
             "Reply to the professional's latest message.")
-        generate = self._model(user_id)
+        material_reasons = dispatch_mod.verify_materials(
+            [r["row"]["washed_text"] for r in included]
+            + [m["washed_text"] for m in history if m["role"] == "founder"]
+            + [result.payload])
+        evaluation = self._evaluate(prompt, target, material_reasons)
+        composed_state = inherit(
+            [r["restriction_state"] for r in included]
+            + [dispatch_mod.founder_authored_state()])
+        resolution = evaluation.record(
+            kind="discussion", restrictions=composed_state, withheld=withheld,
+            extra={"allocation": plan["allocation"],
+                   "limitation": plan["limitation"]})
+        if not evaluation.allowed:
+            self.store.add_dispatch_resolution(
+                project_id, kind="discussion", service="", record=resolution)
+            raise DocGenError(
+                "Discussion dispatch refused by the governed release "
+                "evaluation (" + "; ".join(evaluation.refusal_reasons)
+                + "). Nothing was sent to the model, and your message "
+                "was not stored.")
+        map_id = self.store.add_token_map(
+            project_id, serialize_map(result.token_map))
+        self.store.add_message(
+            project_id, role="founder", washed_text=result.payload,
+            map_id=map_id,
+            restrictions_json=dispatch_mod.founder_authored_state().serialize())
+        generate = plan["get_generate"]()
         try:
             reply = generate(prompt)
         except Exception as exc:  # noqa: BLE001
@@ -321,11 +518,18 @@ class DocGenService:
                 f"The model call failed ({type(exc).__name__}: {exc}). "
                 "Your message was saved; try again once the model "
                 "connection is working.") from exc
-        self.store.add_message(project_id, role="system",
-                               washed_text=reply or "")
+        self.store.add_message(
+            project_id, role="system", washed_text=reply or "",
+            restrictions_json=composed_state.serialize())
+        self.store.add_dispatch_resolution(
+            project_id, kind="discussion", service="", record=resolution)
         restored, _ = self._restore(project_id, reply or "")
         return {"reply": restored,
-                "messages": self.list_messages(user_id, project_id)}
+                "messages": self.list_messages(user_id, project_id),
+                "dispatch": resolution,
+                "withheld_inputs": [w.to_dict() for w in withheld],
+                "allocation": plan["allocation"],
+                "limitation": plan["limitation"]}
 
     def list_messages(self, user_id: str, project_id: str) -> list[dict]:
         self._project(user_id, project_id)
@@ -338,26 +542,37 @@ class DocGenService:
         return out
 
     # -- generation ------------------------------------------------------------
-    def _generation_inputs(self, project_id: str) -> list[dict]:
-        entries = []
-        for i in self._washed_inputs(project_id):
-            entries.append({
+    def _generation_records(self, project_id: str) -> list[dict]:
+        """Generation material as dispatch records: each washed input,
+        plus the founder's discussion messages as one synthetic entry
+        (his answers ARE current material). Every record carries its
+        restriction state for destination eligibility."""
+        records = []
+        for rec in self._input_records(project_id):
+            i = rec["row"]
+            rec["entry"] = {
                 "filename": i["filename"], "input_type": i["input_type"],
                 "period": i["period"], "historical": i["historical"],
                 "washed_text": i["washed_text"],
-            })
+            }
+            records.append(rec)
         founder_msgs = [m for m in self.store.list_messages(project_id)
                         if m["role"] == "founder"]
         if founder_msgs:
-            entries.append({
-                "filename": "Discussion with the professional",
-                "input_type": "discussion",
-                "period": "current discussion",
-                "historical": False,
-                "washed_text": "\n\n".join(m["washed_text"]
-                                           for m in founder_msgs),
+            records.append({
+                "record_id": "discussion", "label": "Discussion messages",
+                "restriction_state": inherit(
+                    [self._state_of_row(m) for m in founder_msgs]),
+                "entry": {
+                    "filename": "Discussion with the professional",
+                    "input_type": "discussion",
+                    "period": "current discussion",
+                    "historical": False,
+                    "washed_text": "\n\n".join(m["washed_text"]
+                                               for m in founder_msgs),
+                },
             })
-        return entries
+        return records
 
     def generate(self, user_id: str, project_id: str, service: str) -> dict:
         project = self._project(user_id, project_id)
@@ -365,17 +580,88 @@ class DocGenService:
         if service not in SERVICES:
             raise DocGenError("service must be ILS or TDS")
         template_sections, _template_name = load_template(service)
-        entries = self._generation_inputs(project_id)
-        generate = self._model(user_id)
+        records = self._generation_records(project_id)
+        plan = self._plan_dispatch(user_id, records)
+        target = plan["target"]
+        included, withheld = plan["included"], plan["withheld"]
+        entries = [r["entry"] for r in included]
+        generate = plan["get_generate"]()
+
+        # Every exact per-section prompt passes the governed release
+        # evaluation before the model sees it. A refusal is isolated
+        # per section by populate (the section stays INCOMPLETE, its
+        # first to-establish item stating the dispatch refusal plainly)
+        # and recorded — never a fallback to an unevaluated call.
+        evaluations: list = []
+        refusal_reasons: list[str] = []
+        material_reasons = dispatch_mod.verify_materials(
+            [e["washed_text"] for e in entries])
+
+        def gated_generate(prompt: str) -> str:
+            evaluation = self._evaluate(prompt, target, material_reasons)
+            evaluations.append(evaluation)
+            if not evaluation.allowed:
+                refusal_reasons.extend(evaluation.refusal_reasons)
+                raise dispatch_mod.DispatchRefused(evaluation)
+            return generate(prompt)
+
         sections, questions = populate.prepare_document(
-            service, template_sections, entries, generate)
+            service, template_sections, entries, gated_generate)
+        dispatch_refusals = 0
+        for section in sections:
+            gen = section.get("generation") or {}
+            error = gen.get("error") or ""
+            if error.startswith("DispatchRefused"):
+                dispatch_refusals += 1
+                section["generation"] = {
+                    "dispatch_refused": True,
+                    "refusal_reasons": sorted(set(refusal_reasons)),
+                }
+                if section["to_establish"]:
+                    section["to_establish"][0] = (
+                        "Dispatch refused by the governed release "
+                        "evaluation: "
+                        + "; ".join(sorted(set(refusal_reasons)))
+                        + " — nothing was sent to the model for this "
+                        "section.")
         model_errors = sum(1 for s in sections
                            if (s.get("generation") or {}).get("error"))
+        # The draft is derived material: it inherits the union of the
+        # restrictions of everything composed into it.
+        draft_state = inherit([r["restriction_state"] for r in included])
+        if evaluations:
+            resolution = evaluations[0].record(
+                kind="generation", restrictions=draft_state,
+                withheld=withheld,
+                extra={"sections_evaluated": len(evaluations),
+                       "dispatch_refusals": dispatch_refusals,
+                       "allocation": plan["allocation"],
+                       "limitation": plan["limitation"]})
+        else:
+            resolution = {
+                "kind": "generation", "outcome": "no_dispatch",
+                "destination": target.destination,
+                "provider": target.provider, "model": target.model,
+                "tier": target.tier,
+                "restrictions": draft_state.to_envelope(),
+                "withheld": [w.to_dict() for w in withheld],
+                "allocation": plan["allocation"],
+                "limitation": plan["limitation"],
+            }
+        self.store.add_dispatch_resolution(
+            project_id, kind="generation", service=service,
+            record=resolution)
         self.store.save_draft(
             project_id, service, sections=sections, questions=questions,
-            origin="model-synthesis (washed material only)")
+            origin="model-synthesis (washed material only)",
+            restrictions_json=draft_state.serialize(),
+            resolution_json=json.dumps(resolution))
         view = self.get_draft(user_id, project_id, service)
         view["model_errors"] = model_errors
+        view["dispatch_refusals"] = dispatch_refusals
+        view["withheld_inputs"] = [w.to_dict() for w in withheld]
+        view["allocation"] = plan["allocation"]
+        view["limitation"] = plan["limitation"]
         return view
 
     # -- draft views / edit / export --------------------------------------------
@@ -435,6 +721,8 @@ class DocGenService:
             "sections": sections, "questions": questions,
             "origin": draft["origin"], "updated_at": draft["updated_at"],
             "unresolved_tokens": list(leftover),
+            "restrictions": self._state_of_row(draft).to_envelope(),
+            "dispatch": draft.get("resolution"),
         }
 
     def edit_section(self, user_id: str, project_id: str, service: str,
@@ -462,9 +750,12 @@ class DocGenService:
                 f"({'; '.join(result.refusal_reasons)}); it was not saved.")
         self.store.add_token_map(project_id, serialize_map(result.token_map))
         sections[section_index]["edited_text"] = result.payload
-        self.store.save_draft(project_id, service, sections=sections,
-                              questions=draft["questions"],
-                              origin="reviewer-edited")
+        self.store.save_draft(
+            project_id, service, sections=sections,
+            questions=draft["questions"], origin="reviewer-edited",
+            restrictions_json=draft.get("restrictions_json") or "",
+            resolution_json=(json.dumps(draft["resolution"])
+                             if draft.get("resolution") else ""))
         return self.get_draft(user_id, project_id, service)
 
     def export_document(self, user_id: str, project_id: str, service: str,

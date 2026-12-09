@@ -186,7 +186,7 @@ def select_material(section: dict, prev_sections: dict,
 
 SECTION_PROMPT = """You are helping prepare one section of an Individual Service Plan (ISP) for a person, for their {service} plan. Work ONLY from the material below — never invent facts, abilities, risks, preferences, people or plans that are not in it.
 
-The material has been privacy-washed: names and identifying details appear as opaque tokens like [[WASH_REF:person_name:0123abcd...]]. Each distinct token stands for one specific person, place or detail. Keep every token EXACTLY as written when you use material containing it — never shorten, alter, translate or guess what a token stands for, and never replace a token with a name.
+The material has been privacy-washed: names and identifying details appear as opaque tokens in double brackets, marked WASH_REF with a class such as person_name. Each distinct token stands for one specific person, place or detail. Keep every token EXACTLY as written when you use material containing it — never shorten, alter, translate or guess what a token stands for, and never replace a token with a name.
 
 Section: {title}
 Purpose of this section: {purpose}

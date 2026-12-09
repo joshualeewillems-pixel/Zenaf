@@ -37,6 +37,60 @@ export interface CaptureInfo {
   extracted_chars?: number
 }
 
+export interface RestrictionEnvelope {
+  v: number
+  provenance: 'established' | 'partial' | 'unknown'
+  constraints: string[]
+  via: string | null
+}
+
+export interface WithheldInput {
+  id: string
+  label: string
+  reason: string
+}
+
+/** How the system allocated a dispatch when the account's external
+ * destination could not take all the material: it ran the work on the
+ * account's authorized local tier over the full material instead. */
+export interface AllocationInfo {
+  mode: string
+  primary_destination?: string
+  primary_provider?: string
+  external_withheld?: WithheldInput[]
+}
+
+export interface DispatchResolution {
+  kind: string
+  outcome: string
+  destination: 'local' | 'external'
+  provider: string
+  model: string | null
+  tier: string
+  detector_identity?: string
+  assurance_version?: string
+  assertion_count?: number
+  gate_reasons?: string[]
+  refusal_reasons?: string[]
+  restrictions: RestrictionEnvelope | null
+  withheld: WithheldInput[]
+  allocation?: AllocationInfo | null
+  limitation?: string | null
+}
+
+/** The audit record of how an input's restriction state was
+ * determined at capture: by the system (from the boundary policy) or
+ * by the founder's optional override. */
+export interface RestrictionDetermination {
+  determined_by: string
+  policy_version: string
+  policy_profile: string
+  policy_require_local: boolean
+  override_applied: boolean
+  provenance: string
+  constraints: string[]
+}
+
 export interface DocGenInput {
   id: string
   filename: string
@@ -51,6 +105,8 @@ export interface DocGenInput {
   substitutions: Record<string, number>
   recognizer_available: boolean | null
   identity_version: string | null
+  restriction_determination?: RestrictionDetermination | null
+  restrictions: RestrictionEnvelope
   created_at: string
 }
 
@@ -67,7 +123,11 @@ export interface DocGenSection {
   changes: string[]
   to_establish: string[]
   edited_text: string | null
-  generation: { error?: string } | null
+  generation: {
+    error?: string
+    dispatch_refused?: boolean
+    refusal_reasons?: string[]
+  } | null
 }
 
 export interface DocGenDraft {
@@ -80,6 +140,12 @@ export interface DocGenDraft {
   updated_at: string
   unresolved_tokens: string[]
   model_errors?: number
+  restrictions?: RestrictionEnvelope
+  dispatch?: DispatchResolution | null
+  dispatch_refusals?: number
+  withheld_inputs?: WithheldInput[]
+  allocation?: AllocationInfo | null
+  limitation?: string | null
 }
 
 export interface DocGenMessage {
@@ -123,7 +189,14 @@ export function deleteProject(id: string): Promise<void> {
 
 export function addInput(
   projectId: string,
-  body: { filename: string; input_type: string; period: string; source: string; text: string },
+  body: {
+    filename: string
+    input_type: string
+    period: string
+    source: string
+    text: string
+    restrictions?: string[] | null
+  },
 ): Promise<DocGenInput> {
   return req(`/projects/${projectId}/inputs`, {
     method: 'POST',
@@ -139,13 +212,19 @@ export function addInput(
 export async function addInputPdf(
   projectId: string,
   file: File,
-  meta: { input_type: string; period: string; source: string },
+  meta: {
+    input_type: string
+    period: string
+    source: string
+    restrictions?: string[] | null
+  },
 ): Promise<DocGenInput> {
   const form = new FormData()
   form.append('file', file)
   form.append('input_type', meta.input_type)
   form.append('period', meta.period)
   form.append('source', meta.source)
+  if (meta.restrictions) form.append('restrictions', meta.restrictions.join(','))
   const res = await fetch(`${BASE}/projects/${projectId}/inputs/pdf`, {
     method: 'POST',
     credentials: 'include',
@@ -169,7 +248,14 @@ export function listMessages(projectId: string): Promise<{ messages: DocGenMessa
 export function discuss(
   projectId: string,
   message: string,
-): Promise<{ reply: string; messages: DocGenMessage[] }> {
+): Promise<{
+  reply: string
+  messages: DocGenMessage[]
+  dispatch: DispatchResolution
+  withheld_inputs: WithheldInput[]
+  allocation?: AllocationInfo | null
+  limitation?: string | null
+}> {
   return req(`/projects/${projectId}/discuss`, {
     method: 'POST',
     body: JSON.stringify({ message }),

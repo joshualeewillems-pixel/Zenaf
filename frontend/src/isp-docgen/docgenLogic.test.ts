@@ -1,13 +1,17 @@
 import { describe, it, expect } from 'vitest'
 import {
   captureFormatLabel,
+  dispatchText,
   formatSubstitutions,
   inputStatusText,
   isPdfFileName,
+  restrictionText,
+  restrictionsForOverride,
   sectionStatusLabel,
   sectionToEditableText,
+  withheldText,
 } from './docgenLogic'
-import type { DocGenInput, DocGenSection } from './api'
+import type { DispatchResolution, DocGenInput, DocGenSection } from './api'
 
 function input(partial: Partial<DocGenInput>): DocGenInput {
   return {
@@ -24,6 +28,7 @@ function input(partial: Partial<DocGenInput>): DocGenInput {
     substitutions: {},
     recognizer_available: true,
     identity_version: 'identity_wash_v5',
+    restrictions: { v: 1, provenance: 'unknown', constraints: [], via: null },
     created_at: '2026-12-09T00:00:00Z',
     ...partial,
   }
@@ -130,5 +135,126 @@ describe('sectionToEditableText', () => {
   })
   it('starts empty for an incomplete section', () => {
     expect(sectionToEditableText(section({ status: 'incomplete' }))).toBe('')
+  })
+})
+
+describe('restrictionsForOverride', () => {
+  it('maps each override choice to the capture body — automatic sends none', () => {
+    expect(restrictionsForOverride('automatic')).toBeNull()
+    expect(restrictionsForOverride('cleared')).toEqual([])
+    expect(restrictionsForOverride('no_external')).toEqual(['no_external'])
+    expect(restrictionsForOverride('local_only')).toEqual(['local_only'])
+    expect(restrictionsForOverride('no_training')).toEqual(['no_training'])
+    expect(restrictionsForOverride('local_only+no_training')).toEqual([
+      'local_only',
+      'no_training',
+    ])
+  })
+})
+
+describe('restrictionText', () => {
+  it('states the automatic determination plainly for undetermined material', () => {
+    const text = restrictionText({ v: 1, provenance: 'unknown', constraints: [], via: null })
+    expect(text).toContain('Protection (automatic)')
+    expect(text).toContain('does not clear this material for an external model')
+    expect(restrictionText(null)).toContain('no determination recorded')
+  })
+  it('states a system-determined confinement when constraints were determined', () => {
+    const text = restrictionText({
+      v: 1,
+      provenance: 'unknown',
+      constraints: ['local_only', 'no_external'],
+      via: null,
+    })
+    expect(text).toContain('cannot leave the protected environment')
+    expect(text).toContain('local_only')
+  })
+  it('names established constraints as carried with the material', () => {
+    const text = restrictionText({
+      v: 1,
+      provenance: 'established',
+      constraints: ['no_external'],
+      via: null,
+    })
+    expect(text).toContain('no_external')
+    expect(text).toContain('enforced by the system')
+  })
+  it('reports an established unrestricted state as cleared under the evaluation', () => {
+    const text = restrictionText({ v: 1, provenance: 'established', constraints: [], via: null })
+    expect(text).toContain('no restrictions recorded')
+  })
+})
+
+describe('dispatchText', () => {
+  const base: DispatchResolution = {
+    kind: 'generation',
+    outcome: 'dispatched',
+    destination: 'external',
+    provider: 'openai',
+    model: 'gpt-test',
+    tier: 'cloud',
+    detector_identity: 'identity_wash_v5',
+    assurance_version: 'coverage_assurance_v1',
+    assertion_count: 0,
+    gate_reasons: [],
+    refusal_reasons: [],
+    restrictions: null,
+    withheld: [],
+  }
+  it('renders a dispatched resolution with destination and detector', () => {
+    const text = dispatchText(base) ?? ''
+    expect(text).toContain('external — openai / gpt-test')
+    expect(text).toContain('identity_wash_v5')
+    expect(text).toContain('0 coverage assertion(s)')
+  })
+  it('renders a local-fallback allocation as a system action', () => {
+    const text =
+      dispatchText({
+        ...base,
+        destination: 'local',
+        provider: 'ollama',
+        model: 'qwen-local',
+        tier: 'local',
+        allocation: {
+          mode: 'local_fallback',
+          primary_destination: 'external',
+          primary_provider: 'openai',
+          external_withheld: [{ id: 'i9', label: 'clinic-notes.txt', reason: 'x' }],
+        },
+      }) ?? ''
+    expect(text).toContain('local — ollama / qwen-local')
+    expect(text).toContain('the system ran this on the local model')
+    expect(text).toContain('cannot leave the protected environment')
+  })
+  it('renders a refusal with its reason classes and the no-send statement', () => {
+    const text =
+      dispatchText({
+        ...base,
+        outcome: 'refused',
+        refusal_reasons: ['coverage_assertion:phone_shaped'],
+      }) ?? ''
+    expect(text).toContain('Dispatch refused')
+    expect(text).toContain('coverage_assertion:phone_shaped')
+    expect(text).toContain('Nothing was sent to the model')
+  })
+  it('renders nothing when there is no resolution', () => {
+    expect(dispatchText(null)).toBeNull()
+    expect(dispatchText(undefined)).toBeNull()
+  })
+})
+
+describe('withheldText', () => {
+  it('names kept-back material with its reasons, as a system action', () => {
+    const text = withheldText([
+      { id: 'i9', label: 'clinic-notes.txt', reason: 'carries no_external — barred' },
+    ])
+    expect(text).toContain('clinic-notes.txt')
+    expect(text).toContain('no_external')
+    expect(text).toContain('Kept inside the protected environment')
+    expect(text).toContain('The system did not send it to the external model')
+  })
+  it('renders nothing when nothing was withheld', () => {
+    expect(withheldText([])).toBeNull()
+    expect(withheldText(undefined)).toBeNull()
   })
 })

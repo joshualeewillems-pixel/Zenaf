@@ -45,6 +45,7 @@ const detail = {
       substitutions: { 'identity:person_name': 2 },
       recognizer_available: true,
       identity_version: 'identity_wash_v5',
+      restrictions: { v: 1, provenance: 'established', constraints: [], via: null },
       created_at: '2026-12-09T00:00:00Z',
     },
     {
@@ -98,6 +99,24 @@ const draft = {
     },
   ],
   questions: { coaches: ['Diagnosis: What diagnosis is documented?'], client: [] },
+  restrictions: { v: 1, provenance: 'established', constraints: [], via: null },
+  dispatch: {
+    kind: 'generation',
+    outcome: 'dispatched',
+    destination: 'external',
+    provider: 'openai',
+    model: 'gpt-test',
+    tier: 'cloud',
+    detector_identity: 'identity_wash_v5',
+    assurance_version: 'coverage_assurance_v1',
+    assertion_count: 0,
+    gate_reasons: [],
+    refusal_reasons: [],
+    restrictions: { v: 1, provenance: 'established', constraints: [], via: null },
+    withheld: [],
+  },
+  dispatch_refusals: 0,
+  withheld_inputs: [],
 }
 
 function json(body: unknown, status = 200): Response {
@@ -121,6 +140,22 @@ function installFetch() {
     if (u === '/isp-docgen/projects/p1/discuss' && method === 'POST')
       return json({
         reply: 'The Diagnosis section still has no supplied basis.',
+        dispatch: {
+          kind: 'discussion',
+          outcome: 'dispatched',
+          destination: 'external',
+          provider: 'openai',
+          model: 'gpt-test',
+          tier: 'cloud',
+          detector_identity: 'identity_wash_v5',
+          assurance_version: 'coverage_assurance_v1',
+          assertion_count: 0,
+          gate_reasons: [],
+          refusal_reasons: [],
+          restrictions: { v: 1, provenance: 'established', constraints: [], via: null },
+          withheld: [],
+        },
+        withheld_inputs: [],
         messages: [
           { id: 'm1', role: 'founder', text: 'What is missing?', created_at: '' },
           {
@@ -171,13 +206,21 @@ describe('DocumentGeneratorView', () => {
     const text = container.textContent ?? ''
     // Roster + workspace for the synthetic person.
     expect(text).toContain('Daniel R. — ILS renewal')
-    expect(text).toContain('Material')
+    expect(text).toContain('Material — washed automatically on upload')
     // The washed status reports the substitution counts...
     expect(text).toContain('Washed at capture')
     expect(text).toContain('person_name ×2')
     // ...and a PDF upload carries its provenance chip.
     expect(text).toContain('clinic-letter.pdf')
     expect(text).toContain('PDF · 3 pages')
+    // ...the recorded restriction state is stated plainly, as a
+    // system determination (and the override is an optional advanced
+    // control, not a step in the upload form)...
+    expect(text).toContain('Protection: no restrictions recorded')
+    expect(text).toContain('protection override for this upload (optional)')
+    // ...and the draft carries its recorded dispatch resolution.
+    expect(text).toContain('governed release evaluation passed')
+    expect(text).toContain('identity_wash_v5')
     // ...and the draft renders populated + incomplete honestly.
     expect(text).toContain('Daniel Reyes enjoys swimming')
     expect(text).toContain('Incomplete — nothing invented')
@@ -217,5 +260,7 @@ describe('DocumentGeneratorView', () => {
     expect(container.textContent).toContain(
       'The Diagnosis section still has no supplied basis.',
     )
+    // The discussion dispatch resolution is surfaced, not silent.
+    expect(container.textContent).toContain('governed release evaluation passed')
   })
 })

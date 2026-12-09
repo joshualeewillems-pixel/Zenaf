@@ -19,14 +19,21 @@ import {
   type DocGenProject,
   type DocGenProjectDetail,
   type DocGenSection,
+  type DispatchResolution,
+  type WithheldInput,
 } from './api'
 import {
   INPUT_TYPE_OPTIONS,
+  OVERRIDE_OPTIONS,
   captureFormatLabel,
+  dispatchText,
   inputStatusText,
   isPdfFileName,
+  restrictionText,
+  restrictionsForOverride,
   sectionStatusLabel,
   sectionToEditableText,
+  withheldText,
 } from './docgenLogic'
 
 type Props = {
@@ -43,11 +50,13 @@ const ghostBtnCls =
 
 /**
  * The ISP Document Generator page (founder direction 2026-12-09):
- * upload material for one person and see it washed at capture,
- * discuss it with the system (washed representations only), generate
- * a populated draft in the ILS or TDS format, review and edit it,
- * and export the finished working document — with identifiers
- * restored into the founder's own export, never sent to a model.
+ * the founder uploads documents for one person; the system washes
+ * them automatically, determines what may be processed where, and
+ * allocates the work accordingly. Discuss the material (the system
+ * works from washed representations only), generate a populated
+ * draft in the ILS or TDS format, review and edit it, and export the
+ * finished working document — with identifiers restored into the
+ * founder's own export, never sent to a model.
  */
 export function DocumentGeneratorView({ user, onBack }: Props) {
   const [projects, setProjects] = useState<DocGenProject[]>([])
@@ -67,6 +76,10 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
   const [inSource, setInSource] = useState('')
   const [inFilename, setInFilename] = useState('')
   const [inText, setInText] = useState('')
+  const [inOverride, setInOverride] = useState('automatic')
+  const [discussDispatch, setDiscussDispatch] = useState<DispatchResolution | null>(null)
+  const [discussWithheld, setDiscussWithheld] = useState<WithheldInput[]>([])
+  const [discussLimitation, setDiscussLimitation] = useState<string | null>(null)
   const [pdfFile, setPdfFile] = useState<File | null>(null)
   const [chatText, setChatText] = useState('')
   const [editingIdx, setEditingIdx] = useState<number | null>(null)
@@ -97,6 +110,9 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
       const [d, msgs] = await Promise.all([getProject(id), listMessages(id)])
       setDetail(d)
       setMessages(msgs.messages)
+      setDiscussDispatch(null)
+      setDiscussWithheld([])
+      setDiscussLimitation(null)
       setActiveService((cur) => (d.services.includes(cur) ? cur : d.services[0] ?? 'ILS'))
       const next: Record<string, DocGenDraft | null> = {}
       for (const svc of d.services) {
@@ -140,12 +156,14 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
     try {
       if (pdfFile) {
         // A PDF is uploaded as a file: the server extracts its text
-        // in-process and washes it at capture — the same protected
-        // path as pasted text. The PDF itself is not retained.
+        // in-process and the system washes it automatically — the
+        // same protected path as pasted text. The PDF itself is not
+        // retained. The same optional protection override applies.
         await addInputPdf(detail.id, pdfFile, {
           input_type: inType,
           period: inPeriod.trim(),
           source: inSource.trim(),
+          restrictions: restrictionsForOverride(inOverride),
         })
         setPdfFile(null)
       } else {
@@ -155,6 +173,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
           period: inPeriod.trim(),
           source: inSource.trim(),
           text: inText,
+          restrictions: restrictionsForOverride(inOverride),
         })
       }
       setInText('')
@@ -175,6 +194,9 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
     try {
       const out = await discuss(detail.id, chatText.trim())
       setMessages(out.messages)
+      setDiscussDispatch(out.dispatch)
+      setDiscussWithheld(out.withheld_inputs)
+      setDiscussLimitation(out.limitation ?? null)
       setChatText('')
     } catch (e) {
       fail(e)
@@ -223,13 +245,19 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
             Document generator — ISP (ILS / TDS)
           </h1>
           <p className="text-sm text-slate-400 mt-1 max-w-3xl">
-            Upload documents and notes for one person — the system processes and
-            protects them automatically: identifying details are replaced before
-            anything else happens, and originals are not kept. Discuss the material
-            with the system, generate a draft in the ILS or TDS format, review and
-            edit it, then export your document with the details restored into it.
-            Nothing here trains anything; a section with no supplied basis stays
-            incomplete rather than being filled in.
+            Upload documents for one person — the system washes them automatically
+            as they arrive: names and identifying details are replaced inside the
+            protected environment before anything else happens, and originals are
+            not kept. The system determines what each document requires, what must
+            be preserved, and where it may be processed — by your external model
+            when the material is cleared for it, by a local model when it is not —
+            and every dispatch still passes a governed release evaluation first.
+            Anything that cannot be processed safely is named here with the
+            specific reason; the protection is the system's job, not yours.
+            Discuss the material, generate a draft in the ILS or TDS format,
+            review and edit it, then export your document with the details
+            restored into it. Nothing here trains anything; a section with no
+            supplied basis stays incomplete rather than being filled in.
           </p>
         </div>
         <button type="button" onClick={onBack} className={ghostBtnCls}>
@@ -338,7 +366,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
             {/* Inputs */}
             <section className="border border-slate-700 rounded-lg p-4 space-y-3">
               <h3 className="text-base font-semibold text-slate-100">
-                Material
+                Material — washed automatically on upload
               </h3>
               {detail.inputs.length === 0 && (
                 <p className="text-sm text-slate-400">
@@ -376,6 +404,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                     >
                       {inputStatusText(inp)}
                     </p>
+                    <p className="text-xs mt-1 text-slate-400">{restrictionText(inp.restrictions)}</p>
                     {inp.washed_text != null && (
                       <details className="mt-2">
                         <summary className="text-xs text-slate-400 cursor-pointer">
@@ -417,6 +446,32 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                   Source (where it came from)
                   <input className={inputCls} value={inSource} onChange={(e) => setInSource(e.target.value)} />
                 </label>
+                <details className="md:col-span-2 text-xs text-slate-400">
+                  <summary className="cursor-pointer text-slate-400">
+                    Advanced — protection override for this upload (optional)
+                  </summary>
+                  <label className="block mt-2">
+                    <select
+                      className={inputCls}
+                      value={inOverride}
+                      onChange={(e) => setInOverride(e.target.value)}
+                    >
+                      {OVERRIDE_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="block mt-1 text-slate-500">
+                      Optional. The system determines each upload's protection
+                      automatically — undetermined material is never cleared for
+                      an external model on its own. Use this only to tighten a
+                      state, or to explicitly clear material you know may go to
+                      an external model. Leaving it on Automatic is the normal
+                      flow; nothing here is required.
+                    </span>
+                  </label>
+                </details>
               </div>
               <label className="block text-xs text-slate-400">
                 Document text — paste it, or choose a text or PDF file
@@ -429,9 +484,9 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
               </label>
               {pdfFile && (
                 <p className="text-xs text-slate-300 border border-slate-700 rounded-lg px-3 py-2">
-                  PDF staged: <span className="font-medium">{pdfFile.name}</span> — its
-                  text will be extracted and processed on this server automatically;
-                  the PDF itself is not kept.{' '}
+                  PDF staged: <span className="font-medium">{pdfFile.name}</span> — on
+                  upload the system extracts its text on this server and washes it
+                  automatically; the PDF itself is not kept.{' '}
                   <button
                     type="button"
                     className="underline text-slate-400"
@@ -451,7 +506,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                   disabled={busy === 'input' || (!inText.trim() && !pdfFile)}
                   onClick={() => void onAddInput()}
                 >
-                  {busy === 'input' ? 'Uploading…' : 'Upload'}
+                  {busy === 'input' ? 'Uploading…' : 'Upload document'}
                 </button>
                 <input
                   ref={fileRef}
@@ -508,6 +563,15 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                   </div>
                 ))}
               </div>
+              {dispatchText(discussDispatch) && (
+                <p className="text-xs text-slate-400">{dispatchText(discussDispatch)}</p>
+              )}
+              {withheldText(discussWithheld) && (
+                <p className="text-xs text-amber-300">{withheldText(discussWithheld)}</p>
+              )}
+              {discussLimitation && (
+                <p className="text-xs text-amber-300">{discussLimitation}</p>
+              )}
               <div className="flex gap-2 items-start">
                 <textarea
                   className={`${inputCls} min-h-[44px]`}
@@ -575,6 +639,30 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                   marked incomplete — regenerate to retry them.
                 </p>
               ) : null}
+              {draft?.dispatch_refusals ? (
+                <p className="text-xs text-red-300">
+                  {draft.dispatch_refusals} section(s) were refused by the governed
+                  release evaluation and are marked incomplete — nothing was sent to
+                  the model for them. The refusal reasons are stated in each section.
+                </p>
+              ) : null}
+              {draft && dispatchText(draft.dispatch) && (
+                <p className="text-xs text-slate-400">{dispatchText(draft.dispatch)}</p>
+              )}
+              {draft && withheldText(draft.withheld_inputs ?? draft.dispatch?.withheld) && (
+                <p className="text-xs text-amber-300">
+                  {withheldText(draft.withheld_inputs ?? draft.dispatch?.withheld)}
+                </p>
+              )}
+              {draft?.limitation && (
+                <p className="text-xs text-amber-300">{draft.limitation}</p>
+              )}
+              {draft?.restrictions && (
+                <p className="text-xs text-slate-400">
+                  {restrictionText(draft.restrictions)} (inherited from the material
+                  composed into this draft)
+                </p>
+              )}
               {draft && draft.unresolved_tokens.length > 0 && (
                 <p className="text-xs text-amber-300">
                   {draft.unresolved_tokens.length} anonymised reference(s) in this draft

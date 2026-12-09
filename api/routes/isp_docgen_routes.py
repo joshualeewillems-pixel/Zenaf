@@ -12,6 +12,8 @@ service makes is built from washed payloads only.
 """
 from __future__ import annotations
 
+from typing import Optional
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -50,6 +52,13 @@ class InputBody(BaseModel):
     period: str = ""
     source: str = ""
     text: str
+    # OPTIONAL override of the system-determined material restrictions
+    # (local_only / no_external / no_training). Absent is the normal
+    # flow: the system determines the input's restriction state itself
+    # at capture (unknown provenance is never treated as cleared for
+    # an external (cloud) model dispatch). Present only when the
+    # founder chose to tighten or explicitly clear this material.
+    restrictions: list[str] | None = None
 
 
 class DiscussBody(BaseModel):
@@ -110,7 +119,8 @@ def add_input(project_id: str, body: InputBody,
         return _svc().add_input(
             _uid(current_user), project_id, filename=body.filename,
             input_type=body.input_type, period=body.period,
-            source=body.source, text=body.text)
+            source=body.source, text=body.text,
+            restrictions=body.restrictions)
     except Exception as exc:  # noqa: BLE001
         raise _http(exc) from exc
 
@@ -121,20 +131,27 @@ async def add_input_pdf(project_id: str,
                         input_type: str = Form(...),
                         period: str = Form(""),
                         source: str = Form(""),
+                        restrictions: Optional[str] = Form(None),
                         current_user: dict = Depends(get_current_user)):
     """Upload one PDF document. Its text is extracted inside this
     server (in-process — no external OCR or document service), then
     washed at capture by the shared washing capability, exactly like
     pasted text; the PDF bytes themselves are not retained. A PDF
     with no extractable text is refused cleanly and nothing is
-    stored."""
+    stored. ``restrictions`` is the same OPTIONAL restriction
+    override as the text path, comma-separated; absent = the system's
+    own determination at capture, present (even empty) = the founder's
+    override with those constraints."""
     try:
         data = await file.read()
+        attested = None
+        if isinstance(restrictions, str):
+            attested = [r.strip() for r in restrictions.split(",") if r.strip()]
         return _svc().add_input_pdf(
             _uid(current_user), project_id,
             filename=file.filename or "document.pdf",
             input_type=input_type, period=period, source=source,
-            data=data)
+            data=data, restrictions=attested)
     except Exception as exc:  # noqa: BLE001
         raise _http(exc) from exc
 

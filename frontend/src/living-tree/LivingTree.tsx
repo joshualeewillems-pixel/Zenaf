@@ -105,6 +105,7 @@ export type SheetNavView =
   | 'living_palace'
   | 'rumi_garden'
   | 'lucian_workshop'
+  | 'isp_docgen'
 
 /**
  * Cross-component ask: jump the open seat sheet to that seat's review
@@ -537,6 +538,18 @@ export function buildYouDirectory(args: { isAdmin: boolean }): {
       desc: 'Connect a ChatGPT or Claude conversation — paste a share link or send one from your browser. Uploading from YOU distributes across the whole council; uploading from a seat’s profile aims it there. Redaction happens at capture — nothing trains until you review and approve it.',
     },
     { kind: 'sheet', id: 'settings', title: 'Settings', desc: 'Account, model connections, consent.' },
+    {
+      // The ISP Document Generator's own doorway, directly under
+      // Settings in the universal section (founder fix, 2026-12-09 —
+      // the generator first shipped as a section inside Settings and
+      // was not findable there). A nav row: it rides the same shell
+      // navigation as every other nav row — App maps it to the same
+      // setMainView('isp_docgen') the Settings section's button calls.
+      kind: 'nav',
+      nav: 'isp_docgen',
+      title: 'Document generator',
+      desc: 'Upload washed documents, discuss, and generate ILS / TDS plans.',
+    },
     {
       kind: 'info',
       id: 'snapshot',

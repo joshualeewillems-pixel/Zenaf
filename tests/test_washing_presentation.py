@@ -330,10 +330,10 @@ def _roles_for(token_map, by_original):
 
 
 def _wash_v4(source):
-    assert IDENTITY_WASH_VERSION == "identity_wash_v5"
+    assert IDENTITY_WASH_VERSION == "identity_wash_v6"
     out = wash(WashRequest(material=source, pseudonymize=True))
     assert isinstance(out, WashRelease)
-    assert out.trace.identity_version == "identity_wash_v5"
+    assert out.trace.identity_version == "identity_wash_v6"
     assert out.token_map is not None
     return out
 

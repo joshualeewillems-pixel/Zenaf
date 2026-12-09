@@ -73,10 +73,28 @@ class OpaqueTokenMap:
     # occurrence back its own expression. Tokens registered without a
     # surface (mint/adopt) simply have no records and restore canonically.
     _occurrences: dict[str, list[str]] = field(default_factory=dict)
+    # Per token, aligned with ``_occurrences``: the (original offset,
+    # pass index) of each recorded occurrence, when the caller supplied
+    # them (identity_wash_v6 iterative remediation does — see
+    # ``iteration.py``). Substitution preserves document order, so a
+    # token's payload occurrence order and its original-offset order
+    # coincide; the lists are therefore maintained sorted by original
+    # offset, which is what lets ``restore`` pair occurrences correctly
+    # even when a later pass discovers an occurrence that sits BETWEEN
+    # two earlier-pass occurrences of the same token in the original.
+    _occurrence_meta: dict[str, list[tuple[Optional[int], Optional[int]]]] = (
+        field(default_factory=dict)
+    )
     tokens_sent: frozenset = field(default_factory=frozenset)
 
     def add(
-        self, original: str, class_name: str, *, surface: Optional[str] = None
+        self,
+        original: str,
+        class_name: str,
+        *,
+        surface: Optional[str] = None,
+        original_offset: Optional[int] = None,
+        pass_index: Optional[int] = None,
     ) -> str:
         """
         Return the token for (original, class); consistent within the map.
@@ -87,6 +105,15 @@ class OpaqueTokenMap:
         bare mention "Marta" whose key original is the full entity "Marta
         Ellison". Callers recording occurrences call once per occurrence,
         in material order. Omitting ``surface`` records nothing.
+
+        ``original_offset`` / ``pass_index`` (v6) record where in the
+        original material the occurrence stood and which substitution
+        pass produced it. When every existing record for the token
+        carries an offset, the new record is INSERTED at its
+        original-offset position rather than appended, keeping the
+        occurrence list in original order across passes (see the
+        ``_occurrence_meta`` note). Callers that supply no offset keep
+        the exact legacy append behaviour.
         """
         cls = (class_name or "").strip().lower()
         if not cls or not original:
@@ -103,8 +130,38 @@ class OpaqueTokenMap:
             self._by_key[key] = token
             self._by_token[token] = key
         if surface is not None:
-            self._occurrences.setdefault(token, []).append(surface)
+            surfaces = self._occurrences.setdefault(token, [])
+            meta = self._occurrence_meta.setdefault(token, [])
+            if original_offset is not None and all(
+                m[0] is not None for m in meta
+            ):
+                idx = 0
+                while (
+                    idx < len(meta)
+                    and meta[idx][0] is not None
+                    and meta[idx][0] <= original_offset  # type: ignore[operator]
+                ):
+                    idx += 1
+                surfaces.insert(idx, surface)
+                meta.insert(idx, (original_offset, pass_index))
+            else:
+                surfaces.append(surface)
+                meta.append((original_offset, pass_index))
         return token
+
+    def occurrence_count(self, token: str) -> int:
+        """Recorded occurrence count for ``token`` (0 when none recorded)."""
+        return len(self._occurrences.get(token, ()))
+
+    def recorded_tokens(self) -> tuple[str, ...]:
+        """Tokens that carry at least one occurrence record."""
+        return tuple(t for t, occ in self._occurrences.items() if occ)
+
+    def occurrence_meta(
+        self, token: str
+    ) -> tuple[tuple[Optional[int], Optional[int]], ...]:
+        """(original offset, pass index) per recorded occurrence, in order."""
+        return tuple(self._occurrence_meta.get(token, ()))
 
     def adopt(self, token: str, original: str, class_name: str) -> None:
         """

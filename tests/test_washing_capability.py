@@ -14,6 +14,7 @@ from local_ai.washing import (
     WashRequest,
     check_destination,
     detect,
+    detect_all,
     load_boundary_policy,
     wash,
 )
@@ -59,7 +60,12 @@ def test_redact_substitutes_per_class_tokens():
         ("visit on 05/06/2024 today", "general_date", "[DATE]"),
         ("MRN: 123456", "mrn_labelled", "[MRN]"),
         ("Patient: Jane Smith", "patient_name", "[NAME]"),
-        ("account 123456789 today", "long_digit_run", "[NUMBER]"),
+        # ("account 123456789 today", long_digit_run) REMOVED at v6:
+        # the recognizer reads the bare run as a DATE, recorded as an
+        # unclassified temporal finding, and the F1 protected registry
+        # vetoes the shape-only digit-run candidate over the identical
+        # span — the run is preserved and recorded, not substituted.
+        # The v6 behaviour is pinned in tests/test_washing_v6.py.
     ],
 )
 def test_identity_classes_detect_and_substitute(text, class_name, token):
@@ -159,18 +165,21 @@ def test_detector_version_advanced_and_predecessor_recorded():
 
     # v5 (2026-12-08): S1–S5 on the specimen calibration (phone separator
     # tolerance, labelled_id, address-anchored ZIP, furniture anchoring,
-    # observational variant clusters) + independent coverage assurance;
-    # v1-v4 stay in the history so measurements name their detector.
-    assert IDENTITY_WASH_VERSION == "identity_wash_v5"
+    # observational variant clusters) + independent coverage assurance.
+    # v6 (2026-12-09): S6 bounded iterative remediation + the protected
+    # registry governing pass 1 (F1). v1-v5 stay in the history so
+    # measurements name their detector.
+    assert IDENTITY_WASH_VERSION == "identity_wash_v6"
     assert IDENTITY_WASH_VERSION_HISTORY[0] == "identity_wash_v1"
     assert IDENTITY_WASH_VERSION_HISTORY[1] == "identity_wash_v2"
     assert IDENTITY_WASH_VERSION_HISTORY[2] == "identity_wash_v3"
     assert IDENTITY_WASH_VERSION_HISTORY[3] == "identity_wash_v4"
+    assert IDENTITY_WASH_VERSION_HISTORY[4] == "identity_wash_v5"
     assert IDENTITY_WASH_VERSION_HISTORY[-1] == IDENTITY_WASH_VERSION
     # The trace a measurement rides on carries the current detector identity.
     out = wash(WashRequest(material="visit on March 14, 2026 today"))
-    assert out.trace.identity_version == "identity_wash_v5"
-    assert out.trace.to_dict()["identity_version"] == "identity_wash_v5"
+    assert out.trace.identity_version == "identity_wash_v6"
+    assert out.trace.to_dict()["identity_version"] == "identity_wash_v6"
 
 
 def test_mrn_labelled_beats_digit_run():
@@ -193,18 +202,25 @@ PLANTED_PARAGRAPH = (
 
 def test_detect_substitute_rescan_is_clean():
     washed, findings = wash_identity(PLANTED_PARAGRAPH)
-    # The eight planted pattern classes are all found. (At v2 this asserted
+    # The planted pattern classes are all found. (At v2 this asserted
     # an exact count of 8; identity_wash_v3's recognition source adds a
     # ninth finding on this paragraph — the field label "SSN" tagged as an
     # organization, a recognizer false positive pinned as known behaviour
-    # in tests/test_washing_recognition.py. The rescan claim is unchanged.)
+    # in tests/test_washing_recognition.py. At v6 the paragraph's bare
+    # account run is no longer among them: the recognizer reads it as a
+    # DATE (an unclassified temporal finding over the same span) and the
+    # F1 registry vetoes the shape-only long_digit_run candidate — the
+    # run stands in the payload as a recorded finding, and the rescan
+    # reads it the same way, so the rescan claim is unchanged.)
     pattern_classes = {f.class_name for f in findings if f.source != "recognition"}
     assert pattern_classes == {
         "patient_name", "dob_labelled_date", "mrn_labelled", "ssn",
-        "phone", "email", "general_date", "long_digit_run",
+        "phone", "email", "general_date",
     }, findings
+    blocked = detect_all(PLANTED_PARAGRAPH).registry_blocked
+    assert [f.class_name for f in blocked] == ["long_digit_run"]
     assert verify_identity_clean(washed) == []
-    for token in ("[NAME]", "[DOB]", "[MRN]", "[SSN]", "[PHONE]", "[EMAIL]", "[DATE]", "[NUMBER]"):
+    for token in ("[NAME]", "[DOB]", "[MRN]", "[SSN]", "[PHONE]", "[EMAIL]", "[DATE]"):
         assert token in washed
 
 

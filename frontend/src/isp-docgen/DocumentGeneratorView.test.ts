@@ -206,15 +206,18 @@ describe('DocumentGeneratorView', () => {
     const text = container.textContent ?? ''
     // Roster + workspace for the synthetic person.
     expect(text).toContain('Daniel R. — ILS renewal')
-    expect(text).toContain('Material')
+    expect(text).toContain('Material — washed automatically on upload')
     // The washed status reports the substitution counts...
     expect(text).toContain('Washed at capture')
     expect(text).toContain('person_name ×2')
     // ...and a PDF upload carries its provenance chip.
     expect(text).toContain('clinic-letter.pdf')
     expect(text).toContain('PDF · 3 pages')
-    // ...the recorded restriction state is stated plainly...
-    expect(text).toContain('Restrictions: attested — no restrictions recorded')
+    // ...the recorded restriction state is stated plainly, as a
+    // system determination (and the override is an optional advanced
+    // control, not a step in the upload form)...
+    expect(text).toContain('Protection: no restrictions recorded')
+    expect(text).toContain('protection override for this upload (optional)')
     // ...and the draft carries its recorded dispatch resolution.
     expect(text).toContain('governed release evaluation passed')
     expect(text).toContain('identity_wash_v5')

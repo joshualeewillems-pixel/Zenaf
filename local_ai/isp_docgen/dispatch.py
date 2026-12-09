@@ -9,9 +9,21 @@ sent. This module composes the protections the washing programme
 established around every dispatch:
 
 - MATERIAL RESTRICTIONS (``local_ai/policy/material_restrictions``):
-  every input carries a recorded restriction state from capture.
-  Unknown provenance is NOT unrestricted (the carrier's stated rule:
-  silence is not clearance). For a cloud-tier dispatch, only material
+  every input carries a restriction state the SYSTEM determines at
+  capture (founder ruling 2026-12-09 07:58 PT: washing and its
+  governance are an internal capability — the user uploads documents;
+  the system determines what may go where). The determination derives
+  from the washing capability's deployment-pinned boundary policy
+  (a policy that pins processing to local determines, by itself, that
+  captured material cannot leave the protected environment) and never
+  asks the user anything. Unknown provenance is NOT unrestricted (the
+  carrier's stated rule: silence is not clearance) — that default is
+  now the system's own determination, not the residue of a form the
+  user did not fill in. An OPTIONAL override (an accessible granular
+  control, never a required step) may tighten the state or explicitly
+  clear the material; it merges tighten-only over the system
+  determination, so it cannot loosen a deployment pin. For a
+  cloud-tier dispatch, only material
   ``affirmatively_cleared_for_external`` is composed into a prompt —
   the narrative context builder's destination-eligibility pattern
   (``local_ai/narrative/context.py``): withheld material is counted
@@ -20,6 +32,16 @@ established around every dispatch:
   processing is exactly what ``local_only`` permits, and the
   carrier's own gate rule resolves barred material to local
   execution, not refusal.
+
+- ALLOCATION (same ruling): when material is ineligible for the
+  account's external destination but the account has an authorized
+  LOCAL-tier computational resource configured, the work is allocated
+  to that local tier over the full washed material instead of
+  proceeding without the material or refusing. When no such resource
+  is configured, the surface states the specific limitation — which
+  material cannot leave the protected environment, and that no
+  authorized local resource is configured — in system-action
+  language, never as a task handed back to the user.
 
 - DESTINATION EVALUATION (the washing capability's machinery, reused
   — ``local_ai/washing/policy.check_destination`` under the
@@ -56,9 +78,15 @@ from ..execution_policy.types import ExecutionPolicyResolution, ProviderModelRef
 from ..policy.material_restrictions import (
     ALL_CONSTRAINTS,
     RestrictionState,
+    merge_attestation,
 )
 from ..washing import assurance, identity, recognition, security
-from ..washing.policy import WashingBoundaryPolicy, check_destination, load_boundary_policy
+from ..washing.policy import (
+    POLICY_VERSION,
+    WashingBoundaryPolicy,
+    check_destination,
+    load_boundary_policy,
+)
 
 DESTINATION_LOCAL = "local"
 DESTINATION_EXTERNAL = "external"
@@ -104,6 +132,57 @@ def in_process_target() -> DispatchTarget:
     return DispatchTarget(provider="in-process", model=None, tier="local")
 
 
+def default_local_dispatch(user_id: str):
+    """The account's authorized LOCAL-tier computational resource, if
+    one is configured — the allocation fallback for material that
+    cannot leave the protected environment.
+
+    What "local tier" concretely binds to here: the account's own
+    Ollama connection as configured in its LLM profile (the
+    ``ollama_base_url`` / ``ollama_model`` settings the adapter
+    resolver itself reads — or an account whose default provider IS
+    ollama), gate-checked by the same
+    ``user_llm_adapter_gate_for_principal`` the resolver applies, and
+    served in-process by ``OllamaProvider``. "Configured" means the
+    profile names that connection; "authorized" means the gate does
+    not block it. Sufficiency is configuration + authorization — this
+    probe makes no judgement about the local model's quality.
+
+    Returns ``(DispatchTarget, generate_callable)``, or None when no
+    such resource is configured/authorized — the caller then surfaces
+    the specific limitation instead of dispatching. Any failure while
+    probing reads as "not configured": the fallback is an allocation
+    convenience, never a path around a gate."""
+    try:
+        from local_ai.llm.execution_principal import authenticated_account_principal
+        from local_ai.llm.provider_registry import (
+            user_llm_adapter_gate_for_principal,
+        )
+        from local_ai.providers.ollama import OllamaProvider
+        from local_ai.vision_execution import storage
+
+        principal = authenticated_account_principal(user_id)
+        profile = (storage.get_user_llm_profile(principal.account_user_id)
+                   if principal.account_user_id else {})
+        base = (profile.get("ollama_base_url") or "").strip() or None
+        model = (profile.get("ollama_model") or "").strip() or None
+        default_is_ollama = (
+            (profile.get("default_provider") or "").strip().lower() == "ollama")
+        if model is None and base is None and not default_is_ollama:
+            return None  # the account configures no local resource
+        if user_llm_adapter_gate_for_principal(principal, "ollama", profile):
+            return None  # configured, but not authorized for this account
+        provider = OllamaProvider(base_url=base, model=model)
+
+        def generate(prompt: str) -> str:
+            return provider.generate(prompt, timeout=300)
+
+        return (DispatchTarget(provider="ollama", model=provider.model,
+                               tier="local"), generate)
+    except Exception:  # noqa: BLE001 — a failed probe is "not configured"
+        return None
+
+
 # --- restriction states on docgen records -------------------------------------
 
 def state_of(envelope_json: Optional[str]) -> RestrictionState:
@@ -113,9 +192,9 @@ def state_of(envelope_json: Optional[str]) -> RestrictionState:
 
 
 def attested_state(restrictions) -> RestrictionState:
-    """The state an explicit capture attestation establishes: the
-    founder states the material's provenance and its constraints
-    (possibly none). Raises ValueError on an unknown constraint name."""
+    """The state an explicit capture OVERRIDE establishes: the founder
+    states the material's provenance and its constraints (possibly
+    none). Raises ValueError on an unknown constraint name."""
     if restrictions is None:
         return RestrictionState.unknown()
     constraints = frozenset(str(c).strip().lower() for c in restrictions if str(c).strip())
@@ -125,6 +204,69 @@ def attested_state(restrictions) -> RestrictionState:
             f"unknown material restrictions: {', '.join(sorted(unknown))}; "
             f"expected a subset of {', '.join(sorted(ALL_CONSTRAINTS))}")
     return RestrictionState.established(constraints)
+
+
+def system_determined_state(
+        policy: Optional[WashingBoundaryPolicy] = None) -> RestrictionState:
+    """The restriction state the SYSTEM determines for freshly captured
+    material, derived from the washing capability's policy machinery —
+    no user input is asked for or needed (founder ruling 2026-12-09
+    07:58 PT).
+
+    - Provenance: the system cannot establish where uploaded material
+      originated, so provenance is UNKNOWN — and unknown is never read
+      as unrestricted. That default is a system determination now, not
+      the absence of an attestation.
+    - Constraints: the deployment-pinned boundary policy speaks for
+      the environment the material was captured into. A policy that
+      requires local processing (``require_local`` — the confidential
+      profile) determines by itself that this material cannot leave
+      the protected environment: the state carries ``local_only`` +
+      ``no_external`` (constraints bind in every provenance, including
+      unknown). Under any other profile the policy pins no locality
+      constraint on the material itself, so none is recorded.
+    """
+    pol = policy if policy is not None else load_boundary_policy()
+    if pol.require_local:
+        return RestrictionState(
+            provenance="unknown",
+            constraints=frozenset({"local_only", "no_external"}))
+    return RestrictionState.unknown()
+
+
+def capture_state(restrictions,
+                  policy: Optional[WashingBoundaryPolicy] = None) -> RestrictionState:
+    """The restriction state recorded at capture: the system's own
+    determination, with the OPTIONAL override merged over it when the
+    founder chose to use one. The merge is the carrier's tighten-only
+    attestation merge — an override can add constraints and can
+    establish provenance the system left unknown (that is its
+    explicit-clear path), but it can never remove a constraint the
+    system determined: a per-input control does not loosen a
+    deployment pin. Absence of any override yields the fully automatic
+    system determination."""
+    base = system_determined_state(policy)
+    if restrictions is None:
+        return base
+    return merge_attestation(base, attested_state(restrictions))
+
+
+def determination_record(state: RestrictionState, *,
+                         policy: Optional[WashingBoundaryPolicy] = None,
+                         override_applied: bool = False) -> dict:
+    """The audit record of a capture determination — who determined
+    the state and from what — stored with the input's wash trace.
+    Shape only: policy identity and the resulting state, no content."""
+    pol = policy if policy is not None else load_boundary_policy()
+    return {
+        "determined_by": "override" if override_applied else "system",
+        "policy_version": POLICY_VERSION,
+        "policy_profile": pol.profile,
+        "policy_require_local": pol.require_local,
+        "override_applied": bool(override_applied),
+        "provenance": state.provenance,
+        "constraints": sorted(state.constraints),
+    }
 
 
 def founder_authored_state() -> RestrictionState:

@@ -50,6 +50,16 @@ export interface WithheldInput {
   reason: string
 }
 
+/** How the system allocated a dispatch when the account's external
+ * destination could not take all the material: it ran the work on the
+ * account's authorized local tier over the full material instead. */
+export interface AllocationInfo {
+  mode: string
+  primary_destination?: string
+  primary_provider?: string
+  external_withheld?: WithheldInput[]
+}
+
 export interface DispatchResolution {
   kind: string
   outcome: string
@@ -64,6 +74,21 @@ export interface DispatchResolution {
   refusal_reasons?: string[]
   restrictions: RestrictionEnvelope | null
   withheld: WithheldInput[]
+  allocation?: AllocationInfo | null
+  limitation?: string | null
+}
+
+/** The audit record of how an input's restriction state was
+ * determined at capture: by the system (from the boundary policy) or
+ * by the founder's optional override. */
+export interface RestrictionDetermination {
+  determined_by: string
+  policy_version: string
+  policy_profile: string
+  policy_require_local: boolean
+  override_applied: boolean
+  provenance: string
+  constraints: string[]
 }
 
 export interface DocGenInput {
@@ -80,6 +105,7 @@ export interface DocGenInput {
   substitutions: Record<string, number>
   recognizer_available: boolean | null
   identity_version: string | null
+  restriction_determination?: RestrictionDetermination | null
   restrictions: RestrictionEnvelope
   created_at: string
 }
@@ -118,6 +144,8 @@ export interface DocGenDraft {
   dispatch?: DispatchResolution | null
   dispatch_refusals?: number
   withheld_inputs?: WithheldInput[]
+  allocation?: AllocationInfo | null
+  limitation?: string | null
 }
 
 export interface DocGenMessage {
@@ -219,6 +247,8 @@ export function discuss(
   messages: DocGenMessage[]
   dispatch: DispatchResolution
   withheld_inputs: WithheldInput[]
+  allocation?: AllocationInfo | null
+  limitation?: string | null
 }> {
   return req(`/projects/${projectId}/discuss`, {
     method: 'POST',

@@ -23,14 +23,14 @@ import {
   type WithheldInput,
 } from './api'
 import {
-  ATTESTATION_OPTIONS,
   INPUT_TYPE_OPTIONS,
+  OVERRIDE_OPTIONS,
   captureFormatLabel,
   dispatchText,
   inputStatusText,
   isPdfFileName,
   restrictionText,
-  restrictionsForAttestation,
+  restrictionsForOverride,
   sectionStatusLabel,
   sectionToEditableText,
   withheldText,
@@ -50,11 +50,13 @@ const ghostBtnCls =
 
 /**
  * The ISP Document Generator page (founder direction 2026-12-09):
- * upload material for one person and see it washed at capture,
- * discuss it with the system (washed representations only), generate
- * a populated draft in the ILS or TDS format, review and edit it,
- * and export the finished working document — with identifiers
- * restored into the founder's own export, never sent to a model.
+ * the founder uploads documents for one person; the system washes
+ * them automatically, determines what may be processed where, and
+ * allocates the work accordingly. Discuss the material (the system
+ * works from washed representations only), generate a populated
+ * draft in the ILS or TDS format, review and edit it, and export the
+ * finished working document — with identifiers restored into the
+ * founder's own export, never sent to a model.
  */
 export function DocumentGeneratorView({ user, onBack }: Props) {
   const [projects, setProjects] = useState<DocGenProject[]>([])
@@ -74,10 +76,11 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
   const [inSource, setInSource] = useState('')
   const [inFilename, setInFilename] = useState('')
   const [inText, setInText] = useState('')
-  const [pdfFile, setPdfFile] = useState<File | null>(null)
-  const [inAttestation, setInAttestation] = useState('unknown')
+  const [inOverride, setInOverride] = useState('automatic')
   const [discussDispatch, setDiscussDispatch] = useState<DispatchResolution | null>(null)
   const [discussWithheld, setDiscussWithheld] = useState<WithheldInput[]>([])
+  const [discussLimitation, setDiscussLimitation] = useState<string | null>(null)
+  const [pdfFile, setPdfFile] = useState<File | null>(null)
   const [chatText, setChatText] = useState('')
   const [editingIdx, setEditingIdx] = useState<number | null>(null)
   const [editText, setEditText] = useState('')
@@ -109,6 +112,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
       setMessages(msgs.messages)
       setDiscussDispatch(null)
       setDiscussWithheld([])
+      setDiscussLimitation(null)
       setActiveService((cur) => (d.services.includes(cur) ? cur : d.services[0] ?? 'ILS'))
       const next: Record<string, DocGenDraft | null> = {}
       for (const svc of d.services) {
@@ -152,12 +156,14 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
     try {
       if (pdfFile) {
         // A PDF is uploaded as a file: the server extracts its text
-        // in-process and washes it at capture — the same protected
-        // path as pasted text. The PDF itself is not retained.
+        // in-process and the system washes it automatically — the
+        // same protected path as pasted text. The PDF itself is not
+        // retained. The same optional protection override applies.
         await addInputPdf(detail.id, pdfFile, {
           input_type: inType,
           period: inPeriod.trim(),
           source: inSource.trim(),
+          restrictions: restrictionsForOverride(inOverride),
         })
         setPdfFile(null)
       } else {
@@ -167,7 +173,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
           period: inPeriod.trim(),
           source: inSource.trim(),
           text: inText,
-          restrictions: restrictionsForAttestation(inAttestation),
+          restrictions: restrictionsForOverride(inOverride),
         })
       }
       setInText('')
@@ -190,6 +196,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
       setMessages(out.messages)
       setDiscussDispatch(out.dispatch)
       setDiscussWithheld(out.withheld_inputs)
+      setDiscussLimitation(out.limitation ?? null)
       setChatText('')
     } catch (e) {
       fail(e)
@@ -238,16 +245,19 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
             Document generator — ISP (ILS / TDS)
           </h1>
           <p className="text-sm text-slate-400 mt-1 max-w-3xl">
-            Upload documents and notes for one person — the system processes and
-            protects them automatically: identifying details are replaced before
-            anything else happens, and originals are not kept. Discuss the material
-            with the system, generate a draft in the ILS or TDS format, review and
-            edit it, then export your document with the details restored into it.
-            Every model dispatch passes a governed release evaluation first:
-            material under restriction is withheld from a cloud model and
-            named on the page — never silently sent and never silently dropped.
-            Nothing here trains anything; a section with no supplied basis stays
-            incomplete rather than being filled in.
+            Upload documents for one person — the system washes them automatically
+            as they arrive: names and identifying details are replaced inside the
+            protected environment before anything else happens, and originals are
+            not kept. The system determines what each document requires, what must
+            be preserved, and where it may be processed — by your external model
+            when the material is cleared for it, by a local model when it is not —
+            and every dispatch still passes a governed release evaluation first.
+            Anything that cannot be processed safely is named here with the
+            specific reason; the protection is the system's job, not yours.
+            Discuss the material, generate a draft in the ILS or TDS format,
+            review and edit it, then export your document with the details
+            restored into it. Nothing here trains anything; a section with no
+            supplied basis stays incomplete rather than being filled in.
           </p>
         </div>
         <button type="button" onClick={onBack} className={ghostBtnCls}>
@@ -356,7 +366,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
             {/* Inputs */}
             <section className="border border-slate-700 rounded-lg p-4 space-y-3">
               <h3 className="text-base font-semibold text-slate-100">
-                Material
+                Material — washed automatically on upload
               </h3>
               {detail.inputs.length === 0 && (
                 <p className="text-sm text-slate-400">
@@ -436,25 +446,32 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                   Source (where it came from)
                   <input className={inputCls} value={inSource} onChange={(e) => setInSource(e.target.value)} />
                 </label>
-                <label className="block text-xs text-slate-400 md:col-span-2">
-                  Material restrictions — your attestation about this material
-                  <select
-                    className={inputCls}
-                    value={inAttestation}
-                    onChange={(e) => setInAttestation(e.target.value)}
-                  >
-                    {ATTESTATION_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="block mt-1 text-slate-500">
-                    Recorded with the input and enforced at every model dispatch.
-                    Unattested material is not cleared for a cloud model — it is
-                    withheld from external dispatches, never silently sent.
-                  </span>
-                </label>
+                <details className="md:col-span-2 text-xs text-slate-400">
+                  <summary className="cursor-pointer text-slate-400">
+                    Advanced — protection override for this upload (optional)
+                  </summary>
+                  <label className="block mt-2">
+                    <select
+                      className={inputCls}
+                      value={inOverride}
+                      onChange={(e) => setInOverride(e.target.value)}
+                    >
+                      {OVERRIDE_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="block mt-1 text-slate-500">
+                      Optional. The system determines each upload's protection
+                      automatically — undetermined material is never cleared for
+                      an external model on its own. Use this only to tighten a
+                      state, or to explicitly clear material you know may go to
+                      an external model. Leaving it on Automatic is the normal
+                      flow; nothing here is required.
+                    </span>
+                  </label>
+                </details>
               </div>
               <label className="block text-xs text-slate-400">
                 Document text — paste it, or choose a text or PDF file
@@ -467,9 +484,9 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
               </label>
               {pdfFile && (
                 <p className="text-xs text-slate-300 border border-slate-700 rounded-lg px-3 py-2">
-                  PDF staged: <span className="font-medium">{pdfFile.name}</span> — its
-                  text will be extracted and processed on this server automatically;
-                  the PDF itself is not kept.{' '}
+                  PDF staged: <span className="font-medium">{pdfFile.name}</span> — on
+                  upload the system extracts its text on this server and washes it
+                  automatically; the PDF itself is not kept.{' '}
                   <button
                     type="button"
                     className="underline text-slate-400"
@@ -489,7 +506,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                   disabled={busy === 'input' || (!inText.trim() && !pdfFile)}
                   onClick={() => void onAddInput()}
                 >
-                  {busy === 'input' ? 'Uploading…' : 'Upload'}
+                  {busy === 'input' ? 'Uploading…' : 'Upload document'}
                 </button>
                 <input
                   ref={fileRef}
@@ -551,6 +568,9 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
               )}
               {withheldText(discussWithheld) && (
                 <p className="text-xs text-amber-300">{withheldText(discussWithheld)}</p>
+              )}
+              {discussLimitation && (
+                <p className="text-xs text-amber-300">{discussLimitation}</p>
               )}
               <div className="flex gap-2 items-start">
                 <textarea
@@ -633,6 +653,9 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                 <p className="text-xs text-amber-300">
                   {withheldText(draft.withheld_inputs ?? draft.dispatch?.withheld)}
                 </p>
+              )}
+              {draft?.limitation && (
+                <p className="text-xs text-amber-300">{draft.limitation}</p>
               )}
               {draft?.restrictions && (
                 <p className="text-xs text-slate-400">

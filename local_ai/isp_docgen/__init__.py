@@ -16,15 +16,21 @@ Privacy architecture (founder rulings, binding):
 - Dispatch is governed, not assumed (founder direction 2026-12-09:
   local wash -> larger model over the washed representation -> local
   reintegration). Every model dispatch passes the release evaluation
-  in ``dispatch.py``: each input's material-carried restrictions are
-  recorded at capture (unknown provenance is NOT unrestricted) and
-  enforced by destination — only affirmatively-cleared material is
-  composed into a cloud-destined prompt, withheld material is counted
-  and surfaced, never silently dropped or sent — and the exact
-  outbound payload must clear the washing capability's destination
-  gate, final-payload gate and independent coverage assertions. The
-  resolution (destination, detector identity, assertion count,
-  restrictions honoured) is stored with the draft/discussion record.
+  in ``dispatch.py``. The protection is automatic (founder ruling
+  2026-12-09 07:58 PT): the user uploads documents — each input's
+  material-carried restrictions are SYSTEM-determined at capture from
+  the washing capability's boundary policy (unknown provenance is NOT
+  unrestricted; an optional override control may tighten or explicitly
+  clear a state, never as a required step) and enforced by
+  destination — only affirmatively-cleared material is composed into a
+  cloud-destined prompt; material that cannot leave the protected
+  environment is allocated to an authorized local tier when one is
+  configured, and otherwise named with the specific limitation —
+  never silently dropped or sent — and the exact outbound payload
+  must clear the washing capability's destination gate, final-payload
+  gate and independent coverage assertions. The resolution
+  (destination, detector identity, assertion count, restrictions
+  honoured, allocation) is stored with the draft/discussion record.
   A refused evaluation dispatches nothing; there is no unevaluated
   fallback.
 - Uploaded ORIGINALS ARE NOT RETAINED: after the capture wash, the

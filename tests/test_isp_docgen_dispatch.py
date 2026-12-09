@@ -5,12 +5,16 @@ larger model over the washed representation -> local reintegration, and
 the generator's model dispatch is governed by the washing programme's
 protections. These tests pin that composition (ALL fixtures SYNTHETIC):
 
-- material-carried restrictions are recorded at capture; unknown
-  provenance is NOT unrestricted;
+- material-carried restrictions are SYSTEM-determined at capture
+  (founder ruling 2026-12-09 07:58 PT — the protection is automatic;
+  an override control may tighten or explicitly clear, never as a
+  required step); unknown provenance is NOT unrestricted;
 - at dispatch, only material eligible for the ACTUAL destination is
-  composed into a prompt — no_external / local_only / unattested
+  composed into a prompt — no_external / local_only / undetermined
   material is withheld from a cloud dispatch, counted and surfaced,
-  never silently dropped and never silently sent;
+  never silently dropped and never silently sent; when an authorized
+  local tier is configured it takes the work over the full material
+  instead, and when none is, the specific limitation is stated;
 - the exact outbound payload passes the release evaluation (destination
   gate, material re-verification, independent coverage assertions)
   before the model is called; a refusal dispatches nothing;
@@ -237,6 +241,134 @@ def test_assurance_tripping_draft_state_refuses_discussion(tmp_path, fake):
     assert stored and stored[-1]["record"]["outcome"] == "refused"
     assert ("coverage_assertion:phone_shaped"
             in stored[-1]["record"]["refusal_reasons"])
+
+
+def test_capture_no_interaction_records_system_determination(tmp_path, fake):
+    """No user interaction at capture: the restriction state is the
+    SYSTEM's determination (recorded as such, with the policy it was
+    derived from) — unknown provenance, never unrestricted."""
+    service = _service(tmp_path, fake)
+    project = _project(service)
+    view = _add(service, project, "a.txt", UNKNOWN_TEXT)
+    assert view["restrictions"]["provenance"] == "unknown"
+    det = view["restriction_determination"]
+    assert det["determined_by"] == "system"
+    assert det["override_applied"] is False
+    assert det["policy_version"]
+    assert det["provenance"] == "unknown"
+
+
+def test_override_is_recorded_as_an_override(tmp_path, fake):
+    service = _service(tmp_path, fake)
+    project = _project(service)
+    view = _add(service, project, "a.txt", CLEARED_TEXT,
+                restrictions=["no_external"])
+    det = view["restriction_determination"]
+    assert det["determined_by"] == "override"
+    assert det["override_applied"] is True
+    assert det["constraints"] == ["no_external"]
+
+
+def test_system_determination_confidential_policy_confines_material(tmp_path, fake):
+    """Under a deployment policy that requires local processing, the
+    system determines BY ITSELF that captured material cannot leave
+    the protected environment — and an explicit-clear override cannot
+    loosen that system determination (the merge is tighten-only)."""
+    from local_ai.washing.policy import WashingBoundaryPolicy
+
+    policy = WashingBoundaryPolicy(
+        require_local=True, profile="confidential",
+        require_prose_recognition=True, allow_pattern_only=False)
+    store = DocGenStore(tmp_path / "docgen.db")
+    service = DocGenService(
+        store=store, model_factory=lambda uid: fake.generate,
+        target_resolver=cloud_resolver, boundary_policy=policy)
+    project = _project(service)
+    view = _add(service, project, "a.txt", UNKNOWN_TEXT)
+    assert view["restrictions"]["provenance"] == "unknown"
+    assert set(view["restrictions"]["constraints"]) == {
+        "local_only", "no_external"}
+    cleared = _add(service, project, "b.txt", CLEARED_TEXT, restrictions=[])
+    assert "local_only" in cleared["restrictions"]["constraints"]
+    out = service.generate(USER, project["id"], "ILS")
+    withheld_ids = [w["id"] for w in out["withheld_inputs"]]
+    assert view["id"] in withheld_ids
+    assert out["limitation"] and "a.txt" in out["limitation"]
+
+
+# -- allocation: local tier takes work the external destination cannot ---------
+
+def _local_factory(local_fake):
+    target = DispatchTarget(provider="ollama", model="qwen-local", tier="local")
+    return lambda uid: (target, local_fake.generate)
+
+
+def test_external_ineligible_material_falls_back_to_local_tier(tmp_path, fake):
+    """Material the external destination cannot take (here: system-
+    determined unknown provenance) is ALLOCATED to the account's
+    authorized local tier over the full washed material — the cloud
+    model is never called, and the allocation is recorded."""
+    local_fake = FakeModel()
+    store = DocGenStore(tmp_path / "docgen.db")
+    service = DocGenService(
+        store=store, model_factory=lambda uid: fake.generate,
+        target_resolver=cloud_resolver,
+        local_dispatch_factory=_local_factory(local_fake))
+    project = _project(service)
+    _add(service, project, "mystery.txt", UNKNOWN_TEXT)  # no interaction
+    view = service.generate(USER, project["id"], "ILS")
+    assert fake.prompts == [], "the external model must not be called"
+    assert any("woodworking" in p for p in local_fake.prompts)
+    assert view["withheld_inputs"] == []
+    assert view["dispatch"]["destination"] == "local"
+    assert view["dispatch"]["provider"] == "ollama"
+    assert view["allocation"]["mode"] == "local_fallback"
+    assert view["allocation"]["external_withheld"][0]["label"] == "mystery.txt"
+    assert view["limitation"] is None
+    stored = service.store.list_dispatch_resolutions(project["id"])
+    assert stored[-1]["record"]["allocation"]["mode"] == "local_fallback"
+
+
+def test_external_ineligible_discussion_falls_back_to_local_tier(tmp_path, fake):
+    local_fake = FakeModel()
+    store = DocGenStore(tmp_path / "docgen.db")
+    service = DocGenService(
+        store=store, model_factory=lambda uid: fake.generate,
+        target_resolver=cloud_resolver,
+        local_dispatch_factory=_local_factory(local_fake))
+    project = _project(service)
+    _add(service, project, "barred.txt", RESTRICTED_TEXT,
+         restrictions=["no_external"])
+    result = service.discuss(USER, project["id"], "What is established so far?")
+    assert fake.prompts == []
+    assert any("hydrotherapy" in p for p in local_fake.prompts)
+    assert result["withheld_inputs"] == []
+    assert result["dispatch"]["destination"] == "local"
+    assert result["allocation"]["mode"] == "local_fallback"
+
+
+def test_external_ineligible_without_local_tier_states_specific_limitation(
+        tmp_path, fake):
+    """No local tier configured: the work proceeds over eligible
+    material only, the ineligible material is never sent, and the
+    surface states the SPECIFIC limitation — which material cannot
+    leave the protected environment, and that no authorized local
+    model is configured — with no administration handed to the user."""
+    service = _service(tmp_path, fake, resolver=cloud_resolver)
+    project = _project(service)
+    unknown = _add(service, project, "mystery.txt", UNKNOWN_TEXT)
+    view = service.generate(USER, project["id"], "ILS")
+    assert all("woodworking" not in p for p in fake.prompts)
+    assert [w["id"] for w in view["withheld_inputs"]] == [unknown["id"]]
+    limitation = view["limitation"]
+    assert limitation is not None
+    assert "mystery.txt" in limitation
+    assert "cannot leave the protected environment" in limitation
+    assert "no authorized local model is configured" in limitation
+    assert "attest" not in limitation.lower()
+    result = service.discuss(USER, project["id"], "What do we know?")
+    assert result["limitation"] is not None
+    assert "mystery.txt" in result["limitation"]
 
 
 def test_dirty_stored_material_refuses_generation(tmp_path, fake):

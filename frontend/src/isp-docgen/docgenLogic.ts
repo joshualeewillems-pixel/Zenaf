@@ -100,23 +100,27 @@ export const INPUT_TYPE_OPTIONS: { value: string; label: string }[] = [
 ]
 
 /**
- * Capture attestation choices for an upload's material-carried
- * restrictions. "unknown" (the default) records NO attestation: the
- * input's provenance stays unknown, and unknown is never treated as
- * cleared for a cloud-model dispatch — the material is withheld from
- * external dispatches until its provenance is attested.
+ * OPTIONAL override choices for an upload's material-carried
+ * restrictions. Protection is automatic: the system determines every
+ * upload's restriction state itself at capture (undetermined
+ * provenance is never treated as cleared for a cloud model), and
+ * "automatic" (the default) sends NO override — the normal flow asks
+ * the user nothing. The override exists as an accessible granular
+ * control for tightening a state, or explicitly clearing material the
+ * user knows may go to an external model.
  */
-export const ATTESTATION_OPTIONS: { value: string; label: string }[] = [
-  { value: 'unknown', label: 'Not attested — provenance unknown' },
-  { value: 'cleared', label: 'Attested — no restrictions' },
-  { value: 'no_external', label: 'Attested — never to an external (cloud) model' },
-  { value: 'local_only', label: 'Attested — local processing only' },
-  { value: 'no_training', label: 'Attested — never used for training' },
-  { value: 'local_only+no_training', label: 'Attested — local only, and never for training' },
+export const OVERRIDE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'automatic', label: 'Automatic — the system determines (normal)' },
+  { value: 'cleared', label: 'Override — clear this material for external models' },
+  { value: 'no_external', label: 'Override — never send to an external (cloud) model' },
+  { value: 'local_only', label: 'Override — local processing only' },
+  { value: 'no_training', label: 'Override — never use for training' },
+  { value: 'local_only+no_training', label: 'Override — local only, and never for training' },
 ]
 
-/** The restrictions body for an attestation choice (null = unattested). */
-export function restrictionsForAttestation(choice: string): string[] | null {
+/** The restrictions body for an override choice (null = automatic:
+ * the system's own determination at capture applies). */
+export function restrictionsForOverride(choice: string): string[] | null {
   switch (choice) {
     case 'cleared':
       return []
@@ -133,18 +137,26 @@ export function restrictionsForAttestation(choice: string): string[] | null {
   }
 }
 
-/** One plain line stating an input's recorded restriction state. */
+/** One plain line stating an input's restriction state — as a system
+ * determination and system actions, not a user duty. */
 export function restrictionText(env: RestrictionEnvelope | null | undefined): string {
-  if (!env || env.provenance === 'unknown') {
-    return 'Restrictions: provenance not attested — this material is not cleared for a cloud model and is withheld from external dispatches until attested.'
+  if (!env) {
+    return 'Protection (automatic): no determination recorded — the system treats this material as not cleared for an external model.'
+  }
+  const cons = env.constraints ?? []
+  if (env.provenance === 'established') {
+    if (!cons.length) {
+      return 'Protection: no restrictions recorded for this material — the system may include it in an external dispatch; every dispatch still passes the governed release evaluation.'
+    }
+    return `Protection: ${cons.join(', ')} — carried with this material and enforced by the system at every dispatch.`
+  }
+  if (cons.length) {
+    return `Protection (automatic): the system determined this material cannot leave the protected environment (${cons.join(', ')}) — a local model processes it, or it is not processed.`
   }
   if (env.provenance === 'partial') {
-    return 'Restrictions: provenance partially established — not cleared for a cloud model.'
+    return 'Protection (automatic): provenance only partly determined — the system does not clear this material for an external model.'
   }
-  if (!env.constraints.length) {
-    return 'Restrictions: attested — no restrictions recorded; cleared for dispatch under the governed release evaluation.'
-  }
-  return `Restrictions: attested — ${env.constraints.join(', ')} (carried with this material and enforced at dispatch).`
+  return 'Protection (automatic): provenance undetermined — the system does not clear this material for an external model; a local model handles it when one is configured.'
 }
 
 /** The recorded dispatch resolution as one plain line, or null. */
@@ -164,12 +176,17 @@ export function dispatchText(res: DispatchResolution | null | undefined): string
     res.assertion_count != null
       ? `, ${res.assertion_count} coverage assertion(s) on the exact payload`
       : ''
-  return `Dispatch: ${where} — governed release evaluation passed (${res.detector_identity ?? 'detector recorded'}${assertions}).`
+  const allocation =
+    res.allocation?.mode === 'local_fallback'
+      ? ' Allocation: the system ran this on the local model because some material in this project cannot leave the protected environment — the full material was used.'
+      : ''
+  return `Dispatch: ${where} — governed release evaluation passed (${res.detector_identity ?? 'detector recorded'}${assertions}).${allocation}`
 }
 
-/** Withheld material, named plainly — never silently dropped. */
+/** Material the system kept inside the protected environment for a
+ * dispatch, named plainly — a system action, never silently dropped. */
 export function withheldText(withheld: WithheldInput[] | null | undefined): string | null {
   if (!withheld || withheld.length === 0) return null
   const parts = withheld.map((w) => `${w.label} (${w.reason})`)
-  return `Withheld from this dispatch: ${parts.join('; ')}. It was not sent to the model.`
+  return `Kept inside the protected environment for this dispatch: ${parts.join('; ')}. The system did not send it to the external model.`
 }

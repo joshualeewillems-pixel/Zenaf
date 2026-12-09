@@ -79,10 +79,21 @@ def test_s2_labelled_id_single_span_beats_digit_run(text):
 
 
 def test_s2_unlabelled_digit_run_stays_number():
-    findings = detect("the run 1234567 finished early")
-    assert [f.class_name for f in findings] == ["long_digit_run"]
+    # OUTCOME CHANGED at identity_wash_v6 (F1, adopted recommendation):
+    # at v5 this asserted the bare run substitutes as [NUMBER]. The
+    # recognizer reads "1234567" here as a DATE, recorded as an
+    # unclassified temporal finding over the identical span; the
+    # protected registry now governs pass 1 and vetoes the shape-only
+    # digit-run candidate, so the run is preserved and recorded
+    # instead. This is the measured digit-run hole F1 closes (a
+    # >= 7-digit operative/temporal-read quantity substituting by
+    # shape alone). The v6 rule matrix is pinned in
+    # tests/test_washing_v6.py.
+    result = detect_all("the run 1234567 finished early")
+    assert result.findings == ()
+    assert [f.class_name for f in result.registry_blocked] == ["long_digit_run"]
     washed, _ = wash_identity("the run 1234567 finished early")
-    assert washed == "the run [NUMBER] finished early"
+    assert washed == "the run 1234567 finished early"
 
 
 def test_s2_labelled_id_restore_exact_pseudonymized():

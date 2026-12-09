@@ -24,6 +24,16 @@ record (counts only — S5) and the independent coverage-assurance count
 detector, composed into the gate in ``security.py`` — they add refusals,
 never remove them).
 
+Since identity_wash_v6 the identity stage runs the S6 bounded
+iterative-remediation loop (``iteration.py``): when the single pass
+leaves residuals, up to 3 remediation rounds inside this sealed
+environment may produce a converged identity artefact; exhaustion,
+ambiguity, integrity failure or a mid-loop detector change refuse
+instead. Remediation never authorizes release — the security stage,
+the final gate and the coverage assertions below run on the artefact
+exactly as before, and the trace carries the per-pass iteration record
+(counts, classes, versions and offsets only).
+
 Degraded capability is not release authorization: for an external
 destination, if the policy requires prose recognition and the recognizer
 is unavailable, the wash REFUSES with ``recognizer_unavailable`` rather
@@ -37,7 +47,7 @@ from enum import Enum
 from typing import Optional, Union
 
 from ..execution_policy.types import ExecutionPolicyResolution
-from . import assurance, identity, recognition, security
+from . import assurance, identity, iteration, recognition, security
 from .policy import WashingBoundaryPolicy, check_destination, load_boundary_policy
 from .tokens import OpaqueTokenMap
 
@@ -101,6 +111,10 @@ class WashTrace:
     # assertions fired on the final payload (0 on a clean release; the
     # refusal reasons name the kinds when the gate refused).
     coverage_assertion_findings: int = 0
+    # S6 iterative remediation (v6): the per-pass iteration record —
+    # counts, classes, detector versions and original offsets only;
+    # no matched text, no surfaces. Empty when no identity stage ran.
+    iteration: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
@@ -120,6 +134,7 @@ class WashTrace:
             "propagation_ambiguous_parts": self.propagation_ambiguous_parts,
             "variant_clusters": [dict(c) for c in self.variant_clusters],
             "coverage_assertion_findings": self.coverage_assertion_findings,
+            "iteration": self.iteration,
         }
 
 
@@ -153,6 +168,7 @@ def _trace(
     propagation_ambiguous_parts: int = 0,
     variant_clusters: tuple[dict[str, object], ...] = (),
     coverage_assertion_findings: int = 0,
+    iteration_record: Optional[dict] = None,
 ) -> WashTrace:
     return WashTrace(
         destination=request.destination,
@@ -165,6 +181,7 @@ def _trace(
         propagation_ambiguous_parts=propagation_ambiguous_parts,
         variant_clusters=variant_clusters,
         coverage_assertion_findings=coverage_assertion_findings,
+        iteration=iteration_record or {},
     )
 
 
@@ -214,33 +231,40 @@ def wash(
     temporal_record: tuple[dict[str, object], ...] = ()
     ambiguous_parts = 0
     cluster_record: tuple[dict[str, object], ...] = ()
+    iteration_record: dict = {}
+    identity_artefact: Optional[str] = None
 
     if wants_identity:
-        result = identity.detect_all(text)
-        recognizer_available = result.recognizer_available
-        ambiguous_parts = result.propagation_ambiguous_parts
-        cluster_record = tuple(
-            {
-                "class_name": c.class_name,
-                "surface_count": c.surface_count,
-                "occurrence_count": c.occurrence_count,
-            }
-            for c in result.variant_clusters
+        # The identity stage, with S6 bounded iterative remediation
+        # (iteration.py): pass 1 is the v5 pass; if its re-scan leaves
+        # residuals, bounded remediation rounds may converge an
+        # artefact — or the stage refuses, and so does the wash.
+        stage = iteration.run_identity_stage(
+            text, pseudonymize=request.pseudonymize, token_map=token_map
         )
-        for f in result.findings:
-            key = f"identity:{f.class_name}"
-            summary[key] = summary.get(key, 0) + 1
-            bucket = identity.coverage_bucket(f.source)
-            bucket_counts = coverage.setdefault(bucket, {})
-            bucket_counts[f.class_name] = bucket_counts.get(f.class_name, 0) + 1
-        temporal_record = tuple(
-            {"kind": t.kind, "start": t.start, "end": t.end}
-            for t in result.temporal_findings
-        )
-        text = identity.substitute_findings(
-            text, result.findings,
-            pseudonymize=request.pseudonymize, token_map=token_map,
-        )
+        recognizer_available = stage.recognizer_available
+        ambiguous_parts = stage.ambiguous_parts
+        cluster_record = stage.cluster_record
+        summary.update(stage.summary)
+        coverage = stage.coverage
+        temporal_record = stage.temporal_record
+        iteration_record = stage.iteration_record
+        if stage.refusal_reasons:
+            reasons = tuple(stage.refusal_reasons)
+            return WashRefusal(
+                reasons=reasons,
+                trace=_trace(
+                    request, summary, reasons,
+                    recognizer_available=recognizer_available,
+                    detection_coverage=coverage,
+                    temporal_findings=temporal_record,
+                    propagation_ambiguous_parts=ambiguous_parts,
+                    variant_clusters=cluster_record,
+                    iteration_record=iteration_record,
+                ),
+            )
+        text = stage.artefact if stage.artefact is not None else text
+        identity_artefact = text
 
     if WashOperation.SECURITY_WASHING in request.operations:
         text, sec_summary = security.wash_security(text)
@@ -248,6 +272,50 @@ def wash(
             name, _, count = entry.partition(":")
             key = f"security:{name}"
             summary[key] = summary.get(key, 0) + int(count or 0)
+        # F2 (adopted for v1): recompute-equality for the security
+        # transform — re-running it over the identity artefact must
+        # reproduce the payload text and the class/count summary
+        # exactly. Recorded in the iteration record; the gate's
+        # assurance decides release, as in v5 — no new refusal here.
+        if identity_artefact is not None:
+            _recomputed_text, _recomputed_lines = security.wash_security(
+                identity_artefact
+            )
+            _recomputed_summary: dict[str, int] = {}
+            for entry in _recomputed_lines:
+                name, _, count = entry.partition(":")
+                key = f"security:{name}"
+                _recomputed_summary[key] = (
+                    _recomputed_summary.get(key, 0) + int(count or 0)
+                )
+            _recorded_summary = {
+                k: v for k, v in summary.items() if k.startswith("security:")
+            }
+            iteration_record["security_conformance"] = (
+                "passed"
+                if _recomputed_text == text
+                and _recomputed_summary == _recorded_summary
+                else "failed"
+            )
+
+    # Token-occurrence survival (S6 reconciliation (a)): the count of
+    # every wash token in the final payload must equal its count in
+    # the verified identity artefact — the security stage can redact a
+    # token itself (a "token: <value>" line), after which occurrence-
+    # aware restoration of the final payload would mispair. The check
+    # is RECORDED here; the release decision stays with the gate below
+    # (its map-consistency assertions refuse on a mismatch when a map
+    # is held, exactly as in v5).
+    if token_map is not None and identity_artefact is not None:
+        from collections import Counter
+
+        from .tokens import WASH_TOKEN_RE
+
+        artefact_counts = Counter(WASH_TOKEN_RE.findall(identity_artefact))
+        final_counts = Counter(WASH_TOKEN_RE.findall(text))
+        iteration_record["token_survival"] = (
+            "passed" if artefact_counts == final_counts else "failed"
+        )
 
     if token_map is not None:
         token_map.freeze_sent()
@@ -258,6 +326,7 @@ def wash(
         temporal_findings=temporal_record,
         propagation_ambiguous_parts=ambiguous_parts,
         variant_clusters=cluster_record,
+        iteration_record=iteration_record,
     )
 
     # Fail-closed gate on the FINAL payload: residual findings -> no payload.

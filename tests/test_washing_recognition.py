@@ -59,16 +59,19 @@ def test_recognizer_status_shape_and_pins():
     assert recognition.RECOGNITION_VERSION == "spacy_recognition_v1"
 
 
-def test_detector_history_records_all_five_versions():
+def test_detector_history_records_all_six_versions():
     # v5 appended (founder direction 2026-12-08: S1–S5 on the specimen
-    # calibration + independent coverage assurance). Predecessors stay
-    # recorded so measurements name the detector that produced them.
+    # calibration + independent coverage assurance); v6 appended
+    # (2026-12-09: S6 iterative remediation + F1 registry in pass 1).
+    # Predecessors stay recorded so measurements name the detector
+    # that produced them.
     assert IDENTITY_WASH_VERSION_HISTORY == (
         "identity_wash_v1",
         "identity_wash_v2",
         "identity_wash_v3",
         "identity_wash_v4",
         "identity_wash_v5",
+        "identity_wash_v6",
     )
 
 

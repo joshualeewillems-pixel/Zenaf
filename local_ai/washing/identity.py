@@ -145,6 +145,48 @@ does not grade its own homework; see that module).
   unification: variant surfaces keep their distinct tokens exactly as
   before (founder ruling 2026-12-08 17:41 stands).
 
+v6 (founder direction 2026-12-08 23:06 + 2026-12-09 08:05, on the S6
+design establishment and reconciliation): two changes, both inside the
+existing span discipline.
+
+- The protected-span registry now GOVERNS PASS 1 as well as remediation
+  rounds (reconciliation item F1, adopted as a separately documented
+  behaviour delta). The registry — every temporal finding (classifier
+  tier) plus every quantity-family recognition span (label-only tier:
+  CARDINAL / ORDINAL / QUANTITY / MONEY / PERCENT, previously discarded
+  at this point and now emitted on the result as ``quantity_spans``) —
+  vetoes pass-1 substitution candidates under the precedence stated in
+  ``_registry_veto``: tier-0 labelled identity is never protected
+  (P1); a clock time carried inside a substituting calendar span stays
+  the one sanctioned exception (P4, ``operative_time_substituted``);
+  the shape-only digit-run candidate and general (recognition /
+  propagation) candidates veto on any intersection with a protected
+  span (the digit-run hole; P2 including its reverse-containment
+  rule), while structured pattern-tier matches govern their own
+  text against quantity sub-readings and spill-over readings and
+  are vetoed only when a classifier-backed temporal span contains
+  them; a vetoed candidate is never trimmed (P3). Remediation
+  eligibility applies P2 unmodified — see ``iteration.py``.
+  Blocked candidates are recorded on the result
+  (``registry_blocked``) — counts only reach the trace. This closes the
+  measured pass-1 hole in which ``long_digit_run`` substituted a
+  >= 7-digit operative quantity by shape alone whenever the recognizer
+  had read the same span as a quantity or a temporal. Because the
+  filter lives in ``detect_all``, the gate's re-scan applies the same
+  reading: a registry-protected span is a recorded finding, not a
+  residual. Label-only-tier errors (a distinctive figure is itself
+  identifying; a quantity label is not an operative role) are a named
+  recalibration measurement, not an assumption.
+- ``detect_all`` also retains the pass's RAW candidate spans (before
+  precedence resolution) on the result (``raw_candidates``) — the S6
+  remediation ledger's boundary-shift analysis needs pass 1's
+  suppressed neighbourhood, not only its winners (reconciliation (f)).
+  Raw candidates are internal evidence; nothing serializes them.
+
+Iterative remediation itself lives in ``iteration.py`` and engages in
+``capability.wash`` between this stage and the security stage; this
+module's detection behaviour is otherwise unchanged.
+
 Recognizer absence degrades this module to exactly the v2 pattern union —
 and says so: ``detect_all`` reports ``recognizer_available`` on every pass.
 Whether an unavailable recognizer may still release material is a POLICY
@@ -163,7 +205,7 @@ from .tokens import OpaqueTokenMap, WASH_TOKEN_RE
 #: The plain class tokens this module substitutes ([NAME], [SSN], ...).
 _PLAIN_TOKEN_RE = re.compile(r"\[[A-Z][A-Z0-9_]*\]")
 
-IDENTITY_WASH_VERSION = "identity_wash_v5"
+IDENTITY_WASH_VERSION = "identity_wash_v6"
 
 #: Detector version history, oldest first. The predecessor stays referenceable
 #: so a measurement (e.g. a T1 leakage figure) can name the detector that
@@ -176,12 +218,15 @@ IDENTITY_WASH_VERSION = "identity_wash_v5"
 #: displacement) — see the module docstring. v5: phone separator tolerance,
 #: the labelled_id class, address-anchored ZIP coverage, furniture anchoring
 #: for ALL-CAPS surname-first forms, and the observational variant-cluster
-#: record (S1–S5, see the module docstring).
+#: record (S1–S5, see the module docstring). v6: the protected-span registry
+#: governs pass 1 (F1) and quantity-family spans + raw candidates are
+#: emitted for the S6 remediation machinery (see the module docstring).
 IDENTITY_WASH_VERSION_HISTORY = (
     "identity_wash_v1",
     "identity_wash_v2",
     "identity_wash_v3",
     "identity_wash_v4",
+    "identity_wash_v5",
     IDENTITY_WASH_VERSION,
 )
 
@@ -217,6 +262,15 @@ class IdentityFinding:
     # full form only where the full form stood; the string-only rebind
     # restores the canonical full form (see tokens.py).
     token_original: Optional[str] = None
+    # S3 absorption bookkeeping (v6): when _absorb_trailing_zips extended
+    # this finding's span to swallow a trailing ZIP, the offset where the
+    # absorbed tail begins (the finding's pre-absorption end). The
+    # registry filter runs before absorption; the remediation fidelity
+    # check uses this to judge the core span and the absorbed tail
+    # separately — a protected reading OF the ZIP region itself (the
+    # recognizer reading "CA 95010" as a date) is a sub-reading of the
+    # absorbed text, not independent operative content.
+    absorbed_tail_start: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -278,6 +332,139 @@ class DetectionResult:
     # Observational only (v5, S5): possible variant correspondence among
     # detected surfaces. Never used to merge, key, or substitute anything.
     variant_clusters: tuple[VariantClusterRecord, ...] = ()
+    # v6: quantity-family recognition spans (CARDINAL / ORDINAL /
+    # QUANTITY / MONEY / PERCENT) — the protected registry's label-only
+    # tier. Emitted for the registry (pass-1 filter + remediation
+    # eligibility); never substitution findings.
+    quantity_spans: tuple[tuple[int, int, str], ...] = ()
+    # v6: every candidate span BEFORE precedence resolution (pattern +
+    # furniture + recognition; propagation excluded). Internal evidence
+    # for the remediation ledger's boundary-shift analysis — the
+    # suppressed neighbourhood, not only the winners.
+    raw_candidates: tuple[IdentityFinding, ...] = ()
+    # v6 (F1): accepted candidates the protected registry vetoed in
+    # pass 1. Recorded so the veto is visible (counts reach the trace);
+    # their spans stand in the payload as recorded findings, exactly as
+    # temporal findings do, and the gate's re-scan reads them the same
+    # way — they are not residuals.
+    registry_blocked: tuple[IdentityFinding, ...] = ()
+
+
+@dataclass(frozen=True)
+class ProtectedSpan:
+    """
+    One span of the protected registry (v6, reconciliation (c)).
+
+    ``tier`` is ``"classifier"`` for temporal findings (each classified
+    by the deterministic ``_classify_temporal`` rules) and
+    ``"label_only"`` for quantity-family recognition spans — a quantity
+    label is evidence of an operative SHAPE, not of an operative ROLE,
+    and the two tiers must not be conflated. ``kind`` is the temporal
+    kind for the classifier tier, ``"quantity"`` for the label-only
+    tier.
+    """
+
+    start: int
+    end: int
+    kind: str
+    tier: str
+
+
+def protected_spans(result: DetectionResult) -> tuple[ProtectedSpan, ...]:
+    """The protected registry for one detection analysis of a text."""
+    spans = [
+        ProtectedSpan(t.start, t.end, t.kind, "classifier")
+        for t in result.temporal_findings
+    ]
+    spans.extend(
+        ProtectedSpan(start, end, "quantity", "label_only")
+        for start, end, _label in result.quantity_spans
+    )
+    spans.sort(key=lambda s: (s.start, s.end))
+    return tuple(spans)
+
+
+def _registry_veto(
+    finding: IdentityFinding,
+    tier: int,
+    protected: tuple[ProtectedSpan, ...],
+    *,
+    remediation: bool = False,
+) -> bool:
+    """
+    F1 / reconciliation (c) precedence: does the protected registry veto
+    this substitution candidate? Deterministic; coordinates are the
+    candidate text's own (pass 1: the original; remediation: original
+    coordinates via ``iteration.py``).
+
+    Shared rules:
+
+    - P1: tier-0 labelled identity is never protected — no veto.
+    - P4: intersections consisting solely of ``operative_time_substituted``
+      spans contained in the candidate are the sanctioned exception —
+      no veto.
+
+    Remediation (``remediation=True``) applies disposition (c)'s P2
+    unmodified: ANY other intersection vetoes — a residual is an
+    emergent reading of substituted text, weaker evidence than the
+    registry's reading of the original, and protection defeats it.
+
+    Pass 1 arbitrates within ONE analysis of the original, where the
+    deterministic pattern matches are primary readings and the
+    registry's spans are simultaneous readings of the same text:
+
+    - the shape-only candidate (``long_digit_run``, tier 2) vetoes on
+      ANY intersection — this is the measured hole F1 closes: a
+      >= 7-digit run the recognizer read as a quantity or a temporal
+      no longer substitutes by shape alone;
+    - a recognition/propagation candidate (a general reading) vetoes
+      on any intersection (P2, including the reverse-containment gap:
+      a broad general reading must not swallow operative content);
+    - a structured pattern-tier candidate (phone, email, ssn, date,
+      address — the union's deliberate classifications) is vetoed
+      only when a CLASSIFIED operative temporal span contains it
+      (operative duration/time, age, tenure, recurring schedule —
+      the classifier established operative meaning around it). An
+      ``unclassified_temporal`` reading is a non-classification and
+      does not override a structured classification of the same
+      span (the recognizer reading a contiguous 10-digit phone run
+      as a date it cannot classify — the union classifies that shape
+      as a phone). Quantity readings of the candidate's own text
+      (the CARDINAL fragment inside a phone number, the house
+      number in an address) are sub-readings of the match itself
+      and never veto it, and neither do crossings (the recognizer's
+      DATE reading of "CA 94105 today" spilling past an address's
+      end): the deterministic match governs its own text.
+
+    P3 throughout: a vetoed candidate is dropped whole, never trimmed.
+    """
+    if tier == _TIER_LABELLED:
+        return False
+    intersecting = [
+        p for p in protected if finding.start < p.end and p.start < finding.end
+    ]
+    if not intersecting:
+        return False
+    if all(
+        p.kind == "operative_time_substituted"
+        and finding.start <= p.start
+        and p.end <= finding.end
+        for p in intersecting
+    ):
+        return False
+    if remediation:
+        return True
+    if tier == _TIER_DIGIT_RUN:
+        return True
+    if coverage_bucket(finding.source) != "pattern":
+        return True
+    return any(
+        p.tier == "classifier"
+        and p.kind not in ("unclassified_temporal", "operative_time_substituted")
+        and p.start <= finding.start
+        and finding.end <= p.end
+        for p in intersecting
+    )
 
 
 #: Coverage grouping for traces: finding source -> coverage bucket.
@@ -408,6 +595,17 @@ _CLASS_SPECS: tuple[_ClassSpec, ...] = (
 
 _SPEC_BY_NAME = {s.name: s for s in _CLASS_SPECS}
 
+
+def class_tier(class_name: str) -> int:
+    """Precedence tier of a class (labelled 0 / general 1 / digit-run 2).
+
+    Pattern classes take their spec's tier; recognition and propagation
+    classes are general tier. Used by the remediation machinery
+    (``iteration.py``) for ledger records and fidelity checks.
+    """
+    spec = _SPEC_BY_NAME.get(class_name)
+    return spec.tier if spec is not None else _TIER_GENERAL
+
 #: Recognition-source classes (v3): (class name, source, substitution token).
 _RECOGNITION_CLASSES: tuple[tuple[str, str, str], ...] = (
     ("person_name", "recognition", "[NAME]"),
@@ -424,8 +622,10 @@ CLASS_TABLE = tuple((s.name, s.source, s.token) for s in _CLASS_SPECS) + tuple(
 
 # spaCy label -> washing class for named-thing entities. DATE/TIME go through
 # the temporal sub-classification instead; quantity-family labels (CARDINAL,
-# ORDINAL, QUANTITY, MONEY, PERCENT) are deliberately NOT ingested —
-# operative quantities are preserved by construction.
+# ORDINAL, QUANTITY, MONEY, PERCENT) are deliberately NOT ingested as
+# substitution findings — operative quantities are preserved by
+# construction. Since v6 they are emitted as registry spans instead (see
+# _QUANTITY_LABELS and DetectionResult.quantity_spans).
 _LABEL_TO_CLASS = {
     "PERSON": "person_name",
     "ORG": "organization",
@@ -439,6 +639,13 @@ _LABEL_TO_CLASS = {
     "FAC": "entity",
     "LANGUAGE": "entity",
 }
+
+#: Quantity-family recognition labels: the protected registry's
+#: label-only tier (reconciliation (c)). Exactly the labels
+#: ``_LABEL_TO_CLASS`` deliberately does not ingest.
+_QUANTITY_LABELS = frozenset({
+    "CARDINAL", "ORDINAL", "QUANTITY", "MONEY", "PERCENT",
+})
 
 
 # ------------------------------------------------------- temporal discipline
@@ -765,6 +972,7 @@ def _absorb_trailing_zips(
                         label=f.label, source=f.source,
                         matched=text[f.start : zend],
                         token_original=f.token_original,
+                        absorbed_tail_start=f.end,
                     )
         out.append(f)
     return out
@@ -948,6 +1156,7 @@ def detect_all(text: str) -> DetectionResult:
 
     available = recognition.recognizer_available()
     temporal: list[TemporalFinding] = []
+    quantity_spans: list[tuple[int, int, str]] = []
     person_spans: list[tuple[int, int]] = []
     if available:
         for ent in recognition.recognize(text):
@@ -980,7 +1189,14 @@ def detect_all(text: str) -> DetectionResult:
                 continue
             class_name = _LABEL_TO_CLASS.get(ent.label)
             if class_name is None:
-                continue  # quantity-family labels: preserved by construction
+                # Quantity-family labels: never substitution findings —
+                # operative quantities are preserved by construction.
+                # v6: the spans are EMITTED (label-only registry tier)
+                # instead of discarded, so the protected registry can
+                # govern shape-only candidates over them (F1).
+                if ent.label in _QUANTITY_LABELS:
+                    quantity_spans.append((ent.start, ent.end, ent.label))
+                continue
             if ent.label == "PERSON":
                 person_spans.append((ent.start, ent.end))
             raw.append((_TIER_GENERAL, IdentityFinding(
@@ -989,12 +1205,33 @@ def detect_all(text: str) -> DetectionResult:
                 matched=ent.text,
             )))
 
+    raw_candidates = tuple(f for _tier, f in raw)
     raw.sort(key=lambda tf: _finding_rank(tf[1], tf[0]))
     accepted: list[IdentityFinding] = []
+    tier_of: dict[int, int] = {}
     for _tier, f in raw:
         if any(f.start < a.end and a.start < f.end for a in accepted):
             continue
         accepted.append(f)
+        tier_of[id(f)] = _tier
+
+    # F1 (v6): the protected registry governs pass 1. The registry is
+    # computed from THIS analysis of the text (temporal findings +
+    # quantity spans); vetoed candidates are recorded, never trimmed,
+    # and stand as findings rather than substitutions.
+    registry = protected_spans(DetectionResult(
+        findings=(), temporal_findings=tuple(temporal),
+        recognizer_available=available, quantity_spans=tuple(quantity_spans),
+    ))
+    registry_blocked: list[IdentityFinding] = []
+    if registry:
+        kept: list[IdentityFinding] = []
+        for f in accepted:
+            if _registry_veto(f, tier_of[id(f)], registry):
+                registry_blocked.append(f)
+            else:
+                kept.append(f)
+        accepted = kept
 
     propagated, ambiguous, displaced = _propagate_name_parts(
         text, accepted, person_spans
@@ -1004,6 +1241,9 @@ def detect_all(text: str) -> DetectionResult:
         accepted = [f for f in accepted if id(f) not in displaced_ids]
     for f in propagated:
         if any(f.start < a.end and a.start < f.end for a in accepted):
+            continue
+        if registry and _registry_veto(f, _TIER_GENERAL, registry):
+            registry_blocked.append(f)
             continue
         accepted.append(f)
     # S3 (v5): absorb a trailing ZIP into an accepted location/address
@@ -1017,6 +1257,9 @@ def detect_all(text: str) -> DetectionResult:
         recognizer_available=available,
         propagation_ambiguous_parts=ambiguous,
         variant_clusters=_variant_clusters(accepted),
+        quantity_spans=tuple(quantity_spans),
+        raw_candidates=raw_candidates,
+        registry_blocked=tuple(registry_blocked),
     )
 
 

@@ -26,6 +26,7 @@ import re
 import pytest
 
 from local_ai.isp_docgen import service as svc_mod
+from local_ai.isp_docgen.populate import prepare_document
 from local_ai.isp_docgen.service import DocGenError, DocGenService, NotFoundError
 from local_ai.isp_docgen.store import DocGenStore
 from local_ai.isp_docgen.templates import load_template
@@ -241,6 +242,165 @@ def test_generate_without_material_is_an_honest_scaffold(service, project):
     draft = service.generate(USER_A, project["id"], "ILS")
     assert all(s["status"] == "incomplete" for s in draft["sections"])
     assert draft["questions"]["coaches"]  # the gaps become questions
+
+
+# --- change guard ----------------------------------------------------------------
+# Regression tests for the founder's defect (2026-12-09): a CHANGE line
+# asserting a current improvement when the inputs held NO current
+# material — the "current" side manufactured from the previous plan's
+# own internal progress narrative. A change is a comparison; without
+# current evidence distinct from the historical sources, no change
+# line may be emitted. All fixtures synthetic.
+
+def _transport_section():
+    sections, _ = load_template("ILS")
+    return next(s for s in sections
+                if s["title"] == "Community Navigation & Transportation")
+
+
+def _pop_input(input_type, period, historical, washed_text):
+    return {"input_type": input_type, "period": period,
+            "historical": historical, "washed_text": washed_text}
+
+
+_PREV_NARRATIVE = (
+    "## Community Navigation & Transportation\n"
+    "Goal: [[WASH_REF:person_name:aaaa1111bbbb2222]] will ride the bus "
+    "to the library with verbal prompts only. Baseline: at the start "
+    "of the period she sorted her travel items with full modelling and "
+    "made frequent errors. Progress: by the end of the period her "
+    "accuracy had increased, she tapped her travel card with fewer "
+    "prompts, and errors were rare.\n")
+
+_DIRECTIONS_ONLY = (
+    "Directions for the next period: focus on community inclusion and "
+    "social reciprocity. Explore new recreation options and build "
+    "confidence trying unfamiliar activities.")
+
+
+def test_change_guard_drops_manufactured_change_without_current_evidence():
+    """(a) Previous plan containing an internal progress narrative +
+    brief directions (or nothing else): the model restates the
+    narrative as a CHANGE. The guard drops it; the historical content
+    and the section's consultation questions survive."""
+    def model(prompt):
+        return ("[HISTORICAL] At the start of the period she sorted "
+                "her travel items with full modelling and made "
+                "frequent errors.\n"
+                "[CHANGE] Her accuracy had increased and she now "
+                "tapped her travel card with fewer prompts.")
+    prev = _pop_input("prev-isp", "2025", True, _PREV_NARRATIVE)
+    directions = _pop_input("other", "2026", False, _DIRECTIONS_ONLY)
+    for extra in ([directions], []):
+        sections, questions = prepare_document(
+            "ILS", [_transport_section()], [prev, *extra], model)
+        s = sections[0]
+        assert s["changes"] == []
+        assert s["generation"]["change_guard_dropped"] == 1
+        assert any("full modelling" in line for line in s["historical"])
+        assert any(q.startswith("Community Navigation")
+                   for q in questions["coaches"] + questions["client"])
+
+
+def test_change_guard_keeps_change_supported_by_current_observations():
+    """(b) Historical baseline + genuine current observations showing
+    a real change: the CHANGE line IS emitted — the guard must not
+    over-suppress."""
+    token = "[[WASH_REF:person_name:cccc3333dddd4444]]"
+    prev = _pop_input(
+        "prev-isp", "2025", True,
+        "## Community Navigation & Transportation\n"
+        f"Goal: {token} will ride the bus to the library with verbal "
+        f"prompts only. Baseline: {token} relied on her sister for "
+        "all rides and did not tap her travel card.\n")
+    obs = _pop_input(
+        "observations", "October 2026", False,
+        f"Session notes, October 2026. {token} tapped her travel card "
+        "unprompted on the bus to the library in two sessions. She "
+        "carried her own list at the market and led the way to the "
+        "bus stop.")
+
+    def model(prompt):
+        return (f"[ESTABLISHED] {token} tapped her travel card "
+                "unprompted on the bus to the library in two sessions.\n"
+                f"[HISTORICAL] {token} relied on her sister for all "
+                "rides and did not tap her travel card.\n"
+                f"[CHANGE] {token} moved from relying on her sister "
+                "for all rides to tapping her travel card unprompted.")
+    sections, _ = prepare_document(
+        "ILS", [_transport_section()], [prev, obs], model)
+    s = sections[0]
+    assert s["generation"]["change_guard_dropped"] == 0
+    assert len(s["changes"]) == 1 and "unprompted" in s["changes"][0]
+
+
+def test_change_guard_maintenance_requires_current_support():
+    """(c) A maintenance statement is allowed only if current material
+    supports it: kept when current observations show the same level,
+    dropped when the historical document is all there is."""
+    token = "[[WASH_REF:person_name:eeee5555ffff6666]]"
+    prev = _pop_input(
+        "prev-isp", "2025", True,
+        "## Community Navigation & Transportation\n"
+        f"Baseline: {token} completes the bus journey to the library "
+        "with verbal prompts only.\n")
+    obs = _pop_input(
+        "observations", "October 2026", False,
+        f"Session notes, October 2026. {token} completed the bus "
+        "journey to the library with verbal prompts only in three "
+        "sessions this month.")
+    line = (f"[CHANGE] {token} continues to complete the bus journey "
+            "to the library with verbal prompts only, the same level "
+            "of support as the historical baseline.")
+    sections, _ = prepare_document(
+        "ILS", [_transport_section()], [prev, obs], lambda p: line)
+    assert sections[0]["changes"]
+    assert sections[0]["generation"]["change_guard_dropped"] == 0
+    sections, _ = prepare_document(
+        "ILS", [_transport_section()], [prev], lambda p: line)
+    assert sections[0]["changes"] == []
+    assert sections[0]["generation"]["change_guard_dropped"] == 1
+
+
+def test_change_guard_drops_manufactured_change_end_to_end(service, project):
+    """The founder's defect through the real service: a previous ISP
+    whose own progress narrative reports improvement, plus brief
+    directions and NO current observations. The draft keeps the
+    history; the manufactured change never reaches it."""
+    service.add_input(
+        USER_A, project["id"], filename="priya-prev-isp.txt",
+        input_type="prev-isp", period="2025", source="previous plan",
+        text=("## Community Navigation & Transportation\n"
+              "Goal: Priya Nair will ride the bus to the library with "
+              "verbal prompts only. Baseline: at the start of the "
+              "period Priya sorted her travel items with full modelling "
+              "and made frequent errors. Progress: by the end of the "
+              "period her accuracy had increased, she tapped her travel "
+              "card with fewer prompts, and errors were rare."))
+    service.add_input(
+        USER_A, project["id"], filename="directions.txt",
+        input_type="other", period="2026", source="founder directions",
+        text=_DIRECTIONS_ONLY)
+
+    def behaviour(prompt):
+        person = _token_for(prompt, "person_name")
+        return (f"[HISTORICAL] {person} sorted her travel items with "
+                "full modelling and made frequent errors at the start "
+                "of the period.\n"
+                f"[CHANGE] {person} has increased accuracy and now "
+                "taps her travel card with fewer prompts.")
+    fake = FakeModel(section_behaviour={
+        "Community Navigation & Transportation": behaviour})
+    service._model_factory = lambda uid: fake.generate
+    draft = service.generate(USER_A, project["id"], "ILS")
+    transport = {s["title"]: s for s in draft["sections"]}[
+        "Community Navigation & Transportation"]
+    assert transport["changes"] == []
+    assert any("full modelling" in line for line in transport["historical"])
+    stored = service.store.get_draft(project["id"], "ILS")
+    stored_t = {s["title"]: s for s in stored["sections"]}[
+        "Community Navigation & Transportation"]
+    assert stored_t["generation"]["change_guard_dropped"] >= 1
 
 
 # --- discussion ---------------------------------------------------------------------

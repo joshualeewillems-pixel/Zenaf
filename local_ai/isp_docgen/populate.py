@@ -6,8 +6,10 @@ recent material = CURRENT), per-section material selection, the
 provenance guard (re-tags model lines marked ESTABLISHED when their
 content sits almost entirely in the historical material), the existence
 guard (drops ESTABLISHED lines asserting a subject the material never
-mentions), draft scaffolding and rendering, INCOMPLETE sections with a
-"To establish:" list, and consultation-question lists.
+mentions), the change guard (drops CHANGE lines with no support in
+current material distinct from the historical sources), draft
+scaffolding and rendering, INCOMPLETE sections with a "To establish:"
+list, and consultation-question lists.
 
 Model (the caller's governed LLM adapter): per section, organises ONLY
 the supplied material relevant to that section, returning lines tagged
@@ -291,6 +293,55 @@ def provenance_guard(parsed: dict, hist_text: str, cur_text: str) -> int:
     return len(moved)
 
 
+_WASH_TOKEN_RE = re.compile(r"\[\[WASH_REF:[^\]]*\]\]")
+
+
+def change_guard(parsed: dict, hist_text: str, cur_text: str) -> int:
+    """Deterministic support check for CHANGE lines. A change is a
+    comparison: a historical baseline against CURRENT evidence distinct
+    from the historical sources. ``cur_text`` is ALL current-labelled
+    material supplied for the document (the section's selected current
+    material is a subset of it): a change line is judged against what
+    the project actually holds as current evidence, not only against
+    what the section's relevance filter happened to surface. When no
+    current-labelled material exists at all, any CHANGE line can only
+    have been manufactured from the historical document's own internal
+    progress narrative (a previous plan describing its own period's
+    progress, restated as if it were a current observation) — such
+    lines are dropped outright; there is no current evidence for them
+    to report, and re-tagging cannot fix a comparison with only one
+    side. When current material DOES exist, a change line whose
+    content words sit almost entirely in the historical material and
+    barely touch the current material has the same defect in milder
+    form and is likewise dropped. Wash tokens are stripped before
+    tokenising: they are opaque identifiers, not content evidence, and
+    the same token appearing on both sides must not masquerade as
+    current support. Conservative thresholds; returns the number of
+    dropped lines."""
+    if not parsed["changes"]:
+        return 0
+    if not (cur_text or "").strip():
+        dropped = len(parsed["changes"])
+        parsed["changes"] = []
+        return dropped
+    hist_tokens = _content_tokens(_WASH_TOKEN_RE.sub(" ", hist_text))
+    cur_tokens = _content_tokens(_WASH_TOKEN_RE.sub(" ", cur_text))
+    kept, dropped = [], 0
+    for line in parsed["changes"]:
+        lt = _content_tokens(_WASH_TOKEN_RE.sub(" ", line))
+        if not lt:
+            kept.append(line)
+            continue
+        oh = len(lt & hist_tokens) / len(lt)
+        oc = len(lt & cur_tokens) / len(lt)
+        if oh >= 0.6 and oc < 0.3:
+            dropped += 1
+        else:
+            kept.append(line)
+    parsed["changes"] = kept
+    return dropped
+
+
 # --- questions ------------------------------------------------------------------
 
 def to_establish(section: dict, meta: dict) -> list:
@@ -375,9 +426,19 @@ def prepare_section(service: str, section: dict, prev_sections: dict,
     parsed = parse_tagged(text)
     retagged = provenance_guard(parsed, hist_text, cur_text)
     dropped = existence_guard(parsed, section, hist_text, cur_text)
+    # The change guard judges CHANGE lines against ALL current-labelled
+    # material supplied for the document, not only the slice this
+    # section's relevance filter surfaced: a change genuinely supported
+    # by current material filed under another section is still
+    # supported, while one whose every span traces to the historical
+    # sources is manufactured and dropped.
+    doc_current_text = "\n".join(c["text"] for c in chunks
+                                 if not c["entry"]["historical"])
+    changes_dropped = change_guard(parsed, hist_text, doc_current_text)
     base.update(parsed)
     base["generation"] = {"provenance_guard_retagged": retagged,
-                          "existence_guard_dropped": dropped}
+                          "existence_guard_dropped": dropped,
+                          "change_guard_dropped": changes_dropped}
     if parsed["established"] or parsed["historical"] or parsed["changes"]:
         base["status"] = "complete"
     elif parsed["preliminary"]:

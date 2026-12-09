@@ -223,13 +223,13 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
             Document generator — ISP (ILS / TDS)
           </h1>
           <p className="text-sm text-slate-400 mt-1 max-w-3xl">
-            Upload material for one person and it is washed at capture — names and
-            identifying details are replaced before anything else happens, and the
-            original is not kept. Discuss the washed material with the system,
-            generate a draft in the ILS or TDS format, review and edit it, then
-            export your document with the details restored into it. Nothing here
-            trains anything; a section with no supplied basis stays incomplete
-            rather than being filled in.
+            Upload documents and notes for one person — the system processes and
+            protects them automatically: identifying details are replaced before
+            anything else happens, and originals are not kept. Discuss the material
+            with the system, generate a draft in the ILS or TDS format, review and
+            edit it, then export your document with the details restored into it.
+            Nothing here trains anything; a section with no supplied basis stays
+            incomplete rather than being filled in.
           </p>
         </div>
         <button type="button" onClick={onBack} className={ghostBtnCls}>
@@ -338,7 +338,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
             {/* Inputs */}
             <section className="border border-slate-700 rounded-lg p-4 space-y-3">
               <h3 className="text-base font-semibold text-slate-100">
-                Material — washed at capture
+                Material
               </h3>
               {detail.inputs.length === 0 && (
                 <p className="text-sm text-slate-400">
@@ -379,7 +379,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                     {inp.washed_text != null && (
                       <details className="mt-2">
                         <summary className="text-xs text-slate-400 cursor-pointer">
-                          See exactly what the system works from (the washed text)
+                          See exactly what the system works from (identifying details replaced)
                         </summary>
                         <pre className="mt-2 whitespace-pre-wrap text-xs text-slate-300 bg-slate-900 border border-slate-700 rounded-lg p-3 max-h-64 overflow-auto">
                           {inp.washed_text}
@@ -430,8 +430,8 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
               {pdfFile && (
                 <p className="text-xs text-slate-300 border border-slate-700 rounded-lg px-3 py-2">
                   PDF staged: <span className="font-medium">{pdfFile.name}</span> — its
-                  text will be extracted on this server and washed at capture; the
-                  PDF itself is not kept.{' '}
+                  text will be extracted and processed on this server automatically;
+                  the PDF itself is not kept.{' '}
                   <button
                     type="button"
                     className="underline text-slate-400"
@@ -451,7 +451,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                   disabled={busy === 'input' || (!inText.trim() && !pdfFile)}
                   onClick={() => void onAddInput()}
                 >
-                  {busy === 'input' ? 'Washing…' : 'Upload — wash at capture'}
+                  {busy === 'input' ? 'Uploading…' : 'Upload'}
                 </button>
                 <input
                   ref={fileRef}
@@ -485,9 +485,9 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
             <section className="border border-slate-700 rounded-lg p-4 space-y-3">
               <h3 className="text-base font-semibold text-slate-100">Discuss the material</h3>
               <p className="text-xs text-slate-400">
-                The system sees only the washed material. Your messages are washed at
-                capture too, and what you establish here feeds the next generation as
-                current material.
+                Your messages are processed and protected automatically, just like
+                uploads — write naturally. What you establish here feeds the next
+                generation as current material.
               </p>
               <div className="space-y-2 max-h-80 overflow-auto pr-1">
                 {messages.length === 0 && (
@@ -584,9 +584,9 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
               )}
               {!draft && (
                 <p className="text-sm text-slate-400">
-                  No {activeService} draft yet. Generate one from the washed material —
-                  sections without a basis will be left incomplete, with the questions
-                  that would establish them.
+                  No {activeService} draft yet. Generate one from the material you have
+                  supplied — sections without a basis will be left incomplete, with the
+                  questions that would establish them.
                 </p>
               )}
               {draft &&
@@ -678,11 +678,11 @@ function SectionCard(props: {
             className="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-100 min-h-[140px]"
             value={props.editText}
             onChange={(e) => props.onChange(e.target.value)}
-            placeholder="Write this section. It is washed again before it is stored — the workspace never holds unwashed draft text."
+            placeholder="Write this section…"
           />
           <div className="flex gap-2">
             <button type="button" className={btnCls} disabled={props.busy} onClick={props.onSave}>
-              Save edit (washed on save)
+              Save edit
             </button>
             <button type="button" className={ghostBtnCls} onClick={props.onCancel}>
               Cancel

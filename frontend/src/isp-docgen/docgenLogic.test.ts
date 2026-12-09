@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
+  captureFormatLabel,
   formatSubstitutions,
   inputStatusText,
+  isPdfFileName,
   sectionStatusLabel,
   sectionToEditableText,
 } from './docgenLogic'
@@ -18,6 +20,7 @@ function input(partial: Partial<DocGenInput>): DocGenInput {
     status: 'washed',
     refusal_reasons: [],
     washed_text: 'washed',
+    capture: null,
     substitutions: {},
     recognizer_available: true,
     identity_version: 'identity_wash_v5',
@@ -68,6 +71,31 @@ describe('inputStatusText', () => {
     )
     expect(text).toContain('Refused by the washing gate')
     expect(text).toContain('residual_identity:person_name')
+  })
+})
+
+describe('isPdfFileName', () => {
+  it('matches .pdf case-insensitively and nothing else', () => {
+    expect(isPdfFileName('previous-isp.pdf')).toBe(true)
+    expect(isPdfFileName('Previous ISP.PDF')).toBe(true)
+    expect(isPdfFileName('notes.txt')).toBe(false)
+    expect(isPdfFileName('plan.pdf.txt')).toBe(false)
+    expect(isPdfFileName('pasted-text')).toBe(false)
+  })
+})
+
+describe('captureFormatLabel', () => {
+  it('is null for pasted/plain-text uploads', () => {
+    expect(captureFormatLabel(input({}))).toBeNull()
+  })
+  it('labels a PDF arrival with its page count', () => {
+    expect(
+      captureFormatLabel(input({ capture: { format: 'pdf', pages: 3 } })),
+    ).toBe('PDF · 3 pages')
+    expect(
+      captureFormatLabel(input({ capture: { format: 'pdf', pages: 1 } })),
+    ).toBe('PDF · 1 page')
+    expect(captureFormatLabel(input({ capture: { format: 'pdf' } }))).toBe('PDF')
   })
 })
 

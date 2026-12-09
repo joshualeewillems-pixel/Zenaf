@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CurrentUser } from '../auth/session'
 import {
   addInput,
+  addInputPdf,
   createProject,
   deleteInput,
   deleteProject,
@@ -21,7 +22,9 @@ import {
 } from './api'
 import {
   INPUT_TYPE_OPTIONS,
+  captureFormatLabel,
   inputStatusText,
+  isPdfFileName,
   sectionStatusLabel,
   sectionToEditableText,
 } from './docgenLogic'
@@ -64,6 +67,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
   const [inSource, setInSource] = useState('')
   const [inFilename, setInFilename] = useState('')
   const [inText, setInText] = useState('')
+  const [pdfFile, setPdfFile] = useState<File | null>(null)
   const [chatText, setChatText] = useState('')
   const [editingIdx, setEditingIdx] = useState<number | null>(null)
   const [editText, setEditText] = useState('')
@@ -134,13 +138,25 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
     setError(null)
     setBusy('input')
     try {
-      await addInput(detail.id, {
-        filename: inFilename.trim() || 'pasted-text',
-        input_type: inType,
-        period: inPeriod.trim(),
-        source: inSource.trim(),
-        text: inText,
-      })
+      if (pdfFile) {
+        // A PDF is uploaded as a file: the server extracts its text
+        // in-process and washes it at capture — the same protected
+        // path as pasted text. The PDF itself is not retained.
+        await addInputPdf(detail.id, pdfFile, {
+          input_type: inType,
+          period: inPeriod.trim(),
+          source: inSource.trim(),
+        })
+        setPdfFile(null)
+      } else {
+        await addInput(detail.id, {
+          filename: inFilename.trim() || 'pasted-text',
+          input_type: inType,
+          period: inPeriod.trim(),
+          source: inSource.trim(),
+          text: inText,
+        })
+      }
       setInText('')
       setInFilename('')
       await loadProject(detail.id)
@@ -341,6 +357,11 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                       <span className="text-xs px-2 py-0.5 rounded bg-slate-700 text-slate-200">
                         {inp.historical ? 'Historical' : 'Current'}
                       </span>
+                      {captureFormatLabel(inp) && (
+                        <span className="text-xs px-2 py-0.5 rounded bg-slate-700 text-slate-200">
+                          {captureFormatLabel(inp)}
+                        </span>
+                      )}
                       {inp.period && <span className="text-xs text-slate-400">{inp.period}</span>}
                       <button
                         type="button"
@@ -398,7 +419,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                 </label>
               </div>
               <label className="block text-xs text-slate-400">
-                Document text — paste it, or choose a text file
+                Document text — paste it, or choose a text or PDF file
                 <textarea
                   className={`${inputCls} min-h-[120px]`}
                   value={inText}
@@ -406,11 +427,28 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                   placeholder="Paste the document or notes here…"
                 />
               </label>
+              {pdfFile && (
+                <p className="text-xs text-slate-300 border border-slate-700 rounded-lg px-3 py-2">
+                  PDF staged: <span className="font-medium">{pdfFile.name}</span> — its
+                  text will be extracted on this server and washed at capture; the
+                  PDF itself is not kept.{' '}
+                  <button
+                    type="button"
+                    className="underline text-slate-400"
+                    onClick={() => {
+                      setPdfFile(null)
+                      setInFilename('')
+                    }}
+                  >
+                    Clear
+                  </button>
+                </p>
+              )}
               <div className="flex gap-2 items-center">
                 <button
                   type="button"
                   className={btnCls}
-                  disabled={busy === 'input' || !inText.trim()}
+                  disabled={busy === 'input' || (!inText.trim() && !pdfFile)}
                   onClick={() => void onAddInput()}
                 >
                   {busy === 'input' ? 'Washing…' : 'Upload — wash at capture'}
@@ -418,17 +456,27 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                 <input
                   ref={fileRef}
                   type="file"
-                  accept=".txt,.md,.text,text/plain,text/markdown"
+                  accept=".txt,.md,.text,.pdf,text/plain,text/markdown,application/pdf"
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0]
+                    e.target.value = ''
                     if (!f) return
                     setInFilename(f.name)
-                    void f.text().then(setInText)
+                    if (isPdfFileName(f.name)) {
+                      // PDFs are never read as text in the browser —
+                      // the file itself is uploaded for server-side
+                      // extraction into the same capture path.
+                      setPdfFile(f)
+                      setInText('')
+                    } else {
+                      setPdfFile(null)
+                      void f.text().then(setInText)
+                    }
                   }}
                 />
                 <button type="button" className={ghostBtnCls} onClick={() => fileRef.current?.click()}>
-                  Choose a text file
+                  Choose a file (text or PDF)
                 </button>
               </div>
             </section>

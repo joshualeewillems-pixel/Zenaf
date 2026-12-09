@@ -29,6 +29,14 @@ export interface DraftSummary {
   updated_at: string
 }
 
+/** How an input arrived at capture (provenance recorded server-side
+ * alongside the wash trace — shape only, never content). */
+export interface CaptureInfo {
+  format: string
+  pages?: number
+  extracted_chars?: number
+}
+
 export interface DocGenInput {
   id: string
   filename: string
@@ -39,6 +47,7 @@ export interface DocGenInput {
   status: 'washed' | 'refused'
   refusal_reasons: string[]
   washed_text: string | null
+  capture: CaptureInfo | null
   substitutions: Record<string, number>
   recognizer_available: boolean | null
   identity_version: string | null
@@ -120,6 +129,33 @@ export function addInput(
     method: 'POST',
     body: JSON.stringify(body),
   })
+}
+
+/**
+ * Upload one PDF document. The file travels as multipart form data;
+ * the server extracts its text in-process and washes it at capture
+ * through the same path as pasted text. The PDF itself is not kept.
+ */
+export async function addInputPdf(
+  projectId: string,
+  file: File,
+  meta: { input_type: string; period: string; source: string },
+): Promise<DocGenInput> {
+  const form = new FormData()
+  form.append('file', file)
+  form.append('input_type', meta.input_type)
+  form.append('period', meta.period)
+  form.append('source', meta.source)
+  const res = await fetch(`${BASE}/projects/${projectId}/inputs/pdf`, {
+    method: 'POST',
+    credentials: 'include',
+    body: form,
+  })
+  if (!res.ok) {
+    const d = await res.json().catch(() => ({}))
+    throw new Error(d.detail || `Request failed (${res.status})`)
+  }
+  return res.json() as Promise<DocGenInput>
 }
 
 export function deleteInput(projectId: string, inputId: string): Promise<void> {

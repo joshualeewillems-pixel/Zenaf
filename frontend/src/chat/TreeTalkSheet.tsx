@@ -6,6 +6,7 @@ import SeatChips, { useSeatMeta } from './SeatChips'
 import { symbolUrl, SYMBOL_COUNT } from '../assets/symbols/symbols'
 import {
   TALK_PALETTE,
+  completeIdentity,
   useTalkIdentities,
   type TalkIdentity,
 } from './talkIdentity'
@@ -35,6 +36,16 @@ import {
  *   "Archive for data" / "Delete all system references" /
  *   "Keep open" — and archive/keep-open choose the conversation's
  *   logo (symbol + color, its wordless title) in the same step.
+ * - Every conversation carries a complete logo (founder,
+ *   2026-12-08, revising the save-time-only rule above): a badge
+ *   whose identity lacks a symbol is completed deterministically
+ *   from the conversation id (talkIdentity.completeIdentity), so
+ *   no surface renders a bare disc; a chosen emblem always wins.
+ *   A long-press on a strip badge opens that conversation's logo
+ *   settings — the same picker, persisting through the same store
+ *   path as the save flow (disposition keep_open + the local
+ *   mirror; meetings, which refuse dispositions, persist to the
+ *   local mirror alone) — without leaving the conversation.
  *   The seat's strip beside "+" IS the seat's conversations —
  *   open and kept past in one continuum, the open one marked, the
  *   first meeting pinned at the head. There is no History surface:
@@ -150,8 +161,12 @@ function formatWhen(iso: string | null): string {
  * silver-on-black symbol art is multiplied over the identity
  * color, so the white-enough glyph renders IN the color (the
  * founder's multiply-mask direction) instead of sitting inside a
- * colored ring. No color → the art renders as-is; no symbol → a
- * plain disc in the color (or a dashed unset circle).
+ * colored ring. Callers pass a COMPLETED identity (founder,
+ * 2026-12-08: every conversation has a logo — see
+ * talkIdentity.completeIdentity), so in practice the glyph is
+ * always present; the no-symbol branch below (a plain disc in the
+ * color, or a dashed unset circle) survives only as this
+ * component's defensive fallback for an uncompleted identity.
  */
 function IdentityBadge({ identity, size = 30 }: { identity: TalkIdentity; size?: number }) {
   const url = symbolUrl(identity.symbol)
@@ -199,12 +214,14 @@ function IdentityBadge({ identity, size = 30 }: { identity: TalkIdentity; size?:
 }
 
 /**
- * The save-as identity picker (founder, 2026-11-12): palette +
- * symbol grid over a DRAFT identity. Symbols preview tinted with
- * the draft color — pick the color first and the whole grid shows
- * what each emblem would look like in it. Used only by the "+"
- * disposition flow: a conversation's logo is chosen at the moment
- * it is saved (archive / keep open), nowhere else.
+ * The identity picker (founder, 2026-11-12): palette + symbol grid
+ * over a DRAFT identity. Symbols preview tinted with the draft
+ * color — pick the color first and the whole grid shows what each
+ * emblem would look like in it. Born in the "+" disposition flow,
+ * where a conversation's logo is chosen at the moment it is saved
+ * (archive / keep open); since 2026-12-08 the same picker also
+ * serves the long-press logo settings on a strip badge, where an
+ * already-saved conversation's logo can be changed in place.
  */
 function SaveAsPicker({
   color,
@@ -405,6 +422,32 @@ export default function TreeTalkSheet({
   const [plusFlow, setPlusFlow] = useState<PlusFlow | null>(null)
   const [plusBusy, setPlusBusy] = useState(false)
   const [plusError, setPlusError] = useState(false)
+  /** The long-press logo settings (founder, 2026-12-08): a draft
+      identity for ONE strip conversation, opened from its badge.
+      The draft starts at the badge's rendered (completed) emblem,
+      so what the picker shows is the logo as it stands — accepting
+      it unchanged simply makes an assigned emblem chosen. At most
+      one of plusFlow / logoEdit is open: opening either closes the
+      other, and switching conversations closes both. */
+  const [logoEdit, setLogoEdit] = useState<{
+    item: TalkListItem
+    color: string
+    symbol: number
+  } | null>(null)
+  const [logoBusy, setLogoBusy] = useState(false)
+  const [logoError, setLogoError] = useState(false)
+  /** Long-press bookkeeping for the strip badges: a pending timer
+      per press, and a one-shot flag the badge's click handler
+      consumes so the release that completes a long-press does not
+      also navigate. */
+  const longPressTimer = useRef<number | null>(null)
+  const longPressedRef = useRef(false)
+  const clearLongPressTimer = useCallback(() => {
+    if (longPressTimer.current !== null) {
+      window.clearTimeout(longPressTimer.current)
+      longPressTimer.current = null
+    }
+  }, [])
   /** Archived talks for the you-node archive section (rediscovery,
       not a queue): fetched in list mode with include_archived and
       partitioned on the entries' archived flag. */
@@ -609,6 +652,7 @@ export default function TreeTalkSheet({
     setChatId(newTalkId())
     setPlusFlow(null)
     setPlusError(false)
+    setLogoEdit(null)
     setMode('chat')
   }, [])
 
@@ -620,6 +664,7 @@ export default function TreeTalkSheet({
       the save-as moment is worse than prompting an empty thread. */
   const openPlusFlow = useCallback(async () => {
     if (!chatId || plusFlow) return
+    setLogoEdit(null)
     setPlusError(false)
     const railItem = (rail ?? []).find((t) => t.conversation_id === chatId)
     let total: number | null = railItem ? railItem.message_count : null
@@ -715,6 +760,87 @@ export default function TreeTalkSheet({
     }
   }
 
+  /** The emblem a strip badge renders for a conversation: its
+      effective identity, completed (founder, 2026-12-08) with the
+      seat's color as the strip's fallback — the color its plain
+      discs carried before completion. The strip render and the
+      logo settings both read this, so the settings always open on
+      the logo exactly as it stands. */
+  const renderedRailIdentity = (t: TalkListItem): TalkIdentity =>
+    completeIdentity(
+      effectiveIdentity(t, identities[t.conversation_id]),
+      t.conversation_id,
+      voiceColor(railSeat ?? ''),
+    )
+
+  /** Press-and-hold on a strip badge opens its logo settings; the
+      badge's click handler consumes the release of a completed
+      long-press instead of navigating, so a plain tap keeps its
+      behaviour exactly. A press that ends, leaves, or is cancelled
+      before the hold elapses is just a tap. */
+  const beginLongPress = (t: TalkListItem) => {
+    clearLongPressTimer()
+    longPressedRef.current = false
+    longPressTimer.current = window.setTimeout(() => {
+      longPressTimer.current = null
+      longPressedRef.current = true
+      setPlusFlow(null)
+      setLogoError(false)
+      const eff = renderedRailIdentity(t)
+      setLogoEdit({
+        item: t,
+        color: eff.color ?? voiceColor(railSeat ?? ''),
+        symbol: eff.symbol ?? 1,
+      })
+    }, 450)
+  }
+
+  /** Saves the logo settings through the same store path as the
+      "+" save flow: the disposition endpoint with keep_open plus
+      the local mirror. keep_open is lifecycle-neutral here —
+      everything in the strip stands unarchived already — and,
+      unlike the save flow, nothing starts a new conversation: the
+      settings are an in-place act on a conversation that stays
+      open. Meetings refuse dispositions by design, so a meeting's
+      chosen logo persists to the local mirror alone — the only
+      store a meeting identity has ever had. */
+  const submitLogoEdit = async () => {
+    if (!logoEdit || logoBusy) return
+    const { item, color, symbol } = logoEdit
+    const cid = item.conversation_id
+    setLogoBusy(true)
+    setLogoError(false)
+    try {
+      if (!isMeetingListItem(item)) {
+        const r = await fetch(`${base}/conversation/disposition`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            conversation_id: cid,
+            action: 'keep_open',
+            symbol,
+            color,
+          }),
+        })
+        if (!r.ok) throw new Error(`HTTP ${r.status}`)
+        // Keep any already-fetched list rows on the new identity
+        // this session: their server fields predate the write and
+        // would otherwise outrank the mirror until the next fetch.
+        setTalks((prev) =>
+          prev.map((t) => (t.conversation_id === cid ? { ...t, symbol, color } : t)),
+        )
+      }
+      setIdentity(cid, { color, symbol })
+      setLogoEdit(null)
+      setRailNonce((n) => n + 1)
+    } catch {
+      setLogoError(true)
+    } finally {
+      setLogoBusy(false)
+    }
+  }
+
   /** Routes a meeting list entry to the Tree's meeting overlay and
       reports whether it did. Talks (and meetings on a mount without
       a meeting handler) return false and take the normal chat-open
@@ -797,10 +923,11 @@ export default function TreeTalkSheet({
     const renderRow = (t: TalkListItem) => {
       const meetingSeat = meetingSeatOf(t)
       const eff = effectiveIdentity(t, identities[t.conversation_id])
-      const badgeIdentity: TalkIdentity =
-        eff.color || eff.symbol
-          ? eff
-          : { color: t.seats[0] ? voiceColor(t.seats[0]) : null, symbol: null }
+      const badgeIdentity = completeIdentity(
+        eff,
+        t.conversation_id,
+        t.seats[0] ? voiceColor(t.seats[0]) : null,
+      )
       return (
         <button
           key={t.conversation_id}
@@ -880,15 +1007,7 @@ export default function TreeTalkSheet({
   const railOrdered = firstMeetingItem
     ? [firstMeetingItem, ...railItems.filter((t) => t !== firstMeetingItem)]
     : railItems
-  const railBadgeIdentity = (t: TalkListItem): TalkIdentity => {
-    if (isMeetingListItem(t)) {
-      return { color: voiceColor(railSeat ?? ''), symbol: null }
-    }
-    const eff = effectiveIdentity(t, identities[t.conversation_id])
-    return eff.color || eff.symbol
-      ? eff
-      : { color: voiceColor(railSeat ?? ''), symbol: null }
-  }
+  const railBadgeIdentity = renderedRailIdentity
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
@@ -914,8 +1033,24 @@ export default function TreeTalkSheet({
                 <button
                   key={t.conversation_id}
                   type="button"
+                  onPointerDown={(e) => {
+                    if (e.pointerType === 'mouse' && e.button !== 0) return
+                    beginLongPress(t)
+                  }}
+                  onPointerUp={clearLongPressTimer}
+                  onPointerLeave={clearLongPressTimer}
+                  onPointerCancel={clearLongPressTimer}
+                  onContextMenu={(e) => e.preventDefault()}
                   onClick={() => {
+                    // The release of a completed long-press is
+                    // consumed: it opened the logo settings and
+                    // must not also navigate.
+                    if (longPressedRef.current) {
+                      longPressedRef.current = false
+                      return
+                    }
                     setPlusFlow(null)
+                    setLogoEdit(null)
                     if (routeMeeting(t)) return
                     setChatId(t.conversation_id)
                     setMode('chat')
@@ -1066,6 +1201,45 @@ export default function TreeTalkSheet({
             <button
               type="button"
               onClick={() => setPlusFlow(null)}
+              className="min-h-[44px] px-4 rounded-full text-sm text-stone-400"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {logoEdit && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-stone-700/60 bg-stone-900/70 px-3 py-3">
+          <div className="flex items-center gap-3">
+            <IdentityBadge
+              identity={{ color: logoEdit.color, symbol: logoEdit.symbol }}
+              size={40}
+            />
+            <span className="text-sm text-stone-300">
+              This conversation’s logo — its title. No words needed.
+            </span>
+          </div>
+          <SaveAsPicker
+            color={logoEdit.color}
+            symbol={logoEdit.symbol}
+            onColor={(c) => setLogoEdit((f) => (f ? { ...f, color: c } : f))}
+            onSymbol={(n) => setLogoEdit((f) => (f ? { ...f, symbol: n } : f))}
+          />
+          {logoError && (
+            <p className="text-sm text-red-300">Couldn’t save — try again.</p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void submitLogoEdit()}
+              disabled={logoBusy}
+              className="min-h-[44px] px-4 rounded-full bg-amber-600 text-sm font-semibold text-amber-50"
+            >
+              Save logo
+            </button>
+            <button
+              type="button"
+              onClick={() => setLogoEdit(null)}
               className="min-h-[44px] px-4 rounded-full text-sm text-stone-400"
             >
               Cancel

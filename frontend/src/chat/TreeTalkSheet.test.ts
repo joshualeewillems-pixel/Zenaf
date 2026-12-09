@@ -19,7 +19,14 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
 import TreeTalkSheet, { newTalkId } from './TreeTalkSheet'
 import { INVITATIONS_CHANGED_EVENT } from './InvitationList'
-import { getTalkIdentity, TALK_IDENTITY_STORAGE_KEY, TALK_PALETTE } from './talkIdentity'
+import {
+  assignedColor,
+  assignedSymbol,
+  completeIdentity,
+  getTalkIdentity,
+  TALK_IDENTITY_STORAGE_KEY,
+  TALK_PALETTE,
+} from './talkIdentity'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -78,6 +85,11 @@ let calls: string[]
 let requests: Array<{ url: string; method: string; body: string | null }>
 let listBehavior: 'ok' | 'fail' | 'fail-seat'
 let sheetInvitations: unknown[]
+/** Identities written through the disposition endpoint during a
+ *  test: the real server row holds them, so later list reads in
+ *  the same test carry them — the mock applies them on top of its
+ *  fixtures exactly as the server would. */
+let serverIdentities: Map<string, { symbol: number | null; color: string | null }>
 
 const KNOWN_IDS = new Set([
   TALK_MENTOR,
@@ -92,6 +104,7 @@ function installFetch() {
   calls = []
   requests = []
   sheetInvitations = []
+  serverIdentities = new Map()
   const fetchMock = vi.fn((url: string, init?: { method?: string; body?: string }) => {
     calls.push(url)
     requests.push({
@@ -101,6 +114,20 @@ function installFetch() {
     })
     if (url.includes('/council/archetypes/status')) {
       return Promise.resolve(ok({ archetypes: [] }))
+    }
+    if (url.includes('/conversation/disposition') && init?.method === 'POST') {
+      const body = JSON.parse(init.body ?? '{}') as {
+        conversation_id?: string
+        symbol?: number | null
+        color?: string | null
+      }
+      if (body.conversation_id) {
+        serverIdentities.set(body.conversation_id, {
+          symbol: body.symbol ?? null,
+          color: body.color ?? null,
+        })
+      }
+      return Promise.resolve(ok({ conversation: { conversation_id: body.conversation_id } }))
     }
     if (url.includes('/conversation/list')) {
       const params = new URL(url, 'http://x').searchParams
@@ -134,12 +161,17 @@ function installFetch() {
         older,
         archived,
       ]
-      const conversations = all.filter(
-        (t) =>
-          (includeMeetings || !t.conversation_id.startsWith('meeting-')) &&
-          (includeArchived || !t.archived) &&
-          (!seat || t.seats.includes(seat)),
-      )
+      const conversations = all
+        .filter(
+          (t) =>
+            (includeMeetings || !t.conversation_id.startsWith('meeting-')) &&
+            (includeArchived || !t.archived) &&
+            (!seat || t.seats.includes(seat)),
+        )
+        .map((t) => {
+          const written = serverIdentities.get(t.conversation_id)
+          return written ? { ...t, symbol: written.symbol, color: written.color } : t
+        })
       return Promise.resolve(ok({ conversations }))
     }
     if (url.includes('/conversation/invitations')) {
@@ -230,6 +262,31 @@ async function click(el: Element) {
     ;(el as HTMLElement).click()
   })
   await flush()
+}
+
+/** A press-and-hold past the long-press threshold, released with
+ *  the click a browser fires on pointer-up. */
+async function longPress(el: Element) {
+  await act(async () => {
+    el.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }))
+  })
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 550))
+  })
+  await act(async () => {
+    el.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true }))
+    el.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  })
+  await flush()
+}
+
+/** A quick press-and-release: pointer events around a plain tap. */
+async function tapPress(el: Element) {
+  await act(async () => {
+    el.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }))
+    el.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true }))
+  })
+  await click(el)
 }
 
 beforeEach(() => {
@@ -394,6 +451,170 @@ describe('seat conversation strip (the rail)', () => {
     if (!img) throw new Error('badge glyph not found')
     expect(img.getAttribute('src')).toContain('symbol-02')
     expect((img as HTMLImageElement).style.mixBlendMode).toBe('multiply')
+  })
+})
+
+describe('completeIdentity: every conversation has a logo (founder, 2026-12-08)', () => {
+  it('a chosen emblem is returned untouched — never overridden', () => {
+    expect(completeIdentity({ color: '#111111', symbol: 7 }, TALK_MENTOR, '#222222')).toEqual({
+      color: '#111111',
+      symbol: 7,
+    })
+    // A chosen symbol with no color is complete as chosen: its art
+    // renders as-is.
+    expect(completeIdentity({ color: null, symbol: 7 }, TALK_MENTOR, '#222222')).toEqual({
+      color: null,
+      symbol: 7,
+    })
+  })
+
+  it('a chosen color is kept; only the missing symbol is assigned', () => {
+    expect(completeIdentity({ color: '#111111', symbol: null }, TALK_MENTOR)).toEqual({
+      color: '#111111',
+      symbol: assignedSymbol(TALK_MENTOR),
+    })
+  })
+
+  it('with neither chosen, the fallback color wins and the symbol is assigned', () => {
+    expect(completeIdentity({ color: null, symbol: null }, TALK_MENTOR, '#222222')).toEqual({
+      color: '#222222',
+      symbol: assignedSymbol(TALK_MENTOR),
+    })
+    const bare = completeIdentity({ color: null, symbol: null }, TALK_MENTOR)
+    expect(bare.color).toBe(assignedColor(TALK_MENTOR))
+    expect(TALK_PALETTE).toContain(bare.color)
+  })
+
+  it('assignment is deterministic in the conversation id and in range', () => {
+    for (const id of [TALK_MENTOR, TALK_MENTOR_OLDER, TALK_CHAMPION, MEETING_MENTOR]) {
+      expect(assignedSymbol(id)).toBe(assignedSymbol(id))
+      expect(assignedSymbol(id)).toBeGreaterThanOrEqual(1)
+      expect(assignedSymbol(id)).toBeLessThanOrEqual(24)
+      expect(assignedColor(id)).toBe(assignedColor(id))
+    }
+  })
+
+  it('a strip badge with no identity anywhere renders its assigned glyph, not a bare disc', async () => {
+    renderSheet({ seatKey: 'mentor', displayName: 'Gardener' })
+    await flush()
+    const badge = railButton('mentor preview')
+    const img = badge.querySelector('img')
+    if (!img) throw new Error('badge glyph not found — a bare disc rendered')
+    const want = `symbol-${String(assignedSymbol(TALK_MENTOR)).padStart(2, '0')}`
+    expect(img.getAttribute('src')).toContain(want)
+    // The strip's fallback color is the seat's, as its discs carried.
+    const disc = badge.querySelector('span')
+    if (!disc) throw new Error('badge disc not found')
+    expect(disc.style.background).toContain('rgb(146, 182, 146)')
+  })
+
+  it('a color-only local identity keeps its color and gains the assigned symbol', async () => {
+    localStorage.setItem(
+      TALK_IDENTITY_STORAGE_KEY,
+      JSON.stringify({ [TALK_MENTOR]: { color: '#123456', symbol: null } }),
+    )
+    renderSheet({ seatKey: 'mentor', displayName: 'Gardener' })
+    await flush()
+    const badge = railButton('mentor preview')
+    const disc = badge.querySelector('span')
+    if (!disc) throw new Error('badge disc not found')
+    expect(disc.style.background).toContain('rgb(18, 52, 86)')
+    const img = badge.querySelector('img')
+    if (!img) throw new Error('badge glyph not found')
+    const want = `symbol-${String(assignedSymbol(TALK_MENTOR)).padStart(2, '0')}`
+    expect(img.getAttribute('src')).toContain(want)
+  })
+
+  it('the first-meeting badge renders a completed emblem too', async () => {
+    renderSheet({ seatKey: 'mentor', displayName: 'Gardener' })
+    await flush()
+    const badge = railButton('First meeting')
+    const img = badge.querySelector('img')
+    if (!img) throw new Error('meeting badge glyph not found — a bare disc rendered')
+    const want = `symbol-${String(assignedSymbol(MEETING_MENTOR)).padStart(2, '0')}`
+    expect(img.getAttribute('src')).toContain(want)
+  })
+
+  it('a list row with no identity renders its assigned glyph', async () => {
+    renderSheet({ seatKey: null })
+    await flush()
+    const row = Array.from(container.querySelectorAll('button')).find((b) =>
+      (b.textContent ?? '').includes('champion preview'),
+    )
+    if (!row) throw new Error('champion list row not found')
+    const img = row.querySelector('img')
+    if (!img) throw new Error('row glyph not found — a bare disc rendered')
+    const want = `symbol-${String(assignedSymbol(TALK_CHAMPION)).padStart(2, '0')}`
+    expect(img.getAttribute('src')).toContain(want)
+  })
+})
+
+describe('long-press logo settings (founder, 2026-12-08)', () => {
+  it('long-press opens the settings; the release does not navigate; saving persists via keep_open', async () => {
+    renderSheet({ seatKey: 'mentor', displayName: 'Gardener' })
+    await flush()
+    await longPress(railButton('mentor older preview'))
+    // The settings opened on the badge's conversation…
+    expect(container.textContent).toContain('This conversation’s logo')
+    // …and the release click did NOT switch conversations.
+    expect(
+      calls.some((u) => u.includes(`/conversation?conversation_id=${TALK_MENTOR_OLDER}`)),
+    ).toBe(false)
+    expect(container.textContent).toContain('thread talk-aaaa')
+    // Change the emblem and save it.
+    const picked = TALK_PALETTE[1]
+    const color = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.getAttribute('aria-label') === `Color ${picked}`,
+    )
+    if (!color) throw new Error('color swatch not found')
+    await click(color)
+    const symbol = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.getAttribute('aria-label') === 'Symbol 3',
+    )
+    if (!symbol) throw new Error('symbol button not found')
+    await click(symbol)
+    await click(buttonByText('Save logo'))
+    // The same store path as the save flow: one keep_open
+    // disposition carrying the chosen identity.
+    const posts = dispositionRequests()
+    expect(posts.length).toBe(1)
+    const body = JSON.parse(posts[0].body ?? '{}') as Record<string, unknown>
+    expect(body.conversation_id).toBe(TALK_MENTOR_OLDER)
+    expect(body.action).toBe('keep_open')
+    expect(body.color).toBe(picked)
+    expect(body.symbol).toBe(3)
+    // The local mirror agrees.
+    expect(getTalkIdentity(TALK_MENTOR_OLDER)).toEqual({ color: picked, symbol: 3 })
+    // The panel closed, the badge shows the chosen glyph, and the
+    // open conversation never moved (no fresh thread, unlike the
+    // save flow).
+    expect(container.textContent).not.toContain('Save logo')
+    const img = railButton('mentor older preview').querySelector('img')
+    if (!img) throw new Error('badge glyph not found after save')
+    expect(img.getAttribute('src')).toContain('symbol-03')
+    expect(container.textContent).toContain('thread talk-aaaa')
+  })
+
+  it('a quick tap on a badge still opens its conversation (long-press does not eat taps)', async () => {
+    renderSheet({ seatKey: 'mentor', displayName: 'Gardener' })
+    await flush()
+    await tapPress(railButton('mentor older preview'))
+    expect(
+      calls.some((u) => u.includes(`/conversation?conversation_id=${TALK_MENTOR_OLDER}`)),
+    ).toBe(true)
+    expect(container.textContent).toContain('thread talk-dddd')
+    expect(container.textContent).not.toContain('Save logo')
+  })
+
+  it('cancelling the logo settings writes nothing', async () => {
+    renderSheet({ seatKey: 'mentor', displayName: 'Gardener' })
+    await flush()
+    await longPress(railButton('mentor preview'))
+    expect(container.textContent).toContain('This conversation’s logo')
+    await click(buttonByText('Cancel'))
+    expect(container.textContent).not.toContain('Save logo')
+    expect(dispositionRequests().length).toBe(0)
+    expect(getTalkIdentity(TALK_MENTOR)).toEqual({ color: null, symbol: null })
   })
 })
 

@@ -548,7 +548,7 @@ export function buildYouDirectory(args: { isAdmin: boolean }): {
       kind: 'nav',
       nav: 'isp_docgen',
       title: 'Document generator',
-      desc: 'Upload washed documents, discuss, and generate ILS / TDS plans.',
+      desc: 'Upload documents, discuss, and generate ILS / TDS plans.',
     },
     {
       kind: 'info',

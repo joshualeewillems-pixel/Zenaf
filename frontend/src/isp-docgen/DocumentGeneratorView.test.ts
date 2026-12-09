@@ -166,12 +166,12 @@ afterEach(() => {
 })
 
 describe('DocumentGeneratorView', () => {
-  it('renders the roster, the washed material and the draft loop', async () => {
+  it('renders the roster, the material and the draft loop', async () => {
     await mount()
     const text = container.textContent ?? ''
     // Roster + workspace for the synthetic person.
     expect(text).toContain('Daniel R. — ILS renewal')
-    expect(text).toContain('Material — washed at capture')
+    expect(text).toContain('Material')
     // The washed status reports the substitution counts...
     expect(text).toContain('Washed at capture')
     expect(text).toContain('person_name ×2')

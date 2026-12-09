@@ -17,11 +17,11 @@ export function DocumentGeneratorSection({ onOpen }: Props) {
     <section className="border border-slate-700 rounded-lg p-4 space-y-3">
       <h2 className="text-lg font-semibold text-slate-100">Document generator — ISP (ILS / TDS)</h2>
       <p className="text-sm text-slate-400">
-        Prepare Individual Service Plan drafts in the ILS and TDS formats. Uploads are
-        washed at capture — identifying details are replaced before anything else
-        happens, and originals are not kept. Discuss the washed material with the
-        system, generate the populated draft, review and edit it, and export your
-        document with the details restored into it.
+        Prepare Individual Service Plan drafts in the ILS and TDS formats. Upload
+        documents and notes — the system processes and protects them automatically,
+        and originals are not kept. Discuss the material with the system, generate
+        the populated draft, review and edit it, and export your document with the
+        details restored into it.
       </p>
       <button
         type="button"

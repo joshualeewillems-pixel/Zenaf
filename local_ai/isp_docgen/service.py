@@ -30,7 +30,7 @@ from . import dispatch as dispatch_mod
 from . import populate
 from .extract import PdfExtractionError, extract_pdf_text
 from .store import INPUT_TYPES, DocGenStore
-from .templates import SERVICES, load_template
+from .templates import SERVICES, load_template, norm_title
 from .washing_glue import (
     deserialize_map,
     restore_across_maps,
@@ -574,24 +574,22 @@ class DocGenService:
             })
         return records
 
-    def generate(self, user_id: str, project_id: str, service: str) -> dict:
-        project = self._project(user_id, project_id)
-        service = (service or "").strip().upper()
-        if service not in SERVICES:
-            raise DocGenError("service must be ILS or TDS")
-        template_sections, _template_name = load_template(service)
+    def _begin_generation(self, user_id: str, project_id: str) -> dict:
+        """Shared prologue for whole-document generation and
+        single-section regeneration: allocate the operation's dispatch
+        (the account's destination, or the authorized local tier when
+        material cannot leave the protected environment), and gate
+        every prompt through the governed release evaluation before
+        the model sees it. A refusal is isolated per section by
+        populate (the section stays INCOMPLETE, its first
+        to-establish item stating the dispatch refusal plainly) and
+        recorded — never a fallback to an unevaluated call."""
         records = self._generation_records(project_id)
         plan = self._plan_dispatch(user_id, records)
         target = plan["target"]
         included, withheld = plan["included"], plan["withheld"]
         entries = [r["entry"] for r in included]
         generate = plan["get_generate"]()
-
-        # Every exact per-section prompt passes the governed release
-        # evaluation before the model sees it. A refusal is isolated
-        # per section by populate (the section stays INCOMPLETE, its
-        # first to-establish item stating the dispatch refusal plainly)
-        # and recorded — never a fallback to an unevaluated call.
         evaluations: list = []
         refusal_reasons: list[str] = []
         material_reasons = dispatch_mod.verify_materials(
@@ -605,8 +603,18 @@ class DocGenService:
                 raise dispatch_mod.DispatchRefused(evaluation)
             return generate(prompt)
 
-        sections, questions = populate.prepare_document(
-            service, template_sections, entries, gated_generate)
+        return {"plan": plan, "target": target, "included": included,
+                "withheld": withheld, "entries": entries,
+                "evaluations": evaluations,
+                "refusal_reasons": refusal_reasons,
+                "gated_generate": gated_generate}
+
+    @staticmethod
+    def _mark_dispatch_refusals(sections: list,
+                                refusal_reasons: list) -> int:
+        """Rewrite dispatch-refused sections' generation records: the
+        section stays INCOMPLETE and its first to-establish item
+        states the refusal plainly. Returns the refusal count."""
         dispatch_refusals = 0
         for section in sections:
             gen = section.get("generation") or {}
@@ -624,19 +632,28 @@ class DocGenService:
                         + "; ".join(sorted(set(refusal_reasons)))
                         + " — nothing was sent to the model for this "
                         "section.")
-        model_errors = sum(1 for s in sections
-                           if (s.get("generation") or {}).get("error"))
-        # The draft is derived material: it inherits the union of the
-        # restrictions of everything composed into it.
-        draft_state = inherit([r["restriction_state"] for r in included])
-        if evaluations:
-            resolution = evaluations[0].record(
+        return dispatch_refusals
+
+    def _record_generation(self, project_id: str, service: str,
+                           ctx: dict, dispatch_refusals: int,
+                           extra: Optional[dict] = None) -> tuple:
+        """Record the generation dispatch resolution (audit) and
+        return (resolution, draft_state). The draft is derived
+        material: its restriction state is the union of the
+        restrictions of everything composed into it."""
+        plan, target = ctx["plan"], ctx["target"]
+        draft_state = inherit(
+            [r["restriction_state"] for r in ctx["included"]])
+        rec_extra = {"sections_evaluated": len(ctx["evaluations"]),
+                     "dispatch_refusals": dispatch_refusals,
+                     "allocation": plan["allocation"],
+                     "limitation": plan["limitation"]}
+        if extra:
+            rec_extra.update(extra)
+        if ctx["evaluations"]:
+            resolution = ctx["evaluations"][0].record(
                 kind="generation", restrictions=draft_state,
-                withheld=withheld,
-                extra={"sections_evaluated": len(evaluations),
-                       "dispatch_refusals": dispatch_refusals,
-                       "allocation": plan["allocation"],
-                       "limitation": plan["limitation"]})
+                withheld=ctx["withheld"], extra=rec_extra)
         else:
             resolution = {
                 "kind": "generation", "outcome": "no_dispatch",
@@ -644,25 +661,134 @@ class DocGenService:
                 "provider": target.provider, "model": target.model,
                 "tier": target.tier,
                 "restrictions": draft_state.to_envelope(),
-                "withheld": [w.to_dict() for w in withheld],
+                "withheld": [w.to_dict() for w in ctx["withheld"]],
                 "allocation": plan["allocation"],
                 "limitation": plan["limitation"],
             }
         self.store.add_dispatch_resolution(
             project_id, kind="generation", service=service,
             record=resolution)
-        self.store.save_draft(
-            project_id, service, sections=sections, questions=questions,
-            origin="model-synthesis (washed material only)",
-            restrictions_json=draft_state.serialize(),
-            resolution_json=json.dumps(resolution))
+        return resolution, draft_state
+
+    def _generation_view(self, user_id: str, project_id: str,
+                         service: str, ctx: dict, model_errors: int,
+                         dispatch_refusals: int, preserved: int) -> dict:
         view = self.get_draft(user_id, project_id, service)
         view["model_errors"] = model_errors
         view["dispatch_refusals"] = dispatch_refusals
-        view["withheld_inputs"] = [w.to_dict() for w in withheld]
-        view["allocation"] = plan["allocation"]
-        view["limitation"] = plan["limitation"]
+        view["preserved_edited_sections"] = preserved
+        view["withheld_inputs"] = [w.to_dict() for w in ctx["withheld"]]
+        view["allocation"] = ctx["plan"]["allocation"]
+        view["limitation"] = ctx["plan"]["limitation"]
         return view
+
+    def generate(self, user_id: str, project_id: str, service: str) -> dict:
+        project = self._project(user_id, project_id)
+        service = (service or "").strip().upper()
+        if service not in SERVICES:
+            raise DocGenError("service must be ILS or TDS")
+        template_sections, _template_name = load_template(service)
+        ctx = self._begin_generation(user_id, project_id)
+        sections, _fresh = populate.prepare_document(
+            service, template_sections, ctx["entries"],
+            ctx["gated_generate"])
+        dispatch_refusals = self._mark_dispatch_refusals(
+            sections, ctx["refusal_reasons"])
+        model_errors = sum(1 for s in sections
+                           if (s.get("generation") or {}).get("error"))
+        # Preservation (founder direction 2026-12-09 09:45 PT): the
+        # draft is an evolving document, not a disposable artifact.
+        # A section the reviewer has EDITED is never silently
+        # overwritten by regeneration — edited sections are carried
+        # over unchanged (matched by title); every other section
+        # regenerates from the current material.
+        existing = self.store.get_draft(project_id, service)
+        preserved = 0
+        if existing is not None:
+            edited_by_title = {
+                norm_title(s["title"]): s for s in existing["sections"]
+                if s.get("edited_text") is not None}
+            if edited_by_title:
+                merged = []
+                for s in sections:
+                    old = edited_by_title.get(norm_title(s["title"]))
+                    if old is not None:
+                        merged.append(old)
+                        preserved += 1
+                    else:
+                        merged.append(s)
+                sections = merged
+        questions = populate.build_questions(sections, ctx["entries"])
+        resolution, draft_state = self._record_generation(
+            project_id, service, ctx, dispatch_refusals)
+        origin = (existing["origin"]
+                  if existing is not None and preserved
+                  else "model-synthesis (washed material only)")
+        self.store.save_draft(
+            project_id, service, sections=sections, questions=questions,
+            origin=origin,
+            restrictions_json=draft_state.serialize(),
+            resolution_json=json.dumps(resolution))
+        return self._generation_view(
+            user_id, project_id, service, ctx, model_errors,
+            dispatch_refusals, preserved)
+
+    def regenerate_section(self, user_id: str, project_id: str,
+                           service: str, section_index: int) -> dict:
+        """Regenerate ONE section of an existing draft — the retry
+        path for a section whose model call failed — through the same
+        governed dispatch and guards as whole-document generation.
+        Every other section is left byte-identical. A section the
+        reviewer has EDITED is never overwritten by regeneration:
+        retry on an edited section is refused plainly rather than
+        discarding the edit."""
+        self._project(user_id, project_id)
+        service = (service or "").strip().upper()
+        if service not in SERVICES:
+            raise DocGenError("service must be ILS or TDS")
+        draft = self.store.get_draft(project_id, service)
+        if draft is None:
+            raise NotFoundError(
+                f"No {service} draft yet — generate one first.")
+        sections = draft["sections"]
+        if not (0 <= section_index < len(sections)):
+            raise NotFoundError("Unknown section.")
+        current = sections[section_index]
+        if current.get("edited_text") is not None:
+            raise DocGenError(
+                "This section has reviewer edits; regenerating it "
+                "would discard them, so it has not been run.")
+        template_sections, _template_name = load_template(service)
+        if (section_index >= len(template_sections)
+                or norm_title(template_sections[section_index]["title"])
+                != norm_title(current["title"])):
+            raise DocGenError(
+                "The saved draft no longer matches the current "
+                "template; regenerate the whole document instead.")
+        ctx = self._begin_generation(user_id, project_id)
+        chunks, prev_sections = populate.build_material(ctx["entries"])
+        fresh = populate.prepare_section(
+            service, template_sections[section_index], prev_sections,
+            chunks, ctx["gated_generate"])
+        dispatch_refusals = self._mark_dispatch_refusals(
+            [fresh], ctx["refusal_reasons"])
+        model_errors = 1 if (fresh.get("generation") or {}).get("error") else 0
+        sections[section_index] = fresh
+        questions = populate.build_questions(sections, ctx["entries"])
+        resolution, draft_state = self._record_generation(
+            project_id, service, ctx, dispatch_refusals,
+            extra={"retry_section_index": section_index,
+                   "retry_section_title": current["title"]})
+        self.store.save_draft(
+            project_id, service, sections=sections, questions=questions,
+            origin=draft["origin"],
+            restrictions_json=draft_state.serialize(),
+            resolution_json=json.dumps(resolution))
+        preserved = sum(1 for s in sections
+                        if s.get("edited_text") is not None)
+        return self._generation_view(
+            user_id, project_id, service, ctx, model_errors,
+            dispatch_refusals, preserved)
 
     # -- draft views / edit / export --------------------------------------------
     def _restore_sections(self, project_id: str, sections: list) -> list:

@@ -14,6 +14,7 @@ import {
   getProject,
   listMessages,
   listProjects,
+  retrySection,
   type DocGenDraft,
   type DocGenMessage,
   type DocGenProject,
@@ -25,6 +26,7 @@ import {
 import {
   INPUT_TYPE_OPTIONS,
   OVERRIDE_OPTIONS,
+  canRetrySection,
   captureFormatLabel,
   dispatchText,
   inputStatusText,
@@ -211,6 +213,21 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
     setBusy('generate')
     try {
       const draft = await generate(detail.id, activeService)
+      setDrafts((cur) => ({ ...cur, [activeService]: draft }))
+      await refreshProjects()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function onRetrySection(idx: number) {
+    if (!detail) return
+    setError(null)
+    setBusy(`retry-${idx}`)
+    try {
+      const draft = await retrySection(detail.id, activeService, idx)
       setDrafts((cur) => ({ ...cur, [activeService]: draft }))
       await refreshProjects()
     } catch (e) {
@@ -612,7 +629,13 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
               {draft?.model_errors ? (
                 <p className="text-xs text-amber-300">
                   {draft.model_errors} section(s) could not reach the model — marked
-                  incomplete. Regenerate to retry.
+                  incomplete. Each can be retried on its own below.
+                </p>
+              ) : null}
+              {draft?.preserved_edited_sections ? (
+                <p className="text-xs text-slate-400">
+                  {draft.preserved_edited_sections} edited section(s) were kept
+                  exactly as edited.
                 </p>
               ) : null}
               {draft?.dispatch_refusals ? (
@@ -653,6 +676,9 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                     editing={editingIdx === idx}
                     editText={editText}
                     busy={busy === 'edit'}
+                    canRetry={canRetrySection(s)}
+                    retryBusy={busy === `retry-${idx}`}
+                    onRetry={() => void onRetrySection(idx)}
                     onEdit={() => {
                       setEditingIdx(idx)
                       setEditText(sectionToEditableText(s))
@@ -701,6 +727,9 @@ function SectionCard(props: {
   editing: boolean
   editText: string
   busy: boolean
+  canRetry: boolean
+  retryBusy: boolean
+  onRetry: () => void
   onEdit: () => void
   onCancel: () => void
   onChange: (v: string) => void
@@ -723,9 +752,21 @@ function SectionCard(props: {
           {sectionStatusLabel(s)}
         </span>
         {!props.editing && (
-          <button type="button" className="ml-auto text-xs text-slate-400 underline" onClick={props.onEdit}>
-            Edit
-          </button>
+          <span className="ml-auto flex gap-3">
+            {props.canRetry && (
+              <button
+                type="button"
+                className="text-xs text-slate-400 underline"
+                disabled={props.retryBusy}
+                onClick={props.onRetry}
+              >
+                {props.retryBusy ? 'Retrying…' : 'Retry section'}
+              </button>
+            )}
+            <button type="button" className="text-xs text-slate-400 underline" onClick={props.onEdit}>
+              Edit
+            </button>
+          </span>
         )}
       </div>
       {props.editing ? (

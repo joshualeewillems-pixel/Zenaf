@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  canRetrySection,
   captureFormatLabel,
   dispatchText,
   formatSubstitutions,
@@ -240,6 +241,37 @@ describe('dispatchText', () => {
   it('renders nothing when there is no resolution', () => {
     expect(dispatchText(null)).toBeNull()
     expect(dispatchText(undefined)).toBeNull()
+  })
+})
+
+describe('canRetrySection', () => {
+  it('offers retry for a section whose model call failed', () => {
+    expect(
+      canRetrySection(
+        section({ status: 'incomplete', generation: { error: 'RuntimeError: HTTP 500' } }),
+      ),
+    ).toBe(true)
+  })
+  it('offers retry for a dispatch-refused section', () => {
+    expect(
+      canRetrySection(
+        section({
+          status: 'incomplete',
+          generation: { dispatch_refused: true, refusal_reasons: ['coverage_assertion'] },
+        }),
+      ),
+    ).toBe(true)
+  })
+  it('never offers retry for an edited section', () => {
+    expect(
+      canRetrySection(
+        section({ edited_text: 'Reviewer wording.', generation: { error: 'x' } }),
+      ),
+    ).toBe(false)
+  })
+  it('does not offer retry for a populated or never-attempted section', () => {
+    expect(canRetrySection(section({ status: 'complete', generation: null }))).toBe(false)
+    expect(canRetrySection(section({ status: 'incomplete', generation: null }))).toBe(false)
   })
 })
 

@@ -140,6 +140,7 @@ export interface DocGenDraft {
   updated_at: string
   unresolved_tokens: string[]
   model_errors?: number
+  preserved_edited_sections?: number
   restrictions?: RestrictionEnvelope
   dispatch?: DispatchResolution | null
   dispatch_refusals?: number
@@ -271,6 +272,19 @@ export function generate(projectId: string, service: string): Promise<DocGenDraf
 
 export function getDraft(projectId: string, service: string): Promise<DocGenDraft> {
   return req(`/projects/${projectId}/draft/${service}`)
+}
+
+/** Regenerate one section of an existing draft (the retry path for
+ * a section whose model call failed). Other sections are untouched;
+ * an edited section is never overwritten. */
+export function retrySection(
+  projectId: string,
+  service: string,
+  sectionIndex: number,
+): Promise<DocGenDraft> {
+  return req(`/projects/${projectId}/draft/${service}/sections/${sectionIndex}/retry`, {
+    method: 'POST',
+  })
 }
 
 export function editSection(

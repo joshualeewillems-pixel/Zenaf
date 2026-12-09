@@ -237,6 +237,76 @@ describe('DocumentGeneratorView', () => {
     expect(links).toContain('/isp-docgen/projects/p1/export/ILS?format=html')
   })
 
+  it('offers per-section retry for a failed section and renders the recovered draft', async () => {
+    const failedDraft = {
+      ...draft,
+      model_errors: 1,
+      sections: [
+        {
+          title: 'Introduction',
+          status: 'incomplete',
+          established: [],
+          historical: [],
+          preliminary: [],
+          changes: [],
+          to_establish: ['Current information for this section'],
+          edited_text: null,
+          generation: { error: 'RuntimeError: HTTP 500 from the model endpoint' },
+        },
+        draft.sections[1],
+      ],
+    }
+    const fixedDraft = {
+      ...draft,
+      model_errors: 0,
+      sections: [
+        { ...draft.sections[0], generation: { provenance_guard_retagged: 0 } },
+        draft.sections[1],
+      ],
+    }
+    const calls: { url: string; method: string }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const method = init?.method ?? 'GET'
+        calls.push({ url: String(url), method })
+        const u = String(url)
+        if (u === '/isp-docgen/projects' && method === 'GET') return json({ projects: [project] })
+        if (u === '/isp-docgen/projects/p1' && method === 'GET') return json(detail)
+        if (u === '/isp-docgen/projects/p1/messages') return json({ messages: [] })
+        if (u === '/isp-docgen/projects/p1/draft/ILS' && method === 'GET')
+          return json(failedDraft)
+        if (
+          u === '/isp-docgen/projects/p1/draft/ILS/sections/0/retry' &&
+          method === 'POST'
+        )
+          return json(fixedDraft)
+        return json({ detail: `unstubbed ${method} ${u}` }, 404)
+      }),
+    )
+    await mount()
+    expect(container.textContent).toContain('could not reach the model')
+    const retry = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Retry section',
+    )
+    expect(retry).toBeTruthy()
+    await act(async () => {
+      retry!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(
+      calls.some(
+        (c) =>
+          c.url === '/isp-docgen/projects/p1/draft/ILS/sections/0/retry' &&
+          c.method === 'POST',
+      ),
+    ).toBe(true)
+    expect(container.textContent).toContain('Daniel Reyes enjoys swimming')
+    expect(container.textContent).not.toContain('could not reach the model')
+  })
+
   it('posts a discussion message and renders the reply', async () => {
     await mount()
     const textarea = Array.from(container.querySelectorAll('textarea')).find(

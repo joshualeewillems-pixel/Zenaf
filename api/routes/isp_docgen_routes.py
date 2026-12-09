@@ -199,6 +199,21 @@ def generate(project_id: str, body: GenerateBody,
         raise _http(exc) from exc
 
 
+@router.post("/projects/{project_id}/draft/{service}/sections/{section_index}/retry")
+def retry_section(project_id: str, service: str, section_index: int,
+                  current_user: dict = Depends(get_current_user)):
+    """Regenerate ONE section of an existing draft (the retry path
+    for a section whose model call failed), through the same governed
+    dispatch as whole-document generation. Every other section is
+    left untouched, and an edited section is never overwritten —
+    retry on one is refused plainly."""
+    try:
+        return _svc().regenerate_section(_uid(current_user), project_id,
+                                         service, section_index)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
 @router.get("/projects/{project_id}/draft/{service}")
 def get_draft(project_id: str, service: str,
               current_user: dict = Depends(get_current_user)):

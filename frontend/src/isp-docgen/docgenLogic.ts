@@ -47,6 +47,17 @@ export function inputStatusText(input: DocGenInput): string {
   return `Washed at capture — ${formatSubstitutions(input.substitutions)}${rec}`
 }
 
+/**
+ * A section can be regenerated on its own when its generation failed
+ * (a model error or a refused dispatch) and the reviewer has not
+ * edited it — an edited section is never overwritten by regeneration.
+ */
+export function canRetrySection(section: DocGenSection): boolean {
+  if (section.edited_text != null) return false
+  const g = section.generation
+  return !!(g && (g.error || g.dispatch_refused))
+}
+
 export function sectionStatusLabel(section: DocGenSection): string {
   if (section.edited_text != null) return 'Edited'
   switch (section.status) {

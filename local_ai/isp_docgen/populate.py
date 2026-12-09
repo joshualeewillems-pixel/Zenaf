@@ -464,7 +464,7 @@ def prepare_section(service: str, section: dict, prev_sections: dict,
         base["status"] = "incomplete"
         base["generation"] = {"error": f"{type(exc).__name__}: {exc}"}
         base["to_establish"] = [
-            "Model call failed for this section — re-run generate to retry."
+            "Model call failed for this section — retry this section to try again."
         ] + to_establish(section, meta)
         return base
     parsed = parse_tagged(text)
@@ -494,11 +494,11 @@ def prepare_section(service: str, section: dict, prev_sections: dict,
     return base
 
 
-def prepare_document(service: str, template_sections: list, inputs: list,
-                     generate: Callable[[str], str]) -> tuple[list, dict]:
-    """Run population over WASHED inputs only. ``inputs`` are washed
-    input records (status 'washed', with washed_text + historical set).
-    Returns (sections, questions) in the prototype's sidecar shape."""
+def build_material(inputs: list) -> tuple[list, dict]:
+    """Chunk the washed inputs and split out the previous ISP's headed
+    sections — the shared material every population run (a whole
+    document, or a single section's regeneration) selects from.
+    Returns (chunks, prev_sections)."""
     chunks, prev_sections = [], {}
     for e in inputs:
         text = e.get("washed_text") or ""
@@ -506,6 +506,15 @@ def prepare_document(service: str, template_sections: list, inputs: list,
             for k, v in parse_headed_sections(text).items():
                 prev_sections.setdefault(k, v)
         chunks += [{"text": c, "entry": e} for c in chunk_text(text)]
+    return chunks, prev_sections
+
+
+def prepare_document(service: str, template_sections: list, inputs: list,
+                     generate: Callable[[str], str]) -> tuple[list, dict]:
+    """Run population over WASHED inputs only. ``inputs`` are washed
+    input records (status 'washed', with washed_text + historical set).
+    Returns (sections, questions) in the prototype's sidecar shape."""
+    chunks, prev_sections = build_material(inputs)
     sections = [prepare_section(service, sec, prev_sections, chunks, generate)
                 for sec in template_sections]
     questions = build_questions(sections, inputs)

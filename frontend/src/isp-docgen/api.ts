@@ -141,6 +141,7 @@ export interface DocGenDraft {
   unresolved_tokens: string[]
   model_errors?: number
   preserved_edited_sections?: number
+  preserved_completed_sections?: number
   restrictions?: RestrictionEnvelope
   dispatch?: DispatchResolution | null
   dispatch_refusals?: number

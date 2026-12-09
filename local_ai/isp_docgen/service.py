@@ -63,6 +63,18 @@ class ModelUnavailableError(DocGenError):
         super().__init__(message, status=503)
 
 
+def _section_successfully_completed(section: dict) -> bool:
+    """Whether a stored draft section holds a successful generation
+    result: its status is 'complete' or 'preliminary-only' and its
+    generation record carries no model error and no dispatch refusal.
+    Anything else — incomplete, errored, refused, or never generated —
+    is not a result worth protecting from regeneration."""
+    gen = section.get("generation") or {}
+    if gen.get("error") or gen.get("dispatch_refused"):
+        return False
+    return section.get("status") in ("complete", "preliminary-only")
+
+
 def _default_model_factory(user_id: str) -> Callable[[str], str]:
     """The account's governed LLM adapter (execution-policy resolver,
     the same channel the council uses). Prompts handed to it are built
@@ -672,11 +684,13 @@ class DocGenService:
 
     def _generation_view(self, user_id: str, project_id: str,
                          service: str, ctx: dict, model_errors: int,
-                         dispatch_refusals: int, preserved: int) -> dict:
+                         dispatch_refusals: int, preserved: int,
+                         preserved_completed: int = 0) -> dict:
         view = self.get_draft(user_id, project_id, service)
         view["model_errors"] = model_errors
         view["dispatch_refusals"] = dispatch_refusals
         view["preserved_edited_sections"] = preserved
+        view["preserved_completed_sections"] = preserved_completed
         view["withheld_inputs"] = [w.to_dict() for w in ctx["withheld"]]
         view["allocation"] = ctx["plan"]["allocation"]
         view["limitation"] = ctx["plan"]["limitation"]
@@ -689,40 +703,52 @@ class DocGenService:
             raise DocGenError("service must be ILS or TDS")
         template_sections, _template_name = load_template(service)
         ctx = self._begin_generation(user_id, project_id)
-        sections, _fresh = populate.prepare_document(
-            service, template_sections, ctx["entries"],
-            ctx["gated_generate"])
-        dispatch_refusals = self._mark_dispatch_refusals(
-            sections, ctx["refusal_reasons"])
-        model_errors = sum(1 for s in sections
-                           if (s.get("generation") or {}).get("error"))
         # Preservation (founder direction 2026-12-09 09:45 PT): the
         # draft is an evolving document, not a disposable artifact.
         # A section the reviewer has EDITED is never silently
-        # overwritten by regeneration — edited sections are carried
-        # over unchanged (matched by title); every other section
-        # regenerates from the current material.
+        # overwritten by regeneration, and neither is a section that
+        # already holds a SUCCESSFULLY COMPLETED generation result —
+        # regeneration re-rolls only sections that are missing,
+        # incomplete, or in an error state, so a regeneration pass
+        # whose calls fail can never leave the document worse than it
+        # was. Carried sections (matched by title) are not sent to
+        # the model at all; the deliberate way to re-roll a completed
+        # section is its individual retry.
         existing = self.store.get_draft(project_id, service)
-        preserved = 0
+        carried: dict = {}
         if existing is not None:
-            edited_by_title = {
-                norm_title(s["title"]): s for s in existing["sections"]
-                if s.get("edited_text") is not None}
-            if edited_by_title:
-                merged = []
-                for s in sections:
-                    old = edited_by_title.get(norm_title(s["title"]))
-                    if old is not None:
-                        merged.append(old)
-                        preserved += 1
-                    else:
-                        merged.append(s)
-                sections = merged
+            for s in existing["sections"]:
+                if s.get("edited_text") is not None \
+                        or _section_successfully_completed(s):
+                    carried[norm_title(s["title"])] = s
+        to_roll = [t for t in template_sections
+                   if norm_title(t["title"]) not in carried]
+        fresh, _fresh_q = populate.prepare_document(
+            service, to_roll, ctx["entries"], ctx["gated_generate"])
+        dispatch_refusals = self._mark_dispatch_refusals(
+            fresh, ctx["refusal_reasons"])
+        model_errors = sum(1 for s in fresh
+                           if (s.get("generation") or {}).get("error"))
+        fresh_by_title = {norm_title(s["title"]): s for s in fresh}
+        sections = []
+        preserved = 0
+        preserved_completed = 0
+        for t in template_sections:
+            old = carried.get(norm_title(t["title"]))
+            if old is None:
+                sections.append(fresh_by_title[norm_title(t["title"])])
+            elif old.get("edited_text") is not None:
+                sections.append(old)
+                preserved += 1
+            else:
+                sections.append(old)
+                preserved_completed += 1
         questions = populate.build_questions(sections, ctx["entries"])
         resolution, draft_state = self._record_generation(
             project_id, service, ctx, dispatch_refusals)
         origin = (existing["origin"]
-                  if existing is not None and preserved
+                  if existing is not None
+                  and (preserved or preserved_completed)
                   else "model-synthesis (washed material only)")
         self.store.save_draft(
             project_id, service, sections=sections, questions=questions,
@@ -731,7 +757,7 @@ class DocGenService:
             resolution_json=json.dumps(resolution))
         return self._generation_view(
             user_id, project_id, service, ctx, model_errors,
-            dispatch_refusals, preserved)
+            dispatch_refusals, preserved, preserved_completed)
 
     def regenerate_section(self, user_id: str, project_id: str,
                            service: str, section_index: int) -> dict:

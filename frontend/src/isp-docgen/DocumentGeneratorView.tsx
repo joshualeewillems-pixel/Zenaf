@@ -638,6 +638,12 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                   exactly as edited.
                 </p>
               ) : null}
+              {draft?.preserved_completed_sections ? (
+                <p className="text-xs text-slate-400">
+                  {draft.preserved_completed_sections} completed section(s) were
+                  kept unchanged.
+                </p>
+              ) : null}
               {draft?.dispatch_refusals ? (
                 <p className="text-xs text-red-300">
                   {draft.dispatch_refusals} section(s) refused by the release

@@ -212,13 +212,19 @@ export function addInput(
 export async function addInputPdf(
   projectId: string,
   file: File,
-  meta: { input_type: string; period: string; source: string },
+  meta: {
+    input_type: string
+    period: string
+    source: string
+    restrictions?: string[] | null
+  },
 ): Promise<DocGenInput> {
   const form = new FormData()
   form.append('file', file)
   form.append('input_type', meta.input_type)
   form.append('period', meta.period)
   form.append('source', meta.source)
+  if (meta.restrictions) form.append('restrictions', meta.restrictions.join(','))
   const res = await fetch(`${BASE}/projects/${projectId}/inputs/pdf`, {
     method: 'POST',
     credentials: 'include',

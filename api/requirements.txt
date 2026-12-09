@@ -20,6 +20,12 @@ google-auth-httplib2>=0.1.0
 ImageHash>=4.3.0
 Pillow>=10.0.0
 qrcode>=7.4.0
+# PDF text extraction for the ISP Document Generator's capture path
+# (local_ai/isp_docgen/extract.py). Pure-Python and in-process: the
+# hosted image carries no poppler, and confidential material is never
+# sent to an external OCR/document service. A PDF with no extractable
+# text layer is refused cleanly at capture; nothing is stored.
+pypdf>=5.0
 # Prose recognition for the shared washing capability
 # (local_ai/washing/recognition.py). PINNED to the measured artifact:
 # spaCy 3.8.18 + en_core_web_sm 3.8.0 (prose-detection-gap investigation,

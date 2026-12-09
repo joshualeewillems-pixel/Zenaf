@@ -41,7 +41,24 @@ const detail = {
       status: 'washed',
       refusal_reasons: [],
       washed_text: `${TOKEN} lives with family.`,
+      capture: null,
       substitutions: { 'identity:person_name': 2 },
+      recognizer_available: true,
+      identity_version: 'identity_wash_v5',
+      created_at: '2026-12-09T00:00:00Z',
+    },
+    {
+      id: 'i2',
+      filename: 'clinic-letter.pdf',
+      input_type: 'other',
+      period: '2026',
+      source: 'clinic',
+      historical: false,
+      status: 'washed',
+      refusal_reasons: [],
+      washed_text: `${TOKEN} attends the clinic monthly.`,
+      capture: { format: 'pdf', pages: 3, extracted_chars: 1234 },
+      substitutions: { 'identity:person_name': 1 },
       recognizer_available: true,
       identity_version: 'identity_wash_v5',
       created_at: '2026-12-09T00:00:00Z',
@@ -158,6 +175,9 @@ describe('DocumentGeneratorView', () => {
     // The washed status reports the substitution counts...
     expect(text).toContain('Washed at capture')
     expect(text).toContain('person_name ×2')
+    // ...and a PDF upload carries its provenance chip.
+    expect(text).toContain('clinic-letter.pdf')
+    expect(text).toContain('PDF · 3 pages')
     // ...and the draft renders populated + incomplete honestly.
     expect(text).toContain('Daniel Reyes enjoys swimming')
     expect(text).toContain('Incomplete — nothing invented')

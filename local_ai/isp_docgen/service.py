@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Callable, Optional
 
 from . import populate
+from .extract import PdfExtractionError, extract_pdf_text
 from .store import INPUT_TYPES, DocGenStore
 from .templates import SERVICES, load_template
 from .washing_glue import (
@@ -24,6 +25,8 @@ from .washing_glue import (
 MAX_INPUT_CHARS = 200_000
 MAX_MESSAGE_CHARS = 20_000
 MAX_EDIT_CHARS = 60_000
+MAX_PDF_BYTES = 25 * 1024 * 1024  # the uploaded file; its extracted
+# text still faces the MAX_INPUT_CHARS cap in add_input.
 
 
 class DocGenError(Exception):
@@ -170,6 +173,7 @@ class DocGenService:
             "status": row["status"],
             "refusal_reasons": row["refusal_reasons"],
             "washed_text": row["washed_text"],
+            "capture": trace.get("capture"),
             "substitutions": trace.get("transform_summary", {}),
             "recognizer_available": trace.get("recognizer_available"),
             "identity_version": trace.get("identity_version"),
@@ -177,7 +181,8 @@ class DocGenService:
         }
 
     def add_input(self, user_id: str, project_id: str, *, filename: str,
-                  input_type: str, period: str, source: str, text: str) -> dict:
+                  input_type: str, period: str, source: str, text: str,
+                  capture: Optional[dict] = None) -> dict:
         self._project(user_id, project_id)
         input_type = (input_type or "").strip().lower()
         if input_type not in INPUT_TYPES:
@@ -193,12 +198,18 @@ class DocGenService:
         entry = {"input_type": input_type, "period": period or ""}
         historical = populate.is_historical(entry)
         result = wash_capture(text)
+        trace = result.trace
+        if capture is not None:
+            # Provenance: how this material arrived (e.g. extracted
+            # from an uploaded PDF). Recorded alongside the wash
+            # trace — counts/shape only, never content.
+            trace = {**trace, "capture": capture}
         if result.status == "refused":
             row = self.store.add_input(
                 project_id, filename=filename, input_type=input_type,
                 period=period or "", source=source or "", historical=historical,
                 status="refused", refusal_reasons=list(result.refusal_reasons),
-                washed_text=None, map_id=None, trace=result.trace)
+                washed_text=None, map_id=None, trace=trace)
             return self._input_view(row)
         map_id = self.store.add_token_map(
             project_id, serialize_map(result.token_map))
@@ -206,8 +217,45 @@ class DocGenService:
             project_id, filename=filename, input_type=input_type,
             period=period or "", source=source or "", historical=historical,
             status="washed", refusal_reasons=[],
-            washed_text=result.payload, map_id=map_id, trace=result.trace)
+            washed_text=result.payload, map_id=map_id, trace=trace)
         return self._input_view(row)
+
+    def add_input_pdf(self, user_id: str, project_id: str, *, filename: str,
+                      input_type: str, period: str, source: str,
+                      data: bytes) -> dict:
+        """Upload one PDF document into the SAME protected capture
+        path as pasted text: its text is extracted in-process (see
+        extract.py — no external service, no OCR), then handed to
+        add_input, which washes it at capture. The PDF bytes are
+        never retained. A PDF that cannot be read or has no
+        extractable text is refused cleanly and NOTHING is stored
+        (not even a refusal record — there is no material to record).
+        """
+        self._project(user_id, project_id)
+        input_type = (input_type or "").strip().lower()
+        if input_type not in INPUT_TYPES:
+            raise DocGenError(
+                f"input type must be one of {', '.join(INPUT_TYPES)}")
+        filename = (filename or "").strip()[:300]
+        if not filename.lower().endswith(".pdf"):
+            raise DocGenError(
+                "That file is not a PDF. Choose a .pdf file, or paste "
+                "the document text instead.")
+        if not data:
+            raise DocGenError("The uploaded PDF is empty.")
+        if len(data) > MAX_PDF_BYTES:
+            raise DocGenError(
+                f"PDF exceeds the {MAX_PDF_BYTES // (1024 * 1024)} MB cap "
+                "for one upload; split it into parts.")
+        try:
+            text, pages = extract_pdf_text(data)
+        except PdfExtractionError as exc:
+            raise DocGenError(str(exc)) from exc
+        return self.add_input(
+            user_id, project_id, filename=filename, input_type=input_type,
+            period=period, source=source, text=text,
+            capture={"format": "pdf", "pages": pages,
+                     "extracted_chars": len(text)})
 
     def delete_input(self, user_id: str, project_id: str, input_id: str) -> bool:
         self._project(user_id, project_id)

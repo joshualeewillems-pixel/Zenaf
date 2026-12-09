@@ -13,6 +13,23 @@ export function formatSubstitutions(subs: Record<string, number>): string {
   return parts.length ? parts.join(', ') : 'no substitutions'
 }
 
+/** A chosen file is a PDF by name — PDFs are uploaded as files for
+ * server-side extraction, never read as text in the browser. */
+export function isPdfFileName(name: string): boolean {
+  return name.trim().toLowerCase().endsWith('.pdf')
+}
+
+/** Provenance chip for an input card: how the material arrived
+ * (e.g. "PDF · 3 pages"), or null for pasted/plain-text uploads. */
+export function captureFormatLabel(input: DocGenInput): string | null {
+  const cap = input.capture
+  if (!cap) return null
+  if (cap.format === 'pdf') {
+    return cap.pages ? `PDF · ${cap.pages} page${cap.pages === 1 ? '' : 's'}` : 'PDF'
+  }
+  return cap.format.toUpperCase()
+}
+
 export function inputStatusText(input: DocGenInput): string {
   if (input.status === 'refused') {
     return `Refused by the washing gate — ${input.refusal_reasons.join('; ') || 'no reason recorded'}`

@@ -12,7 +12,7 @@ service makes is built from washed payloads only.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -111,6 +111,30 @@ def add_input(project_id: str, body: InputBody,
             _uid(current_user), project_id, filename=body.filename,
             input_type=body.input_type, period=body.period,
             source=body.source, text=body.text)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.post("/projects/{project_id}/inputs/pdf", status_code=201)
+async def add_input_pdf(project_id: str,
+                        file: UploadFile = File(...),
+                        input_type: str = Form(...),
+                        period: str = Form(""),
+                        source: str = Form(""),
+                        current_user: dict = Depends(get_current_user)):
+    """Upload one PDF document. Its text is extracted inside this
+    server (in-process — no external OCR or document service), then
+    washed at capture by the shared washing capability, exactly like
+    pasted text; the PDF bytes themselves are not retained. A PDF
+    with no extractable text is refused cleanly and nothing is
+    stored."""
+    try:
+        data = await file.read()
+        return _svc().add_input_pdf(
+            _uid(current_user), project_id,
+            filename=file.filename or "document.pdf",
+            input_type=input_type, period=period, source=source,
+            data=data)
     except Exception as exc:  # noqa: BLE001
         raise _http(exc) from exc
 

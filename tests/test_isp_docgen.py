@@ -334,6 +334,191 @@ def test_validation(service, project):
                           input_type="other", period="", source="", text="   ")
 
 
+# --- PDF ingestion (same protected capture path) ---------------------------------
+#
+# Synthetic PDFs are built in-test as minimal hand-constructed files
+# (base-14 Helvetica, one text block per page, correct xref offsets) —
+# invented content only, like everything else in this suite.
+
+def _pdf_escape(s: str) -> str:
+    return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def _make_pdf(pages_text: list[str]) -> bytes:
+    objects: list[bytes] = []
+    n_pages = len(pages_text)
+    kids = " ".join(f"{4 + 2 * i} 0 R" for i in range(n_pages))
+    objects.append(b"<< /Type /Catalog /Pages 2 0 R >>")
+    objects.append(
+        f"<< /Type /Pages /Kids [{kids}] /Count {n_pages} >>".encode())
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    for i, text in enumerate(pages_text):
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"/Resources << /Font << /F1 3 0 R >> >> "
+            f"/Contents {5 + 2 * i} 0 R >>".encode())
+        stream_lines = ["BT /F1 12 Tf 72 720 Td 16 TL"]
+        for j, line in enumerate(text.split("\n")):
+            if j:
+                stream_lines.append("T*")
+            stream_lines.append(f"({_pdf_escape(line)}) Tj")
+        stream_lines.append("ET")
+        stream = "\n".join(stream_lines).encode("latin-1")
+        objects.append(b"<< /Length " + str(len(stream)).encode()
+                       + b" >>\nstream\n" + stream + b"\nendstream")
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref_pos = len(out)
+    n = len(objects) + 1
+    out += f"xref\n0 {n}\n".encode() + b"0000000000 65535 f \n"
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += (f"trailer\n<< /Size {n} /Root 1 0 R >>\nstartxref\n"
+            f"{xref_pos}\n%%EOF\n").encode()
+    return bytes(out)
+
+
+def test_extract_pdf_text_reads_pages():
+    from local_ai.isp_docgen.extract import extract_pdf_text
+    text, pages = extract_pdf_text(
+        _make_pdf(["Synthetic page one.", "Second page\nwith two lines."]))
+    assert pages == 2
+    assert "Synthetic page one." in text
+    assert "Second page" in text and "with two lines." in text
+
+
+def test_extract_pdf_text_refuses_garbage_and_textless():
+    from local_ai.isp_docgen.extract import (
+        PdfExtractionError,
+        extract_pdf_text,
+    )
+    with pytest.raises(PdfExtractionError):
+        extract_pdf_text(b"this is not a pdf at all")
+    with pytest.raises(PdfExtractionError) as excinfo:
+        extract_pdf_text(_make_pdf([""]))
+    assert "no extractable text" in str(excinfo.value)
+
+
+def test_pdf_upload_extracts_washes_and_records_provenance(service, project):
+    view = service.add_input_pdf(
+        USER_A, project["id"], filename="daniel-prev-isp.pdf",
+        input_type="prev-isp", period="2025", source="previous plan",
+        data=_make_pdf([PREV_ISP]))
+    assert view["status"] == "washed"
+    assert view["historical"] is True
+    # Provenance: the record shows the material arrived as a PDF.
+    assert view["capture"]["format"] == "pdf"
+    assert view["capture"]["pages"] == 1
+    assert view["capture"]["extracted_chars"] > 0
+    washed = view["washed_text"]
+    # The extracted text went through the SAME wash as pasted text.
+    assert "Daniel Reyes" not in washed
+    assert "Marta Ellison" not in washed
+    assert "daniel.reyes@example.com" not in washed
+    assert "(831) 555-0142" not in washed
+    assert "[[WASH_REF:person_name:" in washed
+    # The PDF bytes are not retained: the stored record holds only the
+    # washed text (+ map + trace), exactly like a text upload.
+    row = service.store.get_input(project["id"], view["id"])
+    assert row["washed_text"] == washed
+    assert row["trace"]["capture"]["format"] == "pdf"
+    assert "Daniel Reyes" not in row["washed_text"]
+
+
+def test_pdf_material_reaches_generation_washed_only(service, project, fake):
+    service.add_input_pdf(
+        USER_A, project["id"], filename="daniel-prev-isp.pdf",
+        input_type="prev-isp", period="2025", source="previous plan",
+        data=_make_pdf([PREV_ISP]))
+    service.add_input(
+        USER_A, project["id"], filename="october-notes.txt",
+        input_type="observations", period="October 2026",
+        source="session notes", text=OBSERVATIONS)
+    draft = service.generate(USER_A, project["id"], "ILS")
+    transport = {s["title"]: s for s in draft["sections"]}[
+        "Community Navigation & Transportation"]
+    assert transport["status"] == "complete"
+    for prompt in fake.prompts:
+        assert "Daniel Reyes" not in prompt
+        assert "Marta Ellison" not in prompt
+        assert "daniel.reyes@example.com" not in prompt
+
+
+def test_pdf_wash_refusal_still_records_provenance(service, project, monkeypatch):
+    def refusing_wash(text):
+        return CaptureResult(status="refused", payload=None, token_map=None,
+                             trace={"transform_summary": {}},
+                             refusal_reasons=("residual_identity:person_name",))
+    monkeypatch.setattr(svc_mod, "wash_capture", refusing_wash)
+    view = service.add_input_pdf(
+        USER_A, project["id"], filename="secret.pdf",
+        input_type="other", period="2026", source="upload",
+        data=_make_pdf(["SENTINEL refused material about a person."]))
+    assert view["status"] == "refused"
+    assert view["washed_text"] is None
+    assert view["capture"]["format"] == "pdf"
+
+
+def test_pdf_without_text_layer_is_refused_and_stores_nothing(service, project):
+    with pytest.raises(DocGenError) as excinfo:
+        service.add_input_pdf(
+            USER_A, project["id"], filename="scanned-plan.pdf",
+            input_type="prev-isp", period="2025", source="scan",
+            data=_make_pdf([""]))
+    assert "no extractable text" in str(excinfo.value)
+    # Nothing stored — not even a refusal record.
+    assert service.store.list_inputs(project["id"]) == []
+
+
+def test_pdf_upload_rejects_non_pdf_and_garbage(service, project):
+    with pytest.raises(DocGenError):
+        service.add_input_pdf(
+            USER_A, project["id"], filename="notes.txt",
+            input_type="other", period="", source="",
+            data=_make_pdf(["hello"]))
+    with pytest.raises(DocGenError):
+        service.add_input_pdf(
+            USER_A, project["id"], filename="broken.pdf",
+            input_type="other", period="", source="",
+            data=b"definitely not a pdf")
+    assert service.store.list_inputs(project["id"]) == []
+
+
+def test_text_upload_has_no_capture_record(service, project):
+    prev, _ = _add_material(service, project)
+    assert prev["capture"] is None
+
+
+def test_pdf_route_round_trip(tmp_path, fake, monkeypatch):
+    import asyncio
+    import io
+
+    from fastapi import UploadFile
+
+    from api.routes import isp_docgen_routes as routes
+
+    store = DocGenStore(tmp_path / "routes-pdf.db")
+    test_service = DocGenService(store=store,
+                                 model_factory=lambda uid: fake.generate)
+    monkeypatch.setattr(routes, "_svc", lambda: test_service)
+    user = {"id": USER_A}
+
+    created = routes.create_project(
+        routes.ProjectBody(label="Daniel Reyes — ILS renewal", services=["ILS"]),
+        current_user=user)
+    upload = UploadFile(filename="prev-isp.pdf",
+                        file=io.BytesIO(_make_pdf([PREV_ISP])))
+    added = asyncio.run(routes.add_input_pdf(
+        created["id"], file=upload, input_type="prev-isp", period="2025",
+        source="previous plan", current_user=user))
+    assert added["status"] == "washed"
+    assert added["capture"]["format"] == "pdf"
+    assert "Daniel Reyes" not in added["washed_text"]
+
+
 # --- routes (direct invocation, service monkeypatched) ------------------------------
 
 def test_routes_round_trip(tmp_path, fake, monkeypatch):

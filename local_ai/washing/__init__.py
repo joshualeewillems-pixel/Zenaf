@@ -8,6 +8,7 @@ refuse as not-integrated rather than passing material through.
 """
 from __future__ import annotations
 
+from .assurance import ASSURANCE_VERSION, AssuranceFinding, assert_payload
 from .capability import (
     WashOperation,
     WashRefusal,
@@ -24,6 +25,7 @@ from .identity import (
     DetectionResult,
     IdentityFinding,
     TemporalFinding,
+    VariantClusterRecord,
     detect,
     detect_all,
     temporal_findings,
@@ -55,6 +57,7 @@ WASHING_CAPABILITY_VERSION = "washing_capability_v1"
 
 __all__ = [
     "WASHING_CAPABILITY_VERSION",
+    "ASSURANCE_VERSION",
     "DETECTION_VERSION",
     "IDENTITY_WASH_VERSION",
     "IDENTITY_WASH_VERSION_HISTORY",
@@ -62,9 +65,11 @@ __all__ = [
     "RECOGNIZER_MODEL_NAME",
     "RECOGNIZER_MODEL_VERSION",
     "CLASS_TABLE",
+    "AssuranceFinding",
     "DetectionResult",
     "IdentityFinding",
     "TemporalFinding",
+    "VariantClusterRecord",
     "RecognitionStatus",
     "OpaqueTokenMap",
     "WashRebindResult",
@@ -77,6 +82,7 @@ __all__ = [
     "PRESENTATION_VERSION",
     "PresentationEntry",
     "PresentationResult",
+    "assert_payload",
     "check_destination",
     "detect",
     "detect_all",

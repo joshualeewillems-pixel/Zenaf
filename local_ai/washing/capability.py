@@ -18,6 +18,11 @@ text anywhere in the trace. Since identity_wash_v3 the trace also exposes
 the recognizer's availability, the actual detection coverage (findings by
 class, grouped by source — pattern / recognition / propagation), and the
 temporal findings record (kind + span offsets only, never matched text).
+Since identity_wash_v5 it also carries the observational variant-cluster
+record (counts only — S5) and the independent coverage-assurance count
+(``assurance.py``: deterministic shape assertions, independent of the
+detector, composed into the gate in ``security.py`` — they add refusals,
+never remove them).
 
 Degraded capability is not release authorization: for an external
 destination, if the policy requires prose recognition and the recognizer
@@ -32,7 +37,7 @@ from enum import Enum
 from typing import Optional, Union
 
 from ..execution_policy.types import ExecutionPolicyResolution
-from . import identity, recognition, security
+from . import assurance, identity, recognition, security
 from .policy import WashingBoundaryPolicy, check_destination, load_boundary_policy
 from .tokens import OpaqueTokenMap
 
@@ -87,6 +92,15 @@ class WashTrace:
     detection_coverage: dict[str, dict[str, int]] = field(default_factory=dict)
     temporal_findings: tuple[dict[str, object], ...] = ()
     propagation_ambiguous_parts: int = 0
+    # Observational variant-cluster record (identity_wash_v5, S5): counts
+    # only — class, number of distinct surfaces, number of occurrences.
+    # No surfaces, no matched text: a split's existence is visible, its
+    # membership stays in the local token map.
+    variant_clusters: tuple[dict[str, object], ...] = ()
+    # Independent coverage assurance (v5): how many deterministic
+    # assertions fired on the final payload (0 on a clean release; the
+    # refusal reasons name the kinds when the gate refused).
+    coverage_assertion_findings: int = 0
 
     def to_dict(self) -> dict:
         return {
@@ -104,6 +118,8 @@ class WashTrace:
             },
             "temporal_findings": [dict(t) for t in self.temporal_findings],
             "propagation_ambiguous_parts": self.propagation_ambiguous_parts,
+            "variant_clusters": [dict(c) for c in self.variant_clusters],
+            "coverage_assertion_findings": self.coverage_assertion_findings,
         }
 
 
@@ -135,6 +151,8 @@ def _trace(
     detection_coverage: Optional[dict[str, dict[str, int]]] = None,
     temporal_findings: tuple[dict[str, object], ...] = (),
     propagation_ambiguous_parts: int = 0,
+    variant_clusters: tuple[dict[str, object], ...] = (),
+    coverage_assertion_findings: int = 0,
 ) -> WashTrace:
     return WashTrace(
         destination=request.destination,
@@ -145,6 +163,8 @@ def _trace(
         detection_coverage=detection_coverage or {},
         temporal_findings=temporal_findings,
         propagation_ambiguous_parts=propagation_ambiguous_parts,
+        variant_clusters=variant_clusters,
+        coverage_assertion_findings=coverage_assertion_findings,
     )
 
 
@@ -193,11 +213,20 @@ def wash(
     coverage: dict[str, dict[str, int]] = {}
     temporal_record: tuple[dict[str, object], ...] = ()
     ambiguous_parts = 0
+    cluster_record: tuple[dict[str, object], ...] = ()
 
     if wants_identity:
         result = identity.detect_all(text)
         recognizer_available = result.recognizer_available
         ambiguous_parts = result.propagation_ambiguous_parts
+        cluster_record = tuple(
+            {
+                "class_name": c.class_name,
+                "surface_count": c.surface_count,
+                "occurrence_count": c.occurrence_count,
+            }
+            for c in result.variant_clusters
+        )
         for f in result.findings:
             key = f"identity:{f.class_name}"
             summary[key] = summary.get(key, 0) + 1
@@ -228,10 +257,17 @@ def wash(
         detection_coverage=coverage,
         temporal_findings=temporal_record,
         propagation_ambiguous_parts=ambiguous_parts,
+        variant_clusters=cluster_record,
     )
 
     # Fail-closed gate on the FINAL payload: residual findings -> no payload.
-    reasons = tuple(security.verify_payload_clean(text))
+    # The gate composes the security re-scan, the identity re-scan, and the
+    # independent coverage assertions (security.verify_payload_clean); the
+    # assertion count rides the trace either way, so a clean release states
+    # that the independent layer ran and found nothing.
+    assertion_findings = assurance.assert_payload(text, token_map=token_map)
+    trace_kwargs["coverage_assertion_findings"] = len(assertion_findings)
+    reasons = tuple(security.verify_payload_clean(text, token_map=token_map))
     if reasons:
         return WashRefusal(
             reasons=reasons, trace=_trace(request, summary, reasons, **trace_kwargs)

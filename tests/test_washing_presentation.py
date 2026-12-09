@@ -15,7 +15,7 @@ module docstring states that contract; these tests pin only what the
 renderer itself guarantees.
 
 The integration section verifies the helper against the CURRENT
-identity_wash_v4 capability on the three measured prose fixtures —
+identity_wash_v5 capability on the three measured prose fixtures —
 sanitised for the classes the capability covers, NOT de-identified.
 """
 from __future__ import annotations
@@ -248,7 +248,7 @@ def test_rendering_does_not_mutate_the_canonical_map():
     assert len(m) == 1
 
 
-# ------------------------------------- integration against identity_wash_v4
+# ------------------------------------- integration against identity_wash_v5
 # The three measured prose texts, verbatim from the initial experiment's
 # fixtures (~/workspace/feasibility-venue/exp/situations.py), as in
 # test_washing_recognition.py.
@@ -330,10 +330,10 @@ def _roles_for(token_map, by_original):
 
 
 def _wash_v4(source):
-    assert IDENTITY_WASH_VERSION == "identity_wash_v4"
+    assert IDENTITY_WASH_VERSION == "identity_wash_v5"
     out = wash(WashRequest(material=source, pseudonymize=True))
     assert isinstance(out, WashRelease)
-    assert out.trace.identity_version == "identity_wash_v4"
+    assert out.trace.identity_version == "identity_wash_v5"
     assert out.token_map is not None
     return out
 

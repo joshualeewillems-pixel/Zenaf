@@ -484,11 +484,12 @@ def test_earlier_manifests_preserved():
         "1.6", erasure_mod.SCOPE_S_STORES_V6, "coverage/6",
     )
     # Current-generation pointers, advanced at the /1.7 landing
-    # (DEC-2 derivative closure) and again at the /1.8 landing
-    # (consent-preservation amendment): fresh operations bind
-    # the amended fifteen-store generation under coverage/8.
-    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.8"
-    assert erasure_mod.COVERAGE_ID == "coverage/8"
+    # (DEC-2 derivative closure), again at the /1.8 landing
+    # (consent-preservation amendment), and again at the /1.9
+    # landing (ISP workspace join): fresh operations bind
+    # the sixteen-store generation under coverage/9.
+    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.9"
+    assert erasure_mod.COVERAGE_ID == "coverage/9"
 
 
 def test_coverage6_dispositions():
@@ -593,9 +594,9 @@ def test_standing_1_5_operation_keeps_its_own_binding(env):
 
 def test_full_1_6_end_to_end(env):
     # Fresh operations bind the CURRENT generation: since the
-    # /1.7 derivative closure landed, that is the fifteen-store
-    # generation under coverage/7 (the binding assertions below
-    # were advanced openly at that landing; the /1.6 standing
+    # /1.9 ISP workspace join landed, that is the sixteen-store
+    # generation under coverage/9 (the binding assertions below
+    # were advanced openly at each landing; the /1.6 standing
     # shape is pinned in test_erasure_generation_1_7.py). The
     # recount assertions still pin the four Step-2 stores this
     # file exists for, under the current generation.
@@ -606,15 +607,16 @@ def test_full_1_6_end_to_end(env):
         "presence", "narrative", "observations", "conversations",
         "meetings", "chalk", "followthrough", "feedback",
         "vision_execution", "activity", "development",
-        "personality", "agent_intake", "provenance", "identity",
+        "personality", "agent_intake", "isp_docgen", "provenance",
+        "identity",
     )
     assert all(status == "verified" for status in stores.values()), stores
-    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V8
+    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V9
     records = read_operation_records(env.istore, USER)
     assert records.completed is not None
-    assert records.completed.scope == "delete:execute/1.8"
-    assert records.completed.scope_version == "1.8"
-    assert records.completed.coverage_id == "coverage/8"
+    assert records.completed.scope == "delete:execute/1.9"
+    assert records.completed.scope_version == "1.9"
+    assert records.completed.coverage_id == "coverage/9"
     # Recounts zero in every newly covered store.
     assert env.cstore.erasure_recount(USER)["total"] == 0
     assert env.mstore.erasure_recount(USER)["total"] == 0

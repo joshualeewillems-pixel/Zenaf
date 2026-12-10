@@ -17,7 +17,10 @@ Ownership model:
   generation, Foundation A, coverage/5; the amended
   fifteen-store generation — consent-preservation amendment,
   coverage/8 — preserves the owner's current permission state
-  and permission receipts through the erasure), each verified by
+  and permission receipts through the erasure; the
+  sixteen-store generation — ISP workspace join, coverage/9 —
+  adds the owner's ISP document workspace record on the same
+  terms), each verified by
   recount and — where the store keeps provenance — a provenance
   check. Scope S is a partial-footprint
   erasure: it does not reach conversations, meetings, claims,
@@ -1454,7 +1457,10 @@ def delete_all(
       amendment, coverage/8) the same stores are erased in the
       same order, and the owner's current permission state and
       permission receipts are preserved through the erasure,
-      exactly as found; each store is
+      exactly as found; under the sixteen-store generation
+      (ISP workspace join, coverage/9) the owner's ISP document
+      workspace record is erased on the same terms, after
+      agent intake and before the registry step; each store is
       verified by independent recount and — where the store keeps
       provenance — by a provenance check of what remains, and the
       receipt is composed from those verifications. Partial failure
@@ -1466,7 +1472,8 @@ def delete_all(
       always had, preserved for its existing callers.
 
     What persists after deletion, and why:
-    - On the wired path under the amended generation (coverage/8),
+    - On the wired path under the amended generation (coverage/8,
+      carried forward unchanged by coverage/9),
       the owner's current permission state and the permission
       stance-history receipts: they are the visitor's own grants,
       denials, and standing instructions — not accumulated

@@ -582,7 +582,7 @@ def test_k9_5_preservation_inherits_conversation_lifecycle(
         log_path=log,
         owner_resolver=lambda: GOV_USER,
     )
-    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V8
+    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V9
     assert all(
         v == "verified" for v in receipt.summary["stores"].values()
     )

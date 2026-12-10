@@ -351,14 +351,21 @@ def test_v1_consent_preserved_but_still_not_disclosed(env):
 # ---------------------------------------------------------------------------
 
 
-def test_fresh_operation_binds_the_amended_generation(env):
+def test_fresh_operation_binds_the_current_generation(env):
+    # Fresh operations bind the current generation — since the
+    # /1.9 landing (ISP workspace join), the sixteen-store
+    # generation under coverage/9, which carries this
+    # amendment's disposition (permission state and receipts
+    # preserved through the erasure) forward unchanged. The
+    # /1.8 binding itself is pinned by the standing-record
+    # tests and the registry assertions below.
     receipt = env.delete()
-    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V8
+    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V9
     completed = env.reader().completed
     assert completed is not None
-    assert completed.scope == "delete:execute/1.8"
-    assert completed.scope_version == "1.8"
-    assert completed.coverage_id == "coverage/8"
+    assert completed.scope == "delete:execute/1.9"
+    assert completed.scope_version == "1.9"
+    assert completed.coverage_id == "coverage/9"
 
 
 def _standing_record(env, *, operation_id, token, version, stores,
@@ -403,7 +410,7 @@ def test_standing_v17_record_keeps_its_coverage7_binding(env):
     _standing_record(
         env, operation_id="op-17-done",
         token="delete:execute/1.7", version="1.7",
-        stores=erasure_mod.SCOPE_S_STORES,
+        stores=erasure_mod.SCOPE_S_STORES_V7,
         coverage_id="coverage/7", statement=COVERAGE_STATEMENT_V7,
     )
 
@@ -436,7 +443,12 @@ def test_coverage8_is_coverage7_plus_the_amendment_clause():
     assert COVERAGE_STATEMENTS["coverage/7"] == COVERAGE_STATEMENT_V7
     assert COVERAGE_STATEMENTS["coverage/6"] == COVERAGE_STATEMENT_V6
     assert COVERAGE_STATEMENTS["coverage/5"] == COVERAGE_STATEMENT_V5
-    assert erasure_mod.COVERAGE_ID == "coverage/8"
-    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.8"
+    # Current-generation pointers advanced past this amendment
+    # at the /1.9 landing (ISP workspace join): the amendment's
+    # own generation keeps its binding below.
+    assert erasure_mod.COVERAGE_ID == "coverage/9"
+    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.9"
     gen17 = erasure_mod._GENERATIONS["delete:execute/1.7"]
-    assert gen17 == ("1.7", erasure_mod.SCOPE_S_STORES, "coverage/7")
+    assert gen17 == ("1.7", erasure_mod.SCOPE_S_STORES_V7, "coverage/7")
+    gen18 = erasure_mod._GENERATIONS["delete:execute/1.8"]
+    assert gen18 == ("1.8", erasure_mod.SCOPE_S_STORES_V7, "coverage/8")

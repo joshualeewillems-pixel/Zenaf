@@ -108,7 +108,11 @@ OPERATION_SCOPE = "delete:execute"
 #: ``delete:execute/1.8`` over the SAME manifest under
 #: coverage/8: the sole change is inside the VE step's
 #: classification, where the permission state and its receipts
-#: are preserved through a selective erasure. Each generation keeps classifying,
+#: are preserved through a selective erasure. The ISP workspace
+#: join (founder's ruling 2026-12-10 §VII) adds the
+#: sixteen-store generation ``delete:execute/1.9``: the
+#: isp_docgen workspace store joins the manifest under
+#: coverage/9. Each generation keeps classifying,
 #: executing, resuming, and replaying under its OWN binding; a
 #: token/version/store-set disagreement is a conflict, never a
 #: reinterpretation. Still later tokens fail closed here: this
@@ -193,6 +197,26 @@ _FIFTEEN_STORE_NAMES = frozenset(
         "identity",
     )
 )
+_SIXTEEN_STORE_NAMES = frozenset(
+    (
+        "presence",
+        "narrative",
+        "observations",
+        "conversations",
+        "meetings",
+        "chalk",
+        "followthrough",
+        "feedback",
+        "vision_execution",
+        "activity",
+        "development",
+        "personality",
+        "agent_intake",
+        "isp_docgen",
+        "provenance",
+        "identity",
+    )
+)
 _GENERATION_TOKENS: dict[str, dict[str, Any]] = {
     "delete:execute": {"scope_version": None, "stores": _SCOPE_S_STORE_NAMES},
     "delete:execute/1.1": {
@@ -226,6 +250,10 @@ _GENERATION_TOKENS: dict[str, dict[str, Any]] = {
     "delete:execute/1.8": {
         "scope_version": "1.8",
         "stores": _FIFTEEN_STORE_NAMES,
+    },
+    "delete:execute/1.9": {
+        "scope_version": "1.9",
+        "stores": _SIXTEEN_STORE_NAMES,
     },
 }
 

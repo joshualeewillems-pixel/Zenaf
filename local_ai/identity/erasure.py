@@ -277,6 +277,40 @@ parallel subsystem:
   coverage/8 — over the fifteen-store manifest those landings
   established. The disposition it makes is unchanged.)
 
+The ISP workspace join (founder's ruling 2026-12-10 §VII)
+layers the sixteen-store generation onto the same protocol —
+again no parallel subsystem:
+
+- Fresh operations open under ``delete:execute/1.9`` binding
+  the sixteen-store manifest (presence, narrative,
+  observations, conversations, meetings, chalk, followthrough,
+  feedback, vision_execution, activity, development,
+  personality, agent_intake, isp_docgen, provenance, identity
+  — the workspace step after agent_intake and before the
+  registry step, identity last as always) and coverage/9.
+  The earlier generations keep classifying, executing,
+  resuming, and replaying under their own bindings; a standing
+  /1.8 operation does NOT touch the workspace store (no silent
+  widening of a standing operation).
+- The workspace step is composed like the conversations step:
+  census = the docgen store's own erasure census (per-table
+  counts and ids over its classified tables — the one
+  user-keyed table, projects, and the five project-keyed
+  tables scoped through the owner's projects) captured in
+  classification under the bracketed fingerprint; erase = the
+  store's OWN erase primitive inside a caller-owned
+  BEGIN IMMEDIATE boundary on the store's connection;
+  verification = the store's recount — no content-bearing row
+  remains for the covered user. Every table in the store is
+  the covered user's own solely-owned workspace material, so
+  no field-grain or hold disposition arises in it; the
+  restoration token maps erase as rows (their ciphertext dies
+  with them — erasure never decrypts), and the store's
+  classification is at table grain, so columns the canonical
+  document build adds to the classified tables (the review
+  fingerprint, the archived draft) and proposal records
+  carried in them are covered without further registration.
+
 """
 
 from __future__ import annotations
@@ -323,23 +357,47 @@ COVERAGE_STATEMENT = (
 )
 
 #: The stores Scope S covers, in the protocol's fixed step order.
-#: This is the CURRENT (fifteen-store) manifest, bound by fresh
-#: operations under coverage/8 (Governance Completion Step 2's
-#: derivative closure: DEC-2's derivative clause — chalk,
-#: followthrough and feedback, 2026-12-07; the
-#: consent-preservation amendment, 2026-12-07, binds the same
-#: manifest under coverage/8 — the /1.7 generation bound it
-#: under coverage/7). The store order
-#: follows the lineage's discipline: conversations and meetings
-#: after observations (the conversational record beside the
-#: records derived from it); the three derivative stores
+#: This is the CURRENT (sixteen-store) manifest, bound by fresh
+#: operations under coverage/9 (the ISP workspace join,
+#: founder's ruling 2026-12-10 §VII: the docgen workspace store
+#: was outside every earlier manifest — an account erasure
+#: silently left the workspace's client material behind — and
+#: joins here, in the lineage's established pattern). The store
+#: order follows the lineage's discipline: conversations and
+#: meetings after observations (the conversational record beside
+#: the records derived from it); the three derivative stores
 #: immediately after meetings, beside the conversational record
-#: they derive from; personality and agent_intake after
-#: development and before provenance (so the registry step —
-#: whose scrub set and audits run last among the content
-#: stores — still sees the final state of every store whose
-#: ids it sweeps), identity last as always.
+#: they derive from; personality, agent_intake and the workspace
+#: store after development and before provenance (so the
+#: registry step — whose scrub set and audits run last among
+#: the content stores — still sees the final state of every
+#: store whose ids it sweeps), identity last as always.
 SCOPE_S_STORES: tuple[str, ...] = (
+    "presence",
+    "narrative",
+    "observations",
+    "conversations",
+    "meetings",
+    "chalk",
+    "followthrough",
+    "feedback",
+    "vision_execution",
+    "activity",
+    "development",
+    "personality",
+    "agent_intake",
+    "isp_docgen",
+    "provenance",
+    "identity",
+)
+
+#: The fifteen-store manifest the /1.7 and /1.8 generations
+#: bind, in their fixed step order (Governance Completion
+#: Step 2's derivative closure: DEC-2's derivative clause —
+#: chalk, followthrough and feedback, 2026-12-07 — bound by
+#: /1.7 under coverage/7; the consent-preservation amendment,
+#: 2026-12-07, binds the same manifest under coverage/8).
+SCOPE_S_STORES_V7: tuple[str, ...] = (
     "presence",
     "narrative",
     "observations",
@@ -823,6 +881,91 @@ COVERAGE_STATEMENT_V8 = (
     "covered by it."
 )
 
+#: The sixteen-store coverage statement (ISP workspace join,
+#: founder's ruling 2026-12-10 §VII): coverage/8's text verbatim
+#: with one clause inserted into the erased sentence,
+#: immediately before the provenance clause, naming the ISP
+#: document workspace record the /1.9 generation adds. Every
+#: other sentence of coverage/8 is unchanged — nothing on its
+#: not-erased side becomes false under /1.9: the workspace
+#: store holds no account infrastructure, no permission state,
+#: and no other user's or jointly held records, so no new
+#: held-rows or severance sentence is needed for it.
+COVERAGE_STATEMENT_V9 = (
+    "Erased: your narrative record (threads, readings, evidence, "
+    "interpretations, and derived relationships held by the narrative "
+    "steward), your fellowship observations, your conversations "
+    "(messages, thread summaries, suggestion runs, strand material, "
+    "and the uploaded-document record held with them — spans, "
+    "observations, interpretations, outcomes, and extraction jobs), "
+    "your meetings (meeting state, encounter records, and meeting "
+    "archives), your chalk drawings (the marks made in your "
+    "conversations), your follow-through record (your commitments "
+    "— including the words of yours they quote — nudges, growth "
+    "states, and engine events), your response feedback (the "
+    "ratings, checks, and notes you left on responses), your vision "
+    "execution record (initiatives, projects, tasks, checklists, "
+    "persons and capacity profiles, assets, ideas, decisions — "
+    "including temporal spans and allocations — signals, council "
+    "workspaces and stream runs, and diagnoses with their version "
+    "history), your activity record (the event timeline of "
+    "actions taken in your account), your character development "
+    "record (your authored corrections and their verdicts, "
+    "character states and the perspective material they carry, "
+    "designations, expression links, and preserved prompt "
+    "components and summary history), your personality record "
+    "(profile versions, candidates, snapshots, seat weights, and "
+    "settings), your agent-intake record (the conversations you "
+    "imported from external agents, the review claims derived "
+    "from them, your render jobs, and the intake metering and "
+    "correction lines that are yours), your ISP document workspace "
+    "record (your document projects, the source material you "
+    "uploaded and the washed text held from it, the restoration "
+    "token maps, your drafts — including archived drafts — the "
+    "discussion history held in the workspace, and the workspace's "
+    "dispatch resolutions and proposal records), and your registered works "
+    "in the provenance registry — the artifact records, lineage "
+    "links, engagement events, and disputes that are yours "
+    "alone — verified by recount and by a provenance check of "
+    "the records that remain. "
+    "A content-free marker remains so the erased material cannot be "
+    "silently re-derived from older records. Not erased by this "
+    "action: your account infrastructure (sessions, credentials, "
+    "and settings, which remain until account closure); your "
+    "current permission state — the consents you have given and "
+    "the standing permissions you have set, in the form you left "
+    "them — and the history of your permission decisions, which "
+    "is kept as your receipts and is not itself a permission; "
+    "this action grants no permission and restores none, and a "
+    "permission you have withdrawn stays withdrawn; registry "
+    "records that are another user's work, and records you hold "
+    "jointly with another user — including disputes you have open "
+    "on another user's work — which are held and reported to you "
+    "by count, never silently deleted and never silently kept; "
+    "your engagement on other people's works is erased, and the "
+    "links from your erased works into theirs are severed; "
+    "numbers on surviving works that were calculated using your "
+    "material are recalculated from what remains — including "
+    "numbers that were frozen by an open dispute; in your "
+    "agent-intake record, another person's material standing in "
+    "the same records as yours is detached from your erased "
+    "records or redacted of your material, and that person's own "
+    "fields stand — it is never silently deleted and never "
+    "silently kept; intake sidecar lines that cannot be "
+    "attributed to you or to anyone are retained, because the "
+    "record does not show whose they are; your journal "
+    "entries themselves, which live in a separate store — a "
+    "separate action for the journal store itself is being "
+    "prepared; until it exists, this action does not reach "
+    "journal text (their registry records are erased); "
+    "anything already "
+    "exported by you, such as quote cards you downloaded, and "
+    "anything held in backups or snapshots, which this action "
+    "cannot reach. "
+    "Material you create after this erasure is new and is not "
+    "covered by it."
+)
+
 #: The coverage statement registry (amendment §4; Gate B
 #: Increment 1 §3.6): coverage id → the exact statement text.
 #: Append-only — entries are never edited in place; a wording
@@ -838,7 +981,10 @@ COVERAGE_STATEMENT_V8 = (
 #: fifteen-store statement (Step 2's derivative closure);
 #: ``coverage/8`` is the amended fifteen-store statement
 #: (consent-preservation amendment, 2026-12-07), bound by the
-#: /1.8 generation over the same manifest. (The registry follows the LANDED sequence —
+#: /1.8 generation over the same manifest; ``coverage/9`` is
+#: the sixteen-store statement (ISP workspace join, founder's
+#: ruling 2026-12-10 §VII), bound by the /1.9 generation.
+#: (The registry follows the LANDED sequence —
 #: four, five, six, seven, eight stores under decimal
 #: generations — which the S4 ruling established when
 #: coverage/2 bound the vision-execution five-store text.)
@@ -851,10 +997,14 @@ COVERAGE_STATEMENTS: dict[str, str] = {
     "coverage/6": COVERAGE_STATEMENT_V6,
     "coverage/7": COVERAGE_STATEMENT_V7,
     "coverage/8": COVERAGE_STATEMENT_V8,
+    "coverage/9": COVERAGE_STATEMENT_V9,
 }
 
-#: The coverage id every fresh (fifteen-store) operation binds.
-COVERAGE_ID = "coverage/8"
+#: The coverage id every fresh (sixteen-store) operation binds.
+COVERAGE_ID = "coverage/9"
+
+#: The coverage id the /1.8 fifteen-store generation bound.
+COVERAGE_ID_V8 = "coverage/8"
 
 #: The coverage id the /1.7 fifteen-store generation bound.
 COVERAGE_ID_V7 = "coverage/7"
@@ -884,7 +1034,7 @@ COVERAGE_ID_V1 = "coverage/1"
 #: character-development join 2026-11-29; Foundation A
 #: 2026-11-29; Governance Completion Step 2 2026-12-07 and its
 #: derivative closure 2026-12-07; consent-preservation
-#: amendment 2026-12-07): a
+#: amendment 2026-12-07; ISP workspace join 2026-12-10): a
 #: distinct versioned token over its generation's manifest. The
 #: landed ``delete:execute`` token is preserved for historical
 #: records only; a legacy binary refuses a ``delete:execute/1.1``
@@ -898,14 +1048,17 @@ COVERAGE_ID_V1 = "coverage/1"
 #: /1.4 binary facing a ``delete:execute/1.5`` eight-store
 #: operation, and a /1.5 binary facing a ``delete:execute/1.6``
 #: twelve-store operation, a /1.6 binary facing a
-#: ``delete:execute/1.7`` fifteen-store operation, and a
+#: ``delete:execute/1.7`` fifteen-store operation, a
 #: /1.7 binary facing a ``delete:execute/1.8`` amended
-#: fifteen-store operation. The
+#: fifteen-store operation, and a /1.8 binary facing a
+#: ``delete:execute/1.9`` sixteen-store operation. The
 #: token is the operation record's binding, not a grant: the
 #: consent scope of the same name in scopes.py was retired
 #: (founder ruling 2026-12-07) and never was this binding.
-OPERATION_TOKEN = "delete:execute/1.8"
-OPERATION_SCOPE_VERSION = "1.8"
+OPERATION_TOKEN = "delete:execute/1.9"
+OPERATION_SCOPE_VERSION = "1.9"
+OPERATION_TOKEN_V1_8 = "delete:execute/1.8"
+OPERATION_SCOPE_VERSION_V1_8 = "1.8"
 OPERATION_TOKEN_V1_7 = "delete:execute/1.7"
 OPERATION_SCOPE_VERSION_V1_7 = "1.7"
 OPERATION_TOKEN_V1_6 = "delete:execute/1.6"
@@ -964,8 +1117,13 @@ _GENERATIONS: dict[
     ),
     OPERATION_TOKEN_V1_7: (
         OPERATION_SCOPE_VERSION_V1_7,
-        SCOPE_S_STORES,
+        SCOPE_S_STORES_V7,
         COVERAGE_ID_V7,
+    ),
+    OPERATION_TOKEN_V1_8: (
+        OPERATION_SCOPE_VERSION_V1_8,
+        SCOPE_S_STORES_V7,
+        COVERAGE_ID_V8,
     ),
     OPERATION_TOKEN: (OPERATION_SCOPE_VERSION, SCOPE_S_STORES, COVERAGE_ID),
 }
@@ -981,7 +1139,8 @@ def _is_classified_generation(token: str | None) -> bool:
     """True for the generations that run the classification
     protocol (/1.1 four-store, /1.2 five-store, /1.3 six-store,
     /1.4 seven-store, /1.5 eight-store, /1.6 twelve-store,
-    /1.7 fifteen-store, /1.8 amended fifteen-store) — as opposed to the
+    /1.7 fifteen-store, /1.8 amended fifteen-store,
+    /1.9 sixteen-store) — as opposed to the
     landed legacy
     generation, for which no
     classification is ever invented (FPC §7)."""
@@ -1238,6 +1397,25 @@ def _resolve_feedback_store(
     if not path.exists():
         return None
     return FeedbackStore(path)
+
+
+def _resolve_docgen_store(
+    docgen_store: Any = None, docgen_db_path: Path | None = None
+):
+    """The ISP document workspace store for the erasure steps, or
+    None when no workspace database exists (ISP workspace join,
+    /1.9). Same resolution discipline as the chalk store above:
+    an explicit store wins; an explicit path is honoured when
+    the file exists; the default path is honoured when the file
+    exists; otherwise None — resolution never creates the file."""
+    if docgen_store is not None:
+        return docgen_store
+    from local_ai.isp_docgen.store import DEFAULT_DB_PATH, DocGenStore
+
+    path = Path(docgen_db_path) if docgen_db_path else DEFAULT_DB_PATH
+    if not path.exists():
+        return None
+    return DocGenStore(path)
 
 
 
@@ -1503,6 +1681,7 @@ def _store_readset(
     chalk_store: Any = None,
     followthrough_store: Any = None,
     feedback_store: Any = None,
+    docgen_store: Any = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
     """One landed store's classifier read set: (entries, counts,
     fingerprint payload). READ-ONLY — the target enumeration the
@@ -1968,6 +2147,55 @@ def _store_readset(
         }
         return plan["entries"], plan["counts"], payload
 
+    if name == "isp_docgen":
+        from local_ai.isp_docgen.store import (
+            DOCGEN_ERASURE_USER_TABLES,
+        )
+
+        # The workspace store's own census (ISP workspace join,
+        # /1.9): per-table counts and ids over its classified
+        # tables, scoped through the owner's projects. Every
+        # disposition is erase — the store holds no jointly held
+        # or third-party rows, and its classification is at
+        # table grain, so the census never decodes a token map
+        # or reads a draft's content.
+        covered = DOCGEN_ERASURE_USER_TABLES
+        if docgen_store is None:
+            counts = {table: 0 for table in covered}
+            return [], {
+                "total": 0,
+                "actionable": 0,
+                "tables": counts,
+                "content": dict(counts),
+            }, {
+                "counts": counts,
+                "content": dict(counts),
+                "ids": {table: [] for table in covered},
+            }
+        census = docgen_store.erasure_census(user)
+        entries = [
+            {
+                "id": row_id,
+                "kind": table,
+                "disposition": "erase",
+                "group": "",
+            }
+            for table in covered
+            for row_id in census["ids"].get(table, [])
+        ]
+        counts = {
+            "total": sum(census["tables"].values()),
+            "actionable": census["actionable"],
+            "tables": census["tables"],
+            "content": census["content"],
+        }
+        payload = {
+            "counts": census["tables"],
+            "content": census["content"],
+            "ids": census["ids"],
+        }
+        return entries, counts, payload
+
     if name == "identity":
         events = identity_store.list_scope_events()
         lic = identity_store.get_license()
@@ -2165,6 +2393,7 @@ def _already_executed(
         "chalk",
         "followthrough",
         "feedback",
+        "isp_docgen",
     ):
         return counts.get("total", 1) == 0
     if name == "personality":
@@ -2240,6 +2469,8 @@ def run_erasure_flow(
     followthrough_db_path: Path | None = None,
     feedback_store: Any = None,
     feedback_db_path: Path | None = None,
+    docgen_store: Any = None,
+    docgen_db_path: Path | None = None,
     intake_agents_db_path: Path | None = None,
     intake_zenaf_root: Path | None = None,
     owner_resolver: Any = None,
@@ -2343,6 +2574,11 @@ def run_erasure_flow(
     feedback_store_r = _resolve_feedback_store(
         feedback_store, feedback_db_path
     )
+    # The /1.9 workspace store, resolved the same way (an
+    # explicit store wins; a path or the default resolves only
+    # when its file already exists — a missing file is an empty
+    # store, never a reason to create one).
+    docgen_store_r = _resolve_docgen_store(docgen_store, docgen_db_path)
     intake_kwargs: dict[str, Any] = {
         "agents_db_path": intake_agents_db_path,
         "zenaf_root": intake_zenaf_root,
@@ -2357,7 +2593,7 @@ def run_erasure_flow(
     license_id = lic.license_id if lic is not None else "none"
 
     # The operation's store manifest: fresh operations bind the
-    # current fifteen-store generation; a standing record's token
+    # current sixteen-store generation; a standing record's token
     # fixes its own generation's manifest for its whole life
     # (reset in the standing branch below, before any use).
     op_stores: tuple[str, ...] = SCOPE_S_STORES
@@ -2419,6 +2655,7 @@ def run_erasure_flow(
         chalk_store=chalk_store_r,
         followthrough_store=followthrough_store_r,
         feedback_store=feedback_store_r,
+        docgen_store=docgen_store_r,
     )
 
     if records.standing is not None:
@@ -3488,6 +3725,61 @@ def run_erasure_flow(
         except Exception as exc:  # noqa: BLE001
             failures["agent_intake"] = str(exc)
             stores_status["agent_intake"] = "incomplete"
+    if "isp_docgen" in op_stores:
+        # The ISP workspace step (founder's ruling 2026-12-10
+        # §VII, /1.9): composed like the personality step — the
+        # gate check, the store's OWN erase primitive, and the
+        # step's own recount inside one caller-owned BEGIN
+        # IMMEDIATE boundary on the store's connection. The
+        # primitive deletes the covered user's rows outright in
+        # every classified table — token maps first, so the
+        # restoration capability dies before anything else —
+        # and a nonzero recount inside the boundary marks it
+        # rollback-only, refusing the whole step.
+        try:
+            if docgen_store_r is None:
+                # No workspace database exists: nothing to
+                # erase, and the step has not created one.
+                counts["isp_docgen_rows"] = 0
+                stores_status["isp_docgen"] = "deleted"
+            else:
+                with StoreBoundary(
+                    docgen_store_r.boundary_state,
+                    docgen_store_r._conn,
+                    gate=(
+                        (
+                            lambda: _store_gate(
+                                "isp_docgen",
+                                user,
+                                bound_portion=bound_fingerprint.get(
+                                    "isp_docgen", ""
+                                ),
+                                readset=readset,
+                            )
+                        )
+                        if new_generation
+                        else None
+                    ),
+                    on_refusal=_refusal_recorder("isp_docgen"),
+                ) as docgen_boundary:
+                    erased_docgen = docgen_store_r.erase_user_material(
+                        user
+                    )
+                    recount_docgen = docgen_store_r.erasure_recount(
+                        user
+                    )
+                    if recount_docgen["total"] != 0:
+                        docgen_boundary.mark_rollback_only(
+                            "isp_docgen recount inside the "
+                            "boundary is not zero after "
+                            "erase_user_material"
+                        )
+                    docgen_boundary.assert_intact()
+                counts["isp_docgen_rows"] = sum(erased_docgen.values())
+                stores_status["isp_docgen"] = "deleted"
+        except Exception as exc:  # noqa: BLE001
+            failures["isp_docgen"] = str(exc)
+            stores_status["isp_docgen"] = "incomplete"
     if "provenance" in op_stores:
         # The registry step (Foundation A): composed like the
         # other store steps — the gate check, the step, and the
@@ -3896,6 +4188,26 @@ def run_erasure_flow(
                 "agent_intake",
                 "recount did not converge to zero determinate entries",
             )
+    if stores_status.get("isp_docgen") == "deleted":
+        # Recount verification, development precedent: the
+        # workspace store's rows are the covered user's own
+        # classified material and its references do not create a
+        # survivor-audit surface in the eligibility module, so no
+        # survivor audit exists for it or is claimed; a zero
+        # recount over every classified table is the erased
+        # state.
+        if docgen_store_r is None:
+            stores_status["isp_docgen"] = "verified"
+        else:
+            recount = docgen_store_r.erasure_recount(user)
+            counts["isp_docgen_remaining"] = recount["total"]
+            if recount["total"] == 0:
+                stores_status["isp_docgen"] = "verified"
+            else:
+                stores_status["isp_docgen"] = "incomplete"
+                failures.setdefault(
+                    "isp_docgen", "recount did not converge to zero"
+                )
     if stores_status.get("provenance") == "deleted":
         if prov_store is None:
             stores_status["provenance"] = "verified"
@@ -3977,6 +4289,7 @@ def run_erasure_flow(
         (followthrough_store_r, "followthrough"),
         (feedback_store_r, "feedback"),
         (pers_store, "personality"),
+        (docgen_store_r, "isp_docgen"),
     ):
         if store_obj is None or name not in op_stores:
             continue

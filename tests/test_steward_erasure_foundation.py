@@ -56,6 +56,7 @@ from local_ai.identity.erasure import (
     COVERAGE_STATEMENT_V6,
     COVERAGE_STATEMENT_V7,
     COVERAGE_STATEMENT_V8,
+    COVERAGE_STATEMENT_V9,
 
     LEGACY_REPLAY_LABEL,
     ErasureRefused,
@@ -657,7 +658,7 @@ def test_tx44_post_boundary_arrival_mopped_up(env, monkeypatch):
         if r["summary"].get("counts", {}).get("boundary_refusal")
         == "narrative"
     ]
-    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V8
+    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V9
 
 
 
@@ -1052,7 +1053,7 @@ def test_tx23_seal_destroys_work_row_and_on_sight_cleanup(env):
     replay = env.delete()
     assert not env.istore.has_operation_work(completed.operation_id)
     assert _op_row_bytes(env.istore) == rows_before
-    assert replay.summary["coverage"] == COVERAGE_STATEMENT_V8
+    assert replay.summary["coverage"] == COVERAGE_STATEMENT_V9
 
     assert "coverage_note" not in replay.summary
 
@@ -1267,7 +1268,7 @@ def test_tx07_replay_byte_for_byte_after_registry_growth(
 ):
     _seed_material(env)
     first = env.delete()
-    assert first.summary["coverage"] == COVERAGE_STATEMENT_V8
+    assert first.summary["coverage"] == COVERAGE_STATEMENT_V9
 
     # Later registry entries exist (a future wider statement):
     # the completed operation still replays its BOUND statement,
@@ -1275,19 +1276,19 @@ def test_tx07_replay_byte_for_byte_after_registry_growth(
     with monkeypatch.context() as m:
         m.setitem(
             erasure_mod.COVERAGE_STATEMENTS,
-            "coverage/9",
+            "coverage/10",
             "Erased: everything everywhere, including the "
             "provenance and pipeline stores.",
         )
         replay = env.delete()
-        assert replay.summary["coverage"] == COVERAGE_STATEMENT_V8
+        assert replay.summary["coverage"] == COVERAGE_STATEMENT_V9
 
         assert replay.summary["coverage"] == first.summary["coverage"]
         assert "provenance and pipeline" not in replay.summary["coverage"]
         rendered = render_bound_coverage(
             erasure_mod.COVERAGE_ID, erasure_mod._coverage_binding()[1]
         )
-        assert rendered == COVERAGE_STATEMENT_V8
+        assert rendered == COVERAGE_STATEMENT_V9
 
         cov2_sha = hashlib.sha256(
             COVERAGE_STATEMENT_V2.encode("utf-8")
@@ -1361,7 +1362,7 @@ def test_tx08_unknown_coverage_id_conflicts(tmp_path):
         render_bound_coverage(
             erasure_mod.COVERAGE_ID, erasure_mod._coverage_binding()[1]
         )
-        == COVERAGE_STATEMENT_V8
+        == COVERAGE_STATEMENT_V9
     )
     # coverage/7 likewise renders under its OWN hash — preserved
     # verbatim for the /1.7 generation's records.
@@ -1407,10 +1408,10 @@ def test_tx08_unknown_coverage_id_conflicts(tmp_path):
 def test_coverage_carriers_byte_identical(env):
     """Every utterance of the coverage statement is the same
     bytes: the completion receipt and the route description both
-    render the registry's coverage/8 entry (the current
-    fifteen-store statement). The coverage/7, coverage/6,
-    coverage/5, coverage/4, coverage/3, coverage/2, and
-    coverage/1 entries remain in the registry byte-identical
+    render the registry's coverage/9 entry (the current
+    sixteen-store statement). The coverage/8, coverage/7,
+    coverage/6, coverage/5, coverage/4, coverage/3, coverage/2,
+    and coverage/1 entries remain in the registry byte-identical
     for their generations' records."""
 
     _seed_material(env)
@@ -1425,7 +1426,7 @@ def test_coverage_carriers_byte_identical(env):
     ]
     assert len(descriptions) == 1
     assert descriptions[0] == receipt.summary["coverage"]
-    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V8
+    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V9
 
     assert (
         erasure_mod.COVERAGE_STATEMENTS["coverage/5"]
@@ -1538,9 +1539,9 @@ def test_tx16_two_generations_coexist(tmp_path):
     new = read_operation_records(istore, USER_B)
     assert new.conflict is None
     assert new.completed.scope == erasure_mod.OPERATION_TOKEN
-    assert new.completed.scope_version == "1.8"
+    assert new.completed.scope_version == "1.9"
     assert set(new.completed.stores) == set(SCOPE_S_STORES)
-    assert new.completed.coverage_id == "coverage/8"
+    assert new.completed.coverage_id == "coverage/9"
 
 
 

@@ -147,15 +147,15 @@ def test_binding_recorded_at_initiation(env):
         env.close(_interrupt_after="initiated")
     payload = env.payload()
     assert payload["generation"] == {
-        "generation_token": "delete:execute/1.8",
-        "coverage_id": "coverage/8",
+        "generation_token": "delete:execute/1.9",
+        "coverage_id": "coverage/9",
     }
     outcome = env.close()
     assert outcome["status"] == "completed"
     # The binding survives completion in the reduced residue.
     assert env.payload()["generation"] == {
-        "generation_token": "delete:execute/1.8",
-        "coverage_id": "coverage/8",
+        "generation_token": "delete:execute/1.9",
+        "coverage_id": "coverage/9",
     }
 
 
@@ -170,7 +170,8 @@ def test_resume_after_newer_generation_keeps_recorded_binding(env, monkeypatch):
         "generation_token": "delete:execute/1.7",
         "coverage_id": "coverage/7",
     }
-    # A newer generation lands (/1.8 is current again). Resume:
+    # A newer generation lands (the current generation is
+    # restored). Resume:
     # the erasure phase must execute under the recorded /1.7
     # binding — no widened coverage — and the flow demands no
     # new authorization act (no grant exists or is created; the
@@ -237,7 +238,7 @@ def test_residue_minimized_at_completion_only(env):
         "held_records": 0,
     }
     assert payload["closure_receipt_id"] == outcome["closure_receipt_id"]
-    assert payload["generation"]["generation_token"] == "delete:execute/1.8"
+    assert payload["generation"]["generation_token"] == "delete:execute/1.9"
     # A repeat invocation reports the standing completion from
     # the reduced record.
     again = env.close()

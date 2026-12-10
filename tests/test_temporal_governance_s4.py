@@ -259,7 +259,9 @@ def test_registration_erasure_claim_matches_reality():
     composed it once more (coverage/7, fifteen-store,
     2026-12-07) and the consent-preservation amendment bound
     the same manifest under coverage/8 (founder's ruling
-    2026-12-07), the
+    2026-12-07) and the ISP workspace join composed it once
+    more (coverage/9, sixteen-store, founder's ruling
+    2026-12-10), the
     registration updated in the same stroke each time, and this
     test now pins the
     covered truth — it fails again if the store set, the
@@ -280,11 +282,12 @@ def test_registration_erasure_claim_matches_reality():
         "development",
         "personality",
         "agent_intake",
+        "isp_docgen",
         "provenance",
         "identity",
     }
-    assert erasure.COVERAGE_ID == "coverage/8"
-    assert "coverage/8" in reg["erasure_coverage"]
+    assert erasure.COVERAGE_ID == "coverage/9"
+    assert "coverage/9" in reg["erasure_coverage"]
     assert "not covered" not in reg["erasure_coverage"]
     # The diagnosis table is a covered table of the VE store in
     # the store's own classification — the registration's claim

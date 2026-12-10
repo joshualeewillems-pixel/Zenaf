@@ -180,21 +180,109 @@ def score_chunk(chunk: str, terms: set) -> int:
                if re.search(r"(?<![a-z])" + re.escape(t) + r"(?![a-z])", low))
 
 
+def _override_sets(overrides: Optional[dict]) -> tuple[frozenset, frozenset]:
+    """Normalise a section's optional include/exclude overrides (input
+    granularity) into (exclude_ids, include_only_ids). Absent or empty
+    overrides are the established behaviour: every input is a
+    candidate."""
+    if not overrides:
+        return frozenset(), frozenset()
+    return (frozenset(overrides.get("exclude_input_ids") or []),
+            frozenset(overrides.get("include_input_ids") or []))
+
+
+def _input_allowed(input_id, exclude: frozenset, include: frozenset) -> bool:
+    if input_id in exclude:
+        return False
+    if include and input_id not in include:
+        return False
+    return True
+
+
+def _manifest_entry(source: Optional[dict], via: str,
+                    score: Optional[int], chunks: int) -> dict:
+    """One input's contribution to a section's SELECTION manifest.
+    The manifest records selection only — which material the
+    deterministic selection picked for the section. It is not a
+    record of computational exposure (what a model was actually
+    shown) and not a record of what a contribution incorporated."""
+    source = source or {}
+    return {"input_id": source.get("input_id"),
+            "input_type": source.get("input_type") or "",
+            "period": source.get("period") or "",
+            "via": via, "score": score, "chunks": chunks}
+
+
+def _aggregate_manifest(picked: list) -> list:
+    """Aggregate picked (chunk, score) pairs into one manifest entry
+    per contributing input, in first-contribution order."""
+    order, by_key = [], {}
+    for c, s in picked:
+        e = c["entry"]
+        key = (e.get("input_id"), e.get("input_type"), e.get("period"))
+        if key not in by_key:
+            by_key[key] = _manifest_entry(e, "score", s, 0)
+            order.append(key)
+        entry = by_key[key]
+        entry["chunks"] += 1
+        if s is not None and (entry["score"] is None or s > entry["score"]):
+            entry["score"] = s
+    return [by_key[k] for k in order]
+
+
+def _merge_manifest(entries: list) -> list:
+    """Merge manifest entries for the same input into one: an input
+    can contribute to a section both by structural heading match and
+    by scored chunks, and the manifest names the input once — chunks
+    summed, best score kept, the structural route recorded when it
+    contributed."""
+    order, by_key = [], {}
+    for e in entries:
+        key = (e["input_id"], e["input_type"], e["period"])
+        if key not in by_key:
+            by_key[key] = dict(e)
+            order.append(key)
+            continue
+        m = by_key[key]
+        m["chunks"] += e["chunks"]
+        if e["score"] is not None and (m["score"] is None
+                                       or e["score"] > m["score"]):
+            m["score"] = e["score"]
+        if e["via"] == "heading":
+            m["via"] = "heading"
+    return [by_key[k] for k in order]
+
+
 def select_material(section: dict, prev_sections: dict,
-                    chunks: list) -> tuple[str, str, dict]:
+                    chunks: list, prev_sources: Optional[dict] = None,
+                    overrides: Optional[dict] = None
+                    ) -> tuple[str, str, dict]:
     """chunks: [{text, entry}] with entry['historical'] set. Returns
-    (historical_text, current_text, meta)."""
+    (historical_text, current_text, meta). meta['selection'] is the
+    selection manifest: which inputs contributed material to this
+    section (see _manifest_entry — selection only, never exposure or
+    incorporation). ``overrides`` optionally restricts the candidate
+    inputs at input granularity (exclude these / include only these);
+    absent overrides the selection is exactly the established one."""
     terms = section_terms(section)
     ntitle = norm_title(section["title"])
     is_baseline = "baseline" in ntitle
+    exclude, include = _override_sets(overrides)
     hist_parts, cur_parts = [], []
+    hist_manifest, cur_manifest = [], []
     if prev_sections.get(ntitle):
-        hist_parts.append(("Previous ISP", prev_sections[ntitle][:3500]))
+        source = (prev_sources or {}).get(ntitle)
+        if _input_allowed(source.get("input_id") if source else None,
+                          exclude, include):
+            hist_parts.append(("Previous ISP", prev_sections[ntitle][:3500]))
+            hist_manifest.append(_manifest_entry(source, "heading", None, 1))
 
     def gather(want_hist: bool, cap: int, min_score: int = 1) -> list:
         scored = []
         for c in chunks:
             if c["entry"]["historical"] != want_hist:
+                continue
+            if not _input_allowed(c["entry"].get("input_id"), exclude, include):
                 continue
             s = score_chunk(c["text"], terms)
             if is_baseline and not want_hist:
@@ -203,13 +291,13 @@ def select_material(section: dict, prev_sections: dict,
                 scored.append((s, c))
         scored.sort(key=lambda x: -x[0])
         picked, total = [], 0
-        for _, c in scored:
+        for s, c in scored:
             # The label rides into the model prompt: input type + period
             # only — NEVER the filename (a filename can carry a name).
             label = (f"[{c['entry']['input_type']} · {c['entry']['period']}] ")
             if total + len(label) + len(c["text"]) > cap:
                 continue
-            picked.append(label + c["text"])
+            picked.append((label + c["text"], c, s))
             total += len(label) + len(c["text"])
         return picked
 
@@ -217,12 +305,20 @@ def select_material(section: dict, prev_sections: dict,
     # prior-period paragraph loosely sharing one word with a wordy section
     # purpose is not material for that section. (Previous-ISP sections
     # matched by heading above are structural and exempt.)
-    hist_parts += [(None, t) for t in gather(True, 2500, min_score=2)]
-    cur_parts = gather(False, 4500)
+    hist_picked = gather(True, 2500, min_score=2)
+    hist_parts += [(None, t) for t, _, _ in hist_picked]
+    hist_manifest = _merge_manifest(
+        hist_manifest
+        + _aggregate_manifest([(c, s) for _, c, s in hist_picked]))
+    cur_picked = gather(False, 4500)
+    cur_parts = [t for t, _, _ in cur_picked]
+    cur_manifest = _aggregate_manifest([(c, s) for _, c, s in cur_picked])
     hist_text = "\n".join(t for _, t in hist_parts)
     cur_text = "\n".join(cur_parts)
     meta = {"has_historical": bool(hist_text.strip()),
-            "has_current": bool(cur_text.strip())}
+            "has_current": bool(cur_text.strip()),
+            "selection": {"historical": hist_manifest,
+                          "current": cur_manifest}}
     return hist_text, cur_text, meta
 
 
@@ -439,14 +535,31 @@ def build_questions(sections: list, inputs: list) -> dict:
 
 # --- prepare --------------------------------------------------------------------
 
+def _normalized_overrides(overrides: Optional[dict]) -> Optional[dict]:
+    """The stored form of a section's selection overrides: both lists
+    present, or None when neither restricts anything (the established
+    behaviour — no override record at all)."""
+    exclude, include = _override_sets(overrides)
+    if not exclude and not include:
+        return None
+    return {"exclude_input_ids": sorted(exclude),
+            "include_input_ids": sorted(include)}
+
+
 def prepare_section(service: str, section: dict, prev_sections: dict,
-                    chunks: list, generate: Callable[[str], str]) -> dict:
-    hist_text, cur_text, meta = select_material(section, prev_sections, chunks)
+                    chunks: list, generate: Callable[[str], str],
+                    prev_sources: Optional[dict] = None,
+                    overrides: Optional[dict] = None) -> dict:
+    hist_text, cur_text, meta = select_material(
+        section, prev_sections, chunks, prev_sources=prev_sources,
+        overrides=overrides)
     base = {"title": section["title"], "purpose": section["purpose"],
             "key_questions": section["key_questions"],
             "established": [], "historical": [], "preliminary": [],
             "changes": [], "to_establish": [], "generation": None,
-            "edited_text": None}
+            "edited_text": None,
+            "selection": meta["selection"],
+            "selection_overrides": _normalized_overrides(overrides)}
     if not meta["has_current"] and not meta["has_historical"]:
         base["status"] = "incomplete"
         base["to_establish"] = to_establish(section, meta)
@@ -499,23 +612,88 @@ def build_material(inputs: list) -> tuple[list, dict]:
     sections — the shared material every population run (a whole
     document, or a single section's regeneration) selects from.
     Returns (chunks, prev_sections)."""
-    chunks, prev_sections = [], {}
+    chunks, prev_sections, _sources = build_material_with_sources(inputs)
+    return chunks, prev_sections
+
+
+def build_material_with_sources(inputs: list) -> tuple[list, dict, dict]:
+    """build_material, plus the provenance of each headed previous-ISP
+    section: prev_sources maps a normalized section title to the
+    contributing input's identity stub ({input_id, input_type,
+    period}), so the selection manifest can name which input a
+    heading-matched section came from. First contributor wins, exactly
+    as prev_sections itself is built."""
+    chunks, prev_sections, prev_sources = [], {}, {}
     for e in inputs:
         text = e.get("washed_text") or ""
         if e["input_type"] == "prev-isp":
             for k, v in parse_headed_sections(text).items():
-                prev_sections.setdefault(k, v)
+                if k not in prev_sections:
+                    prev_sections[k] = v
+                    prev_sources[k] = {
+                        "input_id": e.get("input_id"),
+                        "input_type": e.get("input_type") or "",
+                        "period": e.get("period") or "",
+                    }
         chunks += [{"text": c, "entry": e} for c in chunk_text(text)]
-    return chunks, prev_sections
+    return chunks, prev_sections, prev_sources
 
 
 def prepare_document(service: str, template_sections: list, inputs: list,
-                     generate: Callable[[str], str]) -> tuple[list, dict]:
+                     generate: Callable[[str], str],
+                     overrides_by_title: Optional[dict] = None
+                     ) -> tuple[list, dict]:
     """Run population over WASHED inputs only. ``inputs`` are washed
     input records (status 'washed', with washed_text + historical set).
-    Returns (sections, questions) in the prototype's sidecar shape."""
-    chunks, prev_sections = build_material(inputs)
-    sections = [prepare_section(service, sec, prev_sections, chunks, generate)
+    Returns (sections, questions) in the prototype's sidecar shape.
+    ``overrides_by_title`` optionally carries per-section selection
+    overrides keyed by normalized section title."""
+    chunks, prev_sections, prev_sources = build_material_with_sources(inputs)
+    sections = [
+        prepare_section(
+            service, sec, prev_sections, chunks, generate,
+            prev_sources=prev_sources,
+            overrides=(overrides_by_title or {}).get(norm_title(sec["title"])))
+        for sec in template_sections]
+    questions = build_questions(sections, inputs)
+    return sections, questions
+
+
+# --- deterministic scaffold (no model) ------------------------------------------
+
+def scaffold_section(section: dict, prev_sections: dict, chunks: list,
+                     prev_sources: Optional[dict] = None,
+                     overrides: Optional[dict] = None) -> dict:
+    """Build one section WITHOUT any model call: the template section
+    in the same shape prepare_section produces for the no-content
+    case — INCOMPLETE, nothing invented, its to-establish list derived
+    from the deterministic selection over whatever material exists
+    (possibly none). The selection manifest is recorded exactly as at
+    generation time; a scaffold establishes SELECTION only and its
+    generation record stays None — no inference occurred, and the
+    record must not imply one did."""
+    _hist_text, _cur_text, meta = select_material(
+        section, prev_sections, chunks, prev_sources=prev_sources,
+        overrides=overrides)
+    return {"title": section["title"], "purpose": section["purpose"],
+            "key_questions": section["key_questions"],
+            "established": [], "historical": [], "preliminary": [],
+            "changes": [], "to_establish": to_establish(section, meta),
+            "generation": None, "edited_text": None,
+            "selection": meta["selection"],
+            "selection_overrides": _normalized_overrides(overrides),
+            "status": "incomplete"}
+
+
+def scaffold_document(template_sections: list, inputs: list
+                      ) -> tuple[list, dict]:
+    """The deterministic writing scaffold for a whole document: every
+    template section in writing-desk shape, from the washed inputs
+    alone (possibly zero inputs — a format-only start). No model
+    call, no dispatch evaluation. Returns (sections, questions)."""
+    chunks, prev_sections, prev_sources = build_material_with_sources(inputs)
+    sections = [scaffold_section(sec, prev_sections, chunks,
+                                 prev_sources=prev_sources)
                 for sec in template_sections]
     questions = build_questions(sections, inputs)
     return sections, questions

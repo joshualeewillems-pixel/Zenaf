@@ -269,7 +269,8 @@ class DocGenService:
     def list_projects(self, user_id: str) -> list[dict]:
         out = []
         for p in self.store.list_projects(user_id):
-            out.append({**p, "drafts": self._draft_summaries(p["id"])})
+            out.append({**p, "drafts": self._draft_summaries(p["id"]),
+                        "inputs": self.store.input_counts(p["id"])})
         return out
 
     def _draft_summaries(self, project_id: str) -> dict:
@@ -286,10 +287,22 @@ class DocGenService:
                                    if s["status"] == "preliminary-only"),
                 "incomplete": sum(1 for s in secs if s["status"] == "incomplete"),
                 "edited": sum(1 for s in secs if s.get("edited_text") is not None),
+                # Populated = the section carries content a reviewer
+                # can read: a populated generation status, or the
+                # reviewer's own edited text (a manually written
+                # section is populated whatever its status says).
+                "populated": sum(
+                    1 for s in secs
+                    if s["status"] in ("complete", "preliminary-only")
+                    or s.get("edited_text") is not None),
                 "total": len(secs),
                 "questions": (len(draft["questions"].get("coaches", []))
                               + len(draft["questions"].get("client", []))),
                 "origin": draft["origin"],
+                # Completed professional review is attested, never
+                # derived: the record, or None.
+                "reviewed_at": draft.get("reviewed_at"),
+                "reviewed_by": draft.get("reviewed_by"),
                 "updated_at": draft["updated_at"],
             }
         return summaries
@@ -435,6 +448,32 @@ class DocGenService:
             raise NotFoundError("Unknown input.")
         return True
 
+    def get_input_restored(self, user_id: str, project_id: str,
+                           input_id: str) -> dict:
+        """One input's RESTORED text for the founder's own viewing
+        (founder direction 2026-12-10 §III): produced on request
+        through the project's existing token-map restoration — the
+        same discipline that restores drafts, messages and exports —
+        and NEVER persisted: the stored washed text and token maps
+        are read, not modified, and no copy of the restored text is
+        written anywhere. The washed view remains the default
+        everywhere; this serves only the owner's explicit per-input
+        request in his own authenticated session. Restoration does
+        not change the stored representation, the input's disclosure
+        eligibility, or the material supplied to inference (which is
+        built from the washed text, as always)."""
+        self._project(user_id, project_id)
+        row = self.store.get_input(project_id, input_id)
+        if row is None:
+            raise NotFoundError("Unknown input.")
+        if row["status"] != "washed" or not row["washed_text"]:
+            raise DocGenError(
+                "This input holds no washed text to restore "
+                "(it was refused at capture).")
+        restored, leftover = self._restore(project_id, row["washed_text"])
+        return {"id": row["id"], "text": restored,
+                "unresolved_tokens": list(leftover)}
+
     # -- discussion ----------------------------------------------------------
     def _discussion_context(self, project: dict,
                             inputs: Optional[list] = None) -> str:
@@ -470,22 +509,40 @@ class DocGenService:
         result = wash_capture(message)
         if result.status == "refused":
             raise DocGenError(
-                "That message could not be washed for the model "
+                "That message could not be washed for storage "
                 f"({'; '.join(result.refusal_reasons)}). It was not sent "
                 "or stored. Try rephrasing, or add the information as an "
                 "uploaded input instead.")
+        # INDEPENDENT CONTRIBUTION CAPTURE (founder direction
+        # 2026-12-10 §V): the contribution is captured FIRST — washed
+        # at capture and stored as a founder message, through the same
+        # washed-capture discipline as uploaded inputs — BEFORE and
+        # BESIDES any inference attempt. Storage authorization and
+        # inference authorization are independently governed: capture
+        # calls no model, and when the turn below is refused or no
+        # eligible resource exists, the contribution remains in the
+        # working packet (it already feeds generation as current
+        # material) while the response states the specific limitation.
+        # A captured contribution is NOT a completed discussion turn,
+        # and the return shape says so (reply None, captured True).
+        history = self.store.list_messages(project_id)[-11:]
+        map_id = self.store.add_token_map(
+            project_id, serialize_map(result.token_map))
+        self.store.add_message(
+            project_id, role="founder", washed_text=result.payload,
+            map_id=map_id,
+            restrictions_json=dispatch_mod.founder_authored_state().serialize())
         # Governed, automatically allocated dispatch: the plan picks
         # the destination the material is eligible for (an authorized
         # local tier takes the whole turn when material cannot leave
         # the protected environment), and the EXACT prompt passes the
-        # release evaluation before anything is stored or sent. A
-        # refusal stores the resolution (audit), stores no message,
-        # and dispatches nothing.
+        # release evaluation before anything is sent. A refusal stores
+        # the resolution (audit) and dispatches nothing — but the
+        # contribution captured above stands.
         records = self._input_records(project_id)
         plan = self._plan_dispatch(user_id, records)
         target = plan["target"]
         included, withheld = plan["included"], plan["withheld"]
-        history = self.store.list_messages(project_id)[-11:]
         convo = "\n".join(
             [f"{'Professional' if m['role'] == 'founder' else 'Assistant'}: "
              f"{m['washed_text']}" for m in history]
@@ -511,17 +568,18 @@ class DocGenService:
         if not evaluation.allowed:
             self.store.add_dispatch_resolution(
                 project_id, kind="discussion", service="", record=resolution)
-            raise DocGenError(
-                "Discussion dispatch refused by the governed release "
-                "evaluation (" + "; ".join(evaluation.refusal_reasons)
-                + "). Nothing was sent to the model, and your message "
-                "was not stored.")
-        map_id = self.store.add_token_map(
-            project_id, serialize_map(result.token_map))
-        self.store.add_message(
-            project_id, role="founder", washed_text=result.payload,
-            map_id=map_id,
-            restrictions_json=dispatch_mod.founder_authored_state().serialize())
+            limitation = (
+                "Your message was saved to the working packet. No reply "
+                "could be generated: the governed release evaluation "
+                "refused the dispatch ("
+                + "; ".join(evaluation.refusal_reasons)
+                + "). Nothing was sent to the model.")
+            return {"reply": None, "captured": True,
+                    "messages": self.list_messages(user_id, project_id),
+                    "dispatch": resolution,
+                    "withheld_inputs": [w.to_dict() for w in withheld],
+                    "allocation": plan["allocation"],
+                    "limitation": limitation}
         generate = plan["get_generate"]()
         try:
             reply = generate(prompt)
@@ -563,6 +621,10 @@ class DocGenService:
         for rec in self._input_records(project_id):
             i = rec["row"]
             rec["entry"] = {
+                # input_id is internal bookkeeping for the selection
+                # manifest and per-section overrides — it never enters
+                # a prompt (prompt labels carry type + period only).
+                "input_id": i["id"],
                 "filename": i["filename"], "input_type": i["input_type"],
                 "period": i["period"], "historical": i["historical"],
                 "washed_text": i["washed_text"],
@@ -576,6 +638,7 @@ class DocGenService:
                 "restriction_state": inherit(
                     [self._state_of_row(m) for m in founder_msgs]),
                 "entry": {
+                    "input_id": "discussion",
                     "filename": "Discussion with the professional",
                     "input_type": "discussion",
                     "period": "current discussion",
@@ -696,6 +759,51 @@ class DocGenService:
         view["limitation"] = ctx["plan"]["limitation"]
         return view
 
+    def scaffold_draft(self, user_id: str, project_id: str,
+                       service: str) -> dict:
+        """Create a draft WITHOUT inference (founder direction
+        2026-12-10 §I): the deterministic scaffold — every template
+        section in writing-desk shape (INCOMPLETE, nothing invented,
+        to-establish lists and selection manifests computed from
+        whatever washed material exists, possibly none), stored
+        through the same save_draft as a generated draft so the
+        existing editing, preservation and export machinery applies
+        unchanged. No model call is made and no dispatch is planned
+        or evaluated: nothing is dispatched, so no dispatch
+        resolution is recorded.
+
+        A user may begin with a format, existing material, or their
+        own observations; all three converge into this same draft
+        architecture. If a draft already exists for the service,
+        scaffolding is a NO-OP returning it untouched — the safer
+        behaviour: a scaffold must never overwrite or refill any
+        existing section content, edited or generated."""
+        project = self._project(user_id, project_id)
+        service = (service or "").strip().upper()
+        if service not in SERVICES:
+            raise DocGenError("service must be ILS or TDS")
+        existing = self.store.get_draft(project_id, service)
+        if existing is not None:
+            view = self.get_draft(user_id, project_id, service)
+            view["scaffolded"] = False
+            view["already_existed"] = True
+            return view
+        template_sections, _template_name = load_template(service)
+        records = self._generation_records(project_id)
+        entries = [r["entry"] for r in records]
+        sections, questions = populate.scaffold_document(
+            template_sections, entries)
+        draft_state = inherit([r["restriction_state"] for r in records])
+        self.store.save_draft(
+            project_id, service, sections=sections, questions=questions,
+            origin="manual-scaffold",
+            restrictions_json=draft_state.serialize(),
+            resolution_json="")
+        view = self.get_draft(user_id, project_id, service)
+        view["scaffolded"] = True
+        view["already_existed"] = False
+        return view
+
     def generate(self, user_id: str, project_id: str, service: str) -> dict:
         project = self._project(user_id, project_id)
         service = (service or "").strip().upper()
@@ -723,8 +831,18 @@ class DocGenService:
                     carried[norm_title(s["title"])] = s
         to_roll = [t for t in template_sections
                    if norm_title(t["title"]) not in carried]
+        # Per-section selection overrides recorded on the existing
+        # draft are consulted for the sections being re-rolled;
+        # carried sections keep their own records untouched.
+        overrides_by_title = {}
+        if existing is not None:
+            for s in existing["sections"]:
+                if s.get("selection_overrides"):
+                    overrides_by_title[norm_title(s["title"])] = \
+                        s["selection_overrides"]
         fresh, _fresh_q = populate.prepare_document(
-            service, to_roll, ctx["entries"], ctx["gated_generate"])
+            service, to_roll, ctx["entries"], ctx["gated_generate"],
+            overrides_by_title=overrides_by_title)
         dispatch_refusals = self._mark_dispatch_refusals(
             fresh, ctx["refusal_reasons"])
         model_errors = sum(1 for s in fresh
@@ -792,10 +910,12 @@ class DocGenService:
                 "The saved draft no longer matches the current "
                 "template; regenerate the whole document instead.")
         ctx = self._begin_generation(user_id, project_id)
-        chunks, prev_sections = populate.build_material(ctx["entries"])
+        chunks, prev_sections, prev_sources = \
+            populate.build_material_with_sources(ctx["entries"])
         fresh = populate.prepare_section(
             service, template_sections[section_index], prev_sections,
-            chunks, ctx["gated_generate"])
+            chunks, ctx["gated_generate"], prev_sources=prev_sources,
+            overrides=current.get("selection_overrides"))
         dispatch_refusals = self._mark_dispatch_refusals(
             [fresh], ctx["refusal_reasons"])
         model_errors = 1 if (fresh.get("generation") or {}).get("error") else 0
@@ -872,10 +992,75 @@ class DocGenService:
             "label": project["label"],
             "sections": sections, "questions": questions,
             "origin": draft["origin"], "updated_at": draft["updated_at"],
+            "reviewed_at": draft.get("reviewed_at"),
+            "reviewed_by": draft.get("reviewed_by"),
             "unresolved_tokens": list(leftover),
             "restrictions": self._state_of_row(draft).to_envelope(),
             "dispatch": draft.get("resolution"),
         }
+
+    def mark_reviewed(self, user_id: str, project_id: str,
+                      service: str) -> dict:
+        """Record completed professional review of a draft (founder
+        direction 2026-12-10 §II). Readiness for review is derivable
+        from the sections; completed review is an attested fact and
+        exists only because the founder records it here."""
+        self._project(user_id, project_id)
+        service = (service or "").strip().upper()
+        if service not in SERVICES:
+            raise DocGenError("service must be ILS or TDS")
+        if not self.store.mark_draft_reviewed(project_id, service, user_id):
+            raise NotFoundError(f"No {service} draft yet — nothing to review.")
+        return self.get_draft(user_id, project_id, service)
+
+    def set_selection_overrides(self, user_id: str, project_id: str,
+                                service: str, section_index: int,
+                                exclude_input_ids, include_input_ids) -> dict:
+        """Record a section's optional material-selection overrides
+        (founder direction 2026-12-10 §IV): at INPUT granularity —
+        exclude these inputs, or include only these — consulted by
+        the next scaffold/generation/retry selection for that
+        section. With no overrides the selection is exactly the
+        established one; an override never touches an input's own
+        record or its restriction envelope. Manual classification is
+        never obligatory: this is an adjustment, not a filing step."""
+        self._project(user_id, project_id)
+        service = (service or "").strip().upper()
+        if service not in SERVICES:
+            raise DocGenError("service must be ILS or TDS")
+        draft = self.store.get_draft(project_id, service)
+        if draft is None:
+            raise NotFoundError(f"No {service} draft yet — start one first.")
+        sections = draft["sections"]
+        if not (0 <= section_index < len(sections)):
+            raise NotFoundError("Unknown section.")
+        exclude = [str(x) for x in (exclude_input_ids or [])]
+        include = [str(x) for x in (include_input_ids or [])]
+        both = sorted(set(exclude) & set(include))
+        if both:
+            raise DocGenError(
+                "An input cannot be both excluded and included-only: "
+                + ", ".join(both))
+        known = {i["id"] for i in self.store.list_inputs(project_id)}
+        if any(m["role"] == "founder"
+               for m in self.store.list_messages(project_id)):
+            known.add("discussion")
+        unknown = sorted((set(exclude) | set(include)) - known)
+        if unknown:
+            raise DocGenError(
+                "Unknown input(s) for this project: " + ", ".join(unknown))
+        overrides = None
+        if exclude or include:
+            overrides = {"exclude_input_ids": sorted(set(exclude)),
+                         "include_input_ids": sorted(set(include))}
+        sections[section_index]["selection_overrides"] = overrides
+        self.store.save_draft(
+            project_id, service, sections=sections,
+            questions=draft["questions"], origin=draft["origin"],
+            restrictions_json=draft.get("restrictions_json") or "",
+            resolution_json=(json.dumps(draft["resolution"])
+                             if draft.get("resolution") else ""))
+        return self.get_draft(user_id, project_id, service)
 
     def edit_section(self, user_id: str, project_id: str, service: str,
                      section_index: int, text: str) -> dict:

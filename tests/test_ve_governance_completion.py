@@ -99,6 +99,7 @@ TWELVE_STORES = {
     "identity",
 }
 FIFTEEN_STORES = TWELVE_STORES | {"chalk", "followthrough", "feedback"}
+SIXTEEN_STORES = FIFTEEN_STORES | {"isp_docgen"}
 SIX_STORES = {
     "presence",
     "narrative",
@@ -476,11 +477,11 @@ def test_complete_erasure_covers_ve_store(env):
 
     receipt = env.delete()
 
-    assert set(receipt.summary["stores"]) == FIFTEEN_STORES
+    assert set(receipt.summary["stores"]) == SIXTEEN_STORES
     assert all(
         v == "verified" for v in receipt.summary["stores"].values()
     )
-    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V8
+    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V9
     assert receipt.summary["vision_execution_rows"] >= 30
 
     # The owner's covered rows are gone — recount zero everywhere.
@@ -515,13 +516,14 @@ def test_complete_erasure_covers_ve_store(env):
     assert _count(ve, "SELECT COUNT(*) FROM user_permissions_settings WHERE user_id = ?", (USER,)) == 1
     assert _count(ve, "SELECT COUNT(*) FROM user_permission_stance_history WHERE user_id = ?", (USER,)) == 1
 
-    # The sealed record binds the amended fifteen-store generation.
+    # The sealed record binds the current sixteen-store
+    # generation (the /1.8 amended generation's successor).
     completed = env.reader().completed
     assert completed is not None
     assert completed.scope == erasure_mod.OPERATION_TOKEN
-    assert completed.scope_version == "1.8"
-    assert completed.coverage_id == "coverage/8"
-    assert set(completed.stores) == FIFTEEN_STORES
+    assert completed.scope_version == "1.9"
+    assert completed.coverage_id == "coverage/9"
+    assert set(completed.stores) == SIXTEEN_STORES
 
 
 def test_erasure_without_ve_database_creates_nothing(tmp_path):

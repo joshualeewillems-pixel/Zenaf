@@ -229,11 +229,12 @@ def takeout(
     # (amendment §4; Gate B Increment 1 §3.3): the binding is
     # mechanical, not editorial — these are the same words the
     # receipt carries, drawn from the single registered text.
-    # Fresh operations bind the current coverage (coverage/8, the
-    # amended fifteen-store statement — the Governance
+    # Fresh operations bind the current coverage (coverage/9, the
+    # sixteen-store statement — the Governance
     # Completion widening and derivative closure composed with
     # Foundation A's registry generation, re-bound by the
-    # consent-preservation amendment); earlier
+    # consent-preservation amendment and widened by the ISP
+    # workspace join); earlier
     # generations' receipts keep rendering their own bound
     # statements by id.
     description=COVERAGE_STATEMENTS[COVERAGE_ID],

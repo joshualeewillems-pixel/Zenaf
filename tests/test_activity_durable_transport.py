@@ -308,9 +308,11 @@ def test_coverage3_registered_and_earlier_statements_untouched():
     # conversations, meetings, personality and agent intake in,
     # coverage/6, twelve-store); the current generation is /1.7
     # (Step 2's derivative closure composed chalk, followthrough
-    # and feedback in, coverage/7, fifteen-store); the current
-    # generation is /1.8 (the consent-preservation amendment
-    # bound the same fifteen-store manifest under coverage/8).
+    # and feedback in, coverage/7, fifteen-store); the
+    # consent-preservation amendment bound the same fifteen-store
+    # manifest under coverage/8 as /1.8; the current generation
+    # is /1.9 (the ISP workspace join bound the sixteen-store
+    # manifest under coverage/9).
 
     assert erasure_mod._generation_stores("delete:execute/1.3") == (
         erasure_mod.SCOPE_S_STORES_V3
@@ -318,8 +320,8 @@ def test_coverage3_registered_and_earlier_statements_untouched():
     assert erasure_mod._generation_stores("delete:execute/1.4") == (
         erasure_mod.SCOPE_S_STORES_V4
     )
-    assert erasure_mod.COVERAGE_ID == "coverage/8"
-    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.8"
+    assert erasure_mod.COVERAGE_ID == "coverage/9"
+    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.9"
 
     assert erasure_mod._generation_stores("delete:execute/1.5") == (
         erasure_mod.SCOPE_S_STORES_V5
@@ -328,9 +330,12 @@ def test_coverage3_registered_and_earlier_statements_untouched():
         erasure_mod.SCOPE_S_STORES_V6
     )
     assert erasure_mod._generation_stores("delete:execute/1.7") == (
-        erasure_mod.SCOPE_S_STORES
+        erasure_mod.SCOPE_S_STORES_V7
     )
     assert erasure_mod._generation_stores("delete:execute/1.8") == (
+        erasure_mod.SCOPE_S_STORES_V7
+    )
+    assert erasure_mod._generation_stores("delete:execute/1.9") == (
         erasure_mod.SCOPE_S_STORES
     )
     assert "activity" in erasure_mod.SCOPE_S_STORES
@@ -383,7 +388,7 @@ def test_erasure_removes_owner_events_and_derivatives_only(env):
 
     receipt = env.delete()
     assert receipt.summary["stores"]["activity"] == "verified"
-    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V8
+    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V9
 
     assert receipt.summary["activity_events"] == 3
 

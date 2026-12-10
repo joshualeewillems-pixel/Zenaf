@@ -48,6 +48,7 @@ from local_ai.identity.erasure import (
     COVERAGE_STATEMENT_V6,
     COVERAGE_STATEMENT_V7,
     COVERAGE_STATEMENT_V8,
+    COVERAGE_STATEMENT_V9,
 
     ErasureRefused,
     run_erasure_flow,
@@ -220,7 +221,7 @@ def test_p01_determinate_core_erased_and_receipt_counts(env):
     receipt = env.delete()
     summary = receipt.summary
     assert summary["stores"] == {name: "verified" for name in TWELVE_STORES}
-    assert summary["coverage"] == COVERAGE_STATEMENT_V8
+    assert summary["coverage"] == COVERAGE_STATEMENT_V9
 
     assert summary["provenance_artifacts"] == 2
     assert summary["provenance_links"] == 1
@@ -888,12 +889,14 @@ def test_p16_tampered_record_refuses_nothing_deleted(env):
 
 
 def test_p17r_coverage_text_and_hold_clause(env):
-    # The current generation's statement (coverage/8 since the
-    # consent-preservation amendment; every phrase asserted
-    # below is carried verbatim from coverage/7, which
-    # coverage/8 extends only in its not-erased sentence, by
-    # the amendment's permission-state clause).
-    text = COVERAGE_STATEMENT_V8
+    # The current generation's statement (coverage/9 since the
+    # ISP workspace join; every phrase asserted below is
+    # carried verbatim from coverage/8, which coverage/9
+    # extends only in its erased sentence, by the workspace
+    # clause — coverage/8 in turn extended coverage/7 only in
+    # its not-erased sentence, by the amendment's
+    # permission-state clause).
+    text = COVERAGE_STATEMENT_V9
     assert "this action grants no permission and restores none" in text
 
     assert "provenance registry" in text
@@ -1380,7 +1383,7 @@ def test_p26_pre_change_rule_fails_closed_new_reader_accepts(env):
     assert records.conflict is None
     completed = records.completed
     assert completed is not None
-    assert completed.scope == "delete:execute/1.8"
+    assert completed.scope == "delete:execute/1.9"
 
     # The pre-change generation map, bound textually from the
     # pre-amendment reader (narrative/eligibility.py on main

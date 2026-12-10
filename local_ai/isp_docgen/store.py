@@ -43,6 +43,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from local_ai.identity.boundary import BoundaryState
+
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DATA_DIR = REPO_ROOT / "data" / "isp_docgen"
 DEFAULT_DB_PATH = DATA_DIR / "isp_docgen.db"
@@ -128,6 +130,57 @@ _COLUMN_MIGRATIONS = (
 
 INPUT_TYPES = ("prev-isp", "observations", "coach-note", "client-info", "other")
 
+#: Erasure classification (founder's ruling 2026-12-10 §VII — the
+#: ISP workspace store joins the Scope S manifest under generation
+#: delete:execute/1.9): every table in this store's schema,
+#: classified for selective erasure through the generation-manifest
+#: mechanism. Every table is ERASE — a project's rows are the
+#: covered user's own working papers (the projects themselves, the
+#: uploaded source material and its washed text, the restoration
+#: token maps, the drafts including archived drafts, the
+#: discussion history, and the dispatch-resolution audit), so
+#: they erase under the same Scope S act. No row class in this
+#: store is jointly held or a third party's: rows are
+#: owner-scoped through ``projects`` (the one user-keyed table);
+#: every other table is project-keyed through the owner's own
+#: projects. New columns on these tables (the canonical build's
+#: ``reviewed_content_sha256`` / ``archived_sections_json`` on
+#: drafts, and proposal records carried in the existing tables)
+#: are covered by the table classification — erasure here is at
+#: table grain, never column grain.
+DOCGEN_ERASURE_USER_TABLES: tuple[str, ...] = (
+    "projects",
+    "token_maps",
+    "inputs",
+    "drafts",
+    "messages",
+    "dispatch_resolutions",
+)
+
+#: Tables retained as global (non-user) material, with the reason
+#: recorded per table. NONE in this store: every schema table is
+#: the covered user's own workspace material, so the
+#: retained-global set is empty by classification, not by
+#: omission. The governance test
+#: (tests/test_erasure_generation_1_9.py) fails on any schema
+#: table named in neither this mapping nor
+#: ``DOCGEN_ERASURE_USER_TABLES``.
+DOCGEN_ERASURE_RETAINED_GLOBAL_TABLES: dict[str, str] = {}
+
+#: The scoping key per ERASE table — one mapping for the census,
+#: the erase primitive, and the recount alike, so the three can
+#: never drift apart. ``projects`` is keyed by its owner column;
+#: every other table is keyed by ``project_id`` and scoped
+#: through the owner's projects.
+DOCGEN_USER_KEY_COLUMNS: dict[str, str] = {
+    "projects": "user_id",
+    "token_maps": "project_id",
+    "inputs": "project_id",
+    "drafts": "project_id",
+    "messages": "project_id",
+    "dispatch_resolutions": "project_id",
+}
+
 
 def _iso_now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -196,6 +249,12 @@ class DocGenStore:
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        #: Boundary participation for the Scope S erasure flow:
+        #: the flow stands a caller-owned boundary on this state
+        #: for the erasure step; with no boundary standing, the
+        #: state's commit passes through untouched (mirrors the
+        #: chalk, development and personality stores).
+        self.boundary_state = BoundaryState("isp_docgen")
         with self._lock:
             self._conn.executescript(_SCHEMA)
             for table, column, ddl in _COLUMN_MIGRATIONS:
@@ -504,6 +563,129 @@ class DocGenStore:
                  "kind": r["kind"], "service": r["service"],
                  "record": json.loads(r["record_json"]),
                  "created_at": r["created_at"]} for r in rows]
+
+    # -- Scope S erasure primitives (founder's ruling 2026-12-10 §VII) --
+    #
+    # Store-side primitives only: the generation-manifest
+    # integration (generation delete:execute/1.9) calls these;
+    # this store does not join any standing generation here.
+    # Every primitive is scoped to exactly one user, through
+    # that user's own projects; another user's rows are never
+    # read for the census and never touched by erase.
+
+    @staticmethod
+    def _erasure_scope_sql(table: str) -> str:
+        """The WHERE fragment scoping one classified table to one
+        user's material (see DOCGEN_USER_KEY_COLUMNS): the
+        user-keyed table directly, every project-keyed table
+        through the owner's projects."""
+        if DOCGEN_USER_KEY_COLUMNS[table] == "user_id":
+            return "user_id = ?"
+        return "project_id IN (SELECT id FROM projects WHERE user_id = ?)"
+
+    def erasure_census(self, user_id: str) -> dict[str, Any]:
+        """Census of one user's material over
+        DOCGEN_ERASURE_USER_TABLES (mirrors the conversation
+        store's census shape): per-table row counts,
+        content-bearing counts, and row ids (SQLite rowids, as
+        strings). Every table here is deleted outright on
+        erasure — there are no tombstone tables in this store —
+        so content == tables for every table and ``actionable``
+        is the total row count. READ-ONLY: the census counts
+        rows only; a token map's ciphertext is never decoded
+        here."""
+        tables: dict[str, int] = {}
+        content: dict[str, int] = {}
+        ids: dict[str, list[str]] = {}
+        with self._lock:
+            for table in DOCGEN_ERASURE_USER_TABLES:
+                scope = self._erasure_scope_sql(table)
+                rows = self._conn.execute(
+                    f"SELECT rowid AS rid FROM {table} WHERE {scope} "
+                    "ORDER BY rid",
+                    (user_id,),
+                ).fetchall()
+                tables[table] = len(rows)
+                content[table] = len(rows)
+                ids[table] = [str(r["rid"]) for r in rows]
+        return {
+            "tables": tables,
+            "content": content,
+            "ids": ids,
+            "actionable": sum(tables.values()),
+        }
+
+    def erase_user_material(self, user_id: str) -> dict[str, int]:
+        """Delete ALL of one user's classified material in this
+        store (founder's ruling 2026-12-10 §VII): every table in
+        DOCGEN_ERASURE_USER_TABLES — the projects, the source
+        material and its washed text, the restoration token maps
+        (their ciphertext dies with the rows; no decryption is
+        needed or attempted), the drafts including archived
+        drafts, the discussion history, and the dispatch
+        resolutions. Outright deletion — no tombstones in this
+        store. Returns per-table deleted counts. The closing
+        commit routes through the store's boundary state, so
+        under a caller-owned erasure boundary the commit is
+        suppressed into the flow's transaction; outside it, it
+        commits exactly as the store's other writes do."""
+        counts: dict[str, int] = {}
+        with self._lock:
+            # Token maps FIRST: they are the most sensitive
+            # artifact in the store (the restoration capability
+            # itself — a list of the real identifiers), so in
+            # every execution shape the capability to un-wash
+            # dies before anything else. The remaining
+            # project-keyed children follow, the projects rows
+            # last — the order delete_project keeps (the schema
+            # declares no foreign keys; the order is discipline,
+            # not enforcement). Under the erasure flow's
+            # caller-owned boundary the step is one transaction
+            # (all-or-nothing, resumable by re-run); this order
+            # governs any execution outside that boundary.
+            for table in (
+                "token_maps",
+                "inputs",
+                "drafts",
+                "messages",
+                "dispatch_resolutions",
+                "projects",
+            ):
+                scope = self._erasure_scope_sql(table)
+                cur = self._conn.execute(
+                    f"DELETE FROM {table} WHERE {scope}", (user_id,)
+                )
+                counts[table] = cur.rowcount or 0
+            self.boundary_state.commit(self._conn)
+        return counts
+
+    def erasure_recount(self, user_id: str) -> dict[str, int]:
+        """Independent recount of everything the erase covers
+        (mirrors the conversation store's recount shape):
+        per-table counts over DOCGEN_ERASURE_USER_TABLES plus
+        ``total``. A fully executed erase recounts zero
+        everywhere."""
+        counts: dict[str, int] = {}
+        with self._lock:
+            for table in DOCGEN_ERASURE_USER_TABLES:
+                scope = self._erasure_scope_sql(table)
+                counts[table] = int(
+                    self._conn.execute(
+                        f"SELECT COUNT(*) AS n FROM {table} WHERE {scope}",
+                        (user_id,),
+                    ).fetchone()["n"]
+                )
+        counts["total"] = sum(counts.values())
+        return counts
+
+    def vacuum(self) -> None:
+        """File hygiene after erasure (mirrors the conversation
+        and chalk stores): reclaimed pages stop carrying deleted
+        bytes in THIS file — the token maps' ciphertext
+        included."""
+        with self._lock:
+            self.boundary_state.commit(self._conn)
+            self._conn.execute("VACUUM")
 
 
 def _project_row(row: sqlite3.Row) -> dict:

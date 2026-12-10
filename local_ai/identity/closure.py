@@ -14,7 +14,7 @@ governed erasure machinery — no parallel deletion system:
       rulings 2026-12-07): the binding the erasure phase will
       execute under — a standing erasure operation's own token
       and coverage where one stands, otherwise the registry's
-      current generation (delete:execute/1.8 · coverage/8 as
+      current generation (delete:execute/1.9 · coverage/9 as
       the registry now stands);
   (b) the governed erasure phase — run_erasure_flow honouring
       the recorded binding: a standing erasure operation resumes

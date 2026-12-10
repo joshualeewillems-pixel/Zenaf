@@ -16,6 +16,8 @@ export interface DocGenProject {
   created_at: string
   updated_at: string
   drafts?: Record<string, DraftSummary>
+  /** Per-project source counts for the caseload roster. */
+  inputs?: { washed: number; refused: number }
 }
 
 export interface DraftSummary {
@@ -27,6 +29,15 @@ export interface DraftSummary {
   questions: number
   origin: string
   updated_at: string
+  /** Sections carrying content — generated text OR the reviewer's
+   * own written/pasted text (population credits manual writing, not
+   * only generation). */
+  populated?: number
+  /** Attested review record: set only by the founder's explicit
+   * "mark reviewed" action; null when never recorded. Distinct from
+   * readiness-for-review, which is derived. */
+  reviewed_at?: string | null
+  reviewed_by?: string | null
 }
 
 /** How an input arrived at capture (provenance recorded server-side
@@ -110,8 +121,37 @@ export interface DocGenInput {
   created_at: string
 }
 
-export interface DocGenProjectDetail extends DocGenProject {
+/** The detail payload's `inputs` is the input list itself; the list
+ * payload's `inputs` is the washed/refused counts. Same key, two
+ * shapes — the detail type omits the counts field it replaces. */
+export interface DocGenProjectDetail extends Omit<DocGenProject, 'inputs'> {
   inputs: DocGenInput[]
+}
+
+/** One input's contribution to a section's SELECTED material. This
+ * is a selection record only — it never claims what was exposed to
+ * any model or incorporated into generated text; governed exposure
+ * lives in the dispatch resolutions. */
+export interface SelectionEntry {
+  input_id: string | null
+  input_type: string | null
+  period: string | null
+  via: 'heading' | 'score'
+  score: number | null
+  chunks: number
+}
+
+export interface SelectionManifest {
+  historical: SelectionEntry[]
+  current: SelectionEntry[]
+}
+
+/** Optional per-section material-selection overrides (input
+ * granularity). Absent/null = the established selection. Overrides
+ * never change an input's own disclosure rules. */
+export interface SelectionOverrides {
+  exclude_input_ids: string[]
+  include_input_ids: string[]
 }
 
 export interface DocGenSection {
@@ -128,6 +168,8 @@ export interface DocGenSection {
     dispatch_refused?: boolean
     refusal_reasons?: string[]
   } | null
+  selection?: SelectionManifest | null
+  selection_overrides?: SelectionOverrides | null
 }
 
 export interface DocGenDraft {
@@ -138,6 +180,12 @@ export interface DocGenDraft {
   questions: { coaches: string[]; client: string[] }
   origin: string
   updated_at: string
+  reviewed_at?: string | null
+  reviewed_by?: string | null
+  /** Present on scaffold responses only: whether this call created
+   * the scaffold (or found an existing draft untouched). */
+  scaffolded?: boolean
+  already_existed?: boolean
   unresolved_tokens: string[]
   model_errors?: number
   preserved_edited_sections?: number
@@ -251,7 +299,13 @@ export function discuss(
   projectId: string,
   message: string,
 ): Promise<{
-  reply: string
+  /** Null when the message was captured into the working packet but
+   * no reply could be produced (governed dispatch refused or no
+   * eligible resource): `captured` is then true and `limitation`
+   * states the specific reason. A captured message is not a
+   * completed discussion turn. */
+  reply: string | null
+  captured?: boolean
   messages: DocGenMessage[]
   dispatch: DispatchResolution
   withheld_inputs: WithheldInput[]
@@ -273,6 +327,50 @@ export function generate(projectId: string, service: string): Promise<DocGenDraf
 
 export function getDraft(projectId: string, service: string): Promise<DocGenDraft> {
   return req(`/projects/${projectId}/draft/${service}`)
+}
+
+/** Create the deterministic writing scaffold for a service: template
+ * sections, to-establish lists and selection manifests, with NO
+ * model call and NO dispatch evaluation. A no-op when a draft
+ * already exists. Works with zero inputs and with inference
+ * unavailable — the desk is open from minute one. */
+export function scaffoldDraft(projectId: string, service: string): Promise<DocGenDraft> {
+  return req(`/projects/${projectId}/draft/${service}/scaffold`, {
+    method: 'POST',
+  })
+}
+
+/** Record completed professional review of a draft — an attested
+ * fact entered by this explicit action, distinct from the derived
+ * readiness-for-review state. */
+export function markReviewed(projectId: string, service: string): Promise<DocGenDraft> {
+  return req(`/projects/${projectId}/draft/${service}/reviewed`, {
+    method: 'POST',
+  })
+}
+
+/** Record a section's material-selection overrides, consulted by the
+ * next generation or retry for that section. */
+export function setSelectionOverrides(
+  projectId: string,
+  service: string,
+  sectionIndex: number,
+  overrides: SelectionOverrides,
+): Promise<DocGenDraft> {
+  return req(`/projects/${projectId}/draft/${service}/sections/${sectionIndex}/selection`, {
+    method: 'PUT',
+    body: JSON.stringify(overrides),
+  })
+}
+
+/** One input's restored text for the owner's own viewing: computed
+ * on request server-side, never stored. The washed view is the
+ * default; this serves an explicit per-input request only. */
+export function getInputRestored(
+  projectId: string,
+  inputId: string,
+): Promise<{ id: string; text: string; unresolved_tokens: string[] }> {
+  return req(`/projects/${projectId}/inputs/${inputId}/restored`)
 }
 
 /** Regenerate one section of an existing draft (the retry path for

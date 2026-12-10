@@ -311,11 +311,21 @@ def test_assurance_tripping_draft_state_refuses_discussion(tmp_path, fake):
                        "Confirm the clinic line (831) 555-0142 still "
                        "reaches the hydrotherapy desk."]}],
         questions={"coaches": [], "client": []}, origin="fixture")
-    with pytest.raises(DocGenError) as excinfo:
-        service.discuss(USER, project["id"], "What remains to establish?")
-    assert "coverage_assertion:phone_shaped" in str(excinfo.value)
+    # The DISPATCH is refused, exactly as before — nothing is sent and
+    # the refusal is recorded. What founder direction 2026-12-10 §V
+    # corrected is the capture dependency: the founder's contribution
+    # is captured (washed, stored) BEFORE the inference attempt, so a
+    # refused turn no longer discards it. The response states the
+    # limitation and is not a completed discussion turn.
+    result = service.discuss(USER, project["id"], "What remains to establish?")
+    assert result["reply"] is None
+    assert result["captured"] is True
+    assert "coverage_assertion:phone_shaped" in result["limitation"]
+    assert "saved to the working packet" in result["limitation"]
     assert fake.prompts == [], "a refused dispatch must send nothing"
-    assert service.store.list_messages(project["id"]) == []
+    captured = service.store.list_messages(project["id"])
+    assert len(captured) == 1 and captured[0]["role"] == "founder"
+    assert captured[0]["washed_text"] == "What remains to establish?"
     stored = service.store.list_dispatch_resolutions(project["id"])
     assert stored and stored[-1]["record"]["outcome"] == "refused"
     assert ("coverage_assertion:phone_shaped"

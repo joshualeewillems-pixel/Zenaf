@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   canRetrySection,
   captureFormatLabel,
+  caseloadIndicators,
   dispatchText,
   formatSubstitutions,
   inputStatusText,
@@ -10,9 +11,10 @@ import {
   restrictionsForOverride,
   sectionStatusLabel,
   sectionToEditableText,
+  selectionStateFor,
   withheldText,
 } from './docgenLogic'
-import type { DispatchResolution, DocGenInput, DocGenSection } from './api'
+import type { DispatchResolution, DocGenInput, DocGenSection, DraftSummary } from './api'
 
 function input(partial: Partial<DocGenInput>): DocGenInput {
   return {
@@ -288,5 +290,89 @@ describe('withheldText', () => {
   it('renders nothing when nothing was withheld', () => {
     expect(withheldText([])).toBeNull()
     expect(withheldText(undefined)).toBeNull()
+  })
+})
+
+function summary(partial: Partial<DraftSummary>): DraftSummary {
+  return {
+    complete: 0,
+    preliminary: 0,
+    incomplete: 10,
+    edited: 0,
+    total: 10,
+    questions: 0,
+    origin: 'generated',
+    updated_at: '2026-12-10T00:00:00Z',
+    populated: 0,
+    reviewed_at: null,
+    reviewed_by: null,
+    ...partial,
+  }
+}
+
+describe('caseloadIndicators', () => {
+  it('no draft: material fact plus drafting not started', () => {
+    const kinds = caseloadIndicators(undefined, { washed: 2, refused: 0 }).map((i) => i.kind)
+    expect(kinds).toEqual(['material', 'drafting'])
+  })
+  it('material is a neutral fact, never a requirement', () => {
+    const [material] = caseloadIndicators(undefined, { washed: 0, refused: 0 })
+    expect(material.label).toBe('No source material')
+    expect(material.label).not.toMatch(/need|required|must/i)
+    const [withSources] = caseloadIndicators(undefined, { washed: 3, refused: 1 })
+    expect(withSources.label).toContain('3 sources')
+    expect(withSources.label).toContain('1 refused at capture')
+  })
+  it('drafting incomplete counts manually written sections', () => {
+    const inds = caseloadIndicators(
+      summary({ populated: 4, edited: 4, incomplete: 10 }),
+      { washed: 1, refused: 0 },
+    )
+    const drafting = inds.find((i) => i.kind === 'drafting')
+    expect(drafting?.label).toContain('4/10')
+  })
+  it('questions outstanding and ready-for-review COEXIST', () => {
+    const inds = caseloadIndicators(
+      summary({ populated: 10, questions: 3 }),
+      { washed: 2, refused: 0 },
+    )
+    const kinds = inds.map((i) => i.kind)
+    expect(kinds).toContain('answers')
+    expect(kinds).toContain('review')
+    // Fully populated: the material indicator steps aside entirely.
+    expect(kinds).not.toContain('material')
+    expect(kinds).not.toContain('drafting')
+  })
+  it('manual authoring: fully populated with zero inputs shows no material indicator', () => {
+    const inds = caseloadIndicators(summary({ populated: 10 }), { washed: 0, refused: 0 })
+    expect(inds.map((i) => i.kind)).toEqual(['review'])
+  })
+  it('reviewed is an attested fact, distinct from readiness', () => {
+    const ready = caseloadIndicators(summary({ populated: 10 }), undefined)
+    expect(ready.map((i) => i.kind)).toEqual(['review'])
+    const reviewed = caseloadIndicators(
+      summary({ populated: 10, reviewed_at: '2026-12-10T10:00:00Z', reviewed_by: 'u1' }),
+      undefined,
+    )
+    expect(reviewed.map((i) => i.kind)).toEqual(['reviewed'])
+    expect(reviewed[0].label).toBe('Reviewed')
+  })
+})
+
+describe('selectionStateFor', () => {
+  it('auto when no overrides recorded', () => {
+    expect(selectionStateFor('i1', null)).toBe('auto')
+    expect(selectionStateFor('i1', undefined)).toBe('auto')
+    expect(selectionStateFor('i1', { exclude_input_ids: [], include_input_ids: [] })).toBe('auto')
+  })
+  it('excluded when named in the exclude list', () => {
+    expect(
+      selectionStateFor('i1', { exclude_input_ids: ['i1'], include_input_ids: [] }),
+    ).toBe('excluded')
+  })
+  it('include-only: named inputs are only, unnamed are excluded', () => {
+    const ov = { exclude_input_ids: [], include_input_ids: ['i2'] }
+    expect(selectionStateFor('i2', ov)).toBe('only')
+    expect(selectionStateFor('i1', ov)).toBe('excluded')
   })
 })

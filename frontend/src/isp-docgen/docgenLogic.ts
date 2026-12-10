@@ -5,7 +5,9 @@ import type {
   DispatchResolution,
   DocGenInput,
   DocGenSection,
+  DraftSummary,
   RestrictionEnvelope,
+  SelectionOverrides,
   WithheldInput,
 } from './api'
 
@@ -200,4 +202,95 @@ export function withheldText(withheld: WithheldInput[] | null | undefined): stri
   if (!withheld || withheld.length === 0) return null
   const parts = withheld.map((w) => `${w.label} (${w.reason})`)
   return `Kept inside the protected environment for this dispatch: ${parts.join('; ')}. The system did not send it to the external model.`
+}
+
+/**
+ * Caseload indicators for one service of one person, as a SET of
+ * coexisting facts (founder direction 2026-12-10 §III) — never a
+ * single linear pipeline stage:
+ *
+ * - material: how much source material the project holds. A FACT,
+ *   never worded as a requirement — a professional may legitimately
+ *   author a document with no supplied material. Omitted entirely
+ *   when the draft is fully populated (authoring from knowledge
+ *   needs no nagging about sources).
+ * - drafting: not started / incomplete (population credits manually
+ *   written sections, not only generation).
+ * - answers: questions outstanding — coexists with ready-for-review
+ *   (a draft can be complete and still carry questions).
+ * - review / reviewed: readiness for review is DERIVED (every
+ *   section populated); reviewed is an ATTESTED fact recorded by the
+ *   founder's explicit action. The two are distinct kinds so the UI
+ *   renders them distinctly — readiness never reads as reviewed.
+ */
+export type CaseloadIndicatorKind = 'material' | 'drafting' | 'answers' | 'review' | 'reviewed'
+
+export interface CaseloadIndicator {
+  kind: CaseloadIndicatorKind
+  label: string
+}
+
+export function caseloadIndicators(
+  summary: DraftSummary | undefined,
+  inputs: { washed: number; refused: number } | undefined,
+): CaseloadIndicator[] {
+  const out: CaseloadIndicator[] = []
+  const total = summary?.total ?? 0
+  const populated = summary?.populated ?? summary?.edited ?? 0
+  const fullyPopulated = !!summary && total > 0 && populated >= total
+
+  if (!fullyPopulated) {
+    const washed = inputs?.washed ?? 0
+    const refused = inputs?.refused ?? 0
+    if (washed > 0) {
+      const refusedPart = refused > 0 ? ` · ${refused} refused at capture` : ''
+      out.push({
+        kind: 'material',
+        label: `${washed} source${washed === 1 ? '' : 's'}${refusedPart}`,
+      })
+    } else {
+      out.push({ kind: 'material', label: 'No source material' })
+    }
+  }
+
+  if (!summary) {
+    out.push({ kind: 'drafting', label: 'Drafting not started' })
+  } else if (!fullyPopulated) {
+    out.push({
+      kind: 'drafting',
+      label: `Drafting incomplete — ${populated}/${total} sections have content`,
+    })
+  }
+
+  if (summary && summary.questions > 0) {
+    out.push({
+      kind: 'answers',
+      label: `${summary.questions} question${summary.questions === 1 ? '' : 's'} outstanding`,
+    })
+  }
+
+  if (fullyPopulated) {
+    if (summary?.reviewed_at) {
+      out.push({ kind: 'reviewed', label: 'Reviewed' })
+    } else {
+      out.push({ kind: 'review', label: 'Ready for review' })
+    }
+  }
+
+  return out
+}
+
+/** One input's selection state for a section, from its overrides:
+ * 'only' (include-only list names it), 'excluded', or 'auto' (the
+ * established selection decides). */
+export function selectionStateFor(
+  inputId: string,
+  overrides: SelectionOverrides | null | undefined,
+): 'auto' | 'only' | 'excluded' {
+  if (!overrides) return 'auto'
+  if (overrides.exclude_input_ids.includes(inputId)) return 'excluded'
+  if (overrides.include_input_ids.length > 0) {
+    return overrides.include_input_ids.includes(inputId) ? 'only' : 'excluded'
+  }
+  return 'auto'
 }

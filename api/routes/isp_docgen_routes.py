@@ -73,6 +73,11 @@ class EditSectionBody(BaseModel):
     text: str
 
 
+class SelectionOverridesBody(BaseModel):
+    exclude_input_ids: list[str] = Field(default_factory=list)
+    include_input_ids: list[str] = Field(default_factory=list)
+
+
 @router.get("/projects")
 def list_projects(current_user: dict = Depends(get_current_user)):
     try:
@@ -166,6 +171,23 @@ def delete_input(project_id: str, input_id: str,
         raise _http(exc) from exc
 
 
+@router.get("/projects/{project_id}/inputs/{input_id}/restored")
+def get_input_restored(project_id: str, input_id: str,
+                       current_user: dict = Depends(get_current_user)):
+    """One input's restored text for the project OWNER's own viewing:
+    computed on request through the project's token-map restoration
+    (the same discipline as drafts and exports) and never persisted —
+    no copy is stored, the washed record is untouched, and nothing
+    about the input's disclosure eligibility changes. The washed
+    view remains the default; this serves an explicit per-input
+    request in the owner's authenticated session only."""
+    try:
+        return _svc().get_input_restored(_uid(current_user), project_id,
+                                         input_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
 @router.get("/projects/{project_id}/messages")
 def list_messages(project_id: str,
                   current_user: dict = Depends(get_current_user)):
@@ -178,11 +200,59 @@ def list_messages(project_id: str,
 @router.post("/projects/{project_id}/discuss")
 def discuss(project_id: str, body: DiscussBody,
             current_user: dict = Depends(get_current_user)):
-    """One discussion turn. The founder's message is washed at capture;
-    the model sees washed material only; the reply is restored into
-    the founder's own view."""
+    """One discussion turn. The founder's message is washed at capture
+    and STORED first (independent contribution capture): if the
+    governed dispatch then refuses or no eligible resource exists,
+    the contribution remains in the working packet and the response
+    states the specific limitation with reply null — capture is never
+    held hostage to inference availability. On a completed turn the
+    model has seen washed material only and the reply is restored
+    into the founder's own view."""
     try:
         return _svc().discuss(_uid(current_user), project_id, body.message)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.post("/projects/{project_id}/draft/{service}/scaffold")
+def scaffold_draft(project_id: str, service: str,
+                   current_user: dict = Depends(get_current_user)):
+    """Create a draft WITHOUT inference: the deterministic writing
+    scaffold (template sections, to-establish lists, selection
+    manifests) so manual writing, pasting and editing are available
+    from minute one, with or without material, with or without an
+    eligible model. A no-op when a draft already exists — a scaffold
+    never overwrites existing section content."""
+    try:
+        return _svc().scaffold_draft(_uid(current_user), project_id, service)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.post("/projects/{project_id}/draft/{service}/reviewed")
+def mark_reviewed(project_id: str, service: str,
+                  current_user: dict = Depends(get_current_user)):
+    """Record completed professional review of a draft — an attested
+    fact entered by the founder's explicit action, distinct from the
+    derivable readiness-for-review state."""
+    try:
+        return _svc().mark_reviewed(_uid(current_user), project_id, service)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.put("/projects/{project_id}/draft/{service}/sections/{section_index}/selection")
+def set_selection_overrides(project_id: str, service: str, section_index: int,
+                            body: SelectionOverridesBody,
+                            current_user: dict = Depends(get_current_user)):
+    """Record a section's optional material-selection overrides
+    (exclude these inputs / include only these), consulted by the
+    next generation or retry for that section. No overrides = the
+    established selection, unchanged."""
+    try:
+        return _svc().set_selection_overrides(
+            _uid(current_user), project_id, service, section_index,
+            body.exclude_input_ids, body.include_input_ids)
     except Exception as exc:  # noqa: BLE001
         raise _http(exc) from exc
 

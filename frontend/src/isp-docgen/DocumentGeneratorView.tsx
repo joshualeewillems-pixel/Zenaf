@@ -11,16 +11,21 @@ import {
   exportUrl,
   generate,
   getDraft,
+  getInputRestored,
   getProject,
   listMessages,
   listProjects,
+  markReviewed,
   retrySection,
+  scaffoldDraft,
+  setSelectionOverrides,
   type DocGenDraft,
   type DocGenMessage,
   type DocGenProject,
   type DocGenProjectDetail,
   type DocGenSection,
   type DispatchResolution,
+  type SelectionOverrides,
   type WithheldInput,
 } from './api'
 import {
@@ -28,6 +33,7 @@ import {
   OVERRIDE_OPTIONS,
   canRetrySection,
   captureFormatLabel,
+  caseloadIndicators,
   dispatchText,
   inputStatusText,
   isPdfFileName,
@@ -35,7 +41,9 @@ import {
   restrictionsForOverride,
   sectionStatusLabel,
   sectionToEditableText,
+  selectionStateFor,
   withheldText,
+  type CaseloadIndicatorKind,
 } from './docgenLogic'
 
 type Props = {
@@ -49,6 +57,22 @@ const btnCls =
   'min-h-[44px] px-4 py-2 rounded-lg text-sm bg-amber-600 text-white hover:bg-amber-500 disabled:opacity-50'
 const ghostBtnCls =
   'min-h-[44px] px-4 py-2 rounded-lg text-sm bg-slate-600 text-slate-100 hover:bg-slate-500 disabled:opacity-50'
+
+/** Caseload chip styling by kind. Reviewed (an attested fact) is a
+ * solid emerald chip; ready-for-review (a derived state) is an amber
+ * outline — the two must never look alike. */
+function indicatorChipCls(kind: CaseloadIndicatorKind): string {
+  switch (kind) {
+    case 'reviewed':
+      return 'bg-emerald-700 border-emerald-500 text-emerald-50 font-semibold'
+    case 'review':
+      return 'bg-transparent border-amber-500 text-amber-300'
+    case 'answers':
+      return 'bg-slate-800 border-slate-500 text-slate-200'
+    default:
+      return 'bg-slate-800 border-slate-600 text-slate-300'
+  }
+}
 
 /**
  * The ISP Document Generator page (founder direction 2026-12-09):
@@ -86,6 +110,11 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
   const [chatText, setChatText] = useState('')
   const [editingIdx, setEditingIdx] = useState<number | null>(null)
   const [editText, setEditText] = useState('')
+  // Working packet per-input text view: washed is the default; the
+  // restored text is fetched lazily, per input, on explicit request
+  // and held only in this session's memory (never stored).
+  const [inputViewMode, setInputViewMode] = useState<Record<string, 'washed' | 'restored'>>({})
+  const [restoredTexts, setRestoredTexts] = useState<Record<string, string>>({})
   const fileRef = useRef<HTMLInputElement>(null)
 
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e))
@@ -252,7 +281,115 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
     }
   }
 
+  /** Start a draft WITHOUT inference: the deterministic scaffold
+   * (sections, to-establish lists, selection manifests) so writing,
+   * pasting and editing work from minute one — with or without
+   * material, with or without an eligible model. */
+  async function onScaffold() {
+    if (!detail) return
+    setError(null)
+    setBusy('scaffold')
+    try {
+      const draft = await scaffoldDraft(detail.id, activeService)
+      setDrafts((cur) => ({ ...cur, [activeService]: draft }))
+      await refreshProjects()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /** Record completed professional review — an attested fact, set
+   * only by this explicit action. */
+  async function onMarkReviewed() {
+    if (!detail) return
+    setError(null)
+    setBusy('reviewed')
+    try {
+      const draft = await markReviewed(detail.id, activeService)
+      setDrafts((cur) => ({ ...cur, [activeService]: draft }))
+      await refreshProjects()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /** Show one input's restored text: fetched on request, shown only
+   * here, never stored. The washed view stays one tap away. */
+  async function onShowRestored(inputId: string) {
+    if (!detail) return
+    setError(null)
+    if (restoredTexts[inputId] == null) {
+      try {
+        const out = await getInputRestored(detail.id, inputId)
+        setRestoredTexts((cur) => ({ ...cur, [inputId]: out.text }))
+      } catch (e) {
+        fail(e)
+        return
+      }
+    }
+    setInputViewMode((cur) => ({ ...cur, [inputId]: 'restored' }))
+  }
+
+  /** Record one input's selection state for a section (auto /
+   * include-only / excluded). Takes effect on the next generation
+   * or retry of that section; no overrides = established selection. */
+  async function onSelectionChange(
+    sectionIdx: number,
+    inputId: string,
+    mode: 'auto' | 'only' | 'excluded',
+  ) {
+    if (!detail || !draft) return
+    const current: SelectionOverrides = draft.sections[sectionIdx]?.selection_overrides ?? {
+      exclude_input_ids: [],
+      include_input_ids: [],
+    }
+    let exclude = current.exclude_input_ids.filter((x) => x !== inputId)
+    let include = current.include_input_ids.filter((x) => x !== inputId)
+    if (mode === 'excluded') exclude = [...exclude, inputId]
+    if (mode === 'only') include = [...include, inputId]
+    setError(null)
+    setBusy(`selection-${sectionIdx}`)
+    try {
+      const next = await setSelectionOverrides(detail.id, activeService, sectionIdx, {
+        exclude_input_ids: exclude,
+        include_input_ids: include,
+      })
+      setDrafts((cur) => ({ ...cur, [activeService]: next }))
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const draft = drafts[activeService] ?? null
+
+  // Material-selection candidates for the active draft's sections:
+  // the project's washed inputs, plus the discussion itself when the
+  // founder has contributed messages (discussion counts as current
+  // material and can be overridden like any input).
+  const selectionCandidates: { id: string; label: string }[] = detail
+    ? [
+        ...detail.inputs
+          .filter((i) => i.status === 'washed')
+          .map((i) => ({ id: i.id, label: i.filename })),
+        ...(messages.some((m) => m.role === 'founder')
+          ? [{ id: 'discussion', label: 'Discussion with the professional' }]
+          : []),
+      ]
+    : []
+
+  const draftPopulated = draft
+    ? draft.sections.filter(
+        (s) => s.edited_text != null || s.status === 'complete' || s.status === 'preliminary-only',
+      ).length
+    : 0
+  const draftReadyForReview =
+    !!draft && draft.sections.length > 0 && draftPopulated >= draft.sections.length
 
   return (
     <div className="flex-1 overflow-auto p-6 max-w-6xl mx-auto space-y-6 w-full">
@@ -303,6 +440,26 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                         </span>
                       ))}
                   </span>
+                  {/* Caseload indicators: a SET of coexisting facts
+                      per service — never a single pipeline stage.
+                      Reviewed (attested) renders distinctly from
+                      ready-for-review (derived). */}
+                  {p.services.map((svc) => {
+                    const inds = caseloadIndicators(p.drafts?.[svc], p.inputs)
+                    if (inds.length === 0) return null
+                    return (
+                      <span key={svc} className="mt-1 flex flex-wrap gap-1">
+                        {inds.map((ind) => (
+                          <span
+                            key={`${svc}-${ind.kind}`}
+                            className={`text-[11px] px-2 py-0.5 rounded-full border ${indicatorChipCls(ind.kind)}`}
+                          >
+                            {svc} · {ind.label}
+                          </span>
+                        ))}
+                      </span>
+                    )
+                  })}
                 </button>
               </li>
             ))}
@@ -365,6 +522,12 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
               </button>
             </div>
 
+            {/* Working packet (left) and draft (right): the packet —
+                source material plus the professional's own
+                contributions — sits beside the document it feeds.
+                Stacks on small screens, packet first. */}
+            <div className="grid gap-6 xl:grid-cols-2 items-start">
+            <div className="space-y-6 min-w-0">
             {/* Inputs */}
             <section className="border border-slate-700 rounded-lg p-4 space-y-3">
               <h3 className="text-base font-semibold text-slate-100">Material</h3>
@@ -408,10 +571,42 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                     {inp.washed_text != null && (
                       <details className="mt-2">
                         <summary className="text-xs text-slate-400 cursor-pointer">
-                          See washed text
+                          View text
                         </summary>
+                        {/* Washed is the default view. The restored
+                            view is per-input and explicit: fetched on
+                            request for your own viewing, shown only
+                            here, never stored. */}
+                        <div className="mt-2 flex gap-1">
+                          <button
+                            type="button"
+                            className={`px-2 py-1 rounded text-xs border ${
+                              (inputViewMode[inp.id] ?? 'washed') === 'washed'
+                                ? 'border-amber-500 bg-slate-800 text-slate-100'
+                                : 'border-slate-700 text-slate-300'
+                            }`}
+                            onClick={() =>
+                              setInputViewMode((cur) => ({ ...cur, [inp.id]: 'washed' }))
+                            }
+                          >
+                            Washed
+                          </button>
+                          <button
+                            type="button"
+                            className={`px-2 py-1 rounded text-xs border ${
+                              inputViewMode[inp.id] === 'restored'
+                                ? 'border-amber-500 bg-slate-800 text-slate-100'
+                                : 'border-slate-700 text-slate-300'
+                            }`}
+                            onClick={() => void onShowRestored(inp.id)}
+                          >
+                            Restored
+                          </button>
+                        </div>
                         <pre className="mt-2 whitespace-pre-wrap text-xs text-slate-300 bg-slate-900 border border-slate-700 rounded-lg p-3 max-h-64 overflow-auto">
-                          {inp.washed_text}
+                          {inputViewMode[inp.id] === 'restored'
+                            ? (restoredTexts[inp.id] ?? 'Loading…')
+                            : inp.washed_text}
                         </pre>
                       </details>
                     )}
@@ -583,7 +778,10 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
               </div>
             </section>
 
+            </div>
+
             {/* Draft */}
+            <div className="min-w-0">
             <section className="border border-slate-700 rounded-lg p-4 space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-base font-semibold text-slate-100">Draft</h3>
@@ -603,9 +801,19 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                     </button>
                   ))}
                 </div>
+                {!draft && (
+                  <button
+                    type="button"
+                    className={btnCls}
+                    disabled={busy === 'scaffold'}
+                    onClick={() => void onScaffold()}
+                  >
+                    {busy === 'scaffold' ? 'Starting…' : `Start ${activeService} draft`}
+                  </button>
+                )}
                 <button
                   type="button"
-                  className={btnCls}
+                  className={draft ? btnCls : ghostBtnCls}
                   disabled={busy === 'generate'}
                   onClick={() => void onGenerate()}
                 >
@@ -623,6 +831,20 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                     <a className={ghostBtnCls + ' inline-flex items-center'} href={exportUrl(detail.id, activeService, 'html')}>
                       Export .html
                     </a>
+                    {draft.reviewed_at ? (
+                      <span className="text-xs px-2 py-1 rounded-full bg-emerald-700 text-emerald-50 font-semibold">
+                        Reviewed {new Date(draft.reviewed_at).toLocaleDateString()}
+                      </span>
+                    ) : draftReadyForReview ? (
+                      <button
+                        type="button"
+                        className={ghostBtnCls}
+                        disabled={busy === 'reviewed'}
+                        onClick={() => void onMarkReviewed()}
+                      >
+                        {busy === 'reviewed' ? 'Recording…' : 'Mark reviewed'}
+                      </button>
+                    ) : null}
                   </>
                 )}
               </div>
@@ -672,7 +894,11 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                 </p>
               )}
               {!draft && (
-                <p className="text-sm text-slate-400">No {activeService} draft yet.</p>
+                <p className="text-sm text-slate-400">
+                  No {activeService} draft yet. “Start draft” opens the writing
+                  scaffold right away — no generation needed; you can write and
+                  paste every section yourself.
+                </p>
               )}
               {draft &&
                 draft.sections.map((s, idx) => (
@@ -684,6 +910,11 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                     busy={busy === 'edit'}
                     canRetry={canRetrySection(s)}
                     retryBusy={busy === `retry-${idx}`}
+                    candidates={selectionCandidates}
+                    selectionBusy={busy === `selection-${idx}`}
+                    onSelectionChange={(inputId, mode) =>
+                      void onSelectionChange(idx, inputId, mode)
+                    }
                     onRetry={() => void onRetrySection(idx)}
                     onEdit={() => {
                       setEditingIdx(idx)
@@ -717,6 +948,8 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                 </div>
               )}
             </section>
+            </div>
+            </div>
           </div>
         ) : (
           <p className="text-sm text-slate-400">
@@ -735,6 +968,9 @@ function SectionCard(props: {
   busy: boolean
   canRetry: boolean
   retryBusy: boolean
+  candidates: { id: string; label: string }[]
+  selectionBusy: boolean
+  onSelectionChange: (inputId: string, mode: 'auto' | 'only' | 'excluded') => void
   onRetry: () => void
   onEdit: () => void
   onCancel: () => void
@@ -742,6 +978,12 @@ function SectionCard(props: {
   onSave: () => void
 }) {
   const s = props.section
+  const candidateLabel = (id: string | null): string =>
+    props.candidates.find((c) => c.id === id)?.label ?? id ?? 'material'
+  const manifestEntries = [
+    ...(s.selection?.historical ?? []).map((e) => ({ ...e, bucket: 'Historical' })),
+    ...(s.selection?.current ?? []).map((e) => ({ ...e, bucket: 'Current' })),
+  ]
   return (
     <article className="border border-slate-700 rounded-lg px-3 py-2">
       <div className="flex items-center gap-2">
@@ -836,6 +1078,77 @@ function SectionCard(props: {
             </div>
           )}
         </div>
+      )}
+      {!props.editing && s.selection && (
+        <div className="mt-3 border-t border-slate-700 pt-2">
+          <p className="text-xs font-semibold text-slate-400">
+            Material selected for this section
+          </p>
+          {manifestEntries.length === 0 ? (
+            <p className="text-xs text-slate-400 mt-1">
+              Nothing selected — no supplied material matched this section.
+            </p>
+          ) : (
+            <ul className="mt-1 space-y-0.5">
+              {manifestEntries.map((e, i) => (
+                <li key={i} className="text-xs text-slate-300">
+                  {candidateLabel(e.input_id)}
+                  {e.period ? ` (${e.period})` : ''} · {e.bucket} ·{' '}
+                  {e.via === 'heading' ? 'matched by section' : 'matched by content'}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="text-[11px] text-slate-500 mt-1">
+            This records selection only — what a governed dispatch actually
+            sent is in the dispatch record above, and selection alone does not
+            mean material was used in the text.
+          </p>
+        </div>
+      )}
+      {!props.editing && props.candidates.length > 0 && (
+        <details className="mt-2">
+          <summary className="text-xs text-slate-400 cursor-pointer">
+            Choose material for this section
+          </summary>
+          <ul className="mt-2 space-y-1">
+            {props.candidates.map((c) => {
+              const state = selectionStateFor(c.id, s.selection_overrides)
+              return (
+                <li key={c.id} className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="text-slate-200">{c.label}</span>
+                  <span className="ml-auto flex gap-1">
+                    {(
+                      [
+                        ['auto', 'Auto'],
+                        ['only', 'Include only'],
+                        ['excluded', 'Exclude'],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        disabled={props.selectionBusy}
+                        className={`px-2 py-1 rounded border ${
+                          state === mode
+                            ? 'border-amber-500 bg-slate-800 text-slate-100'
+                            : 'border-slate-700 text-slate-300'
+                        }`}
+                        onClick={() => props.onSelectionChange(c.id, mode)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+          <p className="text-[11px] text-slate-500 mt-1">
+            Changes apply the next time this section is generated or retried.
+            They never change a document's own protection rules.
+          </p>
+        </details>
       )}
     </article>
   )

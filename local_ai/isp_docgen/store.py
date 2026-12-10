@@ -118,6 +118,12 @@ _COLUMN_MIGRATIONS = (
     ("messages", "restrictions_json", "TEXT NOT NULL DEFAULT ''"),
     ("drafts", "restrictions_json", "TEXT NOT NULL DEFAULT ''"),
     ("drafts", "resolution_json", "TEXT NOT NULL DEFAULT ''"),
+    # Completed professional review is an ATTESTED fact about a draft
+    # (founder direction 2026-12-10 §II): recorded only by the
+    # founder's explicit mark-reviewed action, never derived from
+    # section completeness (readiness is derivable; review is not).
+    ("drafts", "reviewed_at", "TEXT NOT NULL DEFAULT ''"),
+    ("drafts", "reviewed_by", "TEXT NOT NULL DEFAULT ''"),
 )
 
 INPUT_TYPES = ("prev-isp", "observations", "coach-note", "client-info", "other")
@@ -348,6 +354,22 @@ class DocGenStore:
             ).fetchall()
         return [_input_row(r) for r in rows]
 
+    def input_counts(self, project_id: str) -> dict:
+        """Washed/refused input counts for one project — the roster's
+        material fact (a count, never a judgement about whether more
+        material is required)."""
+        counts = {"washed": 0, "refused": 0}
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT status, COUNT(*) AS n FROM inputs"
+                " WHERE project_id = ? GROUP BY status",
+                (project_id,),
+            ).fetchall()
+        for r in rows:
+            if r["status"] in counts:
+                counts[r["status"]] = r["n"]
+        return counts
+
     def delete_input(self, project_id: str, input_id: str) -> bool:
         row = self.get_input(project_id, input_id)
         if row is None:
@@ -403,8 +425,27 @@ class DocGenStore:
             "restrictions_json": row["restrictions_json"] or "",
             "resolution": (json.loads(row["resolution_json"])
                            if row["resolution_json"] else None),
+            "reviewed_at": row["reviewed_at"] or None,
+            "reviewed_by": row["reviewed_by"] or None,
             "updated_at": row["updated_at"],
         }
+
+    def mark_draft_reviewed(self, project_id: str, service: str,
+                            reviewed_by: str) -> bool:
+        """Record completed professional review of a draft — the
+        founder's explicit attestation. Deliberately NOT a column
+        save_draft writes: regeneration and editing preserve the
+        attestation, exactly as they preserve edited sections."""
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE drafts SET reviewed_at = ?, reviewed_by = ?"
+                " WHERE project_id = ? AND service = ?",
+                (_iso_now(), reviewed_by, project_id, service))
+            self._conn.commit()
+            found = cur.rowcount > 0
+        if found:
+            self.touch_project(project_id)
+        return found
 
     # -- messages ----------------------------------------------------------
     def add_message(self, project_id: str, *, role: str, washed_text: str,

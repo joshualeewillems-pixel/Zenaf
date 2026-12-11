@@ -275,6 +275,45 @@ export function listProjects(): Promise<{ projects: DocGenProject[] }> {
   return req('/projects')
 }
 
+/** The docgen-scoped drafting configuration as the founder sees it.
+ * The key is write-only: it is sent on save and NEVER returned —
+ * `key_present` is all a view ever learns. `clearance` is the
+ * recorded founder ruling under which this workspace's washed
+ * material is cleared for dispatch to the configured target. */
+export interface ProviderConfig {
+  configured: boolean
+  provider: string
+  model: string
+  key_present: boolean
+  clearance: {
+    ruling: string
+    ruled_on: string
+    scope: string
+    statement: string
+    recorded_at?: string
+  } | null
+  updated_at: string | null
+}
+
+export function getProviderConfig(): Promise<ProviderConfig> {
+  return req('/provider-config')
+}
+
+export function saveProviderConfig(body: {
+  provider: string
+  model: string
+  api_key: string
+}): Promise<ProviderConfig> {
+  return req('/provider-config', {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  })
+}
+
+export function clearProviderConfig(): Promise<ProviderConfig> {
+  return req('/provider-config', { method: 'DELETE' })
+}
+
 export function createProject(label: string, services: string[]): Promise<DocGenProjectDetail> {
   return req('/projects', {
     method: 'POST',

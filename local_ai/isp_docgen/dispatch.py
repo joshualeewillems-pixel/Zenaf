@@ -67,6 +67,22 @@ established around every dispatch:
   identity, assurance version, assertion count and the restriction
   state that governed, and stored with the draft/discussion record
   for audit.
+
+- DOCGEN-SCOPED TARGET + FOUNDER CLEARANCE (founder ruling
+  2026-12-11, "Precedent"): the account may carry a docgen-scoped
+  provider configuration (``provider_config.py``) — a drafting
+  provider/model/key that ONLY this dispatch path consults. When it
+  is in force, ``default_target_resolver`` describes that target,
+  marked founder-cleared, and the recorded clearance clears WASHED
+  docgen material for dispatch to that target: unknown-provenance
+  washed material — withheld from every other external destination
+  — is eligible here, because the founder's recorded ruling is the
+  clearance. Restriction labels still bind in full: material
+  carrying an external-bar constraint is withheld exactly as
+  before, and the destination/policy, material re-verification and
+  coverage-assertion legs below are unchanged. The clearance is a
+  property of this target in this path only; it is recorded in
+  every resolution it governs.
 """
 from __future__ import annotations
 
@@ -100,15 +116,37 @@ class DispatchTarget:
     provider: str
     model: Optional[str]
     tier: str  # "local" | "cloud" (provider_execution_tier's vocabulary)
+    #: True only for the docgen-scoped configured target, when the
+    #: founder's recorded clearance (provider_config.FOUNDER_CLEARANCE)
+    #: is in force for it. Eligibility then clears washed docgen
+    #: material that carries no external-bar constraint; every other
+    #: target leaves this False and evaluates exactly as before.
+    founder_cleared: bool = False
 
     @property
     def destination(self) -> str:
         return DESTINATION_EXTERNAL if self.tier == "cloud" else DESTINATION_LOCAL
 
 
-def default_target_resolver(user_id: str) -> DispatchTarget:
-    """Describe the account's governed LLM adapter routing — the same
-    adapter the service dispatches through — and classify its tier."""
+def default_target_resolver(user_id: str, store=None) -> DispatchTarget:
+    """Describe where this account's docgen model calls will actually
+    be served from (never guessed).
+
+    The docgen-scoped configuration wins when it is in force: the
+    founder configured a drafting provider for THIS workspace, and
+    that — not the account-wide profile — is where docgen dispatch
+    goes. ``store`` is the service's own DocGenStore; a caller
+    without one gets the account-adapter description exactly as
+    before. With no scoped configuration in force, the description
+    is the account's governed LLM adapter routing — the same adapter
+    the service dispatches through — classified by tier."""
+    if store is not None:
+        from . import provider_config
+
+        config = provider_config.load_scoped_config(store, user_id)
+        if config is not None:
+            return provider_config.scoped_dispatch_target(config)
+
     from local_ai.llm.execution_principal import authenticated_account_principal
     from local_ai.llm.resolver import (
         describe_llm_adapter_routing,
@@ -292,7 +330,8 @@ class Withheld:
         return {"id": self.record_id, "label": self.label, "reason": self.reason}
 
 
-def eligibility(records: list[dict], destination: str) -> tuple[list[dict], list[Withheld]]:
+def eligibility(records: list[dict], destination: str, *,
+                founder_cleared: bool = False) -> tuple[list[dict], list[Withheld]]:
     """Split material records into (eligible, withheld) for a dispatch
     destination. Each record carries ``restriction_state`` (a
     RestrictionState), ``record_id`` and ``label``.
@@ -300,13 +339,24 @@ def eligibility(records: list[dict], destination: str) -> tuple[list[dict], list
     Local destination: everything washed is eligible. External:
     only affirmatively-cleared material (established provenance, no
     external-bar constraint) — unknown/partial provenance and barred
-    material are withheld, counted and surfaced by the caller."""
+    material are withheld, counted and surfaced by the caller.
+
+    Founder-cleared external (the docgen-scoped target under the
+    founder's recorded 2026-12-11 clearance): the clearance stands
+    in for provenance establishment for WASHED docgen material, so a
+    record whose state carries NO external-bar constraint is
+    eligible whatever its provenance. Barred material is withheld
+    exactly as without the clearance — labels bind in every
+    provenance, and the clearance is not one."""
     if destination == DESTINATION_LOCAL:
         return list(records), []
     eligible, withheld = [], []
     for rec in records:
         state: RestrictionState = rec["restriction_state"]
         if state.affirmatively_cleared_for_external:
+            eligible.append(rec)
+            continue
+        if founder_cleared and not state.blocks_external:
             eligible.append(rec)
             continue
         if state.blocks_external:
@@ -336,6 +386,9 @@ class DispatchEvaluation:
     assertion_count: int  # assurance findings on the exact payload (0 = clean)
     refusal_reasons: tuple[str, ...] = ()
     gate_reasons: tuple[str, ...] = ()
+    #: Whether the target was the founder-cleared docgen-scoped
+    #: target — recorded so the audit shows the clearance governed.
+    founder_cleared: bool = False
 
     def record(self, *, kind: str, restrictions: Optional[RestrictionState],
                withheld: list[Withheld], extra: Optional[dict] = None) -> dict:
@@ -348,6 +401,7 @@ class DispatchEvaluation:
             "provider": self.provider,
             "model": self.model,
             "tier": self.tier,
+            "founder_cleared": self.founder_cleared,
             "detector_identity": self.detector_identity,
             "assurance_version": self.assurance_version,
             "assertion_count": self.assertion_count,
@@ -439,6 +493,7 @@ def evaluate_dispatch(
         assertion_count=len(findings),
         refusal_reasons=tuple(seen),
         gate_reasons=gate_reasons,
+        founder_cleared=target.founder_cleared,
     )
 
 

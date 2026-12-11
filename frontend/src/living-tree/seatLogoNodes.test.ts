@@ -28,6 +28,16 @@
  * logos render in the overlay there — so the no-photo case below
  * now expects exactly those seven logo images and no YOU image.
  *
+ * LIVE-EXPRESSION FIX (2026-12-11, founder's dawn screenshot): the
+ * re-scope above rested on a premise the founder's painting
+ * falsified — it carries NO seat emblems in its canopy, so the arc
+ * rendered nothing at all live. The overlay carries the seats'
+ * marks again, under the tree's original law: a met seat shows
+ * its logo (resolveSeatLogo, passed in by the view), an unmet
+ * seat keeps its initials in its disc. The assertions below now
+ * pin that contract alongside the YOU-photo one: the fixture's
+ * mentor is revealed (logo), its champion is not (initials).
+ *
  * No JSX (vitest includes *.test.ts only): createElement throughout.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -120,10 +130,10 @@ function renderTree(userAvatarUrl?: string) {
   })
 }
 
-/** The hrefs of every <image> inside a hit group. The seats'
- *  emblems are painted, not DOM; the overlay's images are the YOU
- *  photo and — since the founder's bottom-line ruling of
- *  2026-12-10 — the seven place nodes' strand logos. */
+/** The hrefs of every <image> inside a hit group. The overlay's
+ *  images are the YOU photo, the seven place nodes' strand logos
+ *  (bottom-line ruling, 2026-12-10) and — since the live-expression
+ *  fix of 2026-12-11 — each met seat's logo. */
 function nodeImageHrefs(): string[] {
   return Array.from(container.querySelectorAll('g.lnode image')).map(
     (el) => el.getAttribute('href') ?? '',
@@ -133,6 +143,12 @@ function nodeImageHrefs(): string[] {
 function youGroup(): Element {
   const g = container.querySelector('g.lnode[data-node-id="you"]')
   if (!g) throw new Error('you hit group not found')
+  return g
+}
+
+function nodeGroup(id: string): Element {
+  const g = container.querySelector(`g.lnode[data-node-id="${id}"]`)
+  if (!g) throw new Error(`hit group ${id} not found`)
   return g
 }
 
@@ -157,9 +173,16 @@ describe('the YOU-photo overlay on the painted scene', () => {
     await flush()
     const img = youGroup().querySelector('image')
     expect(img?.getAttribute('href')).toBe(YOU_PHOTO)
-    // The overlay carries no initials text anywhere — the emblems and
-    // letters are the painting's now.
-    expect(container.querySelectorAll('g.lnode text.nm')).toHaveLength(0)
+    // The seats' marks (2026-12-11): the revealed mentor wears its
+    // logo in its disc; the unmet champion keeps its initials and
+    // carries no image.
+    const mentorImg = nodeGroup('arch-mentor').querySelector('image')
+    expect(mentorImg?.getAttribute('href')?.split('/').pop()).toBe(
+      'mentor-logo.png',
+    )
+    const champion = nodeGroup('arch-champion')
+    expect(champion.querySelector('image')).toBeNull()
+    expect(champion.querySelector('text')?.textContent).toBe('Ch')
     // The pill below the node is gone (founder, 2026-11-12).
     expect(container.textContent).not.toContain('TAP FOR OPTIONS')
   })
@@ -168,8 +191,10 @@ describe('the YOU-photo overlay on the painted scene', () => {
     renderTree()
     await flush()
     expect(youGroup().querySelector('image')).toBeNull()
-    // The only overlay images are the seven place logos on the
-    // bottom line (founder ruling 2026-12-10).
+    // The overlay images are the seven place logos on the bottom
+    // line (founder ruling 2026-12-10) plus the one met seat's
+    // logo (live-expression fix 2026-12-11); the unmet champion
+    // contributes initials, not an image.
     expect(nodeImageHrefs().map((h) => h.split('/').pop()).sort()).toEqual([
       'compass-logo.png',
       'ear-logo.png',
@@ -177,8 +202,12 @@ describe('the YOU-photo overlay on the painted scene', () => {
       'hands-logo.png',
       'heart-logo.png',
       'logic-logo.png',
+      'mentor-logo.png',
       'voice-logo.png',
     ])
+    expect(nodeGroup('arch-champion').querySelector('text')?.textContent).toBe(
+      'Ch',
+    )
     expect(container.textContent).not.toContain('TAP FOR OPTIONS')
   })
 })

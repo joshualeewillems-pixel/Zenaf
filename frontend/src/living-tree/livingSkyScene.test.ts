@@ -2,11 +2,14 @@
 /**
  * LivingSkyScene — the painted scene as the Living Tree's renderer
  * (port plan §5, §8 Increment 1). The contract under test is the hit
- * overlay: 15 transparent tap groups at the painted medallion
- * centres, each carrying the production datum id `onTap` has always
- * received; the attention/invitation badges living inside the seat
- * groups with their established classes and aria labels; and the
- * user's photo over the painted YOU disc when one is set.
+ * overlay: 15 transparent tap groups — the seats and YOU at the
+ * painted medallion centres, the seven places on the bottom line
+ * above the scroll roller (founder ruling 2026-12-10) wearing
+ * their strand logos — each carrying the production datum id
+ * `onTap` has always received; the attention/invitation badges
+ * living inside the seat groups with their established classes and
+ * aria labels; and the user's photo over the painted YOU disc when
+ * one is set.
  *
  * No JSX (vitest includes *.test.ts only): createElement throughout.
  */
@@ -107,10 +110,14 @@ describe('the hit overlay', () => {
       'agent-sound',
       'agent-self',
     ])
-    // Every group is a real tap target: a 30-unit hit circle.
-    for (const g of groups) {
-      expect(g.querySelector('circle')?.getAttribute('r')).toBe('30')
-    }
+    // Every group is a real tap target at its tabled hit radius:
+    // 30 units for the seats and YOU, 18.8 for the bottom-line
+    // places (0.625×, founder ruling 2026-12-10).
+    groups.forEach((g, i) => {
+      expect(g.querySelector('circle')?.getAttribute('r')).toBe(
+        String(HIT_NODES[i].hitR),
+      )
+    })
   })
 
   it('a tap dispatches the datum id the view has always received', () => {
@@ -126,7 +133,31 @@ describe('the hit overlay', () => {
     renderScene()
     expect(hitGroup('arch-mentor').getAttribute('aria-label')).toBe('Mentor')
     expect(hitGroup('you').getAttribute('aria-label')).toBe('You')
-    expect(hitGroup('agent-image').getAttribute('aria-label')).toBe('Eye')
+    // The places carry the founder's quality words, not names
+    // (ruling 2026-12-10; rotunda's "security" is his override of
+    // the record's "architecture").
+    expect(hitGroup('agent-image').getAttribute('aria-label')).toBe('coordinating')
+    expect(hitGroup('agent-word').getAttribute('aria-label')).toBe('security')
+    expect(hitGroup('agent-number').getAttribute('aria-label')).toBe('strategy')
+    expect(hitGroup('agent-body').getAttribute('aria-label')).toBe('discernment')
+    expect(hitGroup('agent-people').getAttribute('aria-label')).toBe('growth')
+    expect(hitGroup('agent-sound').getAttribute('aria-label')).toBe('relationships')
+    expect(hitGroup('agent-self').getAttribute('aria-label')).toBe('creativity')
+  })
+
+  it('the place logos render on the bottom line; seats carry no logo image', () => {
+    renderScene()
+    const img = hitGroup('agent-body').querySelector('image')
+    expect(img?.getAttribute('href')).toContain('hands-logo')
+    expect(hitGroup('arch-mentor').querySelector('image')).toBeNull()
+    // The line's ends: Bonsai left, Scrolls right, both at y 604 —
+    // just above the painting's bottom scroll roller.
+    expect(hitGroup('agent-body').getAttribute('transform')).toBe(
+      'translate(28.6,604)',
+    )
+    expect(hitGroup('agent-self').getAttribute('transform')).toBe(
+      'translate(371.4,604)',
+    )
   })
 })
 

@@ -48,7 +48,14 @@ export function inputStatusText(input: DocGenInput): string {
     input.recognizer_available === false
       ? ' (recognition unavailable — pattern detection only)'
       : ''
-  return `Washed at capture — ${formatSubstitutions(input.substitutions)}${rec}`
+  const gaps = input.capture_gaps ?? []
+  const gapNote = gaps.length
+    ? ` Stored with ${gaps.length} gap${gaps.length > 1 ? 's' : ''} — ` +
+      `${gaps.length > 1 ? 'parts' : 'a part'} of this document couldn't ` +
+      `be washed and ${gaps.length > 1 ? "weren't" : "wasn't"} stored ` +
+      `(${gaps.reduce((n, g) => n + g.chars, 0)} characters in total).`
+    : ''
+  return `Washed at capture — ${formatSubstitutions(input.substitutions)}${rec}${gapNote}`
 }
 
 /**

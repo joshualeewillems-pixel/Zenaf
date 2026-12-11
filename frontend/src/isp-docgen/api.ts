@@ -107,6 +107,16 @@ export interface RestrictionDetermination {
   constraints: string[]
 }
 
+/** A content-free gap marker for one segment refused at capture
+ * (segmented capture, 2026-12-11): the segment's position in the
+ * document, its character length, and the washing gate's reason
+ * codes. Never the segment's text, never a hash of it. */
+export interface CaptureGap {
+  ordinal: number
+  chars: number
+  reasons: string[]
+}
+
 export interface DocGenInput {
   id: string
   filename: string
@@ -118,6 +128,7 @@ export interface DocGenInput {
   refusal_reasons: string[]
   washed_text: string | null
   capture: CaptureInfo | null
+  capture_gaps?: CaptureGap[]
   substitutions: Record<string, number>
   recognizer_available: boolean | null
   identity_version: string | null

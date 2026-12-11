@@ -13,7 +13,7 @@ bytes in memory. No subprocess, no temp files, no network, no
 external OCR or document-processing service ever sees the material.
 
 The extracted text is handed to the SAME capture path as pasted
-text (service.add_input -> wash_capture). The PDF bytes themselves
+text (service.add_input -> wash_capture_document). The PDF bytes themselves
 are never stored by the application: it stores only the washed
 text and its token map, and writes nothing of an original to any
 durable location. (How the web framework's multipart processing

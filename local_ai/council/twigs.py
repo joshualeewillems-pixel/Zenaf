@@ -25,6 +25,8 @@ from math import sqrt
 from pathlib import Path
 from typing import Any
 
+from local_ai.identity.boundary import BoundaryState
+
 from .archetypes import (
     PLAIN_TO_KEY,
     CouncilArchetype,
@@ -66,6 +68,40 @@ CREATE INDEX IF NOT EXISTS idx_twigs_user ON twigs(user_id, status);
 CREATE INDEX IF NOT EXISTS idx_twigs_user_parent ON twigs(user_id, parent_id);
 """
 
+#: Erasure classification (founder's consolidated erasure
+#: determinations 2026-12-10 §I — this store joins the Scope S
+#: manifest under generation delete:execute/1.10): every table
+#: in this store's schema, classified for selective erasure
+#: through the generation-manifest mechanism. The store's one
+#: table is ERASE — every row is keyed to one user (``user_id``)
+#: and is DERIVED material: a twig exists because the user's
+#: approved presence signals clustered in a domain, and its
+#: domain, display name and strand weights disclose that
+#: clustering. Under the derivative-closure discipline (DEC-2,
+#: applied to chalk/followthrough/feedback in /1.7) derived
+#: material erases WITH the sources it derives from, under the
+#: same Scope S act — a twig must never survive the erasure of
+#: the presence record that produced it. No row class in this
+#: store is jointly held or a third party's: proposed and
+#: approved twigs alike are the covered user's own record.
+TWIG_ERASURE_USER_TABLES: tuple[str, ...] = ("twigs",)
+
+#: Tables retained as global (non-user) material, with the reason
+#: recorded per table. NONE in this store: the one schema table
+#: is per-user derivative material, so the retained-global set is
+#: empty by classification, not by omission. The governance test
+#: (tests/test_erasure_generation_1_10.py) fails on any schema
+#: table named in neither this mapping nor
+#: ``TWIG_ERASURE_USER_TABLES``.
+TWIG_ERASURE_RETAINED_GLOBAL_TABLES: dict[str, str] = {}
+
+#: The user-key column per ERASE table — one mapping for the
+#: census, the erase primitive, the recount and the takeout
+#: export alike, so the four can never drift apart.
+TWIG_USER_KEY_COLUMNS: dict[str, str] = {
+    table: "user_id" for table in TWIG_ERASURE_USER_TABLES
+}
+
 
 @dataclass
 class TwigRecord:
@@ -104,6 +140,12 @@ class TwigStore:
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(str(self._path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        #: Boundary participation for the Scope S erasure flow:
+        #: the flow stands a caller-owned boundary on this state
+        #: for the erasure step; with no boundary standing, the
+        #: state's commit passes through untouched (mirrors the
+        #: chalk and docgen stores).
+        self.boundary_state = BoundaryState("twigs")
         with self._lock:
             self._conn.executescript(_SCHEMA)
             self._conn.commit()
@@ -226,6 +268,94 @@ class TwigStore:
                 (user_id, domain),
             ).fetchone()
         return row is not None
+
+    # -- Scope S erasure primitives (generation delete:execute/1.10) --
+    #
+    # Store-side primitives only (founder's consolidated erasure
+    # determinations 2026-12-10 §I): the generation-manifest
+    # integration calls these; this store does not join any
+    # standing generation here. Every primitive is scoped to
+    # exactly one user; another user's rows are never read for
+    # the census and never touched by erase.
+
+    def erasure_census(self, user_id: str) -> dict[str, Any]:
+        """Census of one user's material over
+        ``TWIG_ERASURE_USER_TABLES`` (mirrors the chalk store's
+        census shape): per-table row counts, content-bearing
+        counts, and row ids (SQLite rowids, as strings). Every
+        table here is deleted outright on erasure — there are no
+        tombstone tables in this store — so content == tables
+        for every table and ``actionable`` is the total row
+        count. READ-ONLY."""
+        tables: dict[str, int] = {}
+        content: dict[str, int] = {}
+        ids: dict[str, list[str]] = {}
+        with self._lock:
+            for table in TWIG_ERASURE_USER_TABLES:
+                key = TWIG_USER_KEY_COLUMNS[table]
+                rows = self._conn.execute(
+                    f"SELECT rowid AS rid FROM {table} WHERE {key} = ? "
+                    "ORDER BY rid",
+                    (user_id,),
+                ).fetchall()
+                tables[table] = len(rows)
+                content[table] = len(rows)
+                ids[table] = [str(r["rid"]) for r in rows]
+        return {
+            "tables": tables,
+            "content": content,
+            "ids": ids,
+            "actionable": sum(tables.values()),
+        }
+
+    def erase_user_material(self, user_id: str) -> dict[str, int]:
+        """Delete ALL of one user's classified material in this
+        store (founder's determinations 2026-12-10 §I): every
+        table in ``TWIG_ERASURE_USER_TABLES`` — proposed and
+        approved twigs alike, the derivative record of the
+        user's approved-signal clustering. Outright deletion —
+        no tombstones in this store. Returns per-table deleted
+        counts. The closing commit routes through the store's
+        boundary state, so under a caller-owned erasure boundary
+        the commit is suppressed into the flow's transaction;
+        outside it, it commits exactly as the store's other
+        writes do."""
+        counts: dict[str, int] = {}
+        with self._lock:
+            for table in TWIG_ERASURE_USER_TABLES:
+                key = TWIG_USER_KEY_COLUMNS[table]
+                cur = self._conn.execute(
+                    f"DELETE FROM {table} WHERE {key} = ?", (user_id,)
+                )
+                counts[table] = cur.rowcount or 0
+            self.boundary_state.commit(self._conn)
+        return counts
+
+    def erasure_recount(self, user_id: str) -> dict[str, int]:
+        """Independent recount of everything the erase covers
+        (mirrors the chalk store's recount shape): per-table
+        counts over ``TWIG_ERASURE_USER_TABLES`` plus ``total``.
+        A fully executed erase recounts zero everywhere."""
+        counts: dict[str, int] = {}
+        with self._lock:
+            for table in TWIG_ERASURE_USER_TABLES:
+                key = TWIG_USER_KEY_COLUMNS[table]
+                counts[table] = int(
+                    self._conn.execute(
+                        f"SELECT COUNT(*) AS n FROM {table} WHERE {key} = ?",
+                        (user_id,),
+                    ).fetchone()["n"]
+                )
+        counts["total"] = sum(counts.values())
+        return counts
+
+    def vacuum(self) -> None:
+        """File hygiene after erasure (mirrors the chalk and
+        docgen stores): reclaimed pages stop carrying deleted
+        bytes in THIS file."""
+        with self._lock:
+            self.boundary_state.commit(self._conn)
+            self._conn.execute("VACUUM")
 
 
 def _row_to_twig(row: sqlite3.Row) -> TwigRecord:

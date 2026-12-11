@@ -29,6 +29,7 @@ from local_ai.identity.erasure import (
     COVERAGE_STATEMENT_V7,
     COVERAGE_STATEMENT_V8,
     COVERAGE_STATEMENT_V9,
+    COVERAGE_STATEMENT_V10,
 
     ErasureRefused,
     _save_operation_row,
@@ -601,12 +602,13 @@ def test_09_retry_resumes_same_operation(env, monkeypatch):
     second = env.delete()
     assert second.summary["stores"]["observations"] == "verified"
     # Fresh operations bind the current generation's statement
-    # (coverage/9, sixteen-store, since the ISP workspace join
-    # widened the manifest the DEC-2 derivative closure and the
+    # (coverage/10, twenty-one-store, since the consolidated
+    # erasure correction widened the manifest the ISP workspace
+    # join, the DEC-2 derivative closure and the
     # consent-preservation amendment established); coverage/1
     # is the four-store generations'
     # text and no longer what a fresh receipt carries.
-    assert second.summary["coverage"] == COVERAGE_STATEMENT_V9
+    assert second.summary["coverage"] == COVERAGE_STATEMENT_V10
 
     # Same boundary, same operation, license still terminated.
     assert env.nstore.get_erasure_tombstone(USER)["erased_at"] == tombstone_t
@@ -635,7 +637,7 @@ def test_12_truthful_receipts(env):
     blob = json.dumps(receipt.summary)
     assert marker not in blob
     assert thread.id not in blob
-    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V9
+    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V10
 
     # The receipt's signature verifies over its own payload.
     from local_ai.identity.service import _receipt_payload
@@ -669,7 +671,8 @@ def test_13_file_hygiene_anti_overclaim(env):
         "meetings", "chalk", "followthrough", "feedback",
         "vision_execution",
         "activity", "development", "personality", "agent_intake",
-        "isp_docgen",
+        "isp_docgen", "palace_layout", "twigs", "you_profile",
+        "pipeline", "build_room",
         "provenance", "identity",
     }
     # The route surface carries the same statement, not the old
@@ -677,7 +680,7 @@ def test_13_file_hygiene_anti_overclaim(env):
     from api.routes.identity_routes import router
 
     delete_route = next(r for r in router.routes if r.path == "/identity/delete")
-    assert delete_route.description == COVERAGE_STATEMENT_V9
+    assert delete_route.description == COVERAGE_STATEMENT_V10
 
     assert "everything" not in (delete_route.summary or "").lower()
 

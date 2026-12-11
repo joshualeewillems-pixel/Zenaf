@@ -20,7 +20,11 @@ Ownership model:
   and permission receipts through the erasure; the
   sixteen-store generation — ISP workspace join, coverage/9 —
   adds the owner's ISP document workspace record on the same
-  terms), each verified by
+  terms; the twenty-one-store generation — consolidated
+  erasure correction, coverage/10 — adds the owner's palace
+  layout record, council specialization twigs, per-seat echo
+  records, journal, and (owner-conditionally) build room
+  record on the same terms), each verified by
   recount and — where the store keeps provenance — a provenance
   check. Scope S is a partial-footprint
   erasure: it does not reach conversations, meetings, claims,
@@ -1460,7 +1464,15 @@ def delete_all(
       exactly as found; under the sixteen-store generation
       (ISP workspace join, coverage/9) the owner's ISP document
       workspace record is erased on the same terms, after
-      agent intake and before the registry step; each store is
+      agent intake and before the registry step; under the
+      twenty-one-store generation (consolidated erasure
+      correction, coverage/10) the owner's palace layout
+      record, council specialization twigs, per-seat echo
+      records, and journal are erased on the same terms after
+      the workspace step and before the registry step, and the
+      build room record is erased in the same span when — and
+      only when — the erased account is the owner account the
+      room operates under; each store is
       verified by independent recount and — where the store keeps
       provenance — by a provenance check of what remains, and the
       receipt is composed from those verifications. Partial failure
@@ -1473,7 +1485,7 @@ def delete_all(
 
     What persists after deletion, and why:
     - On the wired path under the amended generation (coverage/8,
-      carried forward unchanged by coverage/9),
+      carried forward unchanged by coverage/9 and coverage/10),
       the owner's current permission state and the permission
       stance-history receipts: they are the visitor's own grants,
       denials, and standing instructions — not accumulated

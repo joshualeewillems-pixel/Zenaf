@@ -31,3 +31,32 @@ Notes:
 - Sky data (stars, constellation lines, mountain silhouette path) lives
   with the code in `frontend/src/living-tree/sky-data/`, copied verbatim
   from `rendering-test-assets/world-sky/{stars-compact,lines-compact,sky-path}.json`.
+
+## v3 repaint (2026-12-10, founder commission)
+
+The six world layers below were rebuilt with PIL from the founder's
+v3 sprites (in `~/workspace/user/files/`): the composition master
+`79EC54FD…jpg` ("v3"), the tree alone on white `D144E402…jpg`, and the
+separated parts sheet `0C224E78…jpg`. The labelled reference
+`CD263A68…jpg` was used only to confirm which medallion sits in which
+canopy cluster and which place is which; it is not shipped. The
+painted red ensō sun and the scroll frame in the sprites do NOT ship
+(the live sky owns the sky; the scene is borderless in-app). The
+sprites' painted mid-air falling leaves were removed (the tree's
+detached leaf components were dropped at keying); the fall itself is
+now the ambient CSS leaf layer in `LivingSkyScene.tsx`. The ensō,
+moon-face and wash assets above are unchanged. Anchors were
+re-measured against the new painting (see `skyGeometry.ts`); the
+build is recorded in `landing-imagery-v3-report-2026-12-10.md`.
+
+| Shipped file | v3 source + method | WebP quality | Bytes |
+|---|---|---:|---:|
+| `plate.webp` | Composited at 1024×1536 (the established plate frame): procedural parchment (tone sampled from the v3 master) + mountain/waterfall cuts and the arched bridge keyed from the parts sheet with edge fades + raked-sand from the sheet's ground strip + the seven painted places (Rotunda, Bonsai, Scrolls, Strategy Board, Bamboo, Well, Tea) cut from the parts sheet by seed-filtered components, halo-suppressed, placed per the v3 master | q80 | 88,680 |
+| `canopy-back.webp` | The tree from `D144E402…jpg`: white keyed (un-matted), detached falling-leaf components removed (largest component kept), placed so the canopy spans scene x 10–390 with its top at scene y 75 | q82 | 164,760 |
+| `canopy-fore.webp` | Derived from the same keyed tree: per-column canopy bottom fringe + the hanging wisteria + branch/leaf edge detail, with holes punched at the seven seat medallions | q82 | 77,844 |
+| `tree-painted.webp` | The fifteen medallion discs + YOU disc extracted as circular patches from the previous `tree-painted.webp` (they exist only as paint), re-seated at the v3 anchors over regenerated soft painted shadows | q82 | 97,008 |
+| `glow-colour.webp` | The fifteen glow rings extracted as patches from the previous `glow-colour.webp` and re-seated at the v3 anchors (each ring travels with its node) | q82 | 87,528 |
+| `glow-white.webp` | Same extraction from the previous `glow-white.webp` | q82 | 86,188 |
+
+Total shipped image payload after the v3 repaint: 779,180 bytes
+(the six rebuilt layers: 602,008; the four untouched assets: 177,172).

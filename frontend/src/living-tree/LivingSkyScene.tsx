@@ -49,6 +49,18 @@
  * mapping point; with Wide off the original paths are untouched.
  * prefers-reduced-motion stills the glow pulse and the ensō creep.
  *
+ * v3 repaint + falling leaves (2026-12-10, founder commission): the
+ * painted layers were rebuilt from the founder's v3 sprites — the
+ * plate gains the painted ground and the seven places, the tree is
+ * the sprite tree with its coloured trunk streams, and the
+ * medallions/glows were re-seated at the measured anchors in
+ * skyGeometry.ts (see PROVENANCE.md in the assets folder). The
+ * sprites' painted falling leaves were removed from the layers;
+ * in their place this component runs an ambient CSS leaf layer
+ * (LEAF_SPEC below) — a few leaves in the canopy's colours drifting
+ * to the ground, absent under reduced motion, never in the hit
+ * layer. The live sky above the plate is unchanged.
+ *
  * Animation discipline (the study's): the SVG is built once and
  * mutated via refs from one rAF loop — astronomy recomputed at 1 Hz,
  * the ensō rotations (pure functions of the minute) every frame, and
@@ -160,6 +172,31 @@ const CLOUD_SPEC = [
   { l: 66, t: 16, w: 52, h: 7, sp: 0.007, ph: 5.3 },
   { l: 40, t: 20, w: 44, h: 6, sp: 0.01, ph: 3.4 },
 ] as const
+
+/* Falling leaves (founder direction, 2026-12-10): the v3 painting's
+ * sprites carried painted mid-air leaves; those were painted OUT of
+ * the shipped layers and the fall itself became this ambient layer —
+ * seven leaves, one per canopy cluster, in the clusters' own colours
+ * (sampled from the tree sprite's lit foliage), drifting down from
+ * the canopy to the ground on slow CSS loops. Sparse by design: one
+ * leaf per cluster, staggered so only a few are ever mid-fall. Pure
+ * CSS transforms (no rAF work); the browser stills CSS animation in
+ * a hidden tab on its own. Reduced motion removes the layer
+ * entirely — no leaves hang frozen mid-air. */
+const LEAF_SPEC = [
+  { x: 70, color: '#74913a', fall: 16, sway: 2.6, delay: -3, s: 1.0 },
+  { x: 120, color: '#ad1f26', fall: 19, sway: 3.1, delay: -11, s: 1.15 },
+  { x: 165, color: '#f09a48', fall: 14.5, sway: 2.4, delay: -6.5, s: 0.9 },
+  { x: 215, color: '#cf5cd0', fall: 17.5, sway: 2.9, delay: -14, s: 1.05 },
+  { x: 265, color: '#5b9cf5', fall: 15.5, sway: 2.7, delay: -8.5, s: 0.95 },
+  { x: 315, color: '#a3a8e0', fall: 18.5, sway: 3.3, delay: -1.5, s: 1.1 },
+  { x: 345, color: '#9a5fb8', fall: 13.5, sway: 2.2, delay: -10, s: 0.85 },
+] as const
+
+/* One leaf silhouette, centred on its origin (the sway rotation
+ * turns about the leaf's own centre). */
+const LEAF_PATH_D =
+  'M0,-8 C4.6,-4.6 6.2,0.8 0,8.6 C-6.2,0.8 -4.6,-4.6 0,-8 Z'
 
 /* The study's shared wind (gen-page.py:768): clouds and shadows
  * ride the same drift function of the frame timestamp. */
@@ -857,6 +894,11 @@ export function LivingSkyScene({
 .lsky-shadow{position:absolute;border-radius:50%;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center, rgba(43,29,18,.42) 0%, rgba(43,29,18,.20) 52%, rgba(43,29,18,0) 74%);filter:blur(14px);-webkit-filter:blur(14px);transition:opacity 1.1s ease;will-change:transform}
 .lsky-fog{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 1.4s ease;background:linear-gradient(to bottom, rgba(233,183,122,0) 28%, rgba(233,183,122,.46) 50%, rgba(218,164,102,.70) 66%, rgba(199,150,95,.32) 84%, rgba(199,150,95,0) 98%);backdrop-filter:blur(1.6px);-webkit-backdrop-filter:blur(1.6px)}
 .lsky-precip{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.lsky svg.lsky-leaves{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+.lsky-leaf-fall{animation-name:lskyLeafFall;animation-timing-function:linear;animation-iteration-count:infinite;will-change:transform}
+.lsky-leaf-sway{animation-name:lskyLeafSway;animation-timing-function:ease-in-out;animation-iteration-count:infinite;animation-direction:alternate;will-change:transform}
+@keyframes lskyLeafFall{0%{transform:translateY(64px);opacity:0}7%{opacity:.92}88%{opacity:.92}100%{transform:translateY(632px);opacity:0}}
+@keyframes lskyLeafSway{from{transform:translateX(-9px) rotate(-26deg)}to{transform:translateX(9px) rotate(24deg)}}
 .lsky .lnode{cursor:pointer}
 .lsky .lnode text{fill:#f5f0e8;text-anchor:middle;pointer-events:none}
       `}</style>
@@ -1187,6 +1229,51 @@ export function LivingSkyScene({
         <img src={canopyForeUrl} alt="" />
       </div>
       <div ref={fogRef} className="lsky-fog" aria-hidden="true" />
+      {/* Falling leaves (2026-12-10): above the paint, below the
+          precip and the hit overlay; pointer-events none and
+          aria-hidden — pure ambience, never a tap target. Absent
+          under reduced motion. */}
+      {!reducedMotion && (
+        <svg
+          className="lsky-leaves"
+          viewBox="0 0 400 660"
+          preserveAspectRatio="xMidYMid meet"
+          aria-hidden="true"
+        >
+          {LEAF_SPEC.map((leaf, i) => (
+            <g key={i} transform={`translate(${leaf.x} 0)`}>
+              <g
+                className="lsky-leaf-fall"
+                style={{
+                  animationDuration: `${leaf.fall}s`,
+                  animationDelay: `${leaf.delay}s`,
+                }}
+              >
+                <g
+                  className="lsky-leaf-sway"
+                  style={{
+                    animationDuration: `${leaf.sway}s`,
+                    animationDelay: `${leaf.delay}s`,
+                  }}
+                >
+                  <path
+                    d={LEAF_PATH_D}
+                    fill={leaf.color}
+                    opacity={0.92}
+                    transform={`scale(${leaf.s})`}
+                  />
+                  <path
+                    d="M0,-6.4 L0,7"
+                    stroke="rgba(60,40,20,0.35)"
+                    strokeWidth={0.9}
+                    transform={`scale(${leaf.s})`}
+                  />
+                </g>
+              </g>
+            </g>
+          ))}
+        </svg>
+      )}
       <canvas ref={precipRef} className="lsky-precip" aria-hidden="true" />
       <svg
         className="lsky-hit"

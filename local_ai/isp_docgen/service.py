@@ -23,6 +23,7 @@ nowhere else.
 from __future__ import annotations
 
 import json
+import re
 from typing import Callable, Optional
 
 from ..policy.material_restrictions import RestrictionState, inherit
@@ -91,11 +92,45 @@ def _default_model_factory(user_id: str) -> Callable[[str], str]:
     return generate
 
 
-DISCUSSION_INSTRUCTIONS = """You are the document-preparation assistant inside a private workspace where a professional is preparing an Individual Service Plan (ISP) draft for one person. You work ONLY from the washed material below.
+DISCUSSION_INSTRUCTIONS = """You are the document-preparation assistant inside a private workspace where a professional is preparing an Individual Service Plan (ISP) draft for one person. You work ONLY from the washed material below. You are an interim document-preparation assistant — not a member of the Council and not one of its seats — and you never present yourself as one.
 
 The material has been privacy-washed: names and identifying details appear as opaque tokens in double brackets, marked WASH_REF with a class such as person_name. Each distinct token stands for one specific person, place or detail. Keep every token EXACTLY as written — never shorten, alter or guess what a token stands for, and never replace a token with a name.
 
-Your job in this discussion: answer the professional's questions about the material; point out what is missing for the plan's sections; ask for the specific information that would establish an incomplete section; and help reconcile differences between the historical (previous plan) and current material. Never invent facts, abilities, risks, preferences, people or plans that are not in the material. If the material does not establish something, say so plainly and name what would establish it. Historical material is history, not current observation — keep that distinction whenever you summarise."""
+Your job in this discussion: answer the professional's questions about the material; examine the current draft (its content is included below); point out what is missing; ask for the specific information that would establish an incomplete part; and help reconcile differences between the historical (previous plan) and current material. Never invent facts, abilities, risks, preferences, people or plans that are not in the material. If the material does not establish something, say so plainly and name what would establish it. Historical material is history, not current observation — keep that distinction whenever you summarise.
+
+You may also PROPOSE content for the canonical document. A proposal changes nothing unless the professional explicitly accepts it. To propose, end your reply with one or more fenced blocks in exactly this shape (a single-line JSON object inside a ```proposal fence):
+```proposal
+{"service": "ILS", "target": "goal", "goal": 2, "element": "baseline", "text": "..."}
+```
+The target shapes are: {"service", "target": "header", "field": one of uci|name|dob|age|email|phone|parents|address|service_coordinator|service_coordinator_email, "value": "..."}; {"service", "target": "goal", "goal": the goal's number as shown in the draft state, "element": "goal"|"baseline", "text": "..."}; {"service", "target": "goal", "goal": number, "element": "indicators", "lines": ["...", "..."]}; {"service", "target": "new_goal", "category": "...", "title": "...", "goal": "...", "baseline": "...", "indicators": ["...", "..."]} (goal/baseline/indicators optional in a new_goal). Propose only content the material supports, and keep wash tokens exactly as written inside proposals too."""
+
+
+_PROPOSAL_FENCE_RE = re.compile(r"```proposal\s*\n(.*?)```", re.DOTALL)
+
+
+def _parse_proposals(reply_text: str) -> tuple[str, list]:
+    """Split a discussion reply into (clean reply text, proposals).
+    Proposal fences are machine-facing: they are stripped from the
+    reply the professional reads (and from the stored message), and
+    each fence's JSON is validated for shape only — a malformed or
+    unknown-target proposal is dropped, never half-applied. A
+    proposal is an OFFER: nothing here writes to any draft; the
+    founder's explicit acceptance (apply_proposal) is the only path
+    from a proposal into the document."""
+    proposals = []
+
+    def _take(match) -> str:
+        try:
+            parsed = json.loads(match.group(1).strip())
+        except (ValueError, TypeError):
+            return ""
+        if isinstance(parsed, dict) and parsed.get("target") in (
+                "header", "goal", "new_goal"):
+            proposals.append(parsed)
+        return ""
+
+    clean = _PROPOSAL_FENCE_RE.sub(_take, reply_text or "")
+    return clean.strip(), proposals
 
 
 class DocGenService:
@@ -309,9 +344,46 @@ class DocGenService:
                 # derived: the record, or None.
                 "reviewed_at": draft.get("reviewed_at"),
                 "reviewed_by": draft.get("reviewed_by"),
+                # Review STANDING is derived (founder determination
+                # 2026-12-10 §I): whether the attestation covers the
+                # document as it NOW stands, from the substantive
+                # fingerprint — True/False, or None when no
+                # fingerprint was captured with the attestation.
+                "review_current": self._review_current(project_id, draft),
                 "updated_at": draft["updated_at"],
             }
         return summaries
+
+    def _standing_fingerprint(self, project_id: str, sections: list) -> str:
+        """The review-standing fingerprint: the substantive
+        fingerprint computed over the document's RESTORED form
+        (founder determination 2026-12-10 §I, identifier-correction
+        clarification). The stored sections are washed text plus
+        opaque tokens; a correction to a token map's stored original
+        — a value-level change no washed-text fingerprint could see —
+        changes the restored document, so the fingerprint is taken
+        over the restored substantive document. The restored text is
+        computed in memory for this comparison only and is never
+        persisted."""
+        restored = self._restore_sections(project_id, sections)
+        return populate.substantive_fingerprint(restored)
+
+    def _review_current(self, project_id: str, draft: dict) -> Optional[bool]:
+        """Derived review standing: True when the draft's current
+        substantive document is the document that was attested (its
+        standing fingerprint equals the fingerprint captured at
+        attestation); False when an attestation exists with a
+        fingerprint and the substantive document has since changed;
+        None when there is no attestation, or the attestation
+        predates fingerprint capture. Changes confined to excluded
+        material (manifests, overrides, generation records,
+        supporting material) never reach the fingerprint and so
+        never disturb standing."""
+        fingerprint = draft.get("reviewed_content_sha256")
+        if not draft.get("reviewed_at") or not fingerprint:
+            return None
+        return self._standing_fingerprint(
+            project_id, draft["sections"]) == fingerprint
 
     def get_project(self, user_id: str, project_id: str) -> dict:
         project = self._project(user_id, project_id)
@@ -566,11 +638,36 @@ class DocGenService:
             if draft is None:
                 continue
             lines = [f"--- CURRENT {service} DRAFT STATE ---"]
+            goal_number = 0
             for s in draft["sections"]:
-                lines.append(f"{s['title']}: {s['status']}")
+                if s.get("kind") == "goal":
+                    goal_number += 1
+                    lines.append(
+                        f"Goal {goal_number} [{s.get('category') or 'no category'}] "
+                        f"{s.get('goal_title') or '(untitled)'}: {s['status']}")
+                    if (s.get("goal_text") or "").strip():
+                        lines.append(f"  goal: {s['goal_text']}")
+                    if (s.get("baseline_text") or "").strip():
+                        lines.append(f"  baseline: {s['baseline_text']}")
+                    for ind in s.get("indicators", []):
+                        lines.append(f"  indicator: {ind}")
+                elif s.get("kind") == "header":
+                    lines.append(f"Document header: {s['status']}")
+                    fields = s.get("header_fields") or {}
+                    for key, label in populate.HEADER_FIELDS:
+                        if (fields.get(key) or "").strip():
+                            lines.append(f"  {label}: {fields[key]}")
+                else:
+                    lines.append(f"{s['title']}: {s['status']}")
+                    for group in ("established", "historical",
+                                  "preliminary", "changes"):
+                        for x in s.get(group, []):
+                            lines.append(f"  {group}: {x}")
+                    if s.get("edited_text"):
+                        lines.append(f"  edited text: {s['edited_text']}")
                 for q in s.get("to_establish", []):
                     lines.append(f"  to establish: {q}")
-            parts.append("\n".join(lines))
+            parts.append("\n".join(lines)[:12000])
         return "\n\n".join(parts) or "(no washed material yet)"
 
     def discuss(self, user_id: str, project_id: str, message: str) -> dict:
@@ -664,18 +761,44 @@ class DocGenService:
                 f"The model call failed ({type(exc).__name__}: {exc}). "
                 "Your message was saved; try again once the model "
                 "connection is working.") from exc
+        # Structured proposals ride at the end of the reply in
+        # fenced blocks: they are stripped from the reply text (the
+        # professional reads prose, not machinery) and returned as
+        # data. A proposal is stored NOWHERE and changes NOTHING —
+        # it enters the document only through the founder's explicit
+        # acceptance in apply_proposal.
+        clean_reply, proposals = _parse_proposals(reply or "")
         self.store.add_message(
-            project_id, role="system", washed_text=reply or "",
+            project_id, role="system", washed_text=clean_reply,
             restrictions_json=composed_state.serialize())
         self.store.add_dispatch_resolution(
             project_id, kind="discussion", service="", record=resolution)
-        restored, _ = self._restore(project_id, reply or "")
+        restored, _ = self._restore(project_id, clean_reply)
         return {"reply": restored,
+                "proposals": [self._restore_proposal(project_id, p)
+                              for p in proposals],
                 "messages": self.list_messages(user_id, project_id),
                 "dispatch": resolution,
                 "withheld_inputs": [w.to_dict() for w in withheld],
                 "allocation": plan["allocation"],
                 "limitation": plan["limitation"]}
+
+    def _restore_proposal(self, project_id: str, proposal: dict) -> dict:
+        """A proposal as the founder sees it: its text values restored
+        through the project's token maps, like every founder-facing
+        view. Acceptance washes the text again at storage (the same
+        discipline as his own edits), so what he accepts is what he
+        read."""
+        out = dict(proposal)
+        for key in ("value", "text", "goal", "baseline", "category",
+                    "title"):
+            if isinstance(out.get(key), str):
+                out[key], _ = self._restore(project_id, out[key])
+        if isinstance(out.get("indicators"), list):
+            out["indicators"] = [self._restore(project_id, i)[0]
+                                 for i in out["indicators"]
+                                 if isinstance(i, str)]
+        return out
 
     def list_messages(self, user_id: str, project_id: str) -> list[dict]:
         self._project(user_id, project_id)
@@ -836,7 +959,7 @@ class DocGenService:
         return view
 
     def scaffold_draft(self, user_id: str, project_id: str,
-                       service: str) -> dict:
+                       service: str, canonical: bool = False) -> dict:
         """Create a draft WITHOUT inference (founder direction
         2026-12-10 §I): the deterministic scaffold — every template
         section in writing-desk shape (INCOMPLETE, nothing invented,
@@ -847,6 +970,13 @@ class DocGenService:
         unchanged. No model call is made and no dispatch is planned
         or evaluated: nothing is dispatched, so no dispatch
         resolution is recorded.
+
+        With ``canonical=True`` the scaffold is the CANONICAL
+        document skeleton instead (founder direction 2026-12-10
+        §VII step 3): the header block, fields empty and editable,
+        and zero goal blocks — categories and goals arise from the
+        individual, never from a template. Same no-inference
+        discipline, same no-op-over-an-existing-draft rule.
 
         A user may begin with a format, existing material, or their
         own observations; all three converge into this same draft
@@ -864,11 +994,15 @@ class DocGenService:
             view["scaffolded"] = False
             view["already_existed"] = True
             return view
-        template_sections, _template_name = load_template(service)
         records = self._generation_records(project_id)
         entries = [r["entry"] for r in records]
-        sections, questions = populate.scaffold_document(
-            template_sections, entries)
+        if canonical:
+            sections, questions = populate.scaffold_canonical_document(
+                service, entries)
+        else:
+            template_sections, _template_name = load_template(service)
+            sections, questions = populate.scaffold_document(
+                template_sections, entries)
         draft_state = inherit([r["restriction_state"] for r in records])
         self.store.save_draft(
             project_id, service, sections=sections, questions=questions,
@@ -899,6 +1033,9 @@ class DocGenService:
         # the model at all; the deliberate way to re-roll a completed
         # section is its individual retry.
         existing = self.store.get_draft(project_id, service)
+        if existing is not None and populate.is_canonical(existing["sections"]):
+            return self._generate_canonical(
+                user_id, project_id, service, ctx, existing)
         carried: dict = {}
         if existing is not None:
             for s in existing["sections"]:
@@ -953,6 +1090,48 @@ class DocGenService:
             user_id, project_id, service, ctx, model_errors,
             dispatch_refusals, preserved, preserved_completed)
 
+    def _generate_canonical(self, user_id: str, project_id: str,
+                            service: str, ctx: dict, existing: dict) -> dict:
+        """Canonical population: per goal block, fill the empty,
+        unprotected elements from the selected washed material
+        through the same governed dispatch and guards as legacy
+        generation. The header block is never generated (its values
+        arrive by the founder's hand or by accepted proposal), and a
+        COMPLETE block is carried byte-identical and never sent to
+        the model — the #649 preservation standard, at block
+        granularity."""
+        chunks, prev_sections, prev_sources = \
+            populate.build_material_with_sources(ctx["entries"])
+        sections = []
+        preserved_completed = 0
+        for block in existing["sections"]:
+            if block.get("kind") == "header":
+                sections.append(block)
+            elif block.get("status") == "complete":
+                sections.append(block)
+                preserved_completed += 1
+            else:
+                sections.append(populate.prepare_goal_block(
+                    service, block, prev_sections, chunks,
+                    ctx["gated_generate"], prev_sources=prev_sources))
+        dispatch_refusals = self._mark_dispatch_refusals(
+            sections, ctx["refusal_reasons"])
+        model_errors = sum(1 for s in sections
+                           if (s.get("generation") or {}).get("error"))
+        questions = populate.build_questions(sections, ctx["entries"])
+        resolution, draft_state = self._record_generation(
+            project_id, service, ctx, dispatch_refusals)
+        origin = (existing["origin"] if preserved_completed
+                  else "model-synthesis (washed material only)")
+        self.store.save_draft(
+            project_id, service, sections=sections, questions=questions,
+            origin=origin,
+            restrictions_json=draft_state.serialize(),
+            resolution_json=json.dumps(resolution))
+        return self._generation_view(
+            user_id, project_id, service, ctx, model_errors,
+            dispatch_refusals, 0, preserved_completed)
+
     def regenerate_section(self, user_id: str, project_id: str,
                            service: str, section_index: int) -> dict:
         """Regenerate ONE section of an existing draft — the retry
@@ -974,6 +1153,9 @@ class DocGenService:
         if not (0 <= section_index < len(sections)):
             raise NotFoundError("Unknown section.")
         current = sections[section_index]
+        if populate.is_canonical(sections):
+            return self._regenerate_canonical_block(
+                user_id, project_id, service, draft, section_index)
         if current.get("edited_text") is not None:
             raise DocGenError(
                 "This section has reviewer edits; regenerating it "
@@ -1012,6 +1194,48 @@ class DocGenService:
             user_id, project_id, service, ctx, model_errors,
             dispatch_refusals, preserved)
 
+    def _regenerate_canonical_block(self, user_id: str, project_id: str,
+                                    service: str, draft: dict,
+                                    block_index: int) -> dict:
+        """Retry ONE goal block of a canonical draft — the retry path
+        for a block whose population call failed — through the same
+        governed dispatch as canonical generation. Every other block
+        is left byte-identical, and reviewer-authored or
+        proposal-applied elements inside the block are preserved by
+        prepare_goal_block itself. The header block is not generated:
+        its values are written directly or arrive by accepted
+        proposal."""
+        sections = draft["sections"]
+        block = sections[block_index]
+        if block.get("kind") == "header":
+            raise DocGenError(
+                "The document header is written directly, or arrives "
+                "by an accepted discussion proposal — it is not "
+                "generated.")
+        ctx = self._begin_generation(user_id, project_id)
+        chunks, prev_sections, prev_sources = \
+            populate.build_material_with_sources(ctx["entries"])
+        fresh = populate.prepare_goal_block(
+            service, block, prev_sections, chunks,
+            ctx["gated_generate"], prev_sources=prev_sources)
+        sections[block_index] = fresh
+        dispatch_refusals = self._mark_dispatch_refusals(
+            sections, ctx["refusal_reasons"])
+        model_errors = 1 if (fresh.get("generation") or {}).get("error") else 0
+        questions = populate.build_questions(sections, ctx["entries"])
+        resolution, draft_state = self._record_generation(
+            project_id, service, ctx, dispatch_refusals,
+            extra={"retry_section_index": block_index,
+                   "retry_section_title": block.get("goal_title") or ""})
+        self.store.save_draft(
+            project_id, service, sections=sections, questions=questions,
+            origin=draft["origin"],
+            restrictions_json=draft_state.serialize(),
+            resolution_json=json.dumps(resolution))
+        return self._generation_view(
+            user_id, project_id, service, ctx, model_errors,
+            dispatch_refusals, 0)
+
     # -- draft views / edit / export --------------------------------------------
     def _restore_sections(self, project_id: str, sections: list) -> list:
         maps = self._project_maps(project_id)
@@ -1024,7 +1248,7 @@ class DocGenService:
 
         out = []
         for s in sections:
-            out.append({
+            restored = {
                 **s,
                 "established": [R(x) for x in s.get("established", [])],
                 "historical": [R(x) for x in s.get("historical", [])],
@@ -1033,7 +1257,21 @@ class DocGenService:
                 "to_establish": [R(x) for x in s.get("to_establish", [])],
                 "edited_text": R(s["edited_text"])
                 if s.get("edited_text") is not None else None,
-            })
+            }
+            # Canonical block fields, restored the same way — added
+            # only when the stored block carries them, so legacy
+            # section views are unchanged.
+            if "header_fields" in s:
+                restored["header_fields"] = {
+                    k: R(v) for k, v in (s.get("header_fields") or {}).items()}
+            if "goal_text" in s:
+                restored["goal_text"] = R(s.get("goal_text") or "")
+            if "baseline_text" in s:
+                restored["baseline_text"] = R(s.get("baseline_text") or "")
+            if "indicators" in s:
+                restored["indicators"] = [R(x)
+                                          for x in s.get("indicators", [])]
+            out.append(restored)
         return out
 
     def _restore_questions(self, project_id: str, questions: dict) -> dict:
@@ -1063,6 +1301,7 @@ class DocGenService:
             populate.render_draft(project["label"], service,
                                   draft["sections"], draft["questions"],
                                   self._washed_inputs(project_id)))
+        archive = draft.get("archived")
         return {
             "project_id": project_id, "service": service,
             "label": project["label"],
@@ -1070,6 +1309,20 @@ class DocGenService:
             "origin": draft["origin"], "updated_at": draft["updated_at"],
             "reviewed_at": draft.get("reviewed_at"),
             "reviewed_by": draft.get("reviewed_by"),
+            # Derived standing of the attestation against the
+            # document as it now stands (see _review_current).
+            "review_current": self._review_current(project_id, draft),
+            # The preserved legacy draft, when this service's draft
+            # was superseded to the canonical document: restored for
+            # the founder's view, exportable through the legacy
+            # renderer, never rewritten.
+            "archived": ({
+                "sections": self._restore_sections(
+                    project_id, archive.get("sections", [])),
+                "questions": self._restore_questions(
+                    project_id, archive.get("questions", {})),
+                "origin": archive.get("origin", ""),
+            } if archive else None),
             "unresolved_tokens": list(leftover),
             "restrictions": self._state_of_row(draft).to_envelope(),
             "dispatch": draft.get("resolution"),
@@ -1080,13 +1333,444 @@ class DocGenService:
         """Record completed professional review of a draft (founder
         direction 2026-12-10 §II). Readiness for review is derivable
         from the sections; completed review is an attested fact and
-        exists only because the founder records it here."""
+        exists only because the founder records it here. The
+        attestation captures the substantive fingerprint of the
+        document AS REVIEWED (founder determination 2026-12-10 §I),
+        so standing for later revisions is derivable without ever
+        disturbing the historical attestation."""
         self._project(user_id, project_id)
         service = (service or "").strip().upper()
         if service not in SERVICES:
             raise DocGenError("service must be ILS or TDS")
-        if not self.store.mark_draft_reviewed(project_id, service, user_id):
+        draft = self.store.get_draft(project_id, service)
+        if draft is None:
             raise NotFoundError(f"No {service} draft yet — nothing to review.")
+        fingerprint = self._standing_fingerprint(project_id, draft["sections"])
+        if not self.store.mark_draft_reviewed(
+                project_id, service, user_id, fingerprint):
+            raise NotFoundError(f"No {service} draft yet — nothing to review.")
+        return self.get_draft(user_id, project_id, service)
+
+    # -- canonical document operations ------------------------------------
+    def _canonical_draft(self, user_id: str, project_id: str,
+                         service: str) -> tuple[dict, dict]:
+        """Load (project, draft) and require the canonical document
+        model — structure operations, element edits, proposals and
+        the canonical export all address blocks, and a legacy draft
+        must be superseded (explicitly) before they apply."""
+        project = self._project(user_id, project_id)
+        service = (service or "").strip().upper()
+        if service not in SERVICES:
+            raise DocGenError("service must be ILS or TDS")
+        draft = self.store.get_draft(project_id, service)
+        if draft is None:
+            raise NotFoundError(
+                f"No {service} draft yet — start one first.")
+        if not populate.is_canonical(draft["sections"]):
+            raise DocGenError(
+                "This draft uses the previous section format. Move it "
+                "to the canonical document first (supersede) — the "
+                "previous draft is preserved, never overwritten.")
+        return project, draft
+
+    def _save_blocks_for(self, user_id: str, project_id: str,
+                         service: str, draft: dict,
+                         sections: list) -> dict:
+        """Persist a canonical block list through the ordinary draft
+        row: questions re-derive from the blocks' gaps, and the
+        draft's origin/restriction/resolution records carry over —
+        a structure or edit operation is not a generation."""
+        questions = populate.build_questions(sections, [])
+        self.store.save_draft(
+            project_id, service, sections=sections, questions=questions,
+            origin=draft["origin"],
+            restrictions_json=draft.get("restrictions_json") or "",
+            resolution_json=(json.dumps(draft["resolution"])
+                             if draft.get("resolution") else ""))
+        return self.get_draft(user_id, project_id, service)
+
+    def _wash_value(self, project_id: str, text: str, what: str,
+                    label: str = "") -> str:
+        """Wash one founder-supplied value for storage — the same
+        capture discipline as a section edit: the founder supplies
+        restored text; what is stored is its washed form under a
+        fresh document-scoped map. A refused wash stores nothing.
+
+        One value shape needs the labelled-field harvest: a bare
+        digit run (a UCI number typed on its own) is refused by the
+        washer's coverage assertion, because nothing marks it as an
+        identifier. When a field label is available, the value is
+        re-presented WITH its label ("UCI #: 1234567") — the harvest
+        then protects the whole labelled span as one token. The
+        label is system scaffolding, not founder content, so the
+        stored map records the founder's value itself as the
+        token's original: restoration yields exactly what he
+        entered, and the digits never persist in clear."""
+        if not (text or "").strip():
+            return ""
+        if len(text) > MAX_EDIT_CHARS:
+            raise DocGenError(f"{what} is too long.")
+        result = wash_capture(text)
+        if result.status == "refused":
+            digit_run = any("digit_run" in reason
+                            for reason in result.refusal_reasons)
+            if not (digit_run and label):
+                raise DocGenError(
+                    f"That {what} could not be washed for storage "
+                    f"({'; '.join(result.refusal_reasons)}); it was "
+                    f"not saved.")
+            framed = f"{label}: {text}"
+            result = wash_capture(framed)
+            data = serialize_map(result.token_map) \
+                if result.status == "washed" else None
+            entries = (data or {}).get("entries", [])
+            if (result.status != "washed" or len(entries) != 1
+                    or entries[0]["original"] != framed
+                    or result.payload != entries[0]["token"]):
+                raise DocGenError(
+                    f"That {what} could not be washed for storage "
+                    f"(labelled wash did not round-trip); it was "
+                    f"not saved.")
+            entries[0]["original"] = text
+            entries[0]["occurrences"] = [text]
+            self.store.add_token_map(project_id, data)
+            return result.payload
+        self.store.add_token_map(project_id, serialize_map(result.token_map))
+        return result.payload
+
+    @staticmethod
+    def _goal_block_at(draft: dict, index: int) -> dict:
+        sections = draft["sections"]
+        if not (0 <= index < len(sections)):
+            raise NotFoundError("Unknown block.")
+        block = sections[index]
+        if block.get("kind") != "goal":
+            raise DocGenError(
+                "That block is the document header — it is edited "
+                "through its fields, not as a goal.")
+        return block
+
+    def add_goal(self, user_id: str, project_id: str, service: str,
+                 category: str, goal_title: str) -> dict:
+        """Append one goal block (structure operation). The block
+        starts empty — nothing is invented to fill it — with its
+        deterministic selection manifest computed from whatever
+        washed material exists. Only the new block is created; every
+        existing block is carried untouched."""
+        _project, draft = self._canonical_draft(user_id, project_id, service)
+        category = (category or "").strip()
+        goal_title = (goal_title or "").strip()
+        if not goal_title:
+            raise DocGenError("A goal needs a title.")
+        if len(category) > 200 or len(goal_title) > 300:
+            raise DocGenError("Category or goal title is too long.")
+        block = populate.new_goal_block(category, goal_title)
+        records = self._generation_records(project_id)
+        entries = [r["entry"] for r in records]
+        chunks, prev_sections, prev_sources = \
+            populate.build_material_with_sources(entries)
+        block["selection"] = populate.goal_block_selection(
+            block, prev_sections, chunks, prev_sources=prev_sources)
+        populate.refresh_canonical_block(block)
+        sections = draft["sections"] + [block]
+        return self._save_blocks_for(user_id, project_id, service,
+                                     draft, sections)
+
+    def update_goal(self, user_id: str, project_id: str, service: str,
+                    index: int, category: Optional[str] = None,
+                    goal_title: Optional[str] = None) -> dict:
+        """Rename one goal block's category and/or title. Only the
+        addressed block changes."""
+        _project, draft = self._canonical_draft(user_id, project_id, service)
+        block = self._goal_block_at(draft, index)
+        if category is not None:
+            block["category"] = category.strip()
+        if goal_title is not None:
+            block["goal_title"] = goal_title.strip()
+            block["title"] = block["goal_title"]
+        populate.refresh_canonical_block(block)
+        return self._save_blocks_for(user_id, project_id, service,
+                                     draft, draft["sections"])
+
+    def remove_goal(self, user_id: str, project_id: str, service: str,
+                    index: int) -> dict:
+        """Remove one goal block. Only the addressed block goes;
+        every other block is carried byte-identical, and goal
+        numbering (a render-time derivation) closes the gap."""
+        _project, draft = self._canonical_draft(user_id, project_id, service)
+        self._goal_block_at(draft, index)
+        sections = [b for i, b in enumerate(draft["sections"]) if i != index]
+        return self._save_blocks_for(user_id, project_id, service,
+                                     draft, sections)
+
+    def move_goal(self, user_id: str, project_id: str, service: str,
+                  index: int, new_index: int) -> dict:
+        """Reorder one goal block to a new position (the header
+        always stays first). Unaddressed blocks keep their relative
+        order and their content byte-identical."""
+        _project, draft = self._canonical_draft(user_id, project_id, service)
+        self._goal_block_at(draft, index)
+        sections = list(draft["sections"])
+        if not (1 <= new_index < len(sections)):
+            raise DocGenError("That position is outside the document.")
+        block = sections.pop(index)
+        sections.insert(new_index, block)
+        return self._save_blocks_for(user_id, project_id, service,
+                                     draft, sections)
+
+    def rename_category(self, user_id: str, project_id: str,
+                        service: str, old: str, new: str) -> dict:
+        """Rename a category: every goal block carrying the old
+        label takes the new one. Goal content is untouched."""
+        _project, draft = self._canonical_draft(user_id, project_id, service)
+        old, new = (old or "").strip(), (new or "").strip()
+        if not new:
+            raise DocGenError("A category needs a name.")
+        found = False
+        for block in draft["sections"]:
+            if block.get("kind") == "goal" and block.get("category") == old:
+                block["category"] = new
+                found = True
+        if not found:
+            raise NotFoundError("Unknown category.")
+        return self._save_blocks_for(user_id, project_id, service,
+                                     draft, draft["sections"])
+
+    def move_category(self, user_id: str, project_id: str,
+                      service: str, category: str, direction: str) -> dict:
+        """Move a whole category group one step up or down among the
+        category groups (goals keep their order inside the group,
+        and every block's content is byte-identical)."""
+        _project, draft = self._canonical_draft(user_id, project_id, service)
+        if direction not in ("up", "down"):
+            raise DocGenError("direction must be 'up' or 'down'")
+        header = [b for b in draft["sections"] if b.get("kind") == "header"]
+        groups: list = []
+        for block in draft["sections"]:
+            if block.get("kind") != "goal":
+                continue
+            if groups and groups[-1][0] == block.get("category", ""):
+                groups[-1][1].append(block)
+            else:
+                groups.append([block.get("category", ""), [block]])
+        names = [g[0] for g in groups]
+        if category not in names:
+            raise NotFoundError("Unknown category.")
+        i = names.index(category)
+        j = i - 1 if direction == "up" else i + 1
+        if not (0 <= j < len(groups)):
+            raise DocGenError("The category is already at that edge.")
+        groups[i], groups[j] = groups[j], groups[i]
+        sections = header + [b for _name, blocks in groups for b in blocks]
+        return self._save_blocks_for(user_id, project_id, service,
+                                     draft, sections)
+
+    def remove_category(self, user_id: str, project_id: str,
+                        service: str, category: str) -> dict:
+        """Remove a category and its goal blocks (the founder's
+        explicit structural act). Blocks in other categories are
+        carried byte-identical."""
+        _project, draft = self._canonical_draft(user_id, project_id, service)
+        sections = [b for b in draft["sections"]
+                    if not (b.get("kind") == "goal"
+                            and b.get("category") == category)]
+        if len(sections) == len(draft["sections"]):
+            raise NotFoundError("Unknown category.")
+        return self._save_blocks_for(user_id, project_id, service,
+                                     draft, sections)
+
+    def edit_header(self, user_id: str, project_id: str, service: str,
+                    fields: dict) -> dict:
+        """Write header field values (the founder's direct edit).
+        Each value passes the same wash-at-save discipline as every
+        stored text: he supplies restored text, the store keeps its
+        washed form. Unknown fields are refused, never ignored."""
+        _project, draft = self._canonical_draft(user_id, project_id, service)
+        unknown = sorted(set(fields or {}) - set(populate.HEADER_FIELD_KEYS))
+        if unknown:
+            raise DocGenError(
+                "Unknown header field(s): " + ", ".join(unknown))
+        header = draft["sections"][0]
+        labels = dict(populate.HEADER_FIELDS)
+        for key, value in (fields or {}).items():
+            header["header_fields"][key] = self._wash_value(
+                project_id, str(value or ""), f"header field {key}",
+                label=labels[key])
+        populate.refresh_canonical_block(header)
+        return self._save_blocks_for(user_id, project_id, service,
+                                     draft, draft["sections"])
+
+    def edit_element(self, user_id: str, project_id: str, service: str,
+                     index: int, element: str, text: Optional[str] = None,
+                     lines: Optional[list] = None,
+                     baseline_pending: Optional[bool] = None) -> dict:
+        """Write ONE element of a goal block (goal / baseline /
+        indicators) — the element-level analogue of edit_section.
+        The element becomes reviewer-AUTHORED: generation never
+        overwrites it afterwards. For the baseline, an
+        assessment-pending flag may be set (with the statement as
+        its text): the baseline then states what remains to be
+        assessed, as the canonical example's own baselines do, and
+        exports as ordinary baseline prose."""
+        _project, draft = self._canonical_draft(user_id, project_id, service)
+        block = self._goal_block_at(draft, index)
+        if element not in populate.GOAL_ELEMENTS:
+            raise DocGenError(
+                "element must be one of goal, baseline, indicators")
+        if element == "indicators":
+            washed = [self._wash_value(project_id, str(x), "indicator")
+                      for x in (lines or []) if str(x).strip()]
+            block["indicators"] = washed
+        else:
+            if text is None and not (
+                    element == "baseline" and baseline_pending is not None):
+                raise DocGenError("No text supplied for the element.")
+            if text is not None:
+                key = "goal_text" if element == "goal" else "baseline_text"
+                block[key] = self._wash_value(
+                    project_id, text, f"{element} element")
+        if element == "baseline" and baseline_pending is not None:
+            block["baseline_pending"] = bool(baseline_pending)
+        block.setdefault("authored", {el: False
+                                      for el in populate.GOAL_ELEMENTS})
+        block["authored"][element] = True
+        populate.refresh_canonical_block(block)
+        return self._save_blocks_for(user_id, project_id, service,
+                                     draft, draft["sections"])
+
+    def apply_proposal(self, user_id: str, project_id: str,
+                       service: str, proposal: dict) -> dict:
+        """Apply ONE discussion proposal the founder explicitly
+        accepted. The proposal text is washed at storage through the
+        same path as his own edits; the elements it lands in are
+        marked proposal-applied (attributed, and thereafter
+        protected from generation overwrite exactly as his own
+        writing is). Header values arrive ONLY through this path —
+        never as silent generation writes. An unaccepted proposal is
+        stored nowhere and changes nothing."""
+        _project, draft = self._canonical_draft(user_id, project_id, service)
+        if not isinstance(proposal, dict):
+            raise DocGenError("A proposal must be an object.")
+        target = proposal.get("target")
+        sections = draft["sections"]
+        if target == "header":
+            field = proposal.get("field")
+            if field not in populate.HEADER_FIELD_KEYS:
+                raise DocGenError("Unknown header field in the proposal.")
+            sections[0]["header_fields"][field] = self._wash_value(
+                project_id, str(proposal.get("value") or ""),
+                "proposed header value",
+                label=dict(populate.HEADER_FIELDS)[field])
+            populate.refresh_canonical_block(sections[0])
+        elif target == "goal":
+            goals = [b for b in sections if b.get("kind") == "goal"]
+            try:
+                number = int(proposal.get("goal"))
+            except (TypeError, ValueError):
+                raise DocGenError(
+                    "The proposal does not name a goal number.") from None
+            if not (1 <= number <= len(goals)):
+                raise DocGenError("The proposal's goal no longer exists.")
+            block = goals[number - 1]
+            self._apply_proposal_elements(project_id, block, proposal)
+        elif target == "new_goal":
+            block = populate.new_goal_block(
+                str(proposal.get("category") or "").strip(),
+                str(proposal.get("title") or "").strip())
+            if not block["goal_title"]:
+                raise DocGenError("The proposed goal has no title.")
+            records = self._generation_records(project_id)
+            entries = [r["entry"] for r in records]
+            chunks, prev_sections, prev_sources = \
+                populate.build_material_with_sources(entries)
+            block["selection"] = populate.goal_block_selection(
+                block, prev_sections, chunks, prev_sources=prev_sources)
+            self._apply_proposal_elements(
+                project_id, block,
+                {"element": None,
+                 "goal": proposal.get("goal"),
+                 "baseline": proposal.get("baseline"),
+                 "indicators": proposal.get("indicators")},
+                new_goal=True)
+            sections = sections + [block]
+        else:
+            raise DocGenError("Unknown proposal target.")
+        return self._save_blocks_for(user_id, project_id, service,
+                                     draft, sections)
+
+    def _apply_proposal_elements(self, project_id: str, block: dict,
+                                 proposal: dict,
+                                 new_goal: bool = False) -> None:
+        """Land a proposal's element values into a goal block,
+        washed, attributed proposal-applied, overwrite-protected."""
+        block.setdefault("proposal_applied",
+                         {el: False for el in populate.GOAL_ELEMENTS})
+
+        def _set(element: str, value) -> None:
+            if value is None:
+                return
+            if element == "indicators":
+                block["indicators"] = [
+                    self._wash_value(project_id, str(x), "indicator")
+                    for x in value if str(x).strip()]
+            else:
+                key = "goal_text" if element == "goal" else "baseline_text"
+                block[key] = self._wash_value(
+                    project_id, str(value), f"proposed {element}")
+            block["proposal_applied"][element] = True
+
+        if new_goal:
+            _set("goal", proposal.get("goal"))
+            _set("baseline", proposal.get("baseline"))
+            _set("indicators", proposal.get("indicators"))
+        else:
+            element = proposal.get("element")
+            if element == "indicators":
+                _set("indicators", proposal.get("lines"))
+            elif element in ("goal", "baseline"):
+                _set(element, proposal.get("text"))
+            else:
+                raise DocGenError("Unknown element in the proposal.")
+        populate.refresh_canonical_block(block)
+
+    def supersede_draft(self, user_id: str, project_id: str,
+                        service: str) -> dict:
+        """Archive-and-supersede (founder determination 2026-12-10
+        §II): on the founder's explicit action, a LEGACY draft's
+        record is first preserved on its own row (sections +
+        questions + origin — viewable and exportable through the
+        legacy renderer, byte-identical), and the canonical document
+        (header block, zero goals) becomes the working document.
+        Project-level inputs, discussion, token maps and dispatch
+        records are untouched: no material is re-uploaded and no
+        history is lost."""
+        self._project(user_id, project_id)
+        service = (service or "").strip().upper()
+        if service not in SERVICES:
+            raise DocGenError("service must be ILS or TDS")
+        draft = self.store.get_draft(project_id, service)
+        if draft is None:
+            raise NotFoundError(f"No {service} draft yet — nothing to move.")
+        if populate.is_canonical(draft["sections"]):
+            raise DocGenError(
+                "This draft already uses the canonical document format.")
+        archive = {"sections": draft["sections"],
+                   "questions": draft["questions"],
+                   "origin": draft["origin"]}
+        if not self.store.set_draft_archive(project_id, service, archive):
+            raise DocGenError(
+                "An archived draft already exists for this service "
+                "and is never overwritten.")
+        records = self._generation_records(project_id)
+        entries = [r["entry"] for r in records]
+        sections, questions = populate.scaffold_canonical_document(
+            service, entries)
+        draft_state = inherit([r["restriction_state"] for r in records])
+        self.store.save_draft(
+            project_id, service, sections=sections, questions=questions,
+            origin="canonical-supersede",
+            restrictions_json=draft_state.serialize(),
+            resolution_json="")
         return self.get_draft(user_id, project_id, service)
 
     def set_selection_overrides(self, user_id: str, project_id: str,
@@ -1176,21 +1860,68 @@ class DocGenService:
         """Returns (filename, content, media_type). The exported
         document is the founder's own: identifiers restored into it,
         rendered server-side from the washed draft + the project's
-        token maps."""
+        token maps.
+
+        Formats: ``md``/``html`` — the WORKING DRAFT (legacy
+        renderer, internal apparatus included), a clearly separate
+        artifact from the finished ISP. ``canonical-md`` /
+        ``canonical-html`` — the canonical ISP itself: the
+        professional document only, in the canonical format.
+        ``archived-md`` / ``archived-html`` — the preserved legacy
+        draft from before a supersession, rendered through the
+        legacy renderer exactly as it exported before it was
+        archived."""
         project = self._project(user_id, project_id)
         service = (service or "").strip().upper()
         draft = self.store.get_draft(project_id, service)
         if draft is None:
             raise NotFoundError(f"No {service} draft yet — generate one first.")
+        safe_label = "".join(c if c.isalnum() or c in "-_" else "-"
+                             for c in project["label"]).strip("-") or "isp"
+        fmt_l = (fmt or "md").lower()
+        if fmt_l in ("canonical-md", "canonical-html"):
+            if not populate.is_canonical(draft["sections"]):
+                raise DocGenError(
+                    "This draft uses the previous section format. "
+                    "Move it to the canonical document (supersede) to "
+                    "export the finished ISP.")
+            sections = self._restore_sections(project_id, draft["sections"])
+            md = populate.render_canonical(service, sections)
+            if fmt_l == "canonical-html":
+                return (f"{safe_label}-{service}-isp.html",
+                        populate.md_to_html(
+                            md, f"ISP — {project['label']} — {service}"),
+                        "text/html; charset=utf-8")
+            return (f"{safe_label}-{service}-isp.md", md,
+                    "text/markdown; charset=utf-8")
+        if fmt_l in ("archived-md", "archived-html"):
+            archive = draft.get("archived")
+            if not archive:
+                raise NotFoundError(
+                    "No archived draft exists for this service.")
+            sections = self._restore_sections(
+                project_id, archive.get("sections", []))
+            questions = self._restore_questions(
+                project_id, archive.get("questions", {}))
+            md = populate.render_draft(
+                project["label"], service, sections, questions,
+                self._washed_inputs(project_id),
+                model_note=f"Origin: {archive.get('origin', '')}.")
+            if fmt_l == "archived-html":
+                return (f"{safe_label}-{service}-isp-archived-draft.html",
+                        populate.md_to_html(
+                            md, f"ISP draft (archived) — "
+                                f"{project['label']} — {service}"),
+                        "text/html; charset=utf-8")
+            return (f"{safe_label}-{service}-isp-archived-draft.md", md,
+                    "text/markdown; charset=utf-8")
         sections = self._restore_sections(project_id, draft["sections"])
         questions = self._restore_questions(project_id, draft["questions"])
         md = populate.render_draft(
             project["label"], service, sections, questions,
             self._washed_inputs(project_id),
             model_note=f"Origin: {draft['origin']}.")
-        safe_label = "".join(c if c.isalnum() or c in "-_" else "-"
-                             for c in project["label"]).strip("-") or "isp"
-        if (fmt or "md").lower() == "html":
+        if fmt_l == "html":
             return (f"{safe_label}-{service}-isp-draft.html",
                     populate.md_to_html(
                         md, f"ISP draft — {project['label']} — {service}"),

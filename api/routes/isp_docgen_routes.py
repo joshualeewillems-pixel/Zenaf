@@ -14,7 +14,8 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import (APIRouter, Body, Depends, File, Form, HTTPException,
+                    UploadFile)
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -76,6 +77,52 @@ class EditSectionBody(BaseModel):
 class SelectionOverridesBody(BaseModel):
     exclude_input_ids: list[str] = Field(default_factory=list)
     include_input_ids: list[str] = Field(default_factory=list)
+
+
+class ScaffoldBody(BaseModel):
+    # "legacy" (the template-section scaffold, the established
+    # default) or "canonical" (the canonical document skeleton:
+    # header block + zero goal blocks).
+    format: str = "legacy"
+
+
+class AddGoalBody(BaseModel):
+    category: str = ""
+    goal_title: str
+
+
+class UpdateGoalBody(BaseModel):
+    category: Optional[str] = None
+    goal_title: Optional[str] = None
+
+
+class MoveGoalBody(BaseModel):
+    new_index: int
+
+
+class RenameCategoryBody(BaseModel):
+    old: str
+    new: str
+
+
+class MoveCategoryBody(BaseModel):
+    category: str
+    direction: str  # 'up' | 'down'
+
+
+class RemoveCategoryBody(BaseModel):
+    category: str
+
+
+class HeaderBody(BaseModel):
+    fields: dict = Field(default_factory=dict)
+
+
+class ElementBody(BaseModel):
+    element: str  # 'goal' | 'baseline' | 'indicators'
+    text: Optional[str] = None
+    lines: Optional[list[str]] = None
+    baseline_pending: Optional[bool] = None
 
 
 @router.get("/projects")
@@ -226,15 +273,161 @@ def discuss(project_id: str, body: DiscussBody,
 
 @router.post("/projects/{project_id}/draft/{service}/scaffold")
 def scaffold_draft(project_id: str, service: str,
+                   body: Optional[ScaffoldBody] = None,
                    current_user: dict = Depends(get_current_user)):
     """Create a draft WITHOUT inference: the deterministic writing
     scaffold (template sections, to-establish lists, selection
     manifests) so manual writing, pasting and editing are available
     from minute one, with or without material, with or without an
-    eligible model. A no-op when a draft already exists — a scaffold
-    never overwrites existing section content."""
+    eligible model. With body {"format": "canonical"} the scaffold
+    is the canonical document skeleton (header block + zero goal
+    blocks) instead. A no-op when a draft already exists — a
+    scaffold never overwrites existing section content."""
     try:
-        return _svc().scaffold_draft(_uid(current_user), project_id, service)
+        return _svc().scaffold_draft(
+            _uid(current_user), project_id, service,
+            canonical=bool(body and body.format == "canonical"))
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.post("/projects/{project_id}/draft/{service}/goals", status_code=201)
+def add_goal(project_id: str, service: str, body: AddGoalBody,
+             current_user: dict = Depends(get_current_user)):
+    """Append one goal block to a canonical draft (structure
+    operation). The block starts empty; nothing is invented."""
+    try:
+        return _svc().add_goal(_uid(current_user), project_id, service,
+                               body.category, body.goal_title)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.put("/projects/{project_id}/draft/{service}/blocks/{index}")
+def update_goal(project_id: str, service: str, index: int,
+                body: UpdateGoalBody,
+                current_user: dict = Depends(get_current_user)):
+    """Rename one goal block's category and/or title."""
+    try:
+        return _svc().update_goal(_uid(current_user), project_id, service,
+                                  index, category=body.category,
+                                  goal_title=body.goal_title)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.delete("/projects/{project_id}/draft/{service}/blocks/{index}")
+def remove_goal(project_id: str, service: str, index: int,
+                current_user: dict = Depends(get_current_user)):
+    """Remove one goal block from a canonical draft."""
+    try:
+        return _svc().remove_goal(_uid(current_user), project_id, service,
+                                  index)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.post("/projects/{project_id}/draft/{service}/blocks/{index}/move")
+def move_goal(project_id: str, service: str, index: int,
+              body: MoveGoalBody,
+              current_user: dict = Depends(get_current_user)):
+    """Reorder one goal block to a new position (header stays first)."""
+    try:
+        return _svc().move_goal(_uid(current_user), project_id, service,
+                                index, body.new_index)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.post("/projects/{project_id}/draft/{service}/categories/rename")
+def rename_category(project_id: str, service: str,
+                    body: RenameCategoryBody,
+                    current_user: dict = Depends(get_current_user)):
+    """Rename a goal category across all its blocks."""
+    try:
+        return _svc().rename_category(_uid(current_user), project_id,
+                                      service, body.old, body.new)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.post("/projects/{project_id}/draft/{service}/categories/move")
+def move_category(project_id: str, service: str, body: MoveCategoryBody,
+                  current_user: dict = Depends(get_current_user)):
+    """Move a whole category group one step up or down."""
+    try:
+        return _svc().move_category(_uid(current_user), project_id, service,
+                                    body.category, body.direction)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.post("/projects/{project_id}/draft/{service}/categories/remove")
+def remove_category(project_id: str, service: str,
+                    body: RemoveCategoryBody,
+                    current_user: dict = Depends(get_current_user)):
+    """Remove a category and its goal blocks (explicit founder act)."""
+    try:
+        return _svc().remove_category(_uid(current_user), project_id,
+                                      service, body.category)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.put("/projects/{project_id}/draft/{service}/header")
+def edit_header(project_id: str, service: str, body: HeaderBody,
+                current_user: dict = Depends(get_current_user)):
+    """Write canonical header field values. The founder supplies
+    restored text; what is stored is its washed form."""
+    try:
+        return _svc().edit_header(_uid(current_user), project_id, service,
+                                  body.fields)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.put("/projects/{project_id}/draft/{service}/blocks/{index}/element")
+def edit_element(project_id: str, service: str, index: int,
+                 body: ElementBody,
+                 current_user: dict = Depends(get_current_user)):
+    """Write ONE element (goal / baseline / indicators) of a goal
+    block. The element becomes reviewer-authored and is protected
+    from generation overwrite thereafter."""
+    try:
+        return _svc().edit_element(
+            _uid(current_user), project_id, service, index, body.element,
+            text=body.text, lines=body.lines,
+            baseline_pending=body.baseline_pending)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.post("/projects/{project_id}/draft/{service}/proposals/apply")
+def apply_proposal(project_id: str, service: str,
+                   body: dict = Body(...),
+                   current_user: dict = Depends(get_current_user)):
+    """Apply ONE discussion proposal the founder explicitly accepted.
+    Header values arrive only through this path; applied elements
+    are attributed and protected from generation overwrite. An
+    unaccepted proposal is stored nowhere."""
+    try:
+        return _svc().apply_proposal(_uid(current_user), project_id,
+                                     service, body)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.post("/projects/{project_id}/draft/{service}/supersede")
+def supersede_draft(project_id: str, service: str,
+                    current_user: dict = Depends(get_current_user)):
+    """Archive-and-supersede: preserve the legacy draft on its own
+    record (viewable and exportable through the legacy renderer) and
+    make the canonical document the working draft. Explicit founder
+    action only; inputs, discussion and dispatch records are
+    untouched."""
+    try:
+        return _svc().supersede_draft(_uid(current_user), project_id,
+                                      service)
     except Exception as exc:  # noqa: BLE001
         raise _http(exc) from exc
 
@@ -319,8 +512,12 @@ def edit_section(project_id: str, service: str, section_index: int,
 @router.get("/projects/{project_id}/export/{service}")
 def export_document(project_id: str, service: str, format: str = "md",
                     current_user: dict = Depends(get_current_user)):
-    """Download the founder's own document (Markdown or HTML) with
-    identifiers restored into it."""
+    """Download the founder's own document with identifiers
+    restored into it. format: md/html = the working draft;
+    canonical-md/canonical-html = the finished ISP in the
+    canonical format (professional document only);
+    archived-md/archived-html = the preserved pre-supersession
+    legacy draft."""
     try:
         filename, content, media_type = _svc().export_document(
             _uid(current_user), project_id, service, format)

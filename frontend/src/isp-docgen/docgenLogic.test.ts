@@ -358,6 +358,43 @@ describe('caseloadIndicators', () => {
     expect(reviewed.map((i) => i.kind)).toEqual(['reviewed'])
     expect(reviewed[0].label).toBe('Reviewed')
   })
+  it('review standing: current attestation reads Reviewed; changed reads changed-since', () => {
+    const current = caseloadIndicators(
+      summary({
+        populated: 10,
+        reviewed_at: '2026-12-10T10:00:00Z',
+        reviewed_by: 'u1',
+        review_current: true,
+      }),
+      undefined,
+    )
+    expect(current.map((i) => i.kind)).toEqual(['reviewed'])
+    expect(current[0].label).toBe('Reviewed')
+    const changed = caseloadIndicators(
+      summary({
+        populated: 10,
+        reviewed_at: '2026-12-10T10:00:00Z',
+        reviewed_by: 'u1',
+        review_current: false,
+      }),
+      undefined,
+    )
+    expect(changed.map((i) => i.kind)).toEqual(['reviewed-changed'])
+    expect(changed[0].label).toBe('Reviewed · changed since')
+  })
+  it('changed standing surfaces even when the change left drafting incomplete', () => {
+    const inds = caseloadIndicators(
+      summary({
+        populated: 4,
+        reviewed_at: '2026-12-10T10:00:00Z',
+        reviewed_by: 'u1',
+        review_current: false,
+      }),
+      { washed: 1, refused: 0 },
+    )
+    expect(inds.map((i) => i.kind)).toContain('reviewed-changed')
+    expect(inds.map((i) => i.kind)).toContain('drafting')
+  })
 })
 
 describe('selectionStateFor', () => {

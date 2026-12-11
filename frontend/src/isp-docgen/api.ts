@@ -38,6 +38,11 @@ export interface DraftSummary {
    * readiness-for-review, which is derived. */
   reviewed_at?: string | null
   reviewed_by?: string | null
+  /** Derived standing of that attestation against the document as
+   * it now stands: true = covers the current substantive document;
+   * false = attested, but the document has changed since; null or
+   * absent = no fingerprint-backed standing to derive. */
+  review_current?: boolean | null
 }
 
 /** How an input arrived at capture (provenance recorded server-side
@@ -170,6 +175,41 @@ export interface DocGenSection {
   } | null
   selection?: SelectionManifest | null
   selection_overrides?: SelectionOverrides | null
+  /** Canonical-document block fields. Absent on legacy sections. */
+  kind?: 'header' | 'goal' | string
+  header_fields?: Record<string, string>
+  category?: string
+  goal_title?: string
+  goal_text?: string
+  baseline_text?: string
+  baseline_pending?: boolean
+  indicators?: string[]
+  authored?: Partial<Record<'goal' | 'baseline' | 'indicators', boolean>>
+  proposal_applied?: Partial<Record<'goal' | 'baseline' | 'indicators', boolean>>
+}
+
+export interface ArchivedDraft {
+  sections: DocGenSection[]
+  questions: { coaches: string[]; client: string[] }
+  origin: string
+}
+
+/** A structured proposal returned by a discussion turn. It is a
+ * suggestion only until the founder explicitly applies it. */
+export interface DocGenProposal {
+  target: 'header' | 'goal' | 'new_goal' | string
+  service?: string
+  field?: string
+  value?: string
+  goal?: number
+  element?: 'goal' | 'baseline' | 'indicators' | string
+  text?: string
+  lines?: string[]
+  category?: string
+  title?: string
+  baseline?: string
+  indicators?: string[]
+  [key: string]: unknown
 }
 
 export interface DocGenDraft {
@@ -182,6 +222,8 @@ export interface DocGenDraft {
   updated_at: string
   reviewed_at?: string | null
   reviewed_by?: string | null
+  review_current?: boolean | null
+  archived?: ArchivedDraft | null
   /** Present on scaffold responses only: whether this call created
    * the scaffold (or found an existing draft untouched). */
   scaffolded?: boolean
@@ -333,6 +375,7 @@ export function discuss(
   withheld_inputs: WithheldInput[]
   allocation?: AllocationInfo | null
   limitation?: string | null
+  proposals?: DocGenProposal[]
 }> {
   return req(`/projects/${projectId}/discuss`, {
     method: 'POST',
@@ -351,13 +394,145 @@ export function getDraft(projectId: string, service: string): Promise<DocGenDraf
   return req(`/projects/${projectId}/draft/${service}`)
 }
 
-/** Create the deterministic writing scaffold for a service: template
- * sections, to-establish lists and selection manifests, with NO
- * model call and NO dispatch evaluation. A no-op when a draft
- * already exists. Works with zero inputs and with inference
+/** Create the deterministic writing scaffold for a service, with NO
+ * model call and NO dispatch evaluation. The default is the legacy
+ * template-section scaffold; `canonical` creates the canonical
+ * document skeleton (header block + zero goal blocks). A no-op when
+ * a draft already exists. Works with zero inputs and with inference
  * unavailable — the desk is open from minute one. */
-export function scaffoldDraft(projectId: string, service: string): Promise<DocGenDraft> {
+export function scaffoldDraft(
+  projectId: string,
+  service: string,
+  format: 'legacy' | 'canonical' = 'legacy',
+): Promise<DocGenDraft> {
   return req(`/projects/${projectId}/draft/${service}/scaffold`, {
+    method: 'POST',
+    body: JSON.stringify({ format }),
+  })
+}
+
+export function addGoal(
+  projectId: string,
+  service: string,
+  category: string,
+  goalTitle: string,
+): Promise<DocGenDraft> {
+  return req(`/projects/${projectId}/draft/${service}/goals`, {
+    method: 'POST',
+    body: JSON.stringify({ category, goal_title: goalTitle }),
+  })
+}
+
+export function updateGoal(
+  projectId: string,
+  service: string,
+  index: number,
+  changes: { category?: string; goal_title?: string },
+): Promise<DocGenDraft> {
+  return req(`/projects/${projectId}/draft/${service}/blocks/${index}`, {
+    method: 'PUT',
+    body: JSON.stringify(changes),
+  })
+}
+
+export function removeGoal(
+  projectId: string,
+  service: string,
+  index: number,
+): Promise<DocGenDraft> {
+  return req(`/projects/${projectId}/draft/${service}/blocks/${index}`, {
+    method: 'DELETE',
+  })
+}
+
+export function moveGoal(
+  projectId: string,
+  service: string,
+  index: number,
+  newIndex: number,
+): Promise<DocGenDraft> {
+  return req(`/projects/${projectId}/draft/${service}/blocks/${index}/move`, {
+    method: 'POST',
+    body: JSON.stringify({ new_index: newIndex }),
+  })
+}
+
+export function renameCategory(
+  projectId: string,
+  service: string,
+  oldName: string,
+  newName: string,
+): Promise<DocGenDraft> {
+  return req(`/projects/${projectId}/draft/${service}/categories/rename`, {
+    method: 'POST',
+    body: JSON.stringify({ old: oldName, new: newName }),
+  })
+}
+
+export function moveCategory(
+  projectId: string,
+  service: string,
+  category: string,
+  direction: 'up' | 'down',
+): Promise<DocGenDraft> {
+  return req(`/projects/${projectId}/draft/${service}/categories/move`, {
+    method: 'POST',
+    body: JSON.stringify({ category, direction }),
+  })
+}
+
+export function removeCategory(
+  projectId: string,
+  service: string,
+  category: string,
+): Promise<DocGenDraft> {
+  return req(`/projects/${projectId}/draft/${service}/categories/remove`, {
+    method: 'POST',
+    body: JSON.stringify({ category }),
+  })
+}
+
+export function editHeader(
+  projectId: string,
+  service: string,
+  fields: Record<string, string>,
+): Promise<DocGenDraft> {
+  return req(`/projects/${projectId}/draft/${service}/header`, {
+    method: 'PUT',
+    body: JSON.stringify({ fields }),
+  })
+}
+
+export function editElement(
+  projectId: string,
+  service: string,
+  index: number,
+  body: {
+    element: 'goal' | 'baseline' | 'indicators'
+    text?: string
+    lines?: string[]
+    baseline_pending?: boolean
+  },
+): Promise<DocGenDraft> {
+  return req(`/projects/${projectId}/draft/${service}/blocks/${index}/element`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  })
+}
+
+export function applyProposal(
+  projectId: string,
+  service: string,
+  proposal: DocGenProposal,
+): Promise<DocGenDraft> {
+  return req(`/projects/${projectId}/draft/${service}/proposals/apply`, {
+    method: 'POST',
+    body: JSON.stringify(proposal),
+  })
+}
+
+export function supersedeDraft(projectId: string, service: string): Promise<DocGenDraft> {
+  return req(`/projects/${projectId}/draft/${service}/supersede`, {
     method: 'POST',
   })
 }
@@ -420,6 +595,14 @@ export function editSection(
   })
 }
 
-export function exportUrl(projectId: string, service: string, format: 'md' | 'html'): string {
+export type ExportFormat =
+  | 'md'
+  | 'html'
+  | 'canonical-md'
+  | 'canonical-html'
+  | 'archived-md'
+  | 'archived-html'
+
+export function exportUrl(projectId: string, service: string, format: ExportFormat): string {
   return `${BASE}/projects/${projectId}/export/${service}?format=${format}`
 }

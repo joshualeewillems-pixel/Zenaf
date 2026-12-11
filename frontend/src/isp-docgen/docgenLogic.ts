@@ -4,6 +4,7 @@
 import type {
   DispatchResolution,
   DocGenInput,
+  DocGenProposal,
   DocGenSection,
   DraftSummary,
   ProjectDeletionReceipt,
@@ -224,7 +225,13 @@ export function withheldText(withheld: WithheldInput[] | null | undefined): stri
  *   founder's explicit action. The two are distinct kinds so the UI
  *   renders them distinctly — readiness never reads as reviewed.
  */
-export type CaseloadIndicatorKind = 'material' | 'drafting' | 'answers' | 'review' | 'reviewed'
+export type CaseloadIndicatorKind =
+  | 'material'
+  | 'drafting'
+  | 'answers'
+  | 'review'
+  | 'reviewed'
+  | 'reviewed-changed'
 
 export interface CaseloadIndicator {
   kind: CaseloadIndicatorKind
@@ -270,7 +277,12 @@ export function caseloadIndicators(
     })
   }
 
-  if (fullyPopulated) {
+  if (summary?.reviewed_at && summary.review_current === false) {
+    // The attestation stands as a historical fact, but it no longer
+    // covers the document as it now stands — a distinct indicator,
+    // shown even when the change also left drafting incomplete.
+    out.push({ kind: 'reviewed-changed', label: 'Reviewed · changed since' })
+  } else if (fullyPopulated) {
     if (summary?.reviewed_at) {
       out.push({ kind: 'reviewed', label: 'Reviewed' })
     } else {
@@ -279,6 +291,80 @@ export function caseloadIndicators(
   }
 
   return out
+}
+
+/** Canonical header fields, mirroring the backend's field order and
+ * labels exactly — the header block is edited field by field. */
+export const HEADER_FIELD_DEFS: { key: string; label: string }[] = [
+  { key: 'uci', label: 'UCI #' },
+  { key: 'name', label: 'Name' },
+  { key: 'dob', label: 'D.O.B' },
+  { key: 'age', label: 'Age' },
+  { key: 'email', label: 'Email' },
+  { key: 'phone', label: 'Phone' },
+  { key: 'parents', label: 'Parent(s)/Guardian(s)' },
+  { key: 'address', label: 'Address' },
+  { key: 'service_coordinator', label: 'Service Coordinator' },
+  { key: 'service_coordinator_email', label: 'Service Coordinator Email' },
+]
+
+/** Whether a draft's sections are canonical blocks (header + goals)
+ * rather than legacy template sections. */
+export function isCanonicalSections(
+  sections: DocGenSection[] | null | undefined,
+): boolean {
+  return !!sections?.some((s) => s.kind === 'header' || s.kind === 'goal')
+}
+
+/** Goal blocks in document order with their render-time numbers:
+ * numbering is derived from position among goal blocks (header
+ * excluded), continuous across category boundaries. */
+export function numberedGoals(
+  sections: DocGenSection[],
+): { section: DocGenSection; index: number; number: number }[] {
+  const out: { section: DocGenSection; index: number; number: number }[] = []
+  sections.forEach((section, index) => {
+    if (section.kind === 'goal') {
+      out.push({ section, index, number: out.length + 1 })
+    }
+  })
+  return out
+}
+
+/** Distinct goal categories in document order. */
+export function goalCategories(sections: DocGenSection[]): string[] {
+  const seen: string[] = []
+  for (const s of sections) {
+    if (s.kind === 'goal') {
+      const c = s.category ?? ''
+      if (!seen.includes(c)) seen.push(c)
+    }
+  }
+  return seen
+}
+
+/** One-line plain summary of a discussion proposal, for the founder's
+ * accept decision. Proposals change nothing until accepted. */
+export function proposalSummary(proposal: DocGenProposal): string {
+  if (proposal.target === 'header') {
+    const label =
+      HEADER_FIELD_DEFS.find((f) => f.key === proposal.field)?.label ??
+      proposal.field ??
+      'Header'
+    return `Header · ${label}: ${proposal.value ?? ''}`
+  }
+  if (proposal.target === 'new_goal') {
+    return `New goal${proposal.category ? ` in ${proposal.category}` : ''}: ${proposal.title ?? ''}`
+  }
+  if (proposal.target === 'goal') {
+    const element = proposal.element ?? 'goal'
+    const content =
+      element === 'indicators'
+        ? (proposal.lines ?? []).join('; ')
+        : (proposal.text ?? '')
+    return `Goal ${proposal.goal ?? ''} · ${element}: ${content}`
+  }
+  return 'Proposal'
 }
 
 /** One input's selection state for a section, from its overrides:

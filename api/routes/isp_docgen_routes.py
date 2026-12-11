@@ -142,12 +142,27 @@ async def add_input_pdf(project_id: str,
     """Upload one PDF document. Its text is extracted inside this
     server (in-process — no external OCR or document service), then
     washed at capture by the shared washing capability, exactly like
-    pasted text; the PDF bytes themselves are not retained. A PDF
-    with no extractable text is refused cleanly and nothing is
-    stored. ``restrictions`` is the same OPTIONAL restriction
-    override as the text path, comma-separated; absent = the system's
-    own determination at capture, present (even empty) = the founder's
-    override with those constraints."""
+    pasted text. A PDF with no extractable text is refused cleanly
+    and nothing is stored. ``restrictions`` is the same OPTIONAL
+    restriction override as the text path, comma-separated; absent =
+    the system's own determination at capture, present (even empty)
+    = the founder's override with those constraints.
+
+    Retention, stated precisely (ingress examination 2026-12-10):
+    original documents are never retained: the application stores
+    only the washed text and its token map, and writes nothing of
+    an original to any durable location. During an upload's
+    request, the web framework's standard multipart processing may
+    hold an upload larger than 1 MB in an unnamed temporary file
+    on the machine's ephemeral disk for the duration of that
+    request; it is created and destroyed by the framework within
+    the request, is never named, catalogued, or persisted, and
+    cannot survive the process. A later project or account erasure
+    does not reach back to this request-time representation, and
+    is not claimed to."""
+    # The request arrives through the ingress middleware's upload
+    # gate (api/ingress.py): bounded concurrency, pre-parse size
+    # refusal, in-memory spool.
     try:
         data = await file.read()
         attested = None

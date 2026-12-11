@@ -1,6 +1,19 @@
 """
 Speech-to-text for Vision & Execution: multipart audio in, transcript JSON out.
 Uses OpenAI Whisper when an API key is available for the signed-in user.
+
+Material lifecycle (ingress accounting, 2026-12-10): the audio is
+parsed by the framework's multipart handling under the app-level
+spool bound (api/ingress.py — in memory for typical payloads),
+read fully into memory by this handler under the ingress
+middleware's upload gate (bounded concurrency, parse included),
+forwarded once to the transcription provider (that external
+dispatch is this endpoint's designed function), and
+never written to disk or stored by the application; only the
+returned transcript text leaves the handler. No size limit for
+this endpoint is established anywhere in the dispatch code or
+configuration — none is invented here; the absence is recorded in
+isp-ingress-correction-report-2026-12-10.md.
 """
 
 from __future__ import annotations

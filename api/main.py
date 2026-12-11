@@ -42,6 +42,19 @@ app = FastAPI(
     version="0.1.0",
 )
 
+# Ingress boundary (founder determinations 2026-12-10 §II; see
+# api/ingress.py): bound the framework's multipart spool so accepted
+# uploads are held in memory, and refuse oversize PDF uploads by
+# Content-Length before the parser runs. The spool assignment is
+# deliberately unguarded — a framework that no longer exposes the
+# attribute must fail loudly here rather than boot with unbounded
+# ingress. The size middleware is added BEFORE CORS so CORS stays
+# outermost and decorates its refusals.
+from api.ingress import UploadSizeLimitMiddleware, apply_multipart_spool_bound
+
+apply_multipart_spool_bound()
+app.add_middleware(UploadSizeLimitMiddleware)
+
 app.add_middleware(
     CORSMiddleware,
     # Dev SPA is bound to 127.0.0.1 only (see frontend/vite.config.ts) so cookies align with API_BASE.
@@ -734,6 +747,18 @@ def _on_startup() -> None:
         print(f"  sqlite vision_execution: {resolved_vision_execution_db_path()}")
     except Exception as e:
         print(f"  vision_execution db path check skipped or failed: {e}")
+    # Ingress boundary: startup sweep of the governed presence-ingest
+    # temp directory. The ingest route's named staging file is
+    # crash-survivable (delete=False, unlinked in a finally); any
+    # file present at startup is an orphan from a dead process.
+    # Guarded: a sweep failure must never block startup.
+    try:
+        from api.ingress import sweep_ingest_temp_dir
+
+        swept = sweep_ingest_temp_dir()
+        print(f"  ingest temp sweep: removed {swept} orphaned upload file(s)")
+    except Exception as e:
+        print(f"  ingest temp sweep FAILED (startup continues): {e}")
     # Upload rapid-fire S1 (§3.3): one deterministic reconciler pass
     # at startup only, never per request. Jobs 'running' (or
     # 'queued' with a stale claim) whose heartbeat is older than the

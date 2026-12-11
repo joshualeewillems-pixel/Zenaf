@@ -24,6 +24,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field, field_validator
 
+from api.ingress import ensure_ingest_temp_dir
 from api.routes.identity_routes import require_installation_owner
 from local_ai.identity import LicenseRequired, ScopeDenied
 from local_ai.presence_ingest.schema import (
@@ -105,8 +106,17 @@ async def upload_export(file: UploadFile = File(...)):
     filename = file.filename or "upload"
     tmp_path: Path | None = None
     try:
+        # Governed staging (ingress correction, 2026-12-10): the
+        # named file is deliberate disk staging for payloads up to
+        # 200 MB — it lives in the dedicated 0700 directory on the
+        # ephemeral temp filesystem (never the persistent volume),
+        # is unlinked in the finally below on every completion or
+        # refusal, and is recovered by the startup sweep
+        # (api/ingress.py) if the process dies before the finally.
         with tempfile.NamedTemporaryFile(
-            delete=False, suffix=Path(filename).suffix
+            delete=False,
+            suffix=Path(filename).suffix,
+            dir=str(ensure_ingest_temp_dir()),
         ) as tmp:
             tmp_path = Path(tmp.name)
             size = 0

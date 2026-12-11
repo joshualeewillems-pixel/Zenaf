@@ -14,7 +14,11 @@ external OCR or document-processing service ever sees the material.
 
 The extracted text is handed to the SAME capture path as pasted
 text (service.add_input -> wash_capture). The PDF bytes themselves
-are never stored.
+are never stored by the application: it stores only the washed
+text and its token map, and writes nothing of an original to any
+durable location. (How the web framework's multipart processing
+handles the upload during its request is stated precisely in the
+qualified claim in api/routes/isp_docgen_routes.py.)
 """
 from __future__ import annotations
 

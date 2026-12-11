@@ -1,7 +1,17 @@
 # Zenaf API bridge. Run from repo root: uvicorn api.main:app --reload
 # Dependencies for all cockpit modes: Analyze, Simulate, Assess, Recommend, Council, Web Research, Next Step
-fastapi>=0.109.0
-python-multipart>=0.0.9
+# PINNED (ingress correction, 2026-12-10): the multipart parser's
+# spool behaviour is part of the confidentiality boundary — uploads
+# are held in memory under a threshold the app sets on Starlette's
+# MultiPartParser at startup (api/ingress.py). The deployed versions
+# were verified from the running staging machine (Starlette 1.10.0 /
+# FastAPI 0.167.0 / python-multipart 0.0.34); pinning makes that
+# behaviour a governed fact instead of a build-time accident. A
+# deliberate bump must re-verify the spool attribute still exists
+# (tests/test_ingress_guard.py fails otherwise).
+fastapi==0.167.0
+starlette==1.10.0
+python-multipart==0.0.34
 uvicorn[standard]>=0.27.0
 httpx>=0.27.0
 pydantic>=2.0.0

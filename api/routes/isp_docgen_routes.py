@@ -148,18 +148,12 @@ async def add_input_pdf(project_id: str,
     the system's own determination at capture, present (even empty)
     = the founder's override with those constraints.
 
-    Retention, stated precisely (ingress examination 2026-12-10):
-    original documents are never retained: the application stores
-    only the washed text and its token map, and writes nothing of
-    an original to any durable location. During an upload's
-    request, the web framework's standard multipart processing may
-    hold an upload larger than 1 MB in an unnamed temporary file
-    on the machine's ephemeral disk for the duration of that
-    request; it is created and destroyed by the framework within
-    the request, is never named, catalogued, or persisted, and
-    cannot survive the process. A later project or account erasure
-    does not reach back to this request-time representation, and
-    is not claimed to."""
+    Retention, stated precisely (ingress examination 2026-12-10;
+    post-correction form, published after the correction was
+    implemented and verified on the deployed system): original
+    documents are never retained and never written to disk:
+    uploads are processed entirely in the server's memory and
+    only the washed text and its token map are stored."""
     # The request arrives through the ingress middleware's upload
     # gate (api/ingress.py): bounded concurrency, pre-parse size
     # refusal, in-memory spool.

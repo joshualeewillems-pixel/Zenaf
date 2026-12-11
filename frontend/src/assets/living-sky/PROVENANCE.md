@@ -176,3 +176,49 @@ composite before merge. On-device visual acceptance remains the
 founder's verdict. The other plate consumers (`GardenScene`,
 `gardenPreload`, `palaceCanvas`) still receive the ground plate as
 their backdrop, now with the Fable ground and contact shadows.
+
+## The painting itself (2026-12-10, founder ruling — "Put in the picture", refined the same evening)
+
+The founder ruled that the layered rebuilds did not reduplicate
+his v3 master painting and directed that the painting itself ship,
+then refined the ruling the same evening: its painted sky comes
+out (the built sky keeps that region), the seat light pulses stay,
+and everything below the sky cut must remain visible.
+
+| Shipped file | Source + method | WebP quality | Bytes |
+|---|---|---:|---:|
+| `world-scroll.webp` | The v3 master `79EC54FD…jpg` (941×1670) at its full frame, with its painted sky removed ALONG THE MOUNTAIN-RIDGE CONTOUR (amendment 2026-12-10 — the founder rejected the first build's straight row-335 cut, which took the ridge's highest tips with the sky): alpha above the ridge silhouette, every tip preserved, the wordmark, red ensō sun and all cloud swirls removed with the sky. The boundary was fitted per column (a seam over a parchment/ink classification, crest-tracked across both left peaks, hand-finished where a swirl dips to the right-hand ridge) and feathered over ~3 px. Converted once with PIL; no retouching, no cropping, no repainting below the contour | q85 | 445,848 |
+| `glow-colour.webp` | Re-seated 2026-12-10 (supersedes the Fable-build row above): the same seat-centred glow fields (same colours, same measured radial profile, peak alpha 158) re-centred on the amended seat anchors, multiplied by a foliage matte derived from the painting itself and a feathered frame guard; 800×1320 paint-stack frame | q85 | 5,554 |
+| `glow-white.webp` | Same re-seating as `glow-colour.webp` (peak alpha 128, warm white) | q85 | 4,732 |
+
+In `LivingSkyScene` the painting replaces the plate, the
+plate-frame tree/place layers and the paint stack's tree layers,
+placed contained in the 400×660 frame at x=0, y=−49.88, w=400,
+h=709.88 (full width at its own aspect, bottom flush with the
+frame; the frame clip crops the transparent band's overflow, and
+every painting row keeps the scene position the first build's
+mapping gave it). The seat glow layers (`glow-colour`,
+`glow-white`) stay in the paint stack — the light pulses at the
+seven seat anchors, per the founder's refinement, re-seated on
+the amended anchors below. `plate.webp` is untouched: `GardenScene`,
+`gardenPreload` and `palaceCanvas` keep the Fable ground plate as
+their backdrop. The layered files (`tree-world`, `place-*`,
+`canopy-*`, `tree-painted`) remain on disk; the scene no longer
+references them. The scene's image payload is now 633,306 bytes
+(world-scroll 445,848 + glows 10,286 + the four untouched assets
+177,172).
+
+Anchor standing (amendment 2026-12-10, on the founder's ruling):
+the seven seat anchors were re-measured onto the painting as an
+EQUIDISTANT ARC of the same character as the old arc — a circle
+of radius 162.6 about (204.8, 307.2), span 148.5°, discs equally
+spaced 24.75° (70.2 units of arc) apart, fitted jointly to the
+painting's seven hue-cluster centroids as placed. Residuals to
+the centroids run 2.1–23.3 units and every disc centre lands on
+its own cluster's foliage (verified against hue masks). YOU and
+all seven place nodes are exactly where they were — the founder
+has the roots under consideration and no root treatment is made.
+Method and full tables are in
+`landing-scroll-implementation-report-2026-12-10.md` (Amendment
+addendum). On-device visual acceptance remains the founder's
+verdict.

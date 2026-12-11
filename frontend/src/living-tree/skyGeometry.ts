@@ -139,36 +139,51 @@ export interface PlaqueLabel {
   nodeId: string
   /** The founder's quality word, lettered on the plaque. */
   word: string
-  /** Plaque centre, scene units. */
+  /** INNER cartouche centre, scene units — the word is centred
+   *  here, on the pale panel inside the painted outline. */
   x: number
   y: number
-  /** Plaque border-box width/height, scene units. */
+  /** Inner panel width/height, scene units. */
+  iw: number
+  ih: number
+  /** Tap-box width/height (the outer cartouche, outline
+   *  included), centred on the same centre. */
   w: number
   h: number
-  /** Lettering size (≈0.54 × the plaque height). */
+  /** Lettering size (0.52 × the inner panel height). */
   fontSize: number
-  /** The word's fitted length (84% of the plaque width), applied
-   *  with SVG textLength so every word sits inside its border. */
+  /** The word's fitted length (88% of the INNER panel width, so
+   *  the word keeps margin from the outline on both sides),
+   *  applied with SVG textLength. */
   textW: number
-  /** Tap-target height (the plaque box, at least 26 units). */
+  /** Tap-target height (the tap box, at least 26 units). */
   hitH: number
 }
 
 /**
- * The seven plaques, measured on the source painting (941×1670):
- * each cartouche's outer border box, converted by the painting's
- * scene mapping (sx = px × 0.42508, sy = py × 0.42508 − 49.88).
- * Source boxes (px): bonsai (102–228, 912–962), rotunda (386–560,
- * 955–1001), scrolls (725–870, 951–996), board (78–182,
- * 1155–1198), bamboo (747–887, 1147–1200), well (362–507,
- * 1442–1487), tea (692–850, 1462–1515).
+ * The seven plaques, RE-MEASURED 2026-12-11 (scroll2 fix): the
+ * first build fitted the words to OUTER border boxes that were
+ * themselves mis-measured (the board's box sat ~15 units left of
+ * its cartouche; the well's and tea's boxes were ~30 px too
+ * narrow) — the founder's screenshot showed words overflowing
+ * edges and riding over outlines. Each cartouche's INNER panel
+ * (the pale field the word must live in) is now measured by
+ * flood fill on the placed painting: the connected non-dark
+ * region inside the dark outline, verified visually per plaque.
+ * Inner panels (source px): bonsai (102–238, 925–973), rotunda
+ * (391–544, 957–1010), scrolls (737–874, 947–996), board
+ * (105–226, 1166–1216), bamboo (746–898, 1150–1204), well
+ * (364–540, 1435–1495), tea (685–860, 1454–1514); converted by
+ * the painting's scene mapping (sx = px × 0.42508,
+ * sy = py × 0.42508 − 49.88). The tap box adds the outline
+ * (≈4.3 units) around the panel.
  */
 export const PLAQUE_LABELS: PlaqueLabel[] = [
-  { nodeId: 'agent-body', word: 'discernment', x: 70.1, y: 348.4, w: 53.6, h: 21.3, fontSize: 11.5, textW: 45.0, hitH: 26 },
-  { nodeId: 'agent-word', word: 'security', x: 201.1, y: 365.9, w: 74.0, h: 19.6, fontSize: 10.6, textW: 62.2, hitH: 26 },
-  { nodeId: 'agent-self', word: 'creativity', x: 339.0, y: 363.9, w: 61.6, h: 19.1, fontSize: 10.3, textW: 51.7, hitH: 26 },
-  { nodeId: 'agent-number', word: 'strategy', x: 55.3, y: 450.2, w: 44.2, h: 18.3, fontSize: 9.9, textW: 37.1, hitH: 26 },
-  { nodeId: 'agent-people', word: 'growth', x: 347.3, y: 448.9, w: 59.5, h: 22.5, fontSize: 12.2, textW: 50.0, hitH: 26 },
-  { nodeId: 'agent-image', word: 'coordinating', x: 184.7, y: 572.6, w: 61.6, h: 19.1, fontSize: 10.3, textW: 51.7, hitH: 26 },
-  { nodeId: 'agent-sound', word: 'relationships', x: 327.7, y: 582.8, w: 67.2, h: 22.5, fontSize: 12.2, textW: 56.4, hitH: 26 },
+  { nodeId: 'agent-body', word: 'discernment', x: 72.3, y: 353.5, iw: 57.8, ih: 20.4, w: 62.1, h: 24.7, fontSize: 10.6, textW: 50.9, hitH: 26 },
+  { nodeId: 'agent-word', word: 'security', x: 198.7, y: 368.2, iw: 65.0, ih: 22.5, w: 69.3, h: 26.8, fontSize: 11.7, textW: 57.2, hitH: 26.8 },
+  { nodeId: 'agent-self', word: 'creativity', x: 342.4, y: 363.1, iw: 58.2, ih: 20.8, w: 62.5, h: 25.1, fontSize: 10.8, textW: 51.2, hitH: 26 },
+  { nodeId: 'agent-number', word: 'strategy', x: 70.3, y: 456.4, iw: 51.4, ih: 21.3, w: 55.7, h: 25.6, fontSize: 11.1, textW: 45.2, hitH: 26 },
+  { nodeId: 'agent-people', word: 'growth', x: 349.4, y: 450.5, iw: 64.6, ih: 23.0, w: 68.9, h: 27.3, fontSize: 12.0, textW: 56.8, hitH: 27.3 },
+  { nodeId: 'agent-image', word: 'coordinating', x: 192.1, y: 572.9, iw: 74.8, ih: 25.5, w: 79.1, h: 29.8, fontSize: 13.3, textW: 65.8, hitH: 29.8 },
+  { nodeId: 'agent-sound', word: 'relationships', x: 328.4, y: 580.9, iw: 74.4, ih: 25.5, w: 78.7, h: 29.8, fontSize: 13.3, textW: 65.5, hitH: 29.8 },
 ]

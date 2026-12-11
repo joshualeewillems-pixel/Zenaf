@@ -113,6 +113,34 @@ function installFetch() {
     if (url.includes('/conversation/invitations')) {
       return Promise.resolve(ok({ conversation_id: TALK_CHAMPION, invitations: [] }))
     }
+    if (url.includes('/conversation/strand/')) {
+      // A minimal resolved strand (the plaque-tap test opens the
+      // word strand's panel through the real view).
+      const key = url.split('/conversation/strand/')[1] ?? 'word'
+      return Promise.resolve(
+        ok({
+          strand_key: key,
+          strand_name: 'Voice',
+          definition: 'How it is said',
+          conversation_id: 'talk-strand-word',
+          is_fresh: true,
+          orientation: {
+            strand_key: key,
+            strand_name: 'Voice',
+            definition: 'How it is said',
+            tagline: '',
+            is_fresh: true,
+            question: 'What wants saying?',
+            invitation: 'Say it here.',
+            talk_line: null,
+            opening_question: null,
+            resume: null,
+          },
+          boundaries: [],
+          sources: [],
+        }),
+      )
+    }
     if (url.includes('/conversation/turn')) {
       const body = JSON.parse(init?.body ?? '{}') as Record<string, unknown>
       return Promise.resolve(
@@ -343,6 +371,35 @@ describe('LivingTreeView home composition', () => {
     expect(body.conversation_id).toBe(TALK_CHAMPION)
     expect(body.archetype_id).toBe('champion')
     expect(container.textContent).toContain('home turn reply')
+  })
+
+  it('tapping a plaque reaches its place — the strand panel opens, the resting talk unmounts (scroll2 fix)', async () => {
+    listFixture = [talk(TALK_CHAMPION, ['champion'], 'champion preview')]
+    renderTree()
+    await flush()
+    // At rest: the home conversation stands below the scene and
+    // no strand panel is open — the state the founder's plaque
+    // taps never left.
+    expect(container.querySelector('.lhome-talk')).not.toBeNull()
+    expect(container.querySelector('.lnarr')).toBeNull()
+    expect(calls.some((u) => u.includes('/conversation/strand/'))).toBe(false)
+    // Tap the rotunda plaque's own hit rect (the on-device tap
+    // target), not the group: the place's destination must fire.
+    const rect = container.querySelector(
+      'g.lplaque[data-plaque-for="agent-word"] rect.lplaque-hit',
+    )
+    if (!rect) throw new Error('rotunda plaque hit rect not found')
+    act(() => {
+      rect.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    })
+    await flush()
+    // The word strand's panel resolved (design key 'voice') —
+    // the same destination the bottom-line security logo opens —
+    // and the resting (root) conversation unmounted: the two
+    // never coexist.
+    expect(calls.some((u) => u.includes('/conversation/strand/voice'))).toBe(true)
+    expect(container.querySelector('.lnarr')).not.toBeNull()
+    expect(container.querySelector('.lhome-talk')).toBeNull()
   })
 
   it('opening a sheet unmounts the inline talk — the mounts never coexist', async () => {

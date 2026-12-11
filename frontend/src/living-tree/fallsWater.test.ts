@@ -18,12 +18,13 @@ import {
 
 describe('the falls channels', () => {
   it('are the two measured waterfall rects, in scene units', () => {
-    // Left falls beside the red maples (source crop box
-    // (100, 428)–(175, 556)); the falls under the bridge
-    // (source crop box (648, 892)–(758, 975)).
+    // Re-measured 2026-12-11 (scroll2 fix) on the white water
+    // itself: left falls beside the red maples (source box
+    // (74, 416)–(168, 588)); the falls under the bridge
+    // (source box (622, 874)–(788, 970)).
     expect(FALL_CHANNELS).toEqual([
-      { x: 42.5, y: 132.1, w: 31.9, h: 54.4 },
-      { x: 275.4, y: 329.3, w: 46.8, h: 35.3 },
+      { x: 31.5, y: 127.0, w: 40.0, h: 73.1 },
+      { x: 264.4, y: 321.5, w: 70.6, h: 40.8 },
     ])
   })
 })

@@ -132,6 +132,31 @@
  * rollers; the wordmark and painted ensō do not come back, and
  * the bar clears the XII station and the canopy top.
  *
+ * Scroll2 fix (2026-12-11, founder's on-device report on the
+ * build above): four defects. (1) THE SUN PAINTED OVER THE
+ * TREE: the celestial group rode above the painting inside the
+ * sky mask, and the extended matte's pockets admitted the disc
+ * in front of the foliage. The celestial group now rides BELOW
+ * the painting, unmasked — the painting's own alpha occludes
+ * the sun, moon and stars, which show through the openings
+ * only. The grades paint twice (backdrop under the celestial
+ * group; world pass over the painting inside the inverse world
+ * mask) so neither the sky in the openings nor the world loses
+ * its grade, and the wash stays with the sky below the painting
+ * (see the layer-order note at the sky group). (2) ARIA'S WATER
+ * MISSED THE FALLS: the channel masks sat on the rock beside
+ * the left cascade and covered half the right fan; both are
+ * re-traced on the white water (fallsWater.ts). (3) THE WORDS
+ * SAT POORLY IN THEIR PLAQUES: they were fitted to outer border
+ * boxes that were themselves mis-measured; each word is now
+ * centred in its plaque's measured INNER cartouche (flood-fill
+ * on the placed asset — PLAQUE_LABELS in skyGeometry.ts).
+ * (4) PLAQUE TAPS: each plaque now carries the same data-node-id
+ * as its bottom-line group and an explicit full-bounds hit rect
+ * (pointer-events: all) whose own click handler stops
+ * propagation — the tap is claimed by the plaque itself, with
+ * exactly the bottom line's dispatch.
+ *
  * Animation discipline (the study's): the SVG is built once and
  * mutated via refs from one rAF loop — astronomy recomputed at 1 Hz,
  * the ensō rotations (pure functions of the minute) every frame, and
@@ -170,8 +195,8 @@ import { resolveStrandLogo, type StrandKey } from './strands'
 import { USER_WEAVE_COLOR } from '../council/colors'
 import worldScrollUrl from '../assets/living-sky/world-scroll.webp'
 import scrollTopRollerUrl from '../assets/living-sky/scroll-top-roller.webp'
-import fallsMaskLeftUrl from '../assets/living-sky/falls-mask-left.png'
-import fallsMaskRightUrl from '../assets/living-sky/falls-mask-right.png'
+import fallsMaskLeftUrl from '../assets/living-sky/falls-channel-left.webp'
+import fallsMaskRightUrl from '../assets/living-sky/falls-channel-right.webp'
 import washUrl from '../assets/living-sky/wash-dawn.webp'
 import glowColourUrl from '../assets/living-sky/glow-colour.webp'
 import glowWhiteUrl from '../assets/living-sky/glow-white.webp'
@@ -389,8 +414,29 @@ export function LivingSkyScene({
   const hookWeather = useSkyWeather()
   const weather = weatherProp ?? hookWeather
   const washRef = useRef<SVGImageElement | null>(null)
-  const gradeNightRef = useRef<SVGRectElement | null>(null)
-  const gradeTintRef = useRef<SVGRectElement | null>(null)
+  /* The grades paint TWICE (2026-12-11, scroll2 fix): once as the
+   * backdrop under the celestial group — the sky seen through the
+   * painting's transparency must carry the time-of-day grade, or
+   * the openings would glow cream at midnight — and once over the
+   * painting itself, clipped to the painting's opaque region, so
+   * the world darkens exactly as before while the multiply stack
+   * never sits on the sun, moon or stars (they ride ABOVE the
+   * backdrop grades and BELOW the painting, whose own alpha
+   * occludes them). Both copies register here; the frame loop
+   * sets every registered element. */
+  const gradeNightEls = useRef<SVGRectElement[]>([])
+  const gradeTintEls = useRef<SVGRectElement[]>([])
+  const gradeReg =
+    (list: { current: SVGRectElement[] }) =>
+    (el: SVGRectElement | null) => {
+      if (el && !list.current.includes(el)) list.current.push(el)
+    }
+  const setGradeOpacity = (
+    list: { current: SVGRectElement[] },
+    v: string,
+  ) => {
+    for (const el of list.current) el.setAttribute('opacity', v)
+  }
   const sunClockRef = useRef<SVGGElement | null>(null)
   const moonClockRef = useRef<SVGGElement | null>(null)
   const sunTrackRef = useRef<SVGPathElement | null>(null)
@@ -414,9 +460,9 @@ export function LivingSkyScene({
   /* Weather layers (Increment 2): the rain/snow grades and the
    * lightning rects in the sky svg, the cloud + shadow divs, the
    * fog div and the shared precip canvas. */
-  const gradeRainRef = useRef<SVGRectElement | null>(null)
-  const gradeSnowRef = useRef<SVGRectElement | null>(null)
-  const gradeSnowBandRef = useRef<SVGRectElement | null>(null)
+  const gradeRainEls = useRef<SVGRectElement[]>([])
+  const gradeSnowEls = useRef<SVGRectElement[]>([])
+  const gradeSnowBandEls = useRef<SVGRectElement[]>([])
   const boltSkyRef = useRef<SVGRectElement | null>(null)
   const boltAllRef = useRef<SVGRectElement | null>(null)
   const cloudElsRef = useRef<Array<HTMLDivElement | null>>([])
@@ -618,15 +664,12 @@ export function LivingSkyScene({
       })
       if (fogRef.current)
         fogRef.current.style.opacity = w === 'Fog' ? '0.95' : '0'
-      gradeRainRef.current?.setAttribute(
-        'opacity',
+      setGradeOpacity(
+        gradeRainEls,
         w === 'Rain' ? '0.16' : w === 'Storm' ? '0.34' : '0',
       )
-      gradeSnowRef.current?.setAttribute('opacity', w === 'Snow' ? '0.18' : '0')
-      gradeSnowBandRef.current?.setAttribute(
-        'opacity',
-        w === 'Snow' ? '0.5' : '0',
-      )
+      setGradeOpacity(gradeSnowEls, w === 'Snow' ? '0.18' : '0')
+      setGradeOpacity(gradeSnowBandEls, w === 'Snow' ? '0.5' : '0')
       if (w !== 'Storm') {
         boltT0 = 0
         boltSkyRef.current?.setAttribute('opacity', '0')
@@ -774,8 +817,8 @@ export function LivingSkyScene({
             : '',
         )
       }
-      gradeNightRef.current?.setAttribute('opacity', st.grades.nightOp.toFixed(3))
-      gradeTintRef.current?.setAttribute('opacity', st.grades.tintOp.toFixed(3))
+      setGradeOpacity(gradeNightEls, st.grades.nightOp.toFixed(3))
+      setGradeOpacity(gradeTintEls, st.grades.tintOp.toFixed(3))
 
       paintWeather(st)
     }
@@ -1047,6 +1090,25 @@ export function LivingSkyScene({
             <rect x="0" y="0" width="400" height="660" fill="#000" />
             <path d={SKY_PATH_D} fill="#fff" fillRule="evenodd" />
           </mask>
+          {/* The world mask (2026-12-11, scroll2 fix): the exact
+              inverse of the sky mask — white where the painting is
+              opaque, black over its transparency. It scopes the
+              OVER-PAINTING grade pass to the painted world only, so
+              the grades keep their strength on the world while the
+              celestial bodies, riding below the painting, are never
+              graded. A vector mask over vector rects — no raster
+              sits inside it (the founder's on-device law). */}
+          <mask
+            id="lsky-world-mask"
+            maskUnits="userSpaceOnUse"
+            x="0"
+            y="0"
+            width="400"
+            height="660"
+          >
+            <rect x="0" y="0" width="400" height="660" fill="#fff" />
+            <path d={SKY_PATH_D} fill="#000" fillRule="evenodd" />
+          </mask>
           <radialGradient id="lsky-sun-glow">
             <stop offset="0%" stopColor="#f4a58c" stopOpacity=".5" />
             <stop offset="55%" stopColor="#ee9a7d" stopOpacity=".16" />
@@ -1082,32 +1144,90 @@ export function LivingSkyScene({
           </clipPath>
         </defs>
         <g clipPath="url(#lsky-frame-clip)">
-          {/* The founder's v3 painting as the world layer (ruling
-              2026-12-10, contour amendment the same evening): its
-              sky is removed along the mountain-ridge contour —
-              the asset keeps the full 941×1670 frame with alpha
-              above the ridge silhouette — and it is placed
-              contained in the 400×660 frame: full width at the
-              painting's own aspect (height 1670 × 400/941 =
-              709.88), bottom flush with the frame's bottom
-              (y = 660 − 709.88 = −49.88), the frame clip cropping
-              the transparent band's overflow. Every painting row
-              keeps the scene position the first build's mapping
-              gave it, so nothing below the contour moves; the
-              built sky shows through the alpha above the ridge.
-              It replaces the plate, the plate-frame tree/place
-              layers and the stack's tree layers in this scene;
-              the seat glows stay in the paint stack further down. */}
-          <image
-            href={worldScrollUrl}
-            x={0}
-            y={-49.88}
-            width={400}
-            height={709.88}
-          />
-          {/* Grades paint the PLATE ONLY: the celestial group sits
-              above them, so the multiply/tint stack never crushes
-              the sun, moon and stars (settled layer order). */}
+          {/* LAYER ORDER (2026-12-11, scroll2 fix — the sun painted
+              OVER the tree): the celestial group used to ride ABOVE
+              the painting, clipped by the sky mask; when the matte
+              was extended behind the tree, the mask's pockets
+              admitted the disc in front of the foliage. The bodies
+              now sit BEHIND the painting and the painting's own
+              alpha occludes them: the sun shows through the cut
+              openings and is hidden by opaque tree and mountain.
+              The stack, bottom to top:
+                1. backdrop grades — the time-of-day and weather
+                   grades over the whole frame, so the sky seen
+                   through the painting's transparency is graded
+                   like the sky above the ridge;
+                2. the ink wash, still scoped by the sky mask to
+                   the painting's transparent region — it lives in
+                   the sky, and the painting's alpha hides it
+                   wherever the world is opaque, exactly as the
+                   mask alone used to scope it (its blaze still
+                   pools at the ridge, PR #662);
+                3. the celestial group, UNMASKED — occlusion comes
+                   from the painting's alpha, never from a mask
+                   drawn above the paint;
+                4. the painting itself;
+                5. the world grades — the same five rects again,
+                   scoped by the inverse world mask to the
+                   painting's opaque region, so the world keeps
+                   the exact grade strength it always had;
+                6. the full-frame lightning pass and the top
+                   scroll roller, as before.
+              The multiply/tint stack therefore never sits on the
+              sun, moon or stars from either side (the settled
+              study law), and no raster image sits inside any
+              mask (the founder's on-device law): the masks scope
+              vector rects and the wash only. */}
+          <g>
+            <rect
+              ref={gradeReg(gradeNightEls)}
+              x={0}
+              y={0}
+              width={400}
+              height={660}
+              fill="#2b3c66"
+              opacity={0}
+              style={{ mixBlendMode: 'multiply' }}
+            />
+            <rect
+              ref={gradeReg(gradeTintEls)}
+              x={0}
+              y={0}
+              width={400}
+              height={660}
+              fill="#26365e"
+              opacity={0}
+            />
+            <rect
+              ref={gradeReg(gradeRainEls)}
+              x={0}
+              y={0}
+              width={400}
+              height={660}
+              fill="#3c4652"
+              opacity={0}
+              style={{ mixBlendMode: 'multiply' }}
+            />
+            <rect
+              ref={gradeReg(gradeSnowEls)}
+              x={0}
+              y={0}
+              width={400}
+              height={660}
+              fill="#becbc4"
+              opacity={0}
+              style={{ mixBlendMode: 'multiply' }}
+            />
+            <rect
+              ref={gradeReg(gradeSnowBandEls)}
+              x={0}
+              y={476}
+              width={400}
+              height={32}
+              fill="url(#lsky-snow-band)"
+              opacity={0}
+            />
+          </g>
           <g mask="url(#lsky-sky-mask)">
             {/* The wash raster is re-scoped to the painting's sky
                 band (2026-12-11): at its old height (250) its
@@ -1127,58 +1247,12 @@ export function LivingSkyScene({
               opacity={0}
             />
           </g>
-          <rect
-            ref={gradeNightRef}
-            x={0}
-            y={0}
-            width={400}
-            height={660}
-            fill="#2b3c66"
-            opacity={0}
-            style={{ mixBlendMode: 'multiply' }}
-          />
-          <rect
-            ref={gradeTintRef}
-            x={0}
-            y={0}
-            width={400}
-            height={660}
-            fill="#26365e"
-            opacity={0}
-          />
-          {/* Weather grades (Increment 2): world-only, like the
-              night/tint pair — the study's gradeRain / gradeSnow /
-              gradeSnowBand, opacities set by paintWeather. */}
-          <rect
-            ref={gradeRainRef}
-            x={0}
-            y={0}
-            width={400}
-            height={660}
-            fill="#3c4652"
-            opacity={0}
-            style={{ mixBlendMode: 'multiply' }}
-          />
-          <rect
-            ref={gradeSnowRef}
-            x={0}
-            y={0}
-            width={400}
-            height={660}
-            fill="#becbc4"
-            opacity={0}
-            style={{ mixBlendMode: 'multiply' }}
-          />
-          <rect
-            ref={gradeSnowBandRef}
-            x={0}
-            y={476}
-            width={400}
-            height={32}
-            fill="url(#lsky-snow-band)"
-            opacity={0}
-          />
-          <g mask="url(#lsky-sky-mask)">
+          {/* The celestial group — ticks, constellation lines,
+              stars, moon, sun and the sky lightning pass. It is
+              deliberately UNMASKED now: the painting above it does
+              the occluding (scroll2 fix, see the layer-order note
+              at the top of this group). */}
+          <g>
             <g ref={ticksRef} className="lsky-ticks">
               <g ref={sunClockRef}>
                 <path
@@ -1305,9 +1379,13 @@ export function LivingSkyScene({
               />
             </g>
             {/* Lightning, sky pass (Increment 2): the study's
-                boltSky — a screen-blend brightening inside the sky
-                mask, driven by boltEnv in the frame loop. Visual
-                only; thunder is not ported (D5). */}
+                boltSky — a screen-blend brightening of the sky,
+                driven by boltEnv in the frame loop. It rides with
+                the celestial group below the painting now, so a
+                bolt lights the sky seen through the openings and
+                never washes over the world (the full-frame pass
+                above the painting keeps that role). Visual only;
+                thunder is not ported (D5). */}
             <rect
               ref={boltSkyRef}
               x={0}
@@ -1317,6 +1395,89 @@ export function LivingSkyScene({
               fill="#f3cb94"
               opacity={0}
               style={{ mixBlendMode: 'screen' }}
+            />
+          </g>
+          {/* The founder's v3 painting as the world layer (ruling
+              2026-12-10, contour amendment the same evening): its
+              sky is removed along the mountain-ridge contour —
+              the asset keeps the full 941×1670 frame with alpha
+              above the ridge silhouette — and it is placed
+              contained in the 400×660 frame: full width at the
+              painting's own aspect (height 1670 × 400/941 =
+              709.88), bottom flush with the frame's bottom
+              (y = 660 − 709.88 = −49.88), the frame clip cropping
+              the transparent band's overflow. Every painting row
+              keeps the scene position the first build's mapping
+              gave it, so nothing below the contour moves; the
+              built sky shows through the alpha above the ridge —
+              and, since the scroll2 fix, THROUGH the pockets
+              behind the tree, with the painting's opaque foliage
+              and mountain occluding the sun, moon and stars that
+              ride beneath it. It replaces the plate, the
+              plate-frame tree/place layers and the stack's tree
+              layers in this scene; the seat glows stay in the
+              paint stack further down. */}
+          <image
+            href={worldScrollUrl}
+            x={0}
+            y={-49.88}
+            width={400}
+            height={709.88}
+          />
+          {/* The world grades: the same five rects as the backdrop
+              pass, scoped by the inverse world mask to the
+              painting's opaque region — the world darkens at night
+              and weathers exactly as before, and the grade stack
+              never touches the celestial bodies showing through
+              the openings. */}
+          <g mask="url(#lsky-world-mask)">
+            <rect
+              ref={gradeReg(gradeNightEls)}
+              x={0}
+              y={0}
+              width={400}
+              height={660}
+              fill="#2b3c66"
+              opacity={0}
+              style={{ mixBlendMode: 'multiply' }}
+            />
+            <rect
+              ref={gradeReg(gradeTintEls)}
+              x={0}
+              y={0}
+              width={400}
+              height={660}
+              fill="#26365e"
+              opacity={0}
+            />
+            <rect
+              ref={gradeReg(gradeRainEls)}
+              x={0}
+              y={0}
+              width={400}
+              height={660}
+              fill="#3c4652"
+              opacity={0}
+              style={{ mixBlendMode: 'multiply' }}
+            />
+            <rect
+              ref={gradeReg(gradeSnowEls)}
+              x={0}
+              y={0}
+              width={400}
+              height={660}
+              fill="#becbc4"
+              opacity={0}
+              style={{ mixBlendMode: 'multiply' }}
+            />
+            <rect
+              ref={gradeReg(gradeSnowBandEls)}
+              x={0}
+              y={476}
+              width={400}
+              height={32}
+              fill="url(#lsky-snow-band)"
+              opacity={0}
             />
           </g>
           {/* Lightning, full-frame pass: the study's boltAll, a
@@ -1561,28 +1722,50 @@ export function LivingSkyScene({
             word set on its painted cartouche at the painting
             position (PLAQUE_LABELS, measured), in the painting's
             own lettering register — a dark umber serif, fitted to
-            the plaque with textLength. Each plaque is a tap
-            target dispatching the same node id as the place's
-            bottom-line logo; the line stands — the plaques are
-            an additional, visible, working expression of the
-            places. These groups are NOT lnode groups: the node
-            count and the bottom line are untouched. */}
+            the plaque's INNER panel with textLength. Each plaque
+            is a tap target dispatching the same node id as the
+            place's bottom-line logo; the line stands — the
+            plaques are an additional, visible, working expression
+            of the places. These groups are NOT lnode groups: the
+            node count and the bottom line are untouched.
+            TAP HARDENING (2026-12-11, scroll2 fix — plaque taps
+            reached the world/trunk conversation on device): the
+            plaque group now mirrors the lnode groups exactly —
+            same data-node-id, group click dispatch — AND its hit
+            rect claims the tap itself: pointer-events: all makes
+            the rect's full bounds the target regardless of paint
+            (the old rect relied on a transparent fill being
+            hit-testable, the group's only painted content being
+            the word), and the rect's own click handler stops
+            propagation, so within the plaque's bounds the plaque
+            wins over every other handler, exactly as a tap on
+            the bottom-line logo dispatches. The groups render
+            after the lnode groups, so a plaque also wins the
+            small overlaps where a cartouche's tap box crosses a
+            bottom-line hit circle's edge. */}
         {PLAQUE_LABELS.map((p) => (
           <g
             key={p.nodeId}
             className="lplaque"
             data-plaque-for={p.nodeId}
+            data-node-id={p.nodeId}
             transform={`translate(${p.x},${p.y})`}
             onClick={() => onTap(p.nodeId)}
             role="button"
             aria-label={p.word}
           >
             <rect
+              className="lplaque-hit"
               x={-p.w / 2}
               y={-p.hitH / 2}
               width={p.w}
               height={p.hitH}
               fill="transparent"
+              style={{ pointerEvents: 'all' }}
+              onClick={(e) => {
+                e.stopPropagation()
+                onTap(p.nodeId)
+              }}
             />
             <text
               style={{ fontSize: `${p.fontSize}px` }}

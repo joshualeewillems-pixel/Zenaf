@@ -176,3 +176,43 @@ composite before merge. On-device visual acceptance remains the
 founder's verdict. The other plate consumers (`GardenScene`,
 `gardenPreload`, `palaceCanvas`) still receive the ground plate as
 their backdrop, now with the Fable ground and contact shadows.
+
+## The painting itself (2026-12-10, founder ruling — "Put in the picture", refined the same evening)
+
+The founder ruled that the layered rebuilds did not reduplicate
+his v3 master painting and directed that the painting itself ship,
+then refined the ruling the same evening: its painted sky comes
+out (the built sky keeps that region), the seat light pulses stay,
+and everything below the sky cut must remain visible.
+
+| Shipped file | Source + method | WebP quality | Bytes |
+|---|---|---:|---:|
+| `world-scroll.webp` | The v3 master `79EC54FD…jpg` (941×1670) with its painted sky band cut at the mountain line: source rows 0–334 removed (cut at row 335 = 20.06% of height — the band holding the "Zenaf" wordmark, the red ensō sun and the cloud swirls; the ridge's highest tips go with it and the mountain masses begin the asset). Converted once with PIL at the cut image's native resolution (941×1335); no retouching, no other cropping, no repainting | q85 | 459,212 |
+
+In `LivingSkyScene` the painting replaces the plate, the
+plate-frame tree/place layers and the paint stack's tree layers,
+placed contained in the 400×660 frame at x=0, y=92.52, w=400,
+h=567.48 (full width at its own aspect, bottom flush with the
+frame). The seat glow layers (`glow-colour`, `glow-white`) stay in
+the paint stack — the light pulses at the seven seat anchors, per
+the founder's refinement. `plate.webp` is untouched: `GardenScene`,
+`gardenPreload` and `palaceCanvas` keep the Fable ground plate as
+their backdrop. The layered files (`tree-world`, `place-*`,
+`canopy-*`, `tree-painted`) remain on disk; the scene no longer
+references them. The scene's image payload is now 745,886 bytes
+(world-scroll 459,212 + glows 109,502 + the four untouched assets
+177,172).
+
+Anchor standing: the painting's features were measured as placed
+(hue-cluster centroids, the stream-braid knot, plaque/feature
+centroids; method and full table in
+`landing-scroll-implementation-report-2026-12-10.md`) against
+`HIT_NODES`. Only the YOU knot lands within ~10 units (7.0); the
+other fourteen miss by 13.5–50.2 — the painting's composition is
+vertically tighter than the layered composition the anchors were
+measured from (canopy features sit ~30–42 units below their
+anchors; ground features ~20–50 above theirs), and no contained
+placement can close a scale difference. `HIT_NODES` is unchanged
+and the integrating PR is held unmerged pending the founder's
+ruling on the anchors. On-device visual acceptance likewise
+remains the founder's verdict.

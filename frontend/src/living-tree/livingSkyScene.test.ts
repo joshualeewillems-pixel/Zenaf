@@ -184,19 +184,19 @@ describe('the YOU photo overlay', () => {
 })
 
 describe('the painted scene itself', () => {
-  it('plate, paint stack and the XII numeral are present', () => {
+  it('world painting, glow stack and the XII numeral are present', () => {
     renderScene()
     const sky = container.querySelector('svg.lsky-sky')
     expect(sky).not.toBeNull()
     const hrefs = Array.from(sky!.querySelectorAll('image')).map(
       (el) => el.getAttribute('href') ?? '',
     )
-    expect(hrefs.some((h) => h.includes('plate'))).toBe(true)
+    expect(hrefs.some((h) => h.includes('world-scroll'))).toBe(true)
     expect(hrefs.some((h) => h.includes('enso-sun'))).toBe(true)
     expect(hrefs.some((h) => h.includes('moon-face'))).toBe(true)
     const paint = container.querySelector('.lsky-paint')
     expect(paint).not.toBeNull()
-    expect(paint!.querySelectorAll('img')).toHaveLength(5)
+    expect(paint!.querySelectorAll('img')).toHaveLength(2)
     expect(sky!.textContent).toContain('XII')
   })
 })

@@ -12,10 +12,11 @@
  * the painting is the first visible expression of the tree, not its
  * replacement.
  *
- * Scene (400×660 units, layers bottom → top): world plate → ink-wash
- * dawn/dusk + night/tint grades (plate only) → celestial group
- * (mountain-masked: clock tracks, stars, moon, ensō sun) → painted
- * tree stack → transparent hit overlay carrying the 15 medallion tap
+ * Scene (400×660 units, layers bottom → top): the founder's v3
+ * painting (sky band cut; see the painting paragraph below) →
+ * ink-wash dawn/dusk + night/tint grades → celestial group
+ * (mountain-masked: clock tracks, stars, moon, ensō sun) → seat
+ * glow stack → transparent hit overlay carrying the 15 medallion tap
  * groups, the attention/invitation badges, and the user's photo over
  * the YOU disc.
  *
@@ -49,21 +50,31 @@
  * mapping point; with Wide off the original paths are untouched.
  * prefers-reduced-motion stills the glow pulse and the ensō creep.
  *
- * v3 repaint + falling leaves (2026-12-10, founder commission): the
- * painted layers were rebuilt from the founder's v3 sprites — the
- * plate carries the painted ground, the tree rides on it as the
- * cropped plate-frame layer tree-world.webp (Fable build, same day:
- * production authored by Claude Fable 5.2 at the founder's
- * direction; the paint stack's tree layers ship transparent by
- * design) with its coloured trunk streams, the seven places ride
- * as their own cropped silhouette layers in the plate frame, and
- * the medallions/glows were re-seated at the measured anchors in
- * skyGeometry.ts (see PROVENANCE.md in the assets folder). The
- * sprites' painted falling leaves were removed from the layers;
- * in their place this component runs an ambient CSS leaf layer
- * (LEAF_SPEC below) — a few leaves in the canopy's colours drifting
- * to the ground, absent under reduced motion, never in the hit
- * layer. The live sky above the plate is unchanged.
+ * The painting itself (2026-12-10, founder ruling — "Put in the
+ * picture", refined the same evening): the layered rebuilds (v3
+ * repaint, blending pass, Fable build) never reduplicated the
+ * founder's v3 master painting to his eye, so the painting itself
+ * is now the world layer. Per his refinement its painted sky band
+ * — wordmark, red ensō sun, cloud swirls — is cut at the mountain
+ * line (source row 335 of 1670) and the built sky keeps that
+ * region; the cut painting (world-scroll.webp, 941×1335) replaces
+ * the plate, the plate-frame tree/place layers and the paint
+ * stack's tree layers in this scene only (the Garden keeps
+ * plate.webp). It sits contained in the scene frame — full width,
+ * bottom flush with the frame's bottom — so everything below the
+ * cut stays visible and the built sky owns the band above it. The
+ * seat light pulses did not retire with the layers: the glow stack
+ * (glow-colour + the rAF-pulsed glow-white) still renders in the
+ * paint stack's frame at the seven seat anchors, and this
+ * component still runs its ambient CSS leaf layer (LEAF_SPEC
+ * below) — a few leaves in the canopy's colours drifting to the
+ * ground, absent under reduced motion, never in the hit layer.
+ * HIT_NODES are unchanged; measured against the painting as
+ * placed, its features land near but not on the anchors (the
+ * painting's composition is tighter than the layered one) — the
+ * anchors move only on the founder's word. See PROVENANCE.md in
+ * the assets folder and the build report
+ * (landing-scroll-implementation-report-2026-12-10).
  *
  * Animation discipline (the study's): the SVG is built once and
  * mutated via refs from one rAF loop — astronomy recomputed at 1 Hz,
@@ -97,23 +108,12 @@ import {
 } from './skyPrefs'
 import { useSkyWeather, type SkyWeatherState } from './skyWeather'
 import { SKY_PATH_D, STARS } from './skyData'
-import { HIT_NODES, PAINTSTACK_TRANSFORM, SKY_PLATE_RECT } from './skyGeometry'
+import { HIT_NODES, PAINTSTACK_TRANSFORM } from './skyGeometry'
 import { USER_WEAVE_COLOR } from '../council/colors'
-import plateUrl from '../assets/living-sky/plate.webp'
-import treeWorldUrl from '../assets/living-sky/tree-world.webp'
-import placeRotundaUrl from '../assets/living-sky/place-rotunda.webp'
-import placeBonsaiUrl from '../assets/living-sky/place-bonsai.webp'
-import placeScrollsUrl from '../assets/living-sky/place-scrolls.webp'
-import placeBoardUrl from '../assets/living-sky/place-board.webp'
-import placeBambooUrl from '../assets/living-sky/place-bamboo.webp'
-import placeWellUrl from '../assets/living-sky/place-well.webp'
-import placeTeaUrl from '../assets/living-sky/place-tea.webp'
+import worldScrollUrl from '../assets/living-sky/world-scroll.webp'
 import washUrl from '../assets/living-sky/wash-dawn.webp'
-import canopyBackUrl from '../assets/living-sky/canopy-back.webp'
 import glowColourUrl from '../assets/living-sky/glow-colour.webp'
 import glowWhiteUrl from '../assets/living-sky/glow-white.webp'
-import treePaintedUrl from '../assets/living-sky/tree-painted.webp'
-import canopyForeUrl from '../assets/living-sky/canopy-fore.webp'
 import ensoSunUrl from '../assets/living-sky/enso-sun.webp'
 import ensoMoonUrl from '../assets/living-sky/enso-moon.webp'
 import moonFaceUrl from '../assets/living-sky/moon-face.webp'
@@ -676,7 +676,7 @@ export function LivingSkyScene({
         nowSeg(tickMoonNowRef.current, moonStations, clock.moonHours, minutes)
       }
 
-      /* grades + ink wash: the plate alone is graded; the wash is
+      /* grades + ink wash: the world alone is graded; the wash is
        * baked strong at the sunrise (right) side and mirrors past
        * the day's midpoint so the blaze follows the setting sun */
       const wEl = washRef.current
@@ -967,51 +967,24 @@ export function LivingSkyScene({
           </clipPath>
         </defs>
         <g clipPath="url(#lsky-frame-clip)">
+          {/* The founder's v3 painting as the world layer (ruling
+              2026-12-10): its sky band is cut at the mountain line,
+              and the cut painting (941×1335) is placed contained in
+              the 400×660 frame — full width at the painting's own
+              aspect (height 1335 × 400/941 = 567.48), bottom flush
+              with the frame's bottom (y = 660 − 567.48 = 92.52) —
+              so everything below the cut stays visible and the
+              built sky owns the band above it. It replaces the
+              plate, the plate-frame tree/place layers and the
+              stack's tree layers in this scene; the seat glows stay
+              in the paint stack further down. */}
           <image
-            href={plateUrl}
-            x={SKY_PLATE_RECT.x}
-            y={SKY_PLATE_RECT.y}
-            width={SKY_PLATE_RECT.w}
-            height={SKY_PLATE_RECT.h}
+            href={worldScrollUrl}
+            x={0}
+            y={92.52}
+            width={400}
+            height={567.48}
           />
-          {/* Fable build (2026-12-10, founder direction — "have fable
-              build it"): the tree and the seven places ship as
-              cropped silhouette layers in the plate's own frame,
-              each an exact sub-rect of the 1024×1536 plate at the
-              scene rect Fable's production audit printed (plate px
-              box ÷ plate px-per-unit, offset by SKY_PLATE_RECT), so
-              the plate's placement maps them undistorted. The tree
-              rides as tree-world directly over the ground — it left
-              the paint stack because the stack's frame clips the
-              canopy at the seat anchors (see PROVENANCE.md); the
-              stack's three tree layers ship transparent by design.
-              Places back to front: bonsai, scrolls, rotunda, board,
-              bamboo, well, tea. Separately replaceable. */}
-          <image
-            href={treeWorldUrl}
-            x={-0.06}
-            y={65.33}
-            width={400.12}
-            height={279.67}
-          />
-          {[
-            { href: placeBonsaiUrl, x: -4.14, y: 331.73, w: 125.55, h: 96.97 },
-            { href: placeScrollsUrl, x: 262.26, y: 338.87, w: 113.3, h: 88.8 },
-            { href: placeRotundaUrl, x: 99.97, y: 339.89, w: 195.98, h: 122.48 },
-            { href: placeBoardUrl, x: 0.96, y: 452.17, w: 130.65, h: 91.86 },
-            { href: placeBambooUrl, x: 257.16, y: 432.78, w: 100.03, h: 92.88 },
-            { href: placeWellUrl, x: 104.05, y: 524.64, w: 160.25, h: 87.78 },
-            { href: placeTeaUrl, x: 279.61, y: 527.7, w: 93.9, h: 101.05 },
-          ].map((layer) => (
-            <image
-              key={layer.href}
-              href={layer.href}
-              x={layer.x}
-              y={layer.y}
-              width={layer.w}
-              height={layer.h}
-            />
-          ))}
           {/* Grades paint the PLATE ONLY: the celestial group sits
               above them, so the multiply/tint stack never crushes
               the sun, moon and stars (settled layer order). */}
@@ -1045,7 +1018,7 @@ export function LivingSkyScene({
             fill="#26365e"
             opacity={0}
           />
-          {/* Weather grades (Increment 2): plate-only, like the
+          {/* Weather grades (Increment 2): world-only, like the
               night/tint pair — the study's gradeRain / gradeSnow /
               gradeSnowBand, opacities set by paintWeather. */}
           <rect
@@ -1234,7 +1207,7 @@ export function LivingSkyScene({
       </svg>
       {/* Weather HTML layers (Increment 2), in the study's order:
           the clouds' terrain shadows and the clouds themselves
-          drift between the sky and the painted tree; fog and the
+          drift between the sky and the painting; fog and the
           precip canvas sit above the paint. All pointer-events
           none — the hit overlay above them takes every tap. */}
       <div className="lsky-shadows" aria-hidden="true">
@@ -1271,12 +1244,13 @@ export function LivingSkyScene({
           />
         ))}
       </div>
+      {/* The paint stack now carries only the seat light pulses:
+          glow-colour's rings and the rAF-pulsed glow-white, still in
+          the stack frame at the seven seat anchors (founder
+          refinement 2026-12-10 — the pulses stay). */}
       <div className="lsky-paint" style={{ transform: PAINTSTACK_TRANSFORM }}>
-        <img src={canopyBackUrl} alt="" />
         <img src={glowColourUrl} alt="" />
         <img ref={glowWhiteRef} src={glowWhiteUrl} alt="" />
-        <img src={treePaintedUrl} alt="" />
-        <img src={canopyForeUrl} alt="" />
       </div>
       <div ref={fogRef} className="lsky-fog" aria-hidden="true" />
       {/* Falling leaves (2026-12-10): above the paint, below the

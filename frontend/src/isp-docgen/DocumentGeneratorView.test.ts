@@ -235,6 +235,130 @@ describe('DocumentGeneratorView', () => {
     )
     expect(links).toContain('/isp-docgen/projects/p1/export/ILS?format=md')
     expect(links).toContain('/isp-docgen/projects/p1/export/ILS?format=html')
+    // The discussion counterparty is identified honestly: the
+    // interim document-preparation assistant, not the Council.
+    expect(text).toContain('document-preparation assistant')
+    expect(text).toContain('not the Council')
+  })
+
+  it('renders the canonical document: header, numbered goals, canonical export, changed review standing', async () => {
+    const canonicalDraft = {
+      project_id: 'p1',
+      service: 'ILS',
+      label: project.label,
+      origin: 'canonical-supersede',
+      updated_at: '2026-12-10T00:00:00Z',
+      unresolved_tokens: [],
+      reviewed_at: '2026-12-10T10:00:00Z',
+      reviewed_by: 'u1',
+      review_current: false,
+      archived: null,
+      sections: [
+        {
+          title: 'Document details',
+          kind: 'header',
+          status: 'complete',
+          established: [],
+          historical: [],
+          preliminary: [],
+          changes: [],
+          to_establish: [],
+          edited_text: null,
+          generation: null,
+          header_fields: {
+            uci: '1234567',
+            name: 'Daniel Reyes',
+            dob: '03/04/1995',
+            age: '31',
+            email: 'family@example.org',
+            phone: '831-555-0100',
+            parents: 'Ana Reyes',
+            address: '12 Ocean Ave',
+            service_coordinator: 'Sam Ortiz',
+            service_coordinator_email: 'sam@example.org',
+          },
+        },
+        {
+          title: 'Independent Bus Travel',
+          kind: 'goal',
+          category: 'Community Access',
+          goal_title: 'Independent Bus Travel',
+          goal_text: 'Ride the bus to the library with verbal prompts only.',
+          baseline_text: 'Taps the travel card unprompted on most rides.',
+          baseline_pending: false,
+          indicators: ['Boards at the usual stop.'],
+          status: 'complete',
+          established: [],
+          historical: [],
+          preliminary: [],
+          changes: [],
+          to_establish: [],
+          edited_text: null,
+          generation: null,
+        },
+        {
+          title: 'Library Group Visits',
+          kind: 'goal',
+          category: 'Social Participation',
+          goal_title: 'Library Group Visits',
+          goal_text: 'Joins the Saturday library group.',
+          baseline_text: 'Attends with a coach nearby.',
+          baseline_pending: true,
+          indicators: ['Greets one group member.'],
+          status: 'complete',
+          established: [],
+          historical: [],
+          preliminary: [],
+          changes: [],
+          to_establish: [],
+          edited_text: null,
+          generation: null,
+        },
+      ],
+      questions: { coaches: [], client: [] },
+      restrictions: { v: 1, provenance: 'established', constraints: [], via: null },
+      dispatch: null,
+      dispatch_refusals: 0,
+      withheld_inputs: [],
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const method = init?.method ?? 'GET'
+        const u = String(url)
+        if (u === '/isp-docgen/projects' && method === 'GET') return json({ projects: [project] })
+        if (u === '/isp-docgen/projects/p1' && method === 'GET') return json(detail)
+        if (u === '/isp-docgen/projects/p1/messages') return json({ messages: [] })
+        if (u === '/isp-docgen/projects/p1/draft/ILS') return json(canonicalDraft)
+        return json({ detail: `unstubbed ${method} ${u}` }, 404)
+      }),
+    )
+    await mount()
+    const text = container.textContent ?? ''
+    expect(text).toContain('Document details')
+    expect(text).toContain('UCI #')
+    expect(text).toContain('Goal 1: Independent Bus Travel')
+    expect(text).toContain('Goal 2: Library Group Visits')
+    expect(text).toContain('Community Access')
+    expect(text).toContain('Social Participation')
+    expect(text).toContain('Assessment pending')
+    expect(text).toContain('Add a goal')
+    // Review standing: the attestation is shown, marked changed
+    // since, and re-attestation is offered again.
+    expect(text).toContain('Reviewed')
+    expect(text).toContain('changed since')
+    const markBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Mark reviewed',
+    )
+    expect(markBtn).toBeTruthy()
+    // The canonical export is the finished ISP; the working draft
+    // remains a separate, clearly named artifact.
+    const links = Array.from(container.querySelectorAll('a')).map((a) =>
+      a.getAttribute('href'),
+    )
+    expect(links).toContain('/isp-docgen/projects/p1/export/ILS?format=canonical-md')
+    expect(links).toContain('/isp-docgen/projects/p1/export/ILS?format=canonical-html')
+    expect(links).toContain('/isp-docgen/projects/p1/export/ILS?format=md')
   })
 
   it('offers per-section retry for a failed section and renders the recovered draft', async () => {

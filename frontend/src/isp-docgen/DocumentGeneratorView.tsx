@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CurrentUser } from '../auth/session'
 import {
+  addGoal,
   addInput,
   addInputPdf,
+  applyProposal,
   createProject,
   deleteInput,
   deleteProject,
   discuss,
+  editElement,
+  editHeader,
   editSection,
   exportUrl,
   generate,
@@ -16,19 +20,28 @@ import {
   listMessages,
   listProjects,
   markReviewed,
+  moveCategory,
+  moveGoal,
+  removeCategory,
+  removeGoal,
+  renameCategory,
   retrySection,
   scaffoldDraft,
   setSelectionOverrides,
+  supersedeDraft,
+  updateGoal,
   type DocGenDraft,
   type DocGenMessage,
   type DocGenProject,
   type DocGenProjectDetail,
+  type DocGenProposal,
   type DocGenSection,
   type DispatchResolution,
   type SelectionOverrides,
   type WithheldInput,
 } from './api'
 import {
+  HEADER_FIELD_DEFS,
   INPUT_TYPE_OPTIONS,
   OVERRIDE_OPTIONS,
   canRetrySection,
@@ -36,8 +49,12 @@ import {
   caseloadIndicators,
   deletionNoticeText,
   dispatchText,
+  goalCategories,
   inputStatusText,
+  isCanonicalSections,
   isPdfFileName,
+  numberedGoals,
+  proposalSummary,
   restrictionText,
   restrictionsForOverride,
   sectionStatusLabel,
@@ -66,6 +83,8 @@ function indicatorChipCls(kind: CaseloadIndicatorKind): string {
   switch (kind) {
     case 'reviewed':
       return 'bg-emerald-700 border-emerald-500 text-emerald-50 font-semibold'
+    case 'reviewed-changed':
+      return 'bg-emerald-950 border-amber-500 text-emerald-100 font-semibold'
     case 'review':
       return 'bg-transparent border-amber-500 text-amber-300'
     case 'answers':
@@ -108,10 +127,24 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
   const [discussDispatch, setDiscussDispatch] = useState<DispatchResolution | null>(null)
   const [discussWithheld, setDiscussWithheld] = useState<WithheldInput[]>([])
   const [discussLimitation, setDiscussLimitation] = useState<string | null>(null)
+  const [discussProposals, setDiscussProposals] = useState<DocGenProposal[]>([])
   const [pdfFile, setPdfFile] = useState<File | null>(null)
   const [chatText, setChatText] = useState('')
   const [editingIdx, setEditingIdx] = useState<number | null>(null)
   const [editText, setEditText] = useState('')
+  // Canonical document editing state: header form, one goal element
+  // at a time, and the add-goal form.
+  const [headerEditing, setHeaderEditing] = useState(false)
+  const [headerValues, setHeaderValues] = useState<Record<string, string>>({})
+  const [elementEdit, setElementEdit] = useState<{
+    index: number
+    element: 'goal' | 'baseline' | 'indicators'
+  } | null>(null)
+  const [elementText, setElementText] = useState('')
+  const [elementLines, setElementLines] = useState<string[]>([])
+  const [elementPending, setElementPending] = useState(false)
+  const [newGoalCategory, setNewGoalCategory] = useState('')
+  const [newGoalTitle, setNewGoalTitle] = useState('')
   // Working packet per-input text view: washed is the default; the
   // restored text is fetched lazily, per input, on explicit request
   // and held only in this session's memory (never stored).
@@ -146,6 +179,9 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
       setDiscussDispatch(null)
       setDiscussWithheld([])
       setDiscussLimitation(null)
+      setDiscussProposals([])
+      setHeaderEditing(false)
+      setElementEdit(null)
       setActiveService((cur) => (d.services.includes(cur) ? cur : d.services[0] ?? 'ILS'))
       const next: Record<string, DocGenDraft | null> = {}
       for (const svc of d.services) {
@@ -230,6 +266,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
       setDiscussDispatch(out.dispatch)
       setDiscussWithheld(out.withheld_inputs)
       setDiscussLimitation(out.limitation ?? null)
+      setDiscussProposals(out.proposals ?? [])
       setChatText('')
     } catch (e) {
       fail(e)
@@ -283,22 +320,129 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
     }
   }
 
-  /** Start a draft WITHOUT inference: the deterministic scaffold
-   * (sections, to-establish lists, selection manifests) so writing,
-   * pasting and editing work from minute one — with or without
-   * material, with or without an eligible model. */
-  async function onScaffold() {
+  /** Start a draft WITHOUT inference: the deterministic scaffold so
+   * writing, pasting and editing work from minute one — with or
+   * without material, with or without an eligible model. The
+   * canonical document is the primary start; the previous section
+   * format remains available as the secondary choice. */
+  async function onScaffold(format: 'legacy' | 'canonical') {
     if (!detail) return
     setError(null)
     setBusy('scaffold')
     try {
-      const draft = await scaffoldDraft(detail.id, activeService)
+      const draft = await scaffoldDraft(detail.id, activeService, format)
       setDrafts((cur) => ({ ...cur, [activeService]: draft }))
       await refreshProjects()
     } catch (e) {
       fail(e)
     } finally {
       setBusy(null)
+    }
+  }
+
+  /** Run one canonical-document operation and adopt the returned
+   * draft. Returns whether it succeeded, so callers can clear their
+   * local form state only on success. */
+  async function runDraft(
+    key: string,
+    thunk: () => Promise<DocGenDraft>,
+    service: string = activeService,
+  ): Promise<boolean> {
+    if (!detail) return false
+    setError(null)
+    setBusy(key)
+    try {
+      const next = await thunk()
+      setDrafts((cur) => ({ ...cur, [service]: next }))
+      await refreshProjects()
+      return true
+    } catch (e) {
+      fail(e)
+      return false
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /** Archive-and-supersede, on the founder's explicit action only:
+   * the legacy draft is preserved on its own record and the
+   * canonical document becomes the working draft. */
+  async function onSupersede() {
+    if (!detail) return
+    if (
+      !window.confirm(
+        'Move this draft to the canonical document? The current draft will be preserved as an archived draft and will stay exportable.',
+      )
+    ) {
+      return
+    }
+    await runDraft('supersede', () => supersedeDraft(detail.id, activeService))
+  }
+
+  async function onSaveHeader() {
+    if (!detail) return
+    const ok = await runDraft('header', () =>
+      editHeader(detail.id, activeService, headerValues),
+    )
+    if (ok) setHeaderEditing(false)
+  }
+
+  function startElementEdit(
+    section: DocGenSection,
+    index: number,
+    element: 'goal' | 'baseline' | 'indicators',
+  ) {
+    setElementEdit({ index, element })
+    setElementText(
+      element === 'goal'
+        ? (section.goal_text ?? '')
+        : (section.baseline_text ?? ''),
+    )
+    setElementLines(section.indicators ?? [])
+    setElementPending(!!section.baseline_pending)
+  }
+
+  async function onSaveElement() {
+    if (!detail || !elementEdit) return
+    const { index, element } = elementEdit
+    const ok = await runDraft('element', () =>
+      editElement(
+        detail.id,
+        activeService,
+        index,
+        element === 'indicators'
+          ? { element, lines: elementLines.filter((l) => l.trim() !== '') }
+          : element === 'baseline'
+            ? { element, text: elementText, baseline_pending: elementPending }
+            : { element, text: elementText },
+      ),
+    )
+    if (ok) setElementEdit(null)
+  }
+
+  async function onAddGoal() {
+    if (!detail || !newGoalTitle.trim()) return
+    const ok = await runDraft('add-goal', () =>
+      addGoal(detail.id, activeService, newGoalCategory.trim(), newGoalTitle.trim()),
+    )
+    if (ok) setNewGoalTitle('')
+  }
+
+  /** Apply ONE discussion proposal the founder explicitly accepted.
+   * An unaccepted proposal is stored nowhere and changes nothing. */
+  async function onApplyProposal(proposal: DocGenProposal, idx: number) {
+    if (!detail) return
+    const service =
+      proposal.service && detail.services.includes(proposal.service)
+        ? proposal.service
+        : activeService
+    const ok = await runDraft(
+      `proposal-${idx}`,
+      () => applyProposal(detail.id, service, proposal),
+      service,
+    )
+    if (ok) {
+      setDiscussProposals((cur) => cur.filter((_, i) => i !== idx))
     }
   }
 
@@ -369,6 +513,17 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
   }
 
   const draft = drafts[activeService] ?? null
+
+  const canonicalDraft = !!draft && isCanonicalSections(draft.sections)
+  const headerSection = canonicalDraft
+    ? draft.sections.find((s) => s.kind === 'header')
+    : undefined
+  const goalEntries = canonicalDraft ? numberedGoals(draft.sections) : []
+  const goalRows = goalEntries.map((entry, i) => ({
+    ...entry,
+    showCategory:
+      i === 0 || entry.section.category !== goalEntries[i - 1].section.category,
+  }))
 
   // Material-selection candidates for the active draft's sections:
   // the project's washed inputs, plus the discussion itself when the
@@ -744,6 +899,10 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
               <p className="text-xs text-slate-400">
                 What you add here counts as current material for the draft.
               </p>
+              <p className="text-xs text-slate-400">
+                You are talking with the document-preparation assistant — an
+                interim helper, not the Council.
+              </p>
               <div className="space-y-2 max-h-80 overflow-auto pr-1">
                 {messages.length === 0 && (
                   <p className="text-sm text-slate-400">
@@ -771,6 +930,45 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
               )}
               {discussLimitation && (
                 <p className="text-xs text-amber-300">{discussLimitation}</p>
+              )}
+              {discussProposals.length > 0 && (
+                <div className="border border-slate-700 rounded-lg p-3 space-y-2">
+                  <p className="text-xs font-semibold text-slate-300">
+                    Suggested for the document
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    Nothing is added unless you apply it.
+                  </p>
+                  {discussProposals.map((p, i) => (
+                    <div
+                      key={i}
+                      className="flex flex-wrap items-center gap-2 text-sm text-slate-200"
+                    >
+                      <span className="min-w-0 flex-1">{proposalSummary(p)}</span>
+                      <span className="flex gap-2">
+                        <button
+                          type="button"
+                          className="text-xs text-amber-300 underline"
+                          disabled={busy === `proposal-${i}`}
+                          onClick={() => void onApplyProposal(p, i)}
+                        >
+                          {busy === `proposal-${i}` ? 'Applying…' : 'Apply'}
+                        </button>
+                        <button
+                          type="button"
+                          className="text-xs text-slate-400 underline"
+                          onClick={() =>
+                            setDiscussProposals((cur) =>
+                              cur.filter((_, j) => j !== i),
+                            )
+                          }
+                        >
+                          Dismiss
+                        </button>
+                      </span>
+                    </div>
+                  ))}
+                </div>
               )}
               <div className="flex gap-2 items-start">
                 <textarea
@@ -814,14 +1012,24 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                   ))}
                 </div>
                 {!draft && (
-                  <button
-                    type="button"
-                    className={btnCls}
-                    disabled={busy === 'scaffold'}
-                    onClick={() => void onScaffold()}
-                  >
-                    {busy === 'scaffold' ? 'Starting…' : `Start ${activeService} draft`}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className={btnCls}
+                      disabled={busy === 'scaffold'}
+                      onClick={() => void onScaffold('canonical')}
+                    >
+                      {busy === 'scaffold' ? 'Starting…' : `Start ${activeService} draft`}
+                    </button>
+                    <button
+                      type="button"
+                      className={ghostBtnCls}
+                      disabled={busy === 'scaffold'}
+                      onClick={() => void onScaffold('legacy')}
+                    >
+                      Start with the previous section format
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
@@ -837,16 +1045,76 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                 </button>
                 {draft && (
                   <>
-                    <a className={ghostBtnCls + ' inline-flex items-center'} href={exportUrl(detail.id, activeService, 'md')}>
-                      Export .md
-                    </a>
-                    <a className={ghostBtnCls + ' inline-flex items-center'} href={exportUrl(detail.id, activeService, 'html')}>
-                      Export .html
-                    </a>
+                    {canonicalDraft ? (
+                      <>
+                        <a className={ghostBtnCls + ' inline-flex items-center'} href={exportUrl(detail.id, activeService, 'canonical-md')}>
+                          Export ISP .md
+                        </a>
+                        <a className={ghostBtnCls + ' inline-flex items-center'} href={exportUrl(detail.id, activeService, 'canonical-html')}>
+                          Export ISP .html
+                        </a>
+                        <a className={ghostBtnCls + ' inline-flex items-center'} href={exportUrl(detail.id, activeService, 'md')}>
+                          Working draft .md
+                        </a>
+                        <a className={ghostBtnCls + ' inline-flex items-center'} href={exportUrl(detail.id, activeService, 'html')}>
+                          Working draft .html
+                        </a>
+                      </>
+                    ) : (
+                      <>
+                        <a className={ghostBtnCls + ' inline-flex items-center'} href={exportUrl(detail.id, activeService, 'md')}>
+                          Export .md
+                        </a>
+                        <a className={ghostBtnCls + ' inline-flex items-center'} href={exportUrl(detail.id, activeService, 'html')}>
+                          Export .html
+                        </a>
+                        {!draft.archived && (
+                          <button
+                            type="button"
+                            className={ghostBtnCls}
+                            disabled={busy === 'supersede'}
+                            onClick={() => void onSupersede()}
+                          >
+                            {busy === 'supersede'
+                              ? 'Moving…'
+                              : 'Move to the canonical document'}
+                          </button>
+                        )}
+                      </>
+                    )}
+                    {draft.archived && (
+                      <>
+                        <a className={ghostBtnCls + ' inline-flex items-center'} href={exportUrl(detail.id, activeService, 'archived-md')}>
+                          Archived draft .md
+                        </a>
+                        <a className={ghostBtnCls + ' inline-flex items-center'} href={exportUrl(detail.id, activeService, 'archived-html')}>
+                          Archived draft .html
+                        </a>
+                      </>
+                    )}
                     {draft.reviewed_at ? (
-                      <span className="text-xs px-2 py-1 rounded-full bg-emerald-700 text-emerald-50 font-semibold">
-                        Reviewed {new Date(draft.reviewed_at).toLocaleDateString()}
-                      </span>
+                      <>
+                        <span
+                          className={`text-xs px-2 py-1 rounded-full font-semibold ${
+                            draft.review_current === false
+                              ? 'bg-transparent border border-amber-500 text-amber-300'
+                              : 'bg-emerald-700 text-emerald-50'
+                          }`}
+                        >
+                          Reviewed {new Date(draft.reviewed_at).toLocaleDateString()}
+                          {draft.review_current === false ? ' · changed since' : ''}
+                        </span>
+                        {draft.review_current === false && (
+                          <button
+                            type="button"
+                            className={ghostBtnCls}
+                            disabled={busy === 'reviewed'}
+                            onClick={() => void onMarkReviewed()}
+                          >
+                            {busy === 'reviewed' ? 'Recording…' : 'Mark reviewed'}
+                          </button>
+                        )}
+                      </>
                     ) : draftReadyForReview ? (
                       <button
                         type="button"
@@ -912,7 +1180,149 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                   paste every section yourself.
                 </p>
               )}
-              {draft &&
+              {draft && canonicalDraft ? (
+                <div className="space-y-3">
+                  {headerSection && (
+                    <HeaderCard
+                      section={headerSection}
+                      editing={headerEditing}
+                      values={headerValues}
+                      busy={busy === 'header'}
+                      onStart={() => {
+                        setHeaderValues({ ...(headerSection.header_fields ?? {}) })
+                        setHeaderEditing(true)
+                      }}
+                      onCancel={() => setHeaderEditing(false)}
+                      onSave={() => void onSaveHeader()}
+                      onChange={(key, value) =>
+                        setHeaderValues((cur) => ({ ...cur, [key]: value }))
+                      }
+                    />
+                  )}
+                  {goalRows.map((row) => (
+                    <div key={row.index} className="space-y-3">
+                      {row.showCategory && (
+                        <CategoryHeader
+                          category={row.section.category ?? ''}
+                          busy={busy}
+                          onRename={(oldName, newName) =>
+                            void runDraft('category', () =>
+                              renameCategory(detail.id, activeService, oldName, newName),
+                            )
+                          }
+                          onMove={(category, direction) =>
+                            void runDraft('category', () =>
+                              moveCategory(detail.id, activeService, category, direction),
+                            )
+                          }
+                          onRemove={(category) => {
+                            if (
+                              window.confirm(
+                                `Remove the category “${category || 'No category'}” and its goals?`,
+                              )
+                            ) {
+                              void runDraft('category', () =>
+                                removeCategory(detail.id, activeService, category),
+                              )
+                            }
+                          }}
+                        />
+                      )}
+                      <GoalCard
+                        section={row.section}
+                        index={row.index}
+                        number={row.number}
+                        canMoveUp={row.index > 1}
+                        canMoveDown={row.index < draft.sections.length - 1}
+                        busy={busy}
+                        elementEdit={elementEdit}
+                        elementText={elementText}
+                        elementLines={elementLines}
+                        elementPending={elementPending}
+                        candidates={selectionCandidates}
+                        selectionBusy={busy === `selection-${row.index}`}
+                        onSelectionChange={(inputId, mode) =>
+                          void onSelectionChange(row.index, inputId, mode)
+                        }
+                        onRetry={() => void onRetrySection(row.index)}
+                        onUpdate={(changes) =>
+                          void runDraft(`goal-${row.index}`, () =>
+                            updateGoal(detail.id, activeService, row.index, changes),
+                          )
+                        }
+                        onRemove={() => {
+                          if (
+                            window.confirm(
+                              `Remove goal ${row.number} (${row.section.goal_title || 'untitled'})?`,
+                            )
+                          ) {
+                            void runDraft(`goal-${row.index}`, () =>
+                              removeGoal(detail.id, activeService, row.index),
+                            )
+                          }
+                        }}
+                        onMove={(newIndex) =>
+                          void runDraft(`goal-${row.index}`, () =>
+                            moveGoal(detail.id, activeService, row.index, newIndex),
+                          )
+                        }
+                        onStartElement={(element) =>
+                          startElementEdit(row.section, row.index, element)
+                        }
+                        onElementTextChange={setElementText}
+                        onElementLinesChange={setElementLines}
+                        onElementPendingChange={setElementPending}
+                        onSaveElement={() => void onSaveElement()}
+                        onCancelElement={() => setElementEdit(null)}
+                      />
+                    </div>
+                  ))}
+                  <div className="border border-slate-700 rounded-lg px-3 py-3 space-y-2">
+                    <h4 className="text-sm font-semibold text-slate-100">Add a goal</h4>
+                    <div className="grid gap-2 md:grid-cols-2">
+                      <label className="block text-xs text-slate-400">
+                        Category
+                        <input
+                          className={inputCls}
+                          value={newGoalCategory}
+                          onChange={(e) => setNewGoalCategory(e.target.value)}
+                          placeholder="e.g. Community Access"
+                        />
+                      </label>
+                      <label className="block text-xs text-slate-400">
+                        Goal title
+                        <input
+                          className={inputCls}
+                          value={newGoalTitle}
+                          onChange={(e) => setNewGoalTitle(e.target.value)}
+                          placeholder="e.g. Independent Bus Travel"
+                        />
+                      </label>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {goalCategories(draft.sections).map((c) => (
+                        <button
+                          key={c || '(none)'}
+                          type="button"
+                          className="text-[11px] px-2 py-0.5 rounded-full border border-slate-600 text-slate-300"
+                          onClick={() => setNewGoalCategory(c)}
+                        >
+                          {c || 'No category'}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className={btnCls}
+                      disabled={busy === 'add-goal' || !newGoalTitle.trim()}
+                      onClick={() => void onAddGoal()}
+                    >
+                      {busy === 'add-goal' ? 'Adding…' : 'Add goal'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                draft &&
                 draft.sections.map((s, idx) => (
                   <SectionCard
                     key={s.title}
@@ -936,7 +1346,8 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                     onChange={setEditText}
                     onSave={() => void onSaveEdit()}
                   />
-                ))}
+                ))
+              )}
               {draft && (draft.questions.coaches.length > 0 || draft.questions.client.length > 0) && (
                 <div className="border-t border-slate-700 pt-3 grid gap-4 md:grid-cols-2">
                   <div>
@@ -1161,6 +1572,613 @@ function SectionCard(props: {
             They never change a document's own protection rules.
           </p>
         </details>
+      )}
+    </article>
+  )
+}
+
+type GoalElement = 'goal' | 'baseline' | 'indicators'
+
+/** The canonical header block: the document's demographic header,
+ * edited field by field. Values arrive restored for the founder's
+ * own view; what is stored is their washed form. */
+function HeaderCard(props: {
+  section: DocGenSection
+  editing: boolean
+  values: Record<string, string>
+  busy: boolean
+  onStart: () => void
+  onCancel: () => void
+  onSave: () => void
+  onChange: (key: string, value: string) => void
+}) {
+  const s = props.section
+  const fields = s.header_fields ?? {}
+  return (
+    <article className="border border-slate-700 rounded-lg px-3 py-2">
+      <div className="flex items-center gap-2">
+        <h4 className="text-sm font-semibold text-slate-100">Document details</h4>
+        <span
+          className={`text-xs px-2 py-0.5 rounded ${
+            s.status === 'complete'
+              ? 'bg-emerald-900 text-emerald-200'
+              : s.status === 'incomplete'
+                ? 'bg-red-950 text-red-200'
+                : 'bg-slate-700 text-slate-200'
+          }`}
+        >
+          {sectionStatusLabel(s)}
+        </span>
+        {!props.editing && (
+          <span className="ml-auto">
+            <button
+              type="button"
+              className="text-xs text-slate-400 underline"
+              onClick={props.onStart}
+            >
+              Edit header
+            </button>
+          </span>
+        )}
+      </div>
+      {props.editing ? (
+        <div className="mt-2 space-y-2">
+          <div className="grid gap-2 md:grid-cols-2">
+            {HEADER_FIELD_DEFS.map((f) => (
+              <label key={f.key} className="block text-xs text-slate-400">
+                {f.label}
+                <input
+                  className={inputCls}
+                  value={props.values[f.key] ?? ''}
+                  onChange={(e) => props.onChange(f.key, e.target.value)}
+                />
+              </label>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className={btnCls}
+              disabled={props.busy}
+              onClick={props.onSave}
+            >
+              Save header
+            </button>
+            <button type="button" className={ghostBtnCls} onClick={props.onCancel}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <dl className="mt-2 grid gap-x-4 gap-y-1 md:grid-cols-2 text-sm">
+          {HEADER_FIELD_DEFS.map((f) => (
+            <div key={f.key} className="flex gap-2">
+              <dt className="text-slate-400 shrink-0">{f.label}:</dt>
+              <dd className="text-slate-100">{fields[f.key] || '—'}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </article>
+  )
+}
+
+/** A goal category heading with its structure operations: rename
+ * (across all its blocks), move the group, or remove it with its
+ * goals — each an explicit founder action. */
+function CategoryHeader(props: {
+  category: string
+  busy: string | null
+  onRename: (oldName: string, newName: string) => void
+  onMove: (category: string, direction: 'up' | 'down') => void
+  onRemove: (category: string) => void
+}) {
+  const [renaming, setRenaming] = useState(false)
+  const [name, setName] = useState(props.category)
+  const busy = props.busy === 'category'
+  return (
+    <div className="flex flex-wrap items-center gap-2 pt-2">
+      <h4 className="text-sm font-semibold text-amber-200">
+        {props.category || 'No category'}
+      </h4>
+      <span className="ml-auto flex flex-wrap gap-3">
+        <button
+          type="button"
+          className="text-xs text-slate-400 underline"
+          disabled={busy}
+          onClick={() => props.onMove(props.category, 'up')}
+        >
+          Move category up
+        </button>
+        <button
+          type="button"
+          className="text-xs text-slate-400 underline"
+          disabled={busy}
+          onClick={() => props.onMove(props.category, 'down')}
+        >
+          Move category down
+        </button>
+        <button
+          type="button"
+          className="text-xs text-slate-400 underline"
+          disabled={busy}
+          onClick={() => props.onRemove(props.category)}
+        >
+          Remove category
+        </button>
+      </span>
+      {renaming ? (
+        <span className="flex w-full gap-2 mt-1">
+          <input
+            className={inputCls}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Category name"
+          />
+          <button
+            type="button"
+            className={btnCls}
+            disabled={busy || !name.trim() || name.trim() === props.category}
+            onClick={() => {
+              props.onRename(props.category, name.trim())
+              setRenaming(false)
+            }}
+          >
+            Save name
+          </button>
+          <button
+            type="button"
+            className={ghostBtnCls}
+            onClick={() => setRenaming(false)}
+          >
+            Cancel
+          </button>
+        </span>
+      ) : (
+        <span className="w-full">
+          <button
+            type="button"
+            className="text-xs text-slate-400 underline"
+            onClick={() => {
+              setName(props.category)
+              setRenaming(true)
+            }}
+          >
+            Rename category
+          </button>
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** The selection manifest + per-input overrides for one block — the
+ * same records the legacy section card shows: selection only, never
+ * a claim about exposure or incorporation. */
+function BlockSelection(props: {
+  section: DocGenSection
+  candidates: { id: string; label: string }[]
+  selectionBusy: boolean
+  onSelectionChange: (inputId: string, mode: 'auto' | 'only' | 'excluded') => void
+}) {
+  const s = props.section
+  const candidateLabel = (id: string | null): string =>
+    props.candidates.find((c) => c.id === id)?.label ?? id ?? 'material'
+  const manifestEntries = [
+    ...(s.selection?.historical ?? []).map((e) => ({ ...e, bucket: 'Historical' })),
+    ...(s.selection?.current ?? []).map((e) => ({ ...e, bucket: 'Current' })),
+  ]
+  return (
+    <>
+      <div className="mt-3 border-t border-slate-700 pt-2">
+        <p className="text-xs font-semibold text-slate-400">
+          Material selected for this goal
+        </p>
+        {manifestEntries.length === 0 ? (
+          <p className="text-xs text-slate-400 mt-1">
+            Nothing selected — no supplied material matched this goal.
+          </p>
+        ) : (
+          <ul className="mt-1 space-y-0.5">
+            {manifestEntries.map((e, i) => (
+              <li key={i} className="text-xs text-slate-300">
+                {candidateLabel(e.input_id)}
+                {e.period ? ` (${e.period})` : ''} · {e.bucket} ·{' '}
+                {e.via === 'heading' ? 'matched by section' : 'matched by content'}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-[11px] text-slate-500 mt-1">
+          This records selection only — what a governed dispatch actually sent
+          is in the dispatch record above, and selection alone does not mean
+          material was used in the text.
+        </p>
+      </div>
+      {props.candidates.length > 0 && (
+        <details className="mt-2">
+          <summary className="text-xs text-slate-400 cursor-pointer">
+            Choose material for this goal
+          </summary>
+          <ul className="mt-2 space-y-1">
+            {props.candidates.map((c) => {
+              const state = selectionStateFor(c.id, s.selection_overrides)
+              return (
+                <li key={c.id} className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="text-slate-200">{c.label}</span>
+                  <span className="ml-auto flex gap-1">
+                    {(
+                      [
+                        ['auto', 'Auto'],
+                        ['only', 'Include only'],
+                        ['excluded', 'Exclude'],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        disabled={props.selectionBusy}
+                        className={`px-2 py-1 rounded border ${
+                          state === mode
+                            ? 'border-amber-500 bg-slate-800 text-slate-100'
+                            : 'border-slate-700 text-slate-300'
+                        }`}
+                        onClick={() => props.onSelectionChange(c.id, mode)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+          <p className="text-[11px] text-slate-500 mt-1">
+            Changes apply the next time this goal is generated or retried.
+            They never change a document's own protection rules.
+          </p>
+        </details>
+      )}
+    </>
+  )
+}
+
+/** One element of a goal block (goal / baseline / indicators) with
+ * its provenance flags and its own edit affordance. */
+function ElementView(props: {
+  title: string
+  authored?: boolean
+  proposalApplied?: boolean
+  onEdit: () => void
+  children: ReactNode
+}) {
+  return (
+    <div className="mt-2">
+      <div className="flex items-center gap-2">
+        <p className="text-xs font-semibold text-slate-400">{props.title}</p>
+        {props.authored && (
+          <span className="text-[11px] px-2 py-0.5 rounded bg-slate-700 text-slate-200">
+            Written by you
+          </span>
+        )}
+        {props.proposalApplied && (
+          <span className="text-[11px] px-2 py-0.5 rounded bg-slate-700 text-slate-200">
+            Applied from a discussion proposal
+          </span>
+        )}
+        <span className="ml-auto">
+          <button
+            type="button"
+            className="text-xs text-slate-400 underline"
+            onClick={props.onEdit}
+          >
+            Edit
+          </button>
+        </span>
+      </div>
+      <div className="mt-1">{props.children}</div>
+    </div>
+  )
+}
+
+/** One canonical goal block: its three distinct elements, its
+ * structure operations, and element-level editing. An authored or
+ * proposal-applied element is protected from generation overwrite —
+ * the flags are shown so that protection is visible. */
+function GoalCard(props: {
+  section: DocGenSection
+  index: number
+  number: number
+  canMoveUp: boolean
+  canMoveDown: boolean
+  busy: string | null
+  elementEdit: { index: number; element: GoalElement } | null
+  elementText: string
+  elementLines: string[]
+  elementPending: boolean
+  candidates: { id: string; label: string }[]
+  selectionBusy: boolean
+  onSelectionChange: (inputId: string, mode: 'auto' | 'only' | 'excluded') => void
+  onRetry: () => void
+  onUpdate: (changes: { category?: string; goal_title?: string }) => void
+  onRemove: () => void
+  onMove: (newIndex: number) => void
+  onStartElement: (element: GoalElement) => void
+  onElementTextChange: (v: string) => void
+  onElementLinesChange: (v: string[]) => void
+  onElementPendingChange: (v: boolean) => void
+  onSaveElement: () => void
+  onCancelElement: () => void
+}) {
+  const s = props.section
+  const [metaEditing, setMetaEditing] = useState(false)
+  const [metaCategory, setMetaCategory] = useState(s.category ?? '')
+  const [metaTitle, setMetaTitle] = useState(s.goal_title ?? '')
+  const editingElement =
+    props.elementEdit?.index === props.index ? props.elementEdit.element : null
+  const elementBusy = props.busy === 'element'
+
+  const editForm = (element: GoalElement) => (
+    <div className="mt-2 space-y-2 border border-slate-600 rounded-lg p-2">
+      {element === 'indicators' ? (
+        <div className="space-y-2">
+          {props.elementLines.map((line, i) => (
+            <div key={i} className="flex gap-2">
+              <input
+                className={inputCls}
+                value={line}
+                onChange={(e) => {
+                  const next = [...props.elementLines]
+                  next[i] = e.target.value
+                  props.onElementLinesChange(next)
+                }}
+                placeholder={`Indicator ${i + 1}`}
+              />
+              <button
+                type="button"
+                className="text-xs text-slate-400 underline shrink-0"
+                onClick={() =>
+                  props.onElementLinesChange(
+                    props.elementLines.filter((_, j) => j !== i),
+                  )
+                }
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="text-xs text-slate-400 underline"
+            onClick={() => props.onElementLinesChange([...props.elementLines, ''])}
+          >
+            Add an indicator
+          </button>
+        </div>
+      ) : (
+        <>
+          <textarea
+            className="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-100 min-h-[80px]"
+            value={props.elementText}
+            onChange={(e) => props.onElementTextChange(e.target.value)}
+            placeholder={
+              element === 'goal' ? 'Write the goal statement…' : 'Write the baseline…'
+            }
+          />
+          {element === 'baseline' && (
+            <label className="flex items-start gap-2 text-xs text-slate-300">
+              <input
+                type="checkbox"
+                checked={props.elementPending}
+                onChange={(e) => props.onElementPendingChange(e.target.checked)}
+              />
+              Assessment pending — this baseline states what remains to be
+              assessed.
+            </label>
+          )}
+        </>
+      )}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          className={btnCls}
+          disabled={elementBusy}
+          onClick={props.onSaveElement}
+        >
+          Save element
+        </button>
+        <button type="button" className={ghostBtnCls} onClick={props.onCancelElement}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  )
+
+  return (
+    <article className="border border-slate-700 rounded-lg px-3 py-2">
+      <div className="flex items-center gap-2">
+        <h4 className="text-sm font-semibold text-slate-100">
+          Goal {props.number}: {s.goal_title || 'Untitled goal'}
+        </h4>
+        <span
+          className={`text-xs px-2 py-0.5 rounded ${
+            s.status === 'complete'
+              ? 'bg-emerald-900 text-emerald-200'
+              : s.status === 'incomplete'
+                ? 'bg-red-950 text-red-200'
+                : 'bg-slate-700 text-slate-200'
+          }`}
+        >
+          {sectionStatusLabel(s)}
+        </span>
+        <span className="ml-auto flex flex-wrap gap-3">
+          {canRetrySection(s) && (
+            <button
+              type="button"
+              className="text-xs text-slate-400 underline"
+              disabled={props.busy === `retry-${props.index}`}
+              onClick={props.onRetry}
+            >
+              {props.busy === `retry-${props.index}` ? 'Retrying…' : 'Retry goal'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="text-xs text-slate-400 underline"
+            disabled={!props.canMoveUp}
+            onClick={() => props.onMove(props.index - 1)}
+          >
+            Move up
+          </button>
+          <button
+            type="button"
+            className="text-xs text-slate-400 underline"
+            disabled={!props.canMoveDown}
+            onClick={() => props.onMove(props.index + 1)}
+          >
+            Move down
+          </button>
+          <button
+            type="button"
+            className="text-xs text-slate-400 underline"
+            onClick={props.onRemove}
+          >
+            Remove goal
+          </button>
+        </span>
+      </div>
+      <p className="text-xs text-slate-400 mt-1">
+        Category: {s.category || 'No category'}{' '}
+        <button
+          type="button"
+          className="underline"
+          onClick={() => {
+            setMetaCategory(s.category ?? '')
+            setMetaTitle(s.goal_title ?? '')
+            setMetaEditing((cur) => !cur)
+          }}
+        >
+          Edit title / category
+        </button>
+      </p>
+      {metaEditing && (
+        <div className="mt-2 space-y-2 border border-slate-600 rounded-lg p-2">
+          <div className="grid gap-2 md:grid-cols-2">
+            <label className="block text-xs text-slate-400">
+              Category
+              <input
+                className={inputCls}
+                value={metaCategory}
+                onChange={(e) => setMetaCategory(e.target.value)}
+              />
+            </label>
+            <label className="block text-xs text-slate-400">
+              Goal title
+              <input
+                className={inputCls}
+                value={metaTitle}
+                onChange={(e) => setMetaTitle(e.target.value)}
+              />
+            </label>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className={btnCls}
+              disabled={!metaTitle.trim()}
+              onClick={() => {
+                props.onUpdate({
+                  category: metaCategory.trim(),
+                  goal_title: metaTitle.trim(),
+                })
+                setMetaEditing(false)
+              }}
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              className={ghostBtnCls}
+              onClick={() => setMetaEditing(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {s.generation?.error && (
+        <p className="text-xs text-amber-300 mt-2">
+          Generation could not complete for this goal — retry it, or write the
+          elements yourself.
+        </p>
+      )}
+      <ElementView
+        title="Goal"
+        authored={!!s.authored?.goal}
+        proposalApplied={!!s.proposal_applied?.goal}
+        onEdit={() => props.onStartElement('goal')}
+      >
+        {s.goal_text ? (
+          <p className="text-sm text-slate-200 whitespace-pre-wrap">{s.goal_text}</p>
+        ) : (
+          <p className="text-sm text-slate-400">Not yet written.</p>
+        )}
+      </ElementView>
+      {editingElement === 'goal' && editForm('goal')}
+      <ElementView
+        title="Baseline"
+        authored={!!s.authored?.baseline}
+        proposalApplied={!!s.proposal_applied?.baseline}
+        onEdit={() => props.onStartElement('baseline')}
+      >
+        {s.baseline_text ? (
+          <p className="text-sm text-slate-200 whitespace-pre-wrap">
+            {s.baseline_text}
+            {s.baseline_pending && (
+              <span className="ml-2 text-[11px] px-2 py-0.5 rounded border border-amber-500 text-amber-300">
+                Assessment pending
+              </span>
+            )}
+          </p>
+        ) : (
+          <p className="text-sm text-slate-400">Not yet written.</p>
+        )}
+      </ElementView>
+      {editingElement === 'baseline' && editForm('baseline')}
+      <ElementView
+        title="Progress Indicators"
+        authored={!!s.authored?.indicators}
+        proposalApplied={!!s.proposal_applied?.indicators}
+        onEdit={() => props.onStartElement('indicators')}
+      >
+        {(s.indicators ?? []).length > 0 ? (
+          <ul className="list-disc ml-5 text-sm text-slate-200">
+            {(s.indicators ?? []).map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-slate-400">None yet.</p>
+        )}
+      </ElementView>
+      {editingElement === 'indicators' && editForm('indicators')}
+      {s.to_establish.length > 0 && (
+        <div className="mt-2">
+          <p className="text-xs text-slate-400">To establish:</p>
+          <ul className="list-disc ml-5 text-sm text-slate-300">
+            {s.to_establish.map((q, i) => (
+              <li key={i}>{q}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {s.selection && (
+        <BlockSelection
+          section={s}
+          candidates={props.candidates}
+          selectionBusy={props.selectionBusy}
+          onSelectionChange={props.onSelectionChange}
+        />
       )}
     </article>
   )

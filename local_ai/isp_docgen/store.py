@@ -129,6 +129,19 @@ _COLUMN_MIGRATIONS = (
     # section completeness (readiness is derivable; review is not).
     ("drafts", "reviewed_at", "TEXT NOT NULL DEFAULT ''"),
     ("drafts", "reviewed_by", "TEXT NOT NULL DEFAULT ''"),
+    # Review STANDING (founder determination 2026-12-10 §I): the
+    # substantive-content fingerprint captured at attestation time,
+    # written ONLY by mark_draft_reviewed alongside the attestation.
+    # Standing (whether the attestation covers the CURRENT document)
+    # is derived by comparing it against the fingerprint of the
+    # document as it now stands — never stored as a state.
+    ("drafts", "reviewed_content_sha256", "TEXT NOT NULL DEFAULT ''"),
+    # Archive-and-supersede (founder determination 2026-12-10 §II):
+    # when a legacy draft is superseded by the canonical document on
+    # the founder's explicit action, its sections/questions/origin are
+    # preserved here on the same row — viewable and exportable
+    # through the legacy renderer, never overwritten once set.
+    ("drafts", "archived_sections_json", "TEXT NOT NULL DEFAULT ''"),
 )
 
 INPUT_TYPES = ("prev-isp", "observations", "coach-note", "client-info", "other")
@@ -533,25 +546,53 @@ class DocGenStore:
                            if row["resolution_json"] else None),
             "reviewed_at": row["reviewed_at"] or None,
             "reviewed_by": row["reviewed_by"] or None,
+            "reviewed_content_sha256":
+                row["reviewed_content_sha256"] or None,
+            "archived": (json.loads(row["archived_sections_json"])
+                         if row["archived_sections_json"] else None),
             "updated_at": row["updated_at"],
         }
 
     def mark_draft_reviewed(self, project_id: str, service: str,
-                            reviewed_by: str) -> bool:
+                            reviewed_by: str,
+                            content_sha256: str = "") -> bool:
         """Record completed professional review of a draft — the
-        founder's explicit attestation. Deliberately NOT a column
+        founder's explicit attestation. Deliberately NOT columns
         save_draft writes: regeneration and editing preserve the
-        attestation, exactly as they preserve edited sections."""
+        attestation, exactly as they preserve edited sections.
+        ``content_sha256`` is the substantive-content fingerprint of
+        the document AS ATTESTED (computed by the service over the
+        stored sections): re-attestation updates timestamp, actor
+        and fingerprint together, which is the natural meaning of
+        reviewing the new revision."""
         with self._lock:
             cur = self._conn.execute(
-                "UPDATE drafts SET reviewed_at = ?, reviewed_by = ?"
+                "UPDATE drafts SET reviewed_at = ?, reviewed_by = ?,"
+                " reviewed_content_sha256 = ?"
                 " WHERE project_id = ? AND service = ?",
-                (_iso_now(), reviewed_by, project_id, service))
+                (_iso_now(), reviewed_by, content_sha256,
+                 project_id, service))
             self._conn.commit()
             found = cur.rowcount > 0
         if found:
             self.touch_project(project_id)
         return found
+
+    def set_draft_archive(self, project_id: str, service: str,
+                          archive: dict) -> bool:
+        """Preserve a legacy draft's record on its own row at
+        supersession time (sections + questions + origin, as one
+        JSON object). Written at most once: an existing archive is
+        the preserved previous work and is never overwritten —
+        returns False when one is already set."""
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE drafts SET archived_sections_json = ?"
+                " WHERE project_id = ? AND service = ?"
+                " AND archived_sections_json = ''",
+                (json.dumps(archive), project_id, service))
+            self._conn.commit()
+            return cur.rowcount > 0
 
     # -- messages ----------------------------------------------------------
     def add_message(self, project_id: str, *, role: str, washed_text: str,

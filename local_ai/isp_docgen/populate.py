@@ -29,7 +29,9 @@ founder's own metadata and is applied at render time only.
 from __future__ import annotations
 
 import datetime
+import hashlib
 import html
+import json
 import re
 from typing import Callable, Optional
 
@@ -699,6 +701,355 @@ def scaffold_document(template_sections: list, inputs: list
     return sections, questions
 
 
+# --- canonical document model -------------------------------------------------
+#
+# The canonical ISP document (founder direction 2026-12-10, the
+# supplied completed CALI Project ISP as governing structural
+# reference) lives in the same drafts.sections_json as a list of
+# BLOCKS: one header block, then goal blocks. A goal block carries a
+# category label and the three DISTINCT elements — goal_text (the
+# desired outcome), baseline_text (the currently supported
+# understanding), indicators (observable developments, one per line)
+# — plus the fields the existing machinery already reads (status,
+# to_establish, generation, selection, selection_overrides), so
+# question derivation, draft summaries, caseload indicators and the
+# preservation logic keep working over blocks unchanged. Goal
+# numbering is a RENDER-time derivation (position among goal
+# blocks), never stored, so it cannot go stale under reorder.
+
+HEADER_FIELDS = [
+    ("uci", "UCI #"),
+    ("name", "Name"),
+    ("dob", "D.O.B"),
+    ("age", "Age"),
+    ("email", "Email"),
+    ("phone", "Phone"),
+    ("parents", "Parent(s)/Guardian(s)"),
+    ("address", "Address"),
+    ("service_coordinator", "Service Coordinator"),
+    ("service_coordinator_email", "Service Coordinator Email"),
+]
+HEADER_FIELD_KEYS = [k for k, _label in HEADER_FIELDS]
+HEADER_FIELD_LABELS = dict(HEADER_FIELDS)
+
+GOAL_ELEMENTS = ("goal", "baseline", "indicators")
+
+
+def _block_base(title: str) -> dict:
+    """The shared block shape: every key the legacy machinery reads
+    from a section record, so a block flows through summaries,
+    question derivation and rendering checks exactly as a section
+    does."""
+    return {"title": title, "purpose": "", "key_questions": [],
+            "established": [], "historical": [], "preliminary": [],
+            "changes": [], "to_establish": [], "generation": None,
+            "edited_text": None,
+            "selection": {"historical": [], "current": []},
+            "selection_overrides": None, "status": "incomplete"}
+
+
+def is_canonical(sections: list) -> bool:
+    """Whether a stored sections list is a canonical block list
+    (header/goal blocks) rather than legacy template sections."""
+    return any(isinstance(b, dict) and b.get("kind") in ("header", "goal")
+               for b in (sections or []))
+
+
+def new_header_block() -> dict:
+    block = _block_base("Document details")
+    block["kind"] = "header"
+    block["header_fields"] = {k: "" for k in HEADER_FIELD_KEYS}
+    return block
+
+
+def new_goal_block(category: str = "", goal_title: str = "") -> dict:
+    block = _block_base(goal_title)
+    block["kind"] = "goal"
+    block["category"] = category or ""
+    block["goal_title"] = goal_title or ""
+    block["goal_text"] = ""
+    block["baseline_text"] = ""
+    block["baseline_pending"] = False
+    block["indicators"] = []
+    # Element provenance: `authored` = the reviewer wrote the element
+    # directly; `proposal_applied` = the reviewer accepted a
+    # discussion proposal into the element. Both are founder acts:
+    # generation never overwrites an element either flag covers.
+    block["authored"] = {el: False for el in GOAL_ELEMENTS}
+    block["proposal_applied"] = {el: False for el in GOAL_ELEMENTS}
+    return block
+
+
+def _element_filled(block: dict, element: str) -> bool:
+    if element == "goal":
+        return bool((block.get("goal_text") or "").strip())
+    if element == "baseline":
+        return bool((block.get("baseline_text") or "").strip())
+    return bool(block.get("indicators"))
+
+
+def _element_protected(block: dict, element: str) -> bool:
+    return bool((block.get("authored") or {}).get(element)
+                or (block.get("proposal_applied") or {}).get(element))
+
+
+def canonical_block_status(block: dict) -> str:
+    """A block's population status, derived from its substantive
+    content — the same three states the legacy sections use, so
+    summaries and caseload indicators read blocks unchanged."""
+    if block.get("kind") == "header":
+        values = [(block.get("header_fields") or {}).get(k, "")
+                  for k in HEADER_FIELD_KEYS]
+        filled = sum(1 for v in values if (v or "").strip())
+        if filled == len(values):
+            return "complete"
+        return "preliminary-only" if filled else "incomplete"
+    filled = sum(1 for el in GOAL_ELEMENTS if _element_filled(block, el))
+    if filled == len(GOAL_ELEMENTS):
+        return "complete"
+    return "preliminary-only" if filled else "incomplete"
+
+
+def canonical_to_establish(block: dict) -> list:
+    if block.get("kind") == "header":
+        fields = block.get("header_fields") or {}
+        return [f"Header field: {label}"
+                for k, label in HEADER_FIELDS
+                if not (fields.get(k) or "").strip()]
+    name = block.get("goal_title") or "this goal"
+    items = []
+    if not _element_filled(block, "goal"):
+        items.append(f"The goal statement (desired outcome) for “{name}”.")
+    if not _element_filled(block, "baseline"):
+        items.append(
+            f"The baseline (current abilities, circumstances and "
+            f"support needs) for “{name}” — or an explicit statement "
+            f"of what remains to be assessed.")
+    elif block.get("baseline_pending"):
+        items.append(
+            f"The baseline for “{name}” is marked assessment-pending: "
+            f"the assessment it names is still outstanding.")
+    if not _element_filled(block, "indicators"):
+        items.append(f"Observable progress indicators for “{name}”.")
+    return items
+
+
+def refresh_canonical_block(block: dict) -> dict:
+    """Recompute a block's derived status and to-establish list from
+    its substantive content. Called after every mutation so the
+    stored record the machinery reads is never stale."""
+    block["status"] = canonical_block_status(block)
+    block["to_establish"] = canonical_to_establish(block)
+    return block
+
+
+def scaffold_canonical_document(service: str, inputs: list) -> tuple[list, dict]:
+    """The canonical writing scaffold (founder direction 2026-12-10
+    §VII step 3): the header block with every field empty and
+    editable, and ZERO goal blocks — categories and goals arise from
+    the individual, never from a template. Deterministic: no model
+    call, no dispatch evaluation; questions derive from the header
+    gaps exactly as the machinery derives them."""
+    header = refresh_canonical_block(new_header_block())
+    sections = [header]
+    return sections, build_questions(sections, inputs)
+
+
+# --- substantive fingerprint (review standing) ----------------------------------
+
+def substantive_document(sections: list) -> list:
+    """The COMPLETE SUBSTANTIVE document, and nothing else — the
+    serialization the review-standing fingerprint covers (founder
+    determination 2026-12-10 §I).
+
+    Canonical model: header field values in canonical order; then per
+    goal block, in document order: category, goal title, goal text,
+    baseline text, the baseline-pending flag, and the indicators in
+    order. Block ORDER is substantive (it is the document's order).
+
+    Legacy model: per section, in order: title and the substantive
+    line content (the four line-lists and the reviewer's edited
+    text).
+
+    EXCLUDED, always: selection manifests and overrides, generation
+    records, statuses, to-establish lists, questions, timestamps,
+    origin, restriction/resolution records, and everything about
+    inputs or supporting material — a change confined to excluded
+    material must not change review standing."""
+    if is_canonical(sections):
+        doc = []
+        for b in sections:
+            if b.get("kind") == "header":
+                fields = b.get("header_fields") or {}
+                doc.append(["header",
+                            [fields.get(k, "") for k in HEADER_FIELD_KEYS]])
+            elif b.get("kind") == "goal":
+                doc.append(["goal", b.get("category", ""),
+                            b.get("goal_title", ""),
+                            b.get("goal_text", ""),
+                            b.get("baseline_text", ""),
+                            bool(b.get("baseline_pending")),
+                            list(b.get("indicators", []))])
+        return doc
+    return [["section", s.get("title", ""),
+             list(s.get("established", [])), list(s.get("historical", [])),
+             list(s.get("preliminary", [])), list(s.get("changes", [])),
+             s.get("edited_text")] for s in (sections or [])]
+
+
+def substantive_fingerprint(sections: list) -> str:
+    """sha256 over the canonical serialization of the substantive
+    document (see substantive_document). Two documents with the same
+    substantive content — whatever their metadata, manifests or
+    generation history — share a fingerprint."""
+    payload = json.dumps(substantive_document(sections),
+                         ensure_ascii=False, sort_keys=True,
+                         separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+# --- canonical population ---------------------------------------------------------
+
+GOAL_PROMPT = """You are helping prepare one goal of an Individual Service Plan (ISP) for a person, for their {service} plan. Work ONLY from the material below — never invent facts, abilities, risks, preferences, people or plans that are not in it.
+
+The material has been privacy-washed: names and identifying details appear as opaque tokens in double brackets, marked WASH_REF with a class such as person_name. Each distinct token stands for one specific person, place or detail. Keep every token EXACTLY as written when you use material containing it — never shorten, alter, translate or guess what a token stands for, and never replace a token with a name.
+
+Goal category: {category}
+Goal title: {goal_title}
+
+HISTORICAL MATERIAL (previous ISP and prior-period records — this is history, NOT current observation):
+{historical}
+
+CURRENT MATERIAL (recent observations and notes):
+{current}
+
+Write the elements of this goal as tagged lines, one element per line:
+[GOAL] the desired developmental or functional outcome, in one line
+[BASELINE] a line describing the person's CURRENT abilities, circumstances, observed limitations or support requirements (repeat the tag for several lines if needed)
+[INDICATOR] one observable or measurable development by which movement toward the goal can be recognised (one line per indicator)
+
+Rules: a [BASELINE] line must be supported by the CURRENT material — never present historical material as if it were current, and never turn a proposed outcome into an established ability. Keep names, numbers, times and levels of support exactly as written — never upgrade or downgrade a level of support. If the supplied material establishes nothing for an element, write NO line for that element — an element with no basis stays empty rather than being invented. If the material contains nothing about this goal at all, reply with exactly: INSUFFICIENT"""
+
+
+_GOAL_TAG_RE = re.compile(
+    r"^\s*(?:[-*•]\s*)?\[(GOAL|BASELINE|INDICATOR)\]\s*[:\-]?\s*(.+)$")
+
+
+def parse_goal_elements(text: str) -> dict:
+    """Parse a canonical population reply into its three elements:
+    goal lines, baseline lines, indicator lines. Untagged lines are
+    ignored — only the three governed element tags carry content."""
+    out = {"goal": [], "baseline": [], "indicators": []}
+    key = {"GOAL": "goal", "BASELINE": "baseline", "INDICATOR": "indicators"}
+    for line in (text or "").splitlines():
+        m = _GOAL_TAG_RE.match(line)
+        if m and m.group(2).strip():
+            out[key[m.group(1)]].append(m.group(2).strip())
+    return out
+
+
+def _goal_pseudo_section(block: dict) -> dict:
+    """The selection-facing shape of a goal block: select_material
+    reads title/purpose/key_questions, exactly as for a template
+    section."""
+    return {
+        "title": block.get("goal_title") or block.get("category") or "Goal",
+        "purpose": (
+            "the goal (desired outcome), the baseline (current "
+            "abilities, circumstances, observed limitations and "
+            "support requirements) and observable progress indicators "
+            "for this goal"),
+        "key_questions": [],
+    }
+
+
+def goal_block_selection(block: dict, prev_sections: dict, chunks: list,
+                         prev_sources: Optional[dict] = None) -> dict:
+    """The deterministic selection manifest for a goal block (the
+    same selection machinery, at block granularity)."""
+    _h, _c, meta = select_material(
+        _goal_pseudo_section(block), prev_sections, chunks,
+        prev_sources=prev_sources,
+        overrides=block.get("selection_overrides"))
+    return meta["selection"]
+
+
+def prepare_goal_block(service: str, block: dict, prev_sections: dict,
+                       chunks: list, generate: Callable[[str], str],
+                       prev_sources: Optional[dict] = None) -> dict:
+    """Populate ONE goal block's empty, unprotected elements from the
+    selected washed material, through the caller's governed generate
+    callable — the canonical analogue of prepare_section.
+
+    Preservation discipline (the #649 standard, at element
+    granularity): an element that already holds content — generated,
+    reviewer-authored, or applied from an accepted proposal — is
+    NEVER re-rolled or overwritten; only empty, unprotected elements
+    are candidates, and a block whose candidates are all settled is
+    returned without any model call. An assessment-pending baseline
+    is founder-set content and is likewise never filled over.
+    Nothing is invented: an element with no basis in the material
+    stays empty and the block's to-establish list says so."""
+    block["selection"] = goal_block_selection(
+        block, prev_sections, chunks, prev_sources=prev_sources)
+    fill = [el for el in GOAL_ELEMENTS
+            if not _element_filled(block, el)
+            and not _element_protected(block, el)]
+    if block.get("baseline_pending") and "baseline" in fill:
+        fill.remove("baseline")
+    if not fill:
+        return refresh_canonical_block(block)
+    pseudo = _goal_pseudo_section(block)
+    hist_text, cur_text, _meta = select_material(
+        pseudo, prev_sections, chunks, prev_sources=prev_sources,
+        overrides=block.get("selection_overrides"))
+    if not hist_text.strip() and not cur_text.strip():
+        return refresh_canonical_block(block)
+    prompt = GOAL_PROMPT.format(
+        service=service, category=block.get("category") or "(none)",
+        goal_title=block.get("goal_title") or "(untitled)",
+        historical=hist_text or "(none supplied)",
+        current=cur_text or "(none supplied)")
+    try:
+        text = generate(prompt)
+    except Exception as exc:  # failure isolation, as prepare_section:
+        # the block keeps whatever it held and the failure is recorded.
+        block["generation"] = {"error": f"{type(exc).__name__}: {exc}"}
+        refresh_canonical_block(block)
+        if block["status"] != "complete":
+            block["to_establish"] = [
+                "Model call failed for this goal — retry this goal to "
+                "try again."] + block["to_establish"]
+        return block
+    parsed = parse_goal_elements(text)
+    # Guards, adapted to the elements: the existence guard drops
+    # goal/baseline lines asserting the goal's own subject where the
+    # material never mentions it; the provenance guard arbitrates
+    # baseline lines — a baseline line whose content sits almost
+    # entirely in the HISTORICAL material is history, and history may
+    # inform a baseline only FRAMED as history, so it is kept with
+    # the framing stated, never presented as current observation.
+    dropped = 0
+    for lines in (parsed["goal"], parsed["baseline"]):
+        holder = {"established": lines}
+        dropped += existence_guard(holder, pseudo, hist_text, cur_text)
+        lines[:] = holder["established"]
+    pg = {"established": list(parsed["baseline"]), "historical": []}
+    retagged = provenance_guard(pg, hist_text, cur_text)
+    baseline_lines = pg["established"] + [
+        f"From the previous plan: {ln}" for ln in pg["historical"]]
+    if "goal" in fill and parsed["goal"]:
+        block["goal_text"] = " ".join(parsed["goal"])
+    if "baseline" in fill and baseline_lines:
+        block["baseline_text"] = " ".join(baseline_lines)
+    if "indicators" in fill and parsed["indicators"]:
+        block["indicators"] = list(parsed["indicators"])
+    block["generation"] = {"provenance_guard_retagged": retagged,
+                           "existence_guard_dropped": dropped,
+                           "canonical_population": True}
+    return refresh_canonical_block(block)
+
+
 # --- rendering --------------------------------------------------------------------
 
 def render_draft(label: str, service: str, sections: list, questions: dict,
@@ -777,6 +1128,85 @@ def render_draft(label: str, service: str, sections: list, questions: dict,
     lines += [f"- {q}" for q in questions["client"]] or ["- (none)"]
     lines.append("")
     return "\n".join(lines)
+
+
+def render_canonical(service: str, sections: list) -> str:
+    """Render the canonical ISP document — the professional artifact
+    ONLY (founder direction 2026-12-10 §VI): the supplied example's
+    structure and visual organization, and none of the working
+    environment's apparatus (no banner, no legend, no inputs list, no
+    provenance groupings, no to-establish lists, no questions).
+
+    Header lines render only when they carry a value; goal numbering
+    is derived here from position among goal blocks, continuous
+    across category boundaries; a category heading renders when the
+    category changes in document order. An element with no content
+    renders nothing — incompleteness lives in the working
+    environment, not in the exported document. Text is whatever the
+    caller passes (washed for storage; restored for the founder's
+    export)."""
+    lines = [f"Program {service}"]
+    header = next((b for b in sections if b.get("kind") == "header"), None)
+    fields = (header or {}).get("header_fields") or {}
+
+    def val(key: str) -> str:
+        return (fields.get(key) or "").strip()
+
+    if val("uci"):
+        lines.append(f"UCI # {val('uci')}")
+    lines.append("")
+    name_line = ""
+    if val("name"):
+        name_line = f"Name {val('name')}"
+    if val("dob"):
+        name_line += f" — D.O.B {val('dob')}"
+    if val("age"):
+        name_line += f" — Age {val('age')}"
+    if name_line:
+        lines.append(name_line)
+    if val("email"):
+        lines.append(f"Email {val('email')}")
+    if val("phone"):
+        lines.append(f"Phone {val('phone')}")
+    lines.append("")
+    if val("parents"):
+        lines.append(f"Parent(s)/Guardian(s) {val('parents')}")
+    if val("address"):
+        lines.append(f"Address {val('address')}")
+    if val("service_coordinator"):
+        lines.append(f"Service Coordinator {val('service_coordinator')}")
+    if val("service_coordinator_email"):
+        lines.append(f"Email {val('service_coordinator_email')}")
+    lines.append("")
+    lines.append(f"{service} Goals")
+    number = 0
+    current_category: Optional[str] = None
+    for block in sections:
+        if block.get("kind") != "goal":
+            continue
+        number += 1
+        category = (block.get("category") or "").strip()
+        if category != current_category:
+            current_category = category
+            lines.append("")
+            if category:
+                lines.append(f"## {category}")
+                lines.append("")
+        lines.append(f"### Goal {number}: {block.get('goal_title', '')}")
+        lines.append("")
+        if (block.get("goal_text") or "").strip():
+            lines.append(f"Goal: {block['goal_text'].strip()}")
+            lines.append("")
+        if (block.get("baseline_text") or "").strip():
+            lines.append(f"Baseline: {block['baseline_text'].strip()}")
+            lines.append("")
+        indicators = [i.strip() for i in block.get("indicators", [])
+                      if (i or "").strip()]
+        if indicators:
+            lines.append("Progress Indicators:")
+            lines.extend(indicators)
+            lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def md_to_html(md: str, title: str) -> str:

@@ -51,7 +51,8 @@
  *
  * v3 repaint + falling leaves (2026-12-10, founder commission): the
  * painted layers were rebuilt from the founder's v3 sprites — the
- * plate gains the painted ground and the seven places, the tree is
+ * plate carries the painted ground and the seven places ride on it
+ * as independent keyed layers (blending pass, same day), the tree is
  * the sprite tree with its coloured trunk streams, and the
  * medallions/glows were re-seated at the measured anchors in
  * skyGeometry.ts (see PROVENANCE.md in the assets folder). The
@@ -96,6 +97,13 @@ import { SKY_PATH_D, STARS } from './skyData'
 import { HIT_NODES, PAINTSTACK_TRANSFORM, SKY_PLATE_RECT } from './skyGeometry'
 import { USER_WEAVE_COLOR } from '../council/colors'
 import plateUrl from '../assets/living-sky/plate.webp'
+import placeRotundaUrl from '../assets/living-sky/place-rotunda.webp'
+import placeBonsaiUrl from '../assets/living-sky/place-bonsai.webp'
+import placeScrollsUrl from '../assets/living-sky/place-scrolls.webp'
+import placeBoardUrl from '../assets/living-sky/place-board.webp'
+import placeBambooUrl from '../assets/living-sky/place-bamboo.webp'
+import placeWellUrl from '../assets/living-sky/place-well.webp'
+import placeTeaUrl from '../assets/living-sky/place-tea.webp'
 import washUrl from '../assets/living-sky/wash-dawn.webp'
 import canopyBackUrl from '../assets/living-sky/canopy-back.webp'
 import glowColourUrl from '../assets/living-sky/glow-colour.webp'
@@ -962,6 +970,33 @@ export function LivingSkyScene({
             width={SKY_PLATE_RECT.w}
             height={SKY_PLATE_RECT.h}
           />
+          {/* The seven places are independent full-frame layers over
+              the ground plate (blending pass, 2026-12-10): each was
+              cut from the founder's parts sheet with its rectangular
+              background keyed away, feathered, and given a painted
+              ground contact, so the band reads as one inhabited
+              landscape. They sit in the plate's own stack position —
+              under the same grades the plate receives — back to
+              front: rotunda, bonsai, scrolls, board, bamboo, well,
+              tea. Separately replaceable; see PROVENANCE.md. */}
+          {[
+            placeRotundaUrl,
+            placeBonsaiUrl,
+            placeScrollsUrl,
+            placeBoardUrl,
+            placeBambooUrl,
+            placeWellUrl,
+            placeTeaUrl,
+          ].map((href) => (
+            <image
+              key={href}
+              href={href}
+              x={SKY_PLATE_RECT.x}
+              y={SKY_PLATE_RECT.y}
+              width={SKY_PLATE_RECT.w}
+              height={SKY_PLATE_RECT.h}
+            />
+          ))}
           {/* Grades paint the PLATE ONLY: the celestial group sits
               above them, so the multiply/tint stack never crushes
               the sun, moon and stars (settled layer order). */}

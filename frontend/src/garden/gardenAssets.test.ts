@@ -69,8 +69,9 @@ describe('the Living Sky plate the Garden stands against', () => {
   it('is the accepted living-sky world plate: a real painting, 1024×1536', () => {
     const b = bytes('../assets/living-sky/plate.webp')
     // The provenance record's own byte count (living-sky/PROVENANCE.md;
-    // the v3 repaint's plate, 2026-12-10).
-    expect(b.length).toBe(88_680)
+    // the v3 repaint's plate, ground-only since the 2026-12-10 blending
+    // pass moved the seven places onto their own layers).
+    expect(b.length).toBe(37_736)
     const size = webpSize(b)
     expect(size.w).toBe(1024)
     expect(size.h).toBe(1536)

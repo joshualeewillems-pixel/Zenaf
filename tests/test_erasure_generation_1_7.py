@@ -422,11 +422,13 @@ def test_earlier_manifests_preserved():
         "1.8", erasure_mod.SCOPE_S_STORES_V7, "coverage/8",
     )
     # Current-generation pointers, advanced at the /1.8 landing
-    # (consent-preservation amendment) and again at the /1.9
-    # landing (ISP workspace join): fresh operations bind
-    # the sixteen-store generation under coverage/9.
-    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.9"
-    assert erasure_mod.COVERAGE_ID == "coverage/9"
+    # (consent-preservation amendment), again at the /1.9
+    # landing (ISP workspace join), and again at the /1.10
+    # landing (consolidated erasure correction): fresh
+    # operations bind the twenty-one-store generation under
+    # coverage/10.
+    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.10"
+    assert erasure_mod.COVERAGE_ID == "coverage/10"
 
 
 def test_coverage7_dispositions():
@@ -570,25 +572,27 @@ def _file_contains(db_path: Path, needle: str) -> bool:
 
 def test_full_1_7_end_to_end(env):
     # Fresh operations bind the CURRENT generation: since the
-    # /1.9 ISP workspace join landed, that is the sixteen-store
-    # generation under coverage/9 (the binding assertions below
-    # were advanced openly at each landing; the /1.7 standing
-    # shape is pinned in test_erasure_generation_1_9.py). The
-    # recount assertions still pin the three derivative stores
-    # this file exists for, under the current generation.
+    # /1.10 consolidated erasure correction landed, that is
+    # the twenty-one-store generation under coverage/10 (the
+    # binding assertions below were advanced openly at each
+    # landing; the /1.7 standing shape is pinned in
+    # test_erasure_generation_1_9.py). The recount assertions
+    # still pin the three derivative stores this file exists
+    # for, under the current generation.
     env.populate_all()
     receipt = env.flow()
     stores = receipt.summary["stores"]
     assert tuple(stores) == FIFTEEN_STORES[:13] + (
-        "isp_docgen",
+        "isp_docgen", "palace_layout", "twigs", "you_profile",
+        "pipeline", "build_room",
     ) + FIFTEEN_STORES[13:]
     assert all(status == "verified" for status in stores.values()), stores
-    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V9
+    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V10
     records = read_operation_records(env.istore, USER)
     assert records.completed is not None
-    assert records.completed.scope == "delete:execute/1.9"
-    assert records.completed.scope_version == "1.9"
-    assert records.completed.coverage_id == "coverage/9"
+    assert records.completed.scope == "delete:execute/1.10"
+    assert records.completed.scope_version == "1.10"
+    assert records.completed.coverage_id == "coverage/10"
     # Recounts zero in the three derivative stores for the owner;
     # the other user's rows stand untouched.
     assert env.chalk.erasure_recount(USER)["total"] == 0

@@ -112,7 +112,13 @@ OPERATION_SCOPE = "delete:execute"
 #: join (founder's ruling 2026-12-10 §VII) adds the
 #: sixteen-store generation ``delete:execute/1.9``: the
 #: isp_docgen workspace store joins the manifest under
-#: coverage/9. Each generation keeps classifying,
+#: coverage/9. The consolidated erasure correction (founder's
+#: consolidated determinations 2026-12-10 §I, with the Build
+#: Room inclusion directed by §§IV–VI of the founder's
+#: determinations on its classification) adds the
+#: twenty-one-store generation ``delete:execute/1.10``:
+#: palace_layout, twigs, you_profile, pipeline, and build_room
+#: join the manifest under coverage/10. Each generation keeps classifying,
 #: executing, resuming, and replaying under its OWN binding; a
 #: token/version/store-set disagreement is a conflict, never a
 #: reinterpretation. Still later tokens fail closed here: this
@@ -217,6 +223,31 @@ _SIXTEEN_STORE_NAMES = frozenset(
         "identity",
     )
 )
+_TWENTY_ONE_STORE_NAMES = frozenset(
+    (
+        "presence",
+        "narrative",
+        "observations",
+        "conversations",
+        "meetings",
+        "chalk",
+        "followthrough",
+        "feedback",
+        "vision_execution",
+        "activity",
+        "development",
+        "personality",
+        "agent_intake",
+        "isp_docgen",
+        "palace_layout",
+        "twigs",
+        "you_profile",
+        "pipeline",
+        "build_room",
+        "provenance",
+        "identity",
+    )
+)
 _GENERATION_TOKENS: dict[str, dict[str, Any]] = {
     "delete:execute": {"scope_version": None, "stores": _SCOPE_S_STORE_NAMES},
     "delete:execute/1.1": {
@@ -254,6 +285,10 @@ _GENERATION_TOKENS: dict[str, dict[str, Any]] = {
     "delete:execute/1.9": {
         "scope_version": "1.9",
         "stores": _SIXTEEN_STORE_NAMES,
+    },
+    "delete:execute/1.10": {
+        "scope_version": "1.10",
+        "stores": _TWENTY_ONE_STORE_NAMES,
     },
 }
 

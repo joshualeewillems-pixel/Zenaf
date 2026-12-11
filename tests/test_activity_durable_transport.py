@@ -312,7 +312,9 @@ def test_coverage3_registered_and_earlier_statements_untouched():
     # consent-preservation amendment bound the same fifteen-store
     # manifest under coverage/8 as /1.8; the current generation
     # is /1.9 (the ISP workspace join bound the sixteen-store
-    # manifest under coverage/9).
+    # manifest under coverage/9); the current generation is
+    # /1.10 (the consolidated erasure correction bound the
+    # twenty-one-store manifest under coverage/10).
 
     assert erasure_mod._generation_stores("delete:execute/1.3") == (
         erasure_mod.SCOPE_S_STORES_V3
@@ -320,8 +322,8 @@ def test_coverage3_registered_and_earlier_statements_untouched():
     assert erasure_mod._generation_stores("delete:execute/1.4") == (
         erasure_mod.SCOPE_S_STORES_V4
     )
-    assert erasure_mod.COVERAGE_ID == "coverage/9"
-    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.9"
+    assert erasure_mod.COVERAGE_ID == "coverage/10"
+    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.10"
 
     assert erasure_mod._generation_stores("delete:execute/1.5") == (
         erasure_mod.SCOPE_S_STORES_V5
@@ -336,6 +338,9 @@ def test_coverage3_registered_and_earlier_statements_untouched():
         erasure_mod.SCOPE_S_STORES_V7
     )
     assert erasure_mod._generation_stores("delete:execute/1.9") == (
+        erasure_mod.SCOPE_S_STORES_V8
+    )
+    assert erasure_mod._generation_stores("delete:execute/1.10") == (
         erasure_mod.SCOPE_S_STORES
     )
     assert "activity" in erasure_mod.SCOPE_S_STORES
@@ -388,7 +393,7 @@ def test_erasure_removes_owner_events_and_derivatives_only(env):
 
     receipt = env.delete()
     assert receipt.summary["stores"]["activity"] == "verified"
-    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V9
+    assert receipt.summary["coverage"] == erasure_mod.COVERAGE_STATEMENT_V10
 
     assert receipt.summary["activity_events"] == 3
 

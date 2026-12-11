@@ -152,3 +152,339 @@ def export_user_material(
         _file_metadata(p) for p in sorted(exported_paths, key=lambda p: p.name)
     ]
     return out
+
+
+# ---------------------------------------------------------------------------
+# Scope S store primitives (consolidated erasure correction —
+# founder's consolidated determinations 2026-12-10 §I/§VI, the
+# Build Room classification establishment of the same date, and
+# the owner-conditional mechanism approved in the founder's
+# determinations §V). The build room is a covered store under
+# the erasure protocol (generation delete:execute/1.10), composed
+# by local_ai/identity/erasure.py in the activity store's
+# file-store pattern — census / erase / recount / survivor
+# audit, here rather than in a SQLite store's pattern.
+#
+# The store has no per-record user key: the directory itself is
+# the owner account's scope (see this module's header). The
+# primitives are therefore WHOLE-DIRECTORY over the enumerated
+# record classes, and the owner condition lives in the flow
+# step, not here: the flow resolves the installation's owner
+# through vision_execution.storage.get_owner_user_id() and runs
+# these primitives only when the erased account is that owner;
+# for every other account the step's census is defined as zero
+# and the directory is never touched.
+#
+# The record classes (the classification establishment §2):
+# meeting transcripts, draft artifacts, and comparison captures
+# in the store root; the operational usage log; the program
+# ledger; and the migration backups under ``backups/`` (byte
+# copies of draft artifacts — derivative copies, erased FIRST,
+# before the records they copy). The migration lock directory
+# is a transient operational artifact, not a record, and is
+# never touched. Neither is anything else: the erase is strictly
+# scoped to the enumerated classes inside the store directory —
+# no glob beyond the class patterns, no traversal, no following
+# of links out of the directory — so unrelated files in the
+# directory, canonical architecture, and independently governed
+# material are outside its reach by construction.
+#
+# Every primitive is creation-free: a missing store directory
+# censuses as zero and is never created by reading, erasing, or
+# recounting.
+# ---------------------------------------------------------------------------
+
+_LEDGER_NAME = "moneyball_program_ledger.json"
+_BACKUPS_DIR_NAME = "backups"
+_BACKUP_MANIFEST_NAME = "manifest.json"
+
+#: The erase order (derivative-first, per the classification):
+#: copies and derivatives fall before the records they derive
+#: from, and the transcripts — the source of truth from which
+#: artifacts can be re-derived — fall after the artifacts.
+_ERASE_CLASS_ORDER: tuple[str, ...] = (
+    "backups",
+    "captures",
+    "artifacts",
+    "transcripts",
+    "usage",
+    "ledger",
+)
+
+
+def _resolve_store_dir(store_dir: Path | str | None) -> Path:
+    return Path(store_dir) if store_dir is not None else DEFAULT_STORE_DIR
+
+
+def _record_files(store: Path) -> list[dict[str, Any]]:
+    """Enumerate the store's record-class files: a list of
+    ``{"path", "rel", "class"}`` sorted by relative path. The
+    enumeration IS the erase's scope: only the class patterns
+    named here, only directly in the store root or one level
+    under ``backups/``, only regular files (a symlink to a file
+    counts — unlinking it removes the link, never its target).
+    Backup subdirectories that are symlinks are never entered.
+    A missing directory enumerates as empty."""
+    found: list[dict[str, Any]] = []
+    if not store.is_dir():
+        return found
+    for pattern, cls in (
+        (f"meeting_*{_TRANSCRIPT_SUFFIX}", "transcripts"),
+        (f"meeting_*{_ARTIFACT_SUFFIX}", "artifacts"),
+        (f"meeting_*{_CAPTURE_SUFFIX}", "captures"),
+    ):
+        for path in sorted(store.glob(pattern)):
+            if path.is_file():
+                found.append(
+                    {"path": path, "rel": path.name, "class": cls}
+                )
+    usage_path = store / _USAGE_NAME
+    if usage_path.is_file():
+        found.append({"path": usage_path, "rel": _USAGE_NAME, "class": "usage"})
+    ledger_path = store / _LEDGER_NAME
+    if ledger_path.is_file():
+        found.append(
+            {"path": ledger_path, "rel": _LEDGER_NAME, "class": "ledger"}
+        )
+    backups = store / _BACKUPS_DIR_NAME
+    if backups.is_dir() and not backups.is_symlink():
+        for sub in sorted(backups.iterdir()):
+            if sub.is_symlink() or not sub.is_dir():
+                continue
+            for path in sorted(sub.iterdir()):
+                if not path.is_file():
+                    continue
+                if path.name == _BACKUP_MANIFEST_NAME or (
+                    path.name.startswith("meeting_")
+                    and path.name.endswith(_ARTIFACT_SUFFIX)
+                ):
+                    found.append(
+                        {
+                            "path": path,
+                            "rel": f"{_BACKUPS_DIR_NAME}/{sub.name}/{path.name}",
+                            "class": "backups",
+                        }
+                    )
+    found.sort(key=lambda entry: entry["rel"])
+    return found
+
+
+def _meeting_id_of(entry: dict[str, Any]) -> str | None:
+    """The meeting id a record file names, or None (usage log,
+    ledger, backup manifests name no single meeting)."""
+    name = entry["path"].name
+    for suffix in (_TRANSCRIPT_SUFFIX, _ARTIFACT_SUFFIX, _CAPTURE_SUFFIX):
+        if name.startswith("meeting_") and name.endswith(suffix):
+            meeting_id = name[len("meeting_") : -len(suffix)]
+            return meeting_id or None
+    return None
+
+
+def _usage_line_count(path: Path) -> int:
+    """Non-blank lines in the usage log (each appended line is
+    one operational event). An unreadable file counts zero —
+    the recount and the gate, not the census, carry that
+    discrepancy."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return 0
+    return sum(1 for line in raw.splitlines() if line.strip())
+
+
+def build_room_erasure_census(
+    store_dir: Path | str | None = None,
+) -> dict[str, Any]:
+    """The build-room store's census for erasure: COUNTS ONLY,
+    per record class — transcripts, artifacts, captures, and
+    backup files as file counts; the usage log as its line
+    count; the ledger as present (1) or absent (0) — plus the
+    record-file inventory (relative paths and classes) and the
+    meeting ids those files name, which are the classification's
+    identifiers (as rowids are for the database stores). Record
+    CONTENT is never read or returned. A missing store directory
+    censuses as zero and is not created."""
+    store = _resolve_store_dir(store_dir)
+    files = _record_files(store)
+    counts: dict[str, int] = {
+        "transcripts": 0,
+        "artifacts": 0,
+        "captures": 0,
+        "backups": 0,
+        "usage_lines": 0,
+        "ledger": 0,
+    }
+    meeting_ids: set[str] = set()
+    for entry in files:
+        cls = entry["class"]
+        if cls == "usage":
+            counts["usage_lines"] = _usage_line_count(entry["path"])
+        elif cls == "ledger":
+            counts["ledger"] = 1
+        else:
+            counts[cls] += 1
+        meeting_id = _meeting_id_of(entry)
+        if meeting_id:
+            meeting_ids.add(meeting_id)
+    total = (
+        counts["transcripts"]
+        + counts["artifacts"]
+        + counts["captures"]
+        + counts["backups"]
+        + counts["usage_lines"]
+        + counts["ledger"]
+    )
+    return {
+        **counts,
+        "total": total,
+        "files": [
+            {"path": entry["rel"], "class": entry["class"]}
+            for entry in files
+        ],
+        "meeting_ids": sorted(meeting_ids),
+    }
+
+
+def _delete_file(path: Path) -> None:
+    """Delete one enumerated record file. (A named seam: the
+    erasure tests inject a per-file failure here to exercise
+    the step's interrupted-execution behaviour.)"""
+    path.unlink()
+
+
+def build_room_erase(
+    store_dir: Path | str | None = None,
+) -> dict[str, Any]:
+    """The build-room store's erase: delete the enumerated
+    record files in derivative-first order (backups, captures,
+    artifacts, transcripts, usage log, ledger). Returns
+    per-class deleted counts (the usage log counted in lines,
+    as the census counts it), the total, and ``failures`` — one
+    entry per file that could not be deleted, collected and
+    reported, never silently skipped: a partial erase is a
+    reported state, and the caller's recount decides the step.
+    Directories the erase itself emptied (backup run
+    directories, then ``backups/``) are removed; a directory
+    still holding anything is left standing. Nothing outside
+    the enumerated classes is touched, and a missing store
+    directory erases as zero without being created."""
+    store = _resolve_store_dir(store_dir)
+    result: dict[str, Any] = {
+        "transcripts": 0,
+        "artifacts": 0,
+        "captures": 0,
+        "backups": 0,
+        "usage_lines": 0,
+        "ledger": 0,
+        "total": 0,
+        "failures": [],
+    }
+    if not store.is_dir():
+        return result
+    files = _record_files(store)
+    by_class: dict[str, list[dict[str, Any]]] = {}
+    for entry in files:
+        by_class.setdefault(entry["class"], []).append(entry)
+    usage_lines = (
+        _usage_line_count(by_class["usage"][0]["path"])
+        if "usage" in by_class
+        else 0
+    )
+    for cls in _ERASE_CLASS_ORDER:
+        for entry in by_class.get(cls, []):
+            try:
+                _delete_file(entry["path"])
+            except OSError as exc:
+                result["failures"].append(
+                    {"file": entry["rel"], "error": str(exc)}
+                )
+                continue
+            if cls == "usage":
+                result["usage_lines"] = usage_lines
+            elif cls == "ledger":
+                result["ledger"] = 1
+            else:
+                result[cls] += 1
+    # Remove the directories this erase emptied (backup run
+    # directories, then backups/ itself). rmdir refuses a
+    # non-empty directory, which is exactly the discipline:
+    # anything still held — an unrelated file, a failed
+    # deletion — keeps its directory standing.
+    backups = store / _BACKUPS_DIR_NAME
+    if backups.is_dir() and not backups.is_symlink():
+        for sub in sorted(backups.iterdir()):
+            if sub.is_dir() and not sub.is_symlink():
+                try:
+                    sub.rmdir()
+                except OSError:
+                    pass
+        try:
+            backups.rmdir()
+        except OSError:
+            pass
+    result["total"] = (
+        result["transcripts"]
+        + result["artifacts"]
+        + result["captures"]
+        + result["backups"]
+        + result["usage_lines"]
+        + result["ledger"]
+    )
+    return result
+
+
+def build_room_erasure_recount(
+    store_dir: Path | str | None = None,
+) -> dict[str, Any]:
+    """Independent recount of everything the erase covers: the
+    census re-run. A fully executed erase recounts zero in
+    every class and in total."""
+    return build_room_erasure_census(store_dir)
+
+
+def build_room_audit_survivors(
+    store_dir: Path | str | None = None,
+    erased_meeting_ids: Any = (),
+) -> dict[str, Any]:
+    """The build-room store's survivor audit (the activity
+    audit's semantics, one store over): no record-class file
+    may remain anywhere under the store directory — the
+    migration backups included — and no surviving file may
+    reference an erased meeting id. Survivors are REPORTED as
+    failures, never deleted here: the audit names residue, the
+    erase is the only deleter. Returns ``{"checked", "failures"}``
+    where checked counts the surviving files scanned for
+    references."""
+    import os
+
+    store = _resolve_store_dir(store_dir)
+    failures: list[str] = []
+    for entry in _record_files(store):
+        failures.append(
+            f"build room record file remains: {entry['rel']}"
+        )
+    checked = 0
+    needles = {
+        str(meeting_id).encode("utf-8")
+        for meeting_id in erased_meeting_ids
+        if meeting_id
+    }
+    if store.is_dir() and needles:
+        for root, _dirnames, filenames in os.walk(store):
+            for name in filenames:
+                path = Path(root) / name
+                checked += 1
+                try:
+                    data = path.read_bytes()
+                except OSError:
+                    continue
+                for needle in needles:
+                    if needle in data:
+                        failures.append(
+                            "surviving file "
+                            f"{path.relative_to(store).as_posix()} "
+                            "references erased meeting "
+                            f"{needle.decode('utf-8')}"
+                        )
+                        break
+    return {"checked": checked, "failures": failures}

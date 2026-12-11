@@ -261,7 +261,9 @@ def test_registration_erasure_claim_matches_reality():
     the same manifest under coverage/8 (founder's ruling
     2026-12-07) and the ISP workspace join composed it once
     more (coverage/9, sixteen-store, founder's ruling
-    2026-12-10), the
+    2026-12-10) and the consolidated erasure correction
+    composed it once more (coverage/10, twenty-one-store,
+    founder's determinations 2026-12-10), the
     registration updated in the same stroke each time, and this
     test now pins the
     covered truth — it fails again if the store set, the
@@ -283,11 +285,16 @@ def test_registration_erasure_claim_matches_reality():
         "personality",
         "agent_intake",
         "isp_docgen",
+        "palace_layout",
+        "twigs",
+        "you_profile",
+        "pipeline",
+        "build_room",
         "provenance",
         "identity",
     }
-    assert erasure.COVERAGE_ID == "coverage/9"
-    assert "coverage/9" in reg["erasure_coverage"]
+    assert erasure.COVERAGE_ID == "coverage/10"
+    assert "coverage/10" in reg["erasure_coverage"]
     assert "not covered" not in reg["erasure_coverage"]
     # The diagnosis table is a covered table of the VE store in
     # the store's own classification — the registration's claim

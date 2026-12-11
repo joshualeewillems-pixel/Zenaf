@@ -311,6 +311,77 @@ again no parallel subsystem:
   fingerprint, the archived draft) and proposal records
   carried in them are covered without further registration.
 
+The consolidated erasure correction (founder's consolidated
+determinations 2026-12-10 §§I, II, VI, VII) layers the
+twenty-one-store generation onto the same protocol — again no
+parallel subsystem:
+
+- Fresh operations open under ``delete:execute/1.10`` binding
+  the twenty-one-store manifest (the sixteen of /1.9 plus
+  palace_layout, twigs, you_profile, pipeline — the four
+  stores the consolidated omissions examination found outside
+  every manifest — and build_room, whose classification
+  establishment the founder accepted with its owner-conditional
+  mechanism approved (determinations 2026-12-10 §§IV–VI),
+  directing inclusion in this generation while it remained
+  safely amendable — placed after isp_docgen and before
+  provenance, identity last as always) and coverage/10. The
+  earlier generations keep classifying, executing, resuming,
+  and replaying under their own bindings; a standing /1.9
+  operation does NOT touch the five new stores (no silent
+  widening of a standing operation).
+- Each new step is composed like the workspace step: census =
+  the store's own erasure census (per-table counts and ids
+  over its classified tables — counts only: the palace census
+  never parses geometry, the pipeline census never reads
+  journal text, the you-profile census never reads a name);
+  erase = the store's OWN erase primitive inside a
+  caller-owned BEGIN IMMEDIATE boundary on the store's
+  connection; verification = the store's recount. The four
+  close the examination's named defects in one act with their
+  sources: the twigs (derived from approved presence signals)
+  erase with the presence record they derive from; the palace
+  layouts no longer orphan against deleted vision-execution
+  projects; the you-profile rows — the private echo names and
+  the snapshot pointer — erase in the same act whose
+  personality step erases the snapshots; and the journal text
+  erases in the same operation whose registry step erases the
+  entries' provenance twins, so neither side of that pair can
+  survive the other.
+- The pipeline store's one retained table, ``marker_stats``,
+  is governed retention under §II (the gate the aggregation
+  path establishes: a fixed four-marker code vocabulary,
+  irreversible global increments, no user key, no join) —
+  recorded in the store's own classification and in the
+  durable-storage register below.
+- The build-room step is the lineage's one owner-conditional
+  step (determinations §V): the store is a file store whose
+  directory is the owner account's scope, with no per-record
+  user key. Its census is the directory census when the erased
+  account IS the owner account — resolved through
+  ``vision_execution.storage.get_owner_user_id()``, the
+  authoritative account identity, never a label — and is
+  defined as zero, with a recorded not-applicable outcome, for
+  every other account, whose erasure never touches the
+  directory. The step is composed like the activity step
+  (gate + census + erase + recount, no SQLite boundary; a
+  directory of deletions has no atomic-replace equivalent, so
+  the erase collects per-file failures and a partial execution
+  reports incomplete and resumes: the step's gate additionally
+  accepts a state that is a strict sub-state of the bound
+  classification — the operation's own partial work — and
+  refuses any addition or growth).
+- Coverage/10 records the supersession the founder directed:
+  the separate journal action the earlier statements recorded
+  as being prepared is superseded by this action, in the
+  governing coverage language itself, not silently removed.
+- The durable-storage register (below, beside _GENERATIONS)
+  consolidates every store classification inside this
+  contract — erasure-covered, governed retention exception,
+  acknowledged remediation gap — and the recurrence guard
+  reads it from here; the test suite keeps no parallel
+  accounting list (§§VI–VII).
+
 """
 
 from __future__ import annotations
@@ -357,22 +428,55 @@ COVERAGE_STATEMENT = (
 )
 
 #: The stores Scope S covers, in the protocol's fixed step order.
-#: This is the CURRENT (sixteen-store) manifest, bound by fresh
-#: operations under coverage/9 (the ISP workspace join,
-#: founder's ruling 2026-12-10 §VII: the docgen workspace store
-#: was outside every earlier manifest — an account erasure
-#: silently left the workspace's client material behind — and
-#: joins here, in the lineage's established pattern). The store
+#: This is the CURRENT (twenty-one-store) manifest, bound by
+#: fresh operations under coverage/10 (the consolidated erasure
+#: correction, founder's consolidated determinations 2026-12-10
+#: §I: the four stores the omissions examination found outside
+#: every manifest — palace_layout, twigs, you_profile, pipeline
+#: — join here, in the lineage's established pattern, with the
+#: build room beside them under its accepted classification
+#: and approved owner-conditional mechanism, §§IV–VI of the
+#: founder's determinations on that classification). The store
 #: order follows the lineage's discipline: conversations and
 #: meetings after observations (the conversational record beside
 #: the records derived from it); the three derivative stores
 #: immediately after meetings, beside the conversational record
-#: they derive from; personality, agent_intake and the workspace
-#: store after development and before provenance (so the
-#: registry step — whose scrub set and audits run last among
-#: the content stores — still sees the final state of every
-#: store whose ids it sweeps), identity last as always.
+#: they derive from; personality, agent_intake, the workspace
+#: store and the five correction stores after development and
+#: before provenance (so the registry step — whose scrub set
+#: and audits run last among the content stores — still sees
+#: the final state of every store whose ids it sweeps, the
+#: journal's registry twins among them), identity last as
+#: always.
 SCOPE_S_STORES: tuple[str, ...] = (
+    "presence",
+    "narrative",
+    "observations",
+    "conversations",
+    "meetings",
+    "chalk",
+    "followthrough",
+    "feedback",
+    "vision_execution",
+    "activity",
+    "development",
+    "personality",
+    "agent_intake",
+    "isp_docgen",
+    "palace_layout",
+    "twigs",
+    "you_profile",
+    "pipeline",
+    "build_room",
+    "provenance",
+    "identity",
+)
+
+#: The sixteen-store manifest the /1.9 generation binds, in its
+#: fixed step order (the ISP workspace join, founder's ruling
+#: 2026-12-10 §VII: the docgen workspace store joins after
+#: agent_intake and before provenance).
+SCOPE_S_STORES_V8: tuple[str, ...] = (
     "presence",
     "narrative",
     "observations",
@@ -966,6 +1070,113 @@ COVERAGE_STATEMENT_V9 = (
     "covered by it."
 )
 
+#: The twenty-one-store coverage statement (consolidated
+#: erasure correction, founder's consolidated determinations
+#: 2026-12-10 §I, with the Build Room inclusion directed by
+#: §§IV–VI of the founder's determinations on its
+#: classification): coverage/9's text with five clauses
+#: inserted into the erased sentence, in step order immediately
+#: after the workspace clause and before the provenance clause,
+#: naming the records the /1.10 generation adds — the palace
+#: layout record, the council specialization twigs, the
+#: per-seat echo records, the journal, and the build room
+#: record, whose clause states the owner condition in words —
+#: and with the journal sentence on the not-erased side
+#: REPLACED by the record of its own supersession: the separate
+#: journal action the earlier statements recorded as being
+#: prepared is superseded by this action, which erases the
+#: journal itself. Every other sentence of coverage/9 is
+#: unchanged — nothing else on its not-erased side becomes
+#: false under /1.10: the added stores hold no account
+#: infrastructure, no permission state, and no other user's or
+#: jointly held records (the pipeline store's one retained
+#: table, the global marker aggregates, is governed retention
+#: under §II, recorded in the store's own classification and
+#: in the durable-storage register — it is not user material
+#: and no coverage clause is owed for it; the build room is
+#: the owner account's material alone, which its clause
+#: states).
+COVERAGE_STATEMENT_V10 = (
+    "Erased: your narrative record (threads, readings, evidence, "
+    "interpretations, and derived relationships held by the narrative "
+    "steward), your fellowship observations, your conversations "
+    "(messages, thread summaries, suggestion runs, strand material, "
+    "and the uploaded-document record held with them — spans, "
+    "observations, interpretations, outcomes, and extraction jobs), "
+    "your meetings (meeting state, encounter records, and meeting "
+    "archives), your chalk drawings (the marks made in your "
+    "conversations), your follow-through record (your commitments — "
+    "including the words of yours they quote — nudges, growth states, "
+    "and engine events), your response feedback (the ratings, checks, "
+    "and notes you left on responses), your vision execution record "
+    "(initiatives, projects, tasks, checklists, persons and capacity "
+    "profiles, assets, ideas, decisions — including temporal spans and "
+    "allocations — signals, council workspaces and stream runs, and "
+    "diagnoses with their version history), your activity record (the "
+    "event timeline of actions taken in your account), your character "
+    "development record (your authored corrections and their verdicts, "
+    "character states and the perspective material they carry, "
+    "designations, expression links, and preserved prompt components "
+    "and summary history), your personality record (profile versions, "
+    "candidates, snapshots, seat weights, and settings), your "
+    "agent-intake record (the conversations you imported from external "
+    "agents, the review claims derived from them, your render jobs, "
+    "and the intake metering and correction lines that are yours), "
+    "your ISP document workspace record (your document projects, the "
+    "source material you uploaded and the washed text held from it, "
+    "the restoration token maps, your drafts — including archived "
+    "drafts — the discussion history held in the workspace, and the "
+    "workspace's dispatch resolutions and proposal records), your "
+    "palace layout record (the overhead plan geometry held for your "
+    "vision execution projects), your council specialization twigs "
+    "(the proposed and approved offshoots derived from your approved "
+    "signals, and the domain clustering they record), your per-seat "
+    "echo records (the private names you co-gave your seats' echoes, "
+    "their avatar references, and the snapshot each echo anchors to), "
+    "your journal (your journal entries themselves — your own words, "
+    "with the suggestions recorded on them — and the taste profile "
+    "derived from them), your build room record (the build-council "
+    "meeting transcripts, draft artifacts, and comparison captures, "
+    "the usage records, the program ledger, and the migration backups "
+    "— reached by this action because the account being erased is the "
+    "owner account the room operates under; the room is that account's "
+    "material alone, and another account's erasure does not reach it), "
+    "and your registered works in the provenance registry — the "
+    "artifact records, lineage links, engagement events, and disputes "
+    "that are yours alone — verified by recount and by a provenance "
+    "check of the records that remain. A content-free marker remains "
+    "so the erased material cannot be silently re-derived from older "
+    "records. Not erased by this action: your account infrastructure "
+    "(sessions, credentials, and settings, which remain until account "
+    "closure); your current permission state — the consents you have "
+    "given and the standing permissions you have set, in the form you "
+    "left them — and the history of your permission decisions, which "
+    "is kept as your receipts and is not itself a permission; this "
+    "action grants no permission and restores none, and a permission "
+    "you have withdrawn stays withdrawn; registry records that are "
+    "another user's work, and records you hold jointly with another "
+    "user — including disputes you have open on another user's work — "
+    "which are held and reported to you by count, never silently "
+    "deleted and never silently kept; your engagement on other "
+    "people's works is erased, and the links from your erased works "
+    "into theirs are severed; numbers on surviving works that were "
+    "calculated using your material are recalculated from what remains "
+    "— including numbers that were frozen by an open dispute; in your "
+    "agent-intake record, another person's material standing in the "
+    "same records as yours is detached from your erased records or "
+    "redacted of your material, and that person's own fields stand — "
+    "it is never silently deleted and never silently kept; intake "
+    "sidecar lines that cannot be attributed to you or to anyone are "
+    "retained, because the record does not show whose they are; for "
+    "the journal store, the separate action that earlier coverage "
+    "statements recorded as being prepared is superseded — the journal "
+    "is erased by this action itself, as stated above, and no separate "
+    "journal action remains outstanding; anything already exported by "
+    "you, such as quote cards you downloaded, and anything held in "
+    "backups or snapshots, which this action cannot reach. Material "
+    "you create after this erasure is new and is not covered by it."
+)
+
 #: The coverage statement registry (amendment §4; Gate B
 #: Increment 1 §3.6): coverage id → the exact statement text.
 #: Append-only — entries are never edited in place; a wording
@@ -984,6 +1195,11 @@ COVERAGE_STATEMENT_V9 = (
 #: /1.8 generation over the same manifest; ``coverage/9`` is
 #: the sixteen-store statement (ISP workspace join, founder's
 #: ruling 2026-12-10 §VII), bound by the /1.9 generation.
+#: ``coverage/10`` is the twenty-one-store statement
+#: (consolidated erasure correction, founder's consolidated
+#: determinations 2026-12-10 §I, with the Build Room inclusion
+#: directed by §§IV–VI of the founder's determinations on its
+#: classification), bound by the /1.10 generation.
 #: (The registry follows the LANDED sequence —
 #: four, five, six, seven, eight stores under decimal
 #: generations — which the S4 ruling established when
@@ -998,10 +1214,14 @@ COVERAGE_STATEMENTS: dict[str, str] = {
     "coverage/7": COVERAGE_STATEMENT_V7,
     "coverage/8": COVERAGE_STATEMENT_V8,
     "coverage/9": COVERAGE_STATEMENT_V9,
+    "coverage/10": COVERAGE_STATEMENT_V10,
 }
 
-#: The coverage id every fresh (sixteen-store) operation binds.
-COVERAGE_ID = "coverage/9"
+#: The coverage id every fresh (twenty-one-store) operation binds.
+COVERAGE_ID = "coverage/10"
+
+#: The coverage id the /1.9 sixteen-store generation bound.
+COVERAGE_ID_V9 = "coverage/9"
 
 #: The coverage id the /1.8 fifteen-store generation bound.
 COVERAGE_ID_V8 = "coverage/8"
@@ -1034,7 +1254,8 @@ COVERAGE_ID_V1 = "coverage/1"
 #: character-development join 2026-11-29; Foundation A
 #: 2026-11-29; Governance Completion Step 2 2026-12-07 and its
 #: derivative closure 2026-12-07; consent-preservation
-#: amendment 2026-12-07; ISP workspace join 2026-12-10): a
+#: amendment 2026-12-07; ISP workspace join 2026-12-10;
+#: consolidated erasure correction 2026-12-10): a
 #: distinct versioned token over its generation's manifest. The
 #: landed ``delete:execute`` token is preserved for historical
 #: records only; a legacy binary refuses a ``delete:execute/1.1``
@@ -1050,13 +1271,17 @@ COVERAGE_ID_V1 = "coverage/1"
 #: twelve-store operation, a /1.6 binary facing a
 #: ``delete:execute/1.7`` fifteen-store operation, a
 #: /1.7 binary facing a ``delete:execute/1.8`` amended
-#: fifteen-store operation, and a /1.8 binary facing a
-#: ``delete:execute/1.9`` sixteen-store operation. The
+#: fifteen-store operation, a /1.8 binary facing a
+#: ``delete:execute/1.9`` sixteen-store operation, and a
+#: /1.9 binary facing a ``delete:execute/1.10`` twenty-one-store
+#: operation. The
 #: token is the operation record's binding, not a grant: the
 #: consent scope of the same name in scopes.py was retired
 #: (founder ruling 2026-12-07) and never was this binding.
-OPERATION_TOKEN = "delete:execute/1.9"
-OPERATION_SCOPE_VERSION = "1.9"
+OPERATION_TOKEN = "delete:execute/1.10"
+OPERATION_SCOPE_VERSION = "1.10"
+OPERATION_TOKEN_V1_9 = "delete:execute/1.9"
+OPERATION_SCOPE_VERSION_V1_9 = "1.9"
 OPERATION_TOKEN_V1_8 = "delete:execute/1.8"
 OPERATION_SCOPE_VERSION_V1_8 = "1.8"
 OPERATION_TOKEN_V1_7 = "delete:execute/1.7"
@@ -1125,8 +1350,472 @@ _GENERATIONS: dict[
         SCOPE_S_STORES_V7,
         COVERAGE_ID_V8,
     ),
+    OPERATION_TOKEN_V1_9: (
+        OPERATION_SCOPE_VERSION_V1_9,
+        SCOPE_S_STORES_V8,
+        COVERAGE_ID_V9,
+    ),
     OPERATION_TOKEN: (OPERATION_SCOPE_VERSION, SCOPE_S_STORES, COVERAGE_ID),
 }
+
+
+# ---------------------------------------------------------------------------
+# The durable-storage register (founder's consolidated
+# determinations 2026-12-10 §§VI–VII)
+#
+# Every durable store in the system is classified HERE, inside
+# the erasure contract — the recurrence guard reads this
+# register, and the test suite keeps no parallel accounting
+# list. Each entry is keyed by a register id and names the
+# module(s) that hold the persistence (``modules``); the guard
+# discovers store modules by their shape (a *Store class or a
+# DEFAULT_DB_PATH) and fails on any discovered module no entry
+# claims, on any entry whose classification is not one of the
+# four classes below, and on any entry missing the fields its
+# class requires.
+#
+# The four classes, explicitly distinguished (§VI):
+#
+# - ``erasure-covered`` — the store is in the current
+#   generation's manifest (its ``store`` field names the
+#   manifest store); the covered entries' store names are
+#   exactly SCOPE_S_STORES.
+# - ``governed-retention-exception`` — material retained under
+#   an explicit basis, scope, and governing citation (the
+#   contract's existing exception idioms: coverage clauses,
+#   retained-global table classifications, held dispositions).
+#   An exception without all three fields is not an exception.
+# - ``acknowledged-gap`` — an outstanding remediation
+#   obligation, NOT an exception. A gap entry must identify the
+#   material concerned, its present risk, the reason remediation
+#   is outstanding, its accountable workstream, and an explicit
+#   review point or expiry (§VII). A gap that reaches its
+#   review point (``review_by``, where a date is carried)
+#   without a renewed determination no longer qualifies as
+#   accepted for verification: the guard treats an expired,
+#   un-renewed gap as a failure. There is no indefinite or
+#   permanently grandfathered gap.
+# - ``unclassified`` — never a standing state: any durable
+#   storage not classified into one of the three classes above
+#   FAILS the guard (``validate_durable_storage_register``
+#   reports it, and discovery of an unclaimed module is the
+#   same failure by another route).
+#
+# The register is reviewed when protocol generations change and
+# whenever durable storage is introduced or materially altered
+# (§VII). Its honest limitation, preserved on the record (§VI):
+# automated discovery cannot prove the absence of every novel
+# persistence mechanism — the heuristic sees store-shaped
+# modules, and the entries below additionally claim, by name
+# and shape, the known persistence that shape cannot see (a
+# function-based store, a JSONL record, a file store). Every
+# introduction or material alteration of durable storage must
+# explicitly establish its erasure relationship in this
+# register; a mechanism nobody registers is a governance
+# failure the guard can only catch when it takes a visible
+# shape.
+# ---------------------------------------------------------------------------
+
+#: The register's four classification values.
+REGISTER_COVERED = "erasure-covered"
+REGISTER_RETENTION_EXCEPTION = "governed-retention-exception"
+REGISTER_ACKNOWLEDGED_GAP = "acknowledged-gap"
+REGISTER_UNCLASSIFIED = "unclassified"
+REGISTER_CLASSIFICATIONS = frozenset(
+    (
+        REGISTER_COVERED,
+        REGISTER_RETENTION_EXCEPTION,
+        REGISTER_ACKNOWLEDGED_GAP,
+        REGISTER_UNCLASSIFIED,
+    )
+)
+
+#: The durable-storage register: register id → entry. Covered
+#: entries carry ``store`` (the manifest name) and ``modules``.
+#: Retention exceptions carry ``basis``, ``scope``, and
+#: ``citation``. Gaps carry ``material``, ``risk``, ``reason``,
+#: ``workstream``, and ``review_point`` (plus ``review_by``
+#: where the review point is a date the guard can check).
+DURABLE_STORAGE_REGISTER: dict[str, dict[str, Any]] = {
+    # -- erasure-covered: the twenty-one manifest stores --------
+    "presence": {
+        "classification": REGISTER_COVERED,
+        "store": "presence",
+        "modules": ["local_ai/presence_ingest/store.py"],
+    },
+    "narrative": {
+        "classification": REGISTER_COVERED,
+        "store": "narrative",
+        "modules": ["local_ai/narrative/store.py"],
+    },
+    "observations": {
+        "classification": REGISTER_COVERED,
+        "store": "observations",
+        "modules": ["local_ai/fellowship/observations.py"],
+    },
+    "conversations": {
+        "classification": REGISTER_COVERED,
+        "store": "conversations",
+        "modules": ["local_ai/conversation/store.py"],
+    },
+    "meetings": {
+        "classification": REGISTER_COVERED,
+        "store": "meetings",
+        "modules": ["local_ai/conversation/meeting.py"],
+    },
+    "chalk": {
+        "classification": REGISTER_COVERED,
+        "store": "chalk",
+        "modules": ["local_ai/conversation/chalk_store.py"],
+    },
+    "followthrough": {
+        "classification": REGISTER_COVERED,
+        "store": "followthrough",
+        "modules": ["local_ai/followthrough/store.py"],
+    },
+    "feedback": {
+        "classification": REGISTER_COVERED,
+        "store": "feedback",
+        "modules": ["local_ai/feedback/store.py"],
+    },
+    "vision_execution": {
+        "classification": REGISTER_COVERED,
+        "store": "vision_execution",
+        "modules": ["local_ai/vision_execution/storage.py"],
+        "shape": (
+            "function-based SQLite store (no *Store class): the "
+            "vision execution database, its covered tables "
+            "enumerated in the module's own erasure classification"
+        ),
+    },
+    "activity": {
+        "classification": REGISTER_COVERED,
+        "store": "activity",
+        "modules": ["local_ai/activity.py"],
+        "shape": (
+            "JSONL file record (no store class): the append-only "
+            "activity log, erased per actor by atomic rewrite"
+        ),
+    },
+    "development": {
+        "classification": REGISTER_COVERED,
+        "store": "development",
+        "modules": ["local_ai/development/store.py"],
+    },
+    "personality": {
+        "classification": REGISTER_COVERED,
+        "store": "personality",
+        "modules": ["local_ai/personality/store.py"],
+    },
+    "agent_intake": {
+        "classification": REGISTER_COVERED,
+        "store": "agent_intake",
+        "modules": [
+            "local_ai/agent_intake/store.py",
+            "local_ai/agent_intake/render_jobs.py",
+        ],
+        "shape": (
+            "two SQLite files (agents, render jobs) plus JSONL "
+            "sidecars (corrections, usage), classified at field "
+            "grain by the intake module's own classifier"
+        ),
+    },
+    "isp_docgen": {
+        "classification": REGISTER_COVERED,
+        "store": "isp_docgen",
+        "modules": ["local_ai/isp_docgen/store.py"],
+    },
+    "palace_layout": {
+        "classification": REGISTER_COVERED,
+        "store": "palace_layout",
+        "modules": ["local_ai/conversation/palace_layout_store.py"],
+    },
+    "twigs": {
+        "classification": REGISTER_COVERED,
+        "store": "twigs",
+        "modules": ["local_ai/council/twigs.py"],
+    },
+    "you_profile": {
+        "classification": REGISTER_COVERED,
+        "store": "you_profile",
+        "modules": ["local_ai/you_profile/store.py"],
+    },
+    "pipeline": {
+        "classification": REGISTER_COVERED,
+        "store": "pipeline",
+        "modules": ["local_ai/pipeline/store.py"],
+    },
+    "build_room": {
+        "classification": REGISTER_COVERED,
+        "store": "build_room",
+        "modules": ["local_ai/build_room/"],
+        "shape": (
+            "file store (no store class, no database): per-meeting "
+            "JSON records (transcripts, draft artifacts, comparison "
+            "captures), the usage JSONL, the program ledger, and "
+            "migration backups under one directory — the directory "
+            "itself is the owner account's scope, so coverage is "
+            "owner-conditional (the step executes only when the "
+            "erased account is the owner account the room operates "
+            "under)"
+        ),
+        "examined_determinations": (
+            "the classification establishment (2026-12-10) records "
+            "two negative findings beside this entry: no derived "
+            "learning material class exists in this store (no "
+            "consumer feeds any training, presence, or derivation "
+            "path), and no ratified canonical artifacts exist in "
+            "this store (every artifact is DRAFT_EXPERIMENTAL and "
+            "recommends-only; canonical architecture lives in the "
+            "repository and the direction record, outside the "
+            "store and outside erasure's reach). No retention "
+            "exception is authorized for meetings whose "
+            "recommendations were subsequently adopted (founder's "
+            "determinations 2026-12-10 §IV)."
+        ),
+    },
+    "provenance": {
+        "classification": REGISTER_COVERED,
+        "store": "provenance",
+        "modules": ["local_ai/provenance/store.py"],
+    },
+    "identity": {
+        "classification": REGISTER_COVERED,
+        "store": "identity",
+        "modules": ["local_ai/identity/store.py"],
+    },
+    # -- governed retention exceptions ---------------------------
+    "pipeline.marker_stats": {
+        "classification": REGISTER_RETENTION_EXCEPTION,
+        "modules": ["local_ai/pipeline/store.py"],
+        "basis": (
+            "the founder's §II gate, established from the "
+            "aggregation path: the table's only writer is an "
+            "irreversible global increment whose marker argument "
+            "comes solely from the fixed four-marker code "
+            "vocabulary (heros_journey, punchline, "
+            "emotional_charge, visual_specificity); the table "
+            "carries no user column, no timestamp, and no entry "
+            "reference, no reader joins it to any user or entry, "
+            "and its counters cannot be decomposed into individual "
+            "contributions — the aggregates carry no individual "
+            "identifiers, no user-specific associations, and no "
+            "recoverable individual contributions, and nothing in "
+            "them requires derivative closure"
+        ),
+        "scope": (
+            "exactly the four markers' two counters (suggestions, "
+            "accepts) in the pipeline database's marker_stats "
+            "table; any change to what the counters count — a new "
+            "writer, a user-supplied marker, a per-user dimension "
+            "— voids this classification and requires "
+            "re-determination"
+        ),
+        "citation": (
+            "founder's consolidated erasure determinations "
+            "2026-12-10 §II; the store's own retained-global "
+            "classification (PIPELINE_ERASURE_RETAINED_GLOBAL_TABLES "
+            "in local_ai/pipeline/store.py)"
+        ),
+    },
+    "provenance.held_records": {
+        "classification": REGISTER_RETENTION_EXCEPTION,
+        "modules": ["local_ai/provenance/store.py"],
+        "basis": (
+            "registry records that are another user's work, and "
+            "records the covered user holds jointly with another "
+            "user, are never silently deleted and never silently "
+            "kept: the registry step holds them and reports them "
+            "by count, severing the covered user's engagement and "
+            "links instead"
+        ),
+        "scope": (
+            "exactly the rows the provenance classifier "
+            "dispositions as held for the covered user in one "
+            "operation; held rows stand byte-identical and the "
+            "receipt speaks the hold"
+        ),
+        "citation": (
+            "the coverage statements' held-records clauses "
+            "(coverage/5 onward, carried in coverage/10); "
+            "Foundation A's disposition matrix in the provenance "
+            "store's classifier"
+        ),
+    },
+    "vision_execution.permission_state": {
+        "classification": REGISTER_RETENTION_EXCEPTION,
+        "modules": ["local_ai/vision_execution/storage.py"],
+        "basis": (
+            "erasure must neither manufacture nor restore "
+            "consent: the visitor's current permission state and "
+            "the history of their permission decisions are their "
+            "own grants and receipts, not accumulated "
+            "intelligence, and are preserved through the erasure "
+            "exactly as found — a withdrawn permission stays "
+            "withdrawn; their horizon is account closure, a "
+            "distinct act"
+        ),
+        "scope": (
+            "the current permission state (consents and standing "
+            "permissions) and the permission-decision receipts in "
+            "the vision execution store; the state is not itself "
+            "a permission grant by this retention"
+        ),
+        "citation": (
+            "founder's consent-preservation amendment 2026-12-07; "
+            "the coverage statements' permission clauses "
+            "(coverage/8 onward, carried in coverage/10)"
+        ),
+    },
+    "identity.tombstone_and_receipts": {
+        "classification": REGISTER_RETENTION_EXCEPTION,
+        "modules": ["local_ai/identity/store.py"],
+        "basis": (
+            "proof the erasure happened, in content-free form: "
+            "the tombstoned license row prevents silent "
+            "re-issuance confusion, the signed operation rows and "
+            "deletion receipts are the user's proof of exactly "
+            "what was removed, and the content-free markers keep "
+            "erased material from being silently re-derived from "
+            "older records"
+        ),
+        "scope": (
+            "the tombstoned license row, the signed operation "
+            "rows, the deletion receipts, and content-free "
+            "erasure tombstones — no erased content in any of them"
+        ),
+        "citation": (
+            "the coverage statements' marker clause (coverage/1 "
+            "onward, carried in coverage/10); §9.4 operation "
+            "records in local_ai/identity/erasure.py"
+        ),
+    },
+    "agent_intake.unattributed_sidecars": {
+        "classification": REGISTER_RETENTION_EXCEPTION,
+        "modules": ["local_ai/agent_intake/store.py"],
+        "basis": (
+            "intake sidecar lines that cannot be attributed to "
+            "the covered user or to anyone are retained because "
+            "the record does not show whose they are; deleting "
+            "them could destroy another person's material on a "
+            "guess"
+        ),
+        "scope": (
+            "exactly the unattributed lines in the intake "
+            "corrections and usage sidecars; attributable lines "
+            "are erased, detached, or redacted per the intake "
+            "classifier"
+        ),
+        "citation": (
+            "the coverage statements' intake sidecar clause "
+            "(coverage/6 onward, carried in coverage/10)"
+        ),
+    },
+    # -- acknowledged remediation gaps ---------------------------
+    # None standing at the /1.10 landing: the four stores of the
+    # consolidated correction and the build room are covered
+    # above, and no other unclassified or gapped durable store
+    # is known to the register. A future gap is entered here
+    # with the §VII fields (material, risk, reason, workstream,
+    # review_point, and review_by where a date can be named) —
+    # never as an exception, and never indefinitely.
+}
+
+
+def validate_durable_storage_register(
+    register: dict[str, dict[str, Any]] | None = None,
+    *,
+    today: str | None = None,
+) -> list[str]:
+    """Validate the durable-storage register (or a candidate
+    register) against §§VI–VII; returns the list of problems —
+    empty when the register stands. The recurrence guard calls
+    this on the live register; the checks are the register's
+    own rules, stated once, here:
+
+    - every entry's classification is one of the four classes,
+      and no entry stands ``unclassified``;
+    - every covered entry names a manifest store, and the
+      covered stores are exactly the current manifest;
+    - every retention exception carries basis, scope, and
+      citation;
+    - every acknowledged gap carries the §VII fields, and a gap
+      whose ``review_by`` date has passed without renewal is
+      expired — a failure, not an accepted standing;
+    - every entry names at least one module, and every named
+      module exists.
+    """
+    register = DURABLE_STORAGE_REGISTER if register is None else register
+    today = today or datetime.now(timezone.utc).date().isoformat()
+    problems: list[str] = []
+    covered_stores: set[str] = set()
+    for register_id, entry in register.items():
+        classification = entry.get("classification")
+        if classification not in REGISTER_CLASSIFICATIONS:
+            problems.append(
+                f"{register_id}: unknown classification "
+                f"{classification!r}"
+            )
+            continue
+        if classification == REGISTER_UNCLASSIFIED:
+            problems.append(
+                f"{register_id}: stands unclassified — unclassified "
+                "durable storage fails the guard"
+            )
+        modules = entry.get("modules") or []
+        if not modules:
+            problems.append(f"{register_id}: names no module")
+        for module in modules:
+            if not (Path(__file__).resolve().parent.parent.parent / module).exists():
+                problems.append(
+                    f"{register_id}: module {module} does not exist"
+                )
+        if classification == REGISTER_COVERED:
+            store = entry.get("store")
+            if not store:
+                problems.append(
+                    f"{register_id}: covered entry names no store"
+                )
+            elif store in covered_stores:
+                problems.append(
+                    f"{register_id}: store {store} claimed twice"
+                )
+            else:
+                covered_stores.add(store)
+        elif classification == REGISTER_RETENTION_EXCEPTION:
+            for field in ("basis", "scope", "citation"):
+                if not entry.get(field):
+                    problems.append(
+                        f"{register_id}: retention exception missing "
+                        f"its {field}"
+                    )
+        elif classification == REGISTER_ACKNOWLEDGED_GAP:
+            for field in (
+                "material",
+                "risk",
+                "reason",
+                "workstream",
+                "review_point",
+            ):
+                if not entry.get(field):
+                    problems.append(
+                        f"{register_id}: acknowledged gap missing "
+                        f"its {field}"
+                    )
+            review_by = entry.get("review_by")
+            if review_by and review_by < today:
+                problems.append(
+                    f"{register_id}: acknowledged gap expired at "
+                    f"its review point ({review_by}) without a "
+                    "renewed determination"
+                )
+    if covered_stores != set(SCOPE_S_STORES):
+        problems.append(
+            "covered stores do not match the manifest: "
+            f"missing {sorted(set(SCOPE_S_STORES) - covered_stores)}, "
+            f"extra {sorted(covered_stores - set(SCOPE_S_STORES))}"
+        )
+    return problems
 
 
 def _generation_stores(token: str | None) -> tuple[str, ...]:
@@ -1140,8 +1829,8 @@ def _is_classified_generation(token: str | None) -> bool:
     protocol (/1.1 four-store, /1.2 five-store, /1.3 six-store,
     /1.4 seven-store, /1.5 eight-store, /1.6 twelve-store,
     /1.7 fifteen-store, /1.8 amended fifteen-store,
-    /1.9 sixteen-store) — as opposed to the
-    landed legacy
+    /1.9 sixteen-store, /1.10 twenty-one-store) — as opposed to
+    the landed legacy
     generation, for which no
     classification is ever invented (FPC §7)."""
     generation = _GENERATIONS.get(token or "")
@@ -1418,6 +2107,90 @@ def _resolve_docgen_store(
     return DocGenStore(path)
 
 
+def _resolve_palace_layout_store(
+    palace_layout_store: Any = None,
+    palace_layout_db_path: Path | None = None,
+):
+    """The palace layout store for the erasure steps, or None
+    when no palace layout database exists (consolidated erasure
+    correction, /1.10). Same resolution discipline as the docgen
+    store above: an explicit store wins; an explicit path is
+    honoured when the file exists; the default path is honoured
+    when the file exists; otherwise None — resolution never
+    creates the file."""
+    if palace_layout_store is not None:
+        return palace_layout_store
+    from local_ai.conversation.palace_layout_store import (
+        DEFAULT_DB_PATH,
+        PalaceLayoutStore,
+    )
+
+    path = (
+        Path(palace_layout_db_path)
+        if palace_layout_db_path
+        else DEFAULT_DB_PATH
+    )
+    if not path.exists():
+        return None
+    return PalaceLayoutStore(path)
+
+
+def _resolve_twigs_store(
+    twigs_store: Any = None, twigs_db_path: Path | None = None
+):
+    """The council twigs store for the erasure steps, or None
+    when no twigs database exists (consolidated erasure
+    correction, /1.10). Same resolution discipline as the palace
+    layout store above."""
+    if twigs_store is not None:
+        return twigs_store
+    from local_ai.council.twigs import DEFAULT_DB_PATH, TwigStore
+
+    path = Path(twigs_db_path) if twigs_db_path else DEFAULT_DB_PATH
+    if not path.exists():
+        return None
+    return TwigStore(path)
+
+
+def _resolve_you_profile_store(
+    you_profile_store: Any = None,
+    you_profile_db_path: Path | None = None,
+):
+    """The You-profile store for the erasure steps, or None when
+    no you-profiles database exists (consolidated erasure
+    correction, /1.10). Same resolution discipline as the palace
+    layout store above."""
+    if you_profile_store is not None:
+        return you_profile_store
+    from local_ai.you_profile.store import DEFAULT_DB_PATH, YouProfileStore
+
+    path = (
+        Path(you_profile_db_path)
+        if you_profile_db_path
+        else DEFAULT_DB_PATH
+    )
+    if not path.exists():
+        return None
+    return YouProfileStore(path)
+
+
+def _resolve_pipeline_store(
+    pipeline_store: Any = None, pipeline_db_path: Path | None = None
+):
+    """The pipeline (journal) store for the erasure steps, or
+    None when no pipeline database exists (consolidated erasure
+    correction, /1.10). Same resolution discipline as the palace
+    layout store above."""
+    if pipeline_store is not None:
+        return pipeline_store
+    from local_ai.pipeline.store import DEFAULT_DB_PATH, PipelineStore
+
+    path = Path(pipeline_db_path) if pipeline_db_path else DEFAULT_DB_PATH
+    if not path.exists():
+        return None
+    return PipelineStore(path)
+
+
 
 def _save_operation_row(
     store: IdentityStore,
@@ -1682,6 +2455,11 @@ def _store_readset(
     followthrough_store: Any = None,
     feedback_store: Any = None,
     docgen_store: Any = None,
+    palace_layout_store: Any = None,
+    twigs_store: Any = None,
+    you_profile_store: Any = None,
+    pipeline_store: Any = None,
+    build_room_store_dir: Path | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
     """One landed store's classifier read set: (entries, counts,
     fingerprint payload). READ-ONLY — the target enumeration the
@@ -2196,6 +2974,154 @@ def _store_readset(
         }
         return entries, counts, payload
 
+    if name in (
+        "palace_layout",
+        "twigs",
+        "you_profile",
+        "pipeline",
+    ):
+        # The four correction stores (consolidated erasure
+        # correction, /1.10): each store's OWN census, in the
+        # docgen branch's shape — per-table counts and ids over
+        # its classified ERASE tables, every disposition erase.
+        # The censuses count rows only: the palace census never
+        # parses geometry, the pipeline census never reads
+        # journal text, the you-profile census never reads a
+        # name. The pipeline store's retained-global table
+        # (marker_stats, §II) is outside its census by
+        # classification, exactly as it is outside its erase.
+        if name == "palace_layout":
+            from local_ai.conversation.palace_layout_store import (
+                PALACE_LAYOUT_ERASURE_USER_TABLES as covered,
+            )
+
+            store = palace_layout_store
+        elif name == "twigs":
+            from local_ai.council.twigs import (
+                TWIG_ERASURE_USER_TABLES as covered,
+            )
+
+            store = twigs_store
+        elif name == "you_profile":
+            from local_ai.you_profile.store import (
+                YOU_PROFILE_ERASURE_USER_TABLES as covered,
+            )
+
+            store = you_profile_store
+        else:
+            from local_ai.pipeline.store import (
+                PIPELINE_ERASURE_USER_TABLES as covered,
+            )
+
+            store = pipeline_store
+        if store is None:
+            counts = {table: 0 for table in covered}
+            return [], {
+                "total": 0,
+                "actionable": 0,
+                "tables": counts,
+                "content": dict(counts),
+            }, {
+                "counts": counts,
+                "content": dict(counts),
+                "ids": {table: [] for table in covered},
+            }
+        census = store.erasure_census(user)
+        entries = [
+            {
+                "id": row_id,
+                "kind": table,
+                "disposition": "erase",
+                "group": "",
+            }
+            for table in covered
+            for row_id in census["ids"].get(table, [])
+        ]
+        counts = {
+            "total": sum(census["tables"].values()),
+            "actionable": census["actionable"],
+            "tables": census["tables"],
+            "content": census["content"],
+        }
+        payload = {
+            "counts": census["tables"],
+            "content": census["content"],
+            "ids": census["ids"],
+        }
+        return entries, counts, payload
+
+    if name == "build_room":
+        from local_ai.build_room import export as br_export
+        from local_ai.vision_execution import storage as ve_storage
+
+        # The owner-conditional read set (founder's
+        # determinations 2026-12-10 §V): the build room is the
+        # owner account's material by directory scope, so the
+        # census is the directory census ONLY when the erased
+        # user is the owner account — resolved through
+        # get_owner_user_id(), the authoritative account
+        # identity (the bootstrapped owner row, never a label or
+        # display name). For every other user the read set is
+        # defined as zero: the step will record a not-applicable
+        # outcome and the directory is never read for content,
+        # never mind touched. The owner resolution itself is
+        # file-exists-only: when no vision-execution database
+        # exists, no owner can be established and the step is
+        # not applicable — resolving never creates that database
+        # (or the store directory).
+        owner_id = None
+        if ve_storage.resolved_vision_execution_db_path().exists():
+            owner_id = ve_storage.get_owner_user_id()
+        zero_counts = {
+            "transcripts": 0,
+            "artifacts": 0,
+            "captures": 0,
+            "backups": 0,
+            "usage_lines": 0,
+            "ledger": 0,
+        }
+        if owner_id is None or user != owner_id:
+            return [], {
+                "total": 0,
+                "actionable": 0,
+                "tables": zero_counts,
+                "content": dict(zero_counts),
+            }, {
+                "applicable": False,
+                "counts": zero_counts,
+                "files": [],
+            }
+        census = br_export.build_room_erasure_census(build_room_store_dir)
+        tables = {
+            "transcripts": census["transcripts"],
+            "artifacts": census["artifacts"],
+            "captures": census["captures"],
+            "backups": census["backups"],
+            "usage_lines": census["usage_lines"],
+            "ledger": census["ledger"],
+        }
+        entries = [
+            {
+                "id": entry["path"],
+                "kind": entry["class"],
+                "disposition": "erase",
+                "group": "",
+            }
+            for entry in census["files"]
+        ]
+        counts = {
+            "total": census["total"],
+            "actionable": census["total"],
+            "tables": tables,
+            "content": dict(tables),
+        }
+        payload = {
+            "applicable": True,
+            "counts": tables,
+            "files": census["files"],
+        }
+        return entries, counts, payload
+
     if name == "identity":
         events = identity_store.list_scope_events()
         lic = identity_store.get_license()
@@ -2394,6 +3320,11 @@ def _already_executed(
         "followthrough",
         "feedback",
         "isp_docgen",
+        "palace_layout",
+        "twigs",
+        "you_profile",
+        "pipeline",
+        "build_room",
     ):
         return counts.get("total", 1) == 0
     if name == "personality":
@@ -2442,6 +3373,53 @@ def _store_gate(
     return _already_executed(name, user, readset)
 
 
+def _build_room_gate(
+    user: str,
+    *,
+    bound_portion: str,
+    bound_files: set[str] | None,
+    bound_tables: dict[str, Any] | None,
+    readset: dict[str, Any],
+) -> bool:
+    """The build-room step's execution gate: the standard gate
+    (the fingerprint portion still equals the bound portion, or
+    the store already stands fully executed) PLUS the one
+    resumption shape a directory of deletions needs — a state
+    that is a strict sub-state of the bound classification is
+    the operation's own partial work (an interrupted erase
+    deleted some classified files and nothing else), and the
+    step may resume over exactly the classified remainder. Any
+    addition (a file the classification never enumerated) or
+    growth (a class count above the bound count) is a change
+    the classification never authorized, and the gate refuses.
+    ``bound_files`` / ``bound_tables`` come from the standing
+    classification's own entries and counts on a resume; on a
+    fresh run they are None and only the standard gate applies
+    (the classification was captured in this same invocation,
+    bracketed)."""
+    _entries, counts, payload = _store_readset(
+        "build_room", user, **readset
+    )
+    if _fingerprint_portion(payload) == bound_portion:
+        return True
+    if counts.get("total", 1) == 0:
+        return True
+    if not payload.get("applicable"):
+        # Not-applicable read sets are constant (defined zero),
+        # so their fingerprint always matches above; reaching
+        # here means applicability itself changed mid-operation.
+        return False
+    if bound_files is None or bound_tables is None:
+        return False
+    current_files = {entry["path"] for entry in payload["files"]}
+    if not current_files <= bound_files:
+        return False
+    for cls, n in (payload["counts"] or {}).items():
+        if n > int(bound_tables.get(cls, 0)):
+            return False
+    return True
+
+
 def run_erasure_flow(
     *,
     requesting_user_id: str,
@@ -2471,6 +3449,15 @@ def run_erasure_flow(
     feedback_db_path: Path | None = None,
     docgen_store: Any = None,
     docgen_db_path: Path | None = None,
+    palace_layout_store: Any = None,
+    palace_layout_db_path: Path | None = None,
+    twigs_store: Any = None,
+    twigs_db_path: Path | None = None,
+    you_profile_store: Any = None,
+    you_profile_db_path: Path | None = None,
+    pipeline_store: Any = None,
+    pipeline_db_path: Path | None = None,
+    build_room_store_dir: Path | None = None,
     intake_agents_db_path: Path | None = None,
     intake_zenaf_root: Path | None = None,
     owner_resolver: Any = None,
@@ -2579,6 +3566,30 @@ def run_erasure_flow(
     # when its file already exists — a missing file is an empty
     # store, never a reason to create one).
     docgen_store_r = _resolve_docgen_store(docgen_store, docgen_db_path)
+    # The /1.10 correction stores, resolved the same way (an
+    # explicit store wins; a path or the default resolves only
+    # when its file already exists — a missing file is an empty
+    # store, never a reason to create one).
+    palace_layout_store_r = _resolve_palace_layout_store(
+        palace_layout_store, palace_layout_db_path
+    )
+    twigs_store_r = _resolve_twigs_store(twigs_store, twigs_db_path)
+    you_profile_store_r = _resolve_you_profile_store(
+        you_profile_store, you_profile_db_path
+    )
+    pipeline_store_r = _resolve_pipeline_store(
+        pipeline_store, pipeline_db_path
+    )
+    # The build room's store directory (the /1.10 file store):
+    # an explicit directory wins, else the store's own default.
+    # Resolution names a path only — the primitives are
+    # creation-free, and a missing directory is an empty store.
+    if build_room_store_dir is not None:
+        build_room_dir_r = Path(build_room_store_dir)
+    else:
+        from local_ai.build_room.export import DEFAULT_STORE_DIR
+
+        build_room_dir_r = DEFAULT_STORE_DIR
     intake_kwargs: dict[str, Any] = {
         "agents_db_path": intake_agents_db_path,
         "zenaf_root": intake_zenaf_root,
@@ -2610,6 +3621,15 @@ def run_erasure_flow(
     # entity ids — a surviving event that references either is a
     # derivative the wipe missed.
     activity_erased_ids: set[str] = set()
+    # Meeting ids the build-room step erases (same provenance):
+    # the build-room survivor audit's reference set — a surviving
+    # file that references one is residue the erase missed. And
+    # the bound classification's build-room inventory (file
+    # paths + per-class counts) on a resume: the step gate's
+    # partial-execution sub-state check reads it.
+    build_room_erased_ids: set[str] = set()
+    build_room_bound_files: set[str] | None = None
+    build_room_bound_tables: dict[str, Any] | None = None
     # The registry step's reference sets (Foundation A): the
     # erased ids + hash values, the recompute-affected ids, and
     # the held ids — from this run's step report, or from the
@@ -2656,6 +3676,11 @@ def run_erasure_flow(
         followthrough_store=followthrough_store_r,
         feedback_store=feedback_store_r,
         docgen_store=docgen_store_r,
+        palace_layout_store=palace_layout_store_r,
+        twigs_store=twigs_store_r,
+        you_profile_store=you_profile_store_r,
+        pipeline_store=pipeline_store_r,
+        build_room_store_dir=build_room_dir_r,
     )
 
     if records.standing is not None:
@@ -2800,6 +3825,48 @@ def run_erasure_flow(
                     str(i) for i in (payload.get("scrub_set") or [])
                 )
                 prov_erased_ids.discard(user)
+                # Same harvest for the build room (/1.10): the
+                # bound classification's file inventory and
+                # per-class counts are the step gate's
+                # partial-execution reference, and the meeting
+                # ids its entries name are the survivor audit's
+                # reference set on a resume whose step already
+                # executed.
+                br_section = (
+                    (payload.get("classification") or {}).get(
+                        "build_room"
+                    )
+                    or {}
+                )
+                br_entries = br_section.get("entries") or []
+                if br_entries:
+                    build_room_bound_files = {
+                        str(entry["id"])
+                        for entry in br_entries
+                        if entry.get("id")
+                    }
+                    build_room_bound_tables = dict(
+                        (br_section.get("counts") or {}).get(
+                            "tables"
+                        )
+                        or {}
+                    )
+                    for entry in br_entries:
+                        entry_id = str(entry.get("id") or "")
+                        base = entry_id.rsplit("/", 1)[-1]
+                        if base.startswith("meeting_"):
+                            for suffix in (
+                                ".transcript.json",
+                                ".draft_artifact.json",
+                                ".comparison_capture.json",
+                            ):
+                                if base.endswith(suffix):
+                                    mid = base[
+                                        len("meeting_") : -len(suffix)
+                                    ]
+                                    if mid:
+                                        build_room_erased_ids.add(mid)
+                                    break
             else:  # pragma: no cover — standing implies the above
                 raise ErasureRefused(
                     f"Deletion refused: the standing operation's "
@@ -2979,16 +4046,39 @@ def run_erasure_flow(
     # `executing` row is appended — the last moment before
     # destructive execution is possible — every store whose step
     # has not already executed must still match its bound
-    # fingerprint portion. A mismatch refuses here, with zero
+    # fingerprint portion. The build room admits one further
+    # shape (a file store's deletions cannot roll back): a
+    # strict sub-state of its bound classification is the
+    # operation's own interrupted partial work, admitted through
+    # the same check the step's gate applies. A mismatch refuses here, with zero
     # destructive writes anywhere; the operation stays classified
     # and its exits are resume (state settled) or abandonment.
     if new_generation:
         current = _compute_fingerprint(user, op_stores, **readset)
         for name in op_stores:
-            if current.get(name) != bound_fingerprint.get(
-                name
-            ) and not _already_executed(name, user, readset):
-                raise ErasureRefused(
+            if current.get(name) == bound_fingerprint.get(name):
+                continue
+            if _already_executed(name, user, readset):
+                continue
+            if name == "build_room" and _build_room_gate(
+                user,
+                bound_portion=bound_fingerprint.get(name, ""),
+                bound_files=build_room_bound_files,
+                bound_tables=build_room_bound_tables,
+                readset=readset,
+            ):
+                # The one resumption shape a directory of
+                # deletions admits at this gate: the standing
+                # state is the operation's own partial work — a
+                # strict sub-state of the bound classification
+                # (an interrupted erase deleted some classified
+                # files and nothing else). The step's own gate
+                # re-checks the same shape inside the step; this
+                # gate admits exactly that shape so the resume
+                # can reach it. Any addition or growth still
+                # refuses here, before any destructive step.
+                continue
+            raise ErasureRefused(
                     f"Deletion refused: the {name} store's state "
                     "no longer matches the fingerprint the "
                     "operation's classification binds, and the "
@@ -3780,6 +4870,282 @@ def run_erasure_flow(
         except Exception as exc:  # noqa: BLE001
             failures["isp_docgen"] = str(exc)
             stores_status["isp_docgen"] = "incomplete"
+    if "palace_layout" in op_stores:
+        # The palace layout step (consolidated erasure
+        # correction, /1.10): composed like the workspace step —
+        # the gate check, the store's OWN erase primitive, and
+        # the step's own recount inside one caller-owned BEGIN
+        # IMMEDIATE boundary on the store's connection. The
+        # primitive deletes the covered user's layout rows
+        # outright, so no derived geometry outlives the vision
+        # execution projects it describes; a nonzero recount
+        # inside the boundary marks it rollback-only, refusing
+        # the whole step.
+        try:
+            if palace_layout_store_r is None:
+                counts["palace_layout_rows"] = 0
+                stores_status["palace_layout"] = "deleted"
+            else:
+                with StoreBoundary(
+                    palace_layout_store_r.boundary_state,
+                    palace_layout_store_r._conn,
+                    gate=(
+                        (
+                            lambda: _store_gate(
+                                "palace_layout",
+                                user,
+                                bound_portion=bound_fingerprint.get(
+                                    "palace_layout", ""
+                                ),
+                                readset=readset,
+                            )
+                        )
+                        if new_generation
+                        else None
+                    ),
+                    on_refusal=_refusal_recorder("palace_layout"),
+                ) as palace_boundary:
+                    erased_palace = (
+                        palace_layout_store_r.erase_user_material(user)
+                    )
+                    recount_palace = (
+                        palace_layout_store_r.erasure_recount(user)
+                    )
+                    if recount_palace["total"] != 0:
+                        palace_boundary.mark_rollback_only(
+                            "palace_layout recount inside the "
+                            "boundary is not zero after "
+                            "erase_user_material"
+                        )
+                    palace_boundary.assert_intact()
+                counts["palace_layout_rows"] = sum(erased_palace.values())
+                stores_status["palace_layout"] = "deleted"
+        except Exception as exc:  # noqa: BLE001
+            failures["palace_layout"] = str(exc)
+            stores_status["palace_layout"] = "incomplete"
+    if "twigs" in op_stores:
+        # The twigs step (consolidated erasure correction,
+        # /1.10): composed like the workspace step — gate, the
+        # store's OWN erase primitive, and the step's own recount
+        # inside one caller-owned boundary. The twigs are
+        # derivative material (they exist because the user's
+        # approved presence signals clustered in a domain), and
+        # they erase in the same operation whose presence step
+        # erases the signals they derive from — the derivative
+        # closure DEC-2 established, extended to this store.
+        try:
+            if twigs_store_r is None:
+                counts["twigs_rows"] = 0
+                stores_status["twigs"] = "deleted"
+            else:
+                with StoreBoundary(
+                    twigs_store_r.boundary_state,
+                    twigs_store_r._conn,
+                    gate=(
+                        (
+                            lambda: _store_gate(
+                                "twigs",
+                                user,
+                                bound_portion=bound_fingerprint.get(
+                                    "twigs", ""
+                                ),
+                                readset=readset,
+                            )
+                        )
+                        if new_generation
+                        else None
+                    ),
+                    on_refusal=_refusal_recorder("twigs"),
+                ) as twigs_boundary:
+                    erased_twigs = twigs_store_r.erase_user_material(
+                        user
+                    )
+                    recount_twigs = twigs_store_r.erasure_recount(user)
+                    if recount_twigs["total"] != 0:
+                        twigs_boundary.mark_rollback_only(
+                            "twigs recount inside the boundary is "
+                            "not zero after erase_user_material"
+                        )
+                    twigs_boundary.assert_intact()
+                counts["twigs_rows"] = sum(erased_twigs.values())
+                stores_status["twigs"] = "deleted"
+        except Exception as exc:  # noqa: BLE001
+            failures["twigs"] = str(exc)
+            stores_status["twigs"] = "incomplete"
+    if "you_profile" in op_stores:
+        # The You-profile step (consolidated erasure correction,
+        # /1.10): composed like the workspace step — gate, the
+        # store's OWN erase primitive, and the step's own recount
+        # inside one caller-owned boundary. The rows carry the
+        # private echo names (which exist nowhere else) and the
+        # pointer into the personality store's snapshots; they
+        # erase in the same operation whose personality step
+        # erases those snapshots, so neither the name nor a
+        # dangling pointer survives.
+        try:
+            if you_profile_store_r is None:
+                counts["you_profile_rows"] = 0
+                stores_status["you_profile"] = "deleted"
+            else:
+                with StoreBoundary(
+                    you_profile_store_r.boundary_state,
+                    you_profile_store_r._conn,
+                    gate=(
+                        (
+                            lambda: _store_gate(
+                                "you_profile",
+                                user,
+                                bound_portion=bound_fingerprint.get(
+                                    "you_profile", ""
+                                ),
+                                readset=readset,
+                            )
+                        )
+                        if new_generation
+                        else None
+                    ),
+                    on_refusal=_refusal_recorder("you_profile"),
+                ) as you_profile_boundary:
+                    erased_you = you_profile_store_r.erase_user_material(
+                        user
+                    )
+                    recount_you = you_profile_store_r.erasure_recount(
+                        user
+                    )
+                    if recount_you["total"] != 0:
+                        you_profile_boundary.mark_rollback_only(
+                            "you_profile recount inside the "
+                            "boundary is not zero after "
+                            "erase_user_material"
+                        )
+                    you_profile_boundary.assert_intact()
+                counts["you_profile_rows"] = sum(erased_you.values())
+                stores_status["you_profile"] = "deleted"
+        except Exception as exc:  # noqa: BLE001
+            failures["you_profile"] = str(exc)
+            stores_status["you_profile"] = "incomplete"
+    if "pipeline" in op_stores:
+        # The pipeline (journal) step (consolidated erasure
+        # correction, /1.10): composed like the workspace step —
+        # gate, the store's OWN erase primitive, and the step's
+        # own recount inside one caller-owned boundary. The
+        # primitive deletes the covered user's journal entries
+        # (their own primary words) and derived taste profile
+        # outright; the entries' provenance-registry twins are
+        # erased by this same operation's registry step, which
+        # runs after this one, so neither side of the pair can
+        # survive the other. The store's retained-global table
+        # (marker_stats) is outside the primitive's
+        # classification by the §II governed exception and is
+        # never touched.
+        try:
+            if pipeline_store_r is None:
+                counts["pipeline_rows"] = 0
+                stores_status["pipeline"] = "deleted"
+            else:
+                with StoreBoundary(
+                    pipeline_store_r.boundary_state,
+                    pipeline_store_r._conn,
+                    gate=(
+                        (
+                            lambda: _store_gate(
+                                "pipeline",
+                                user,
+                                bound_portion=bound_fingerprint.get(
+                                    "pipeline", ""
+                                ),
+                                readset=readset,
+                            )
+                        )
+                        if new_generation
+                        else None
+                    ),
+                    on_refusal=_refusal_recorder("pipeline"),
+                ) as pipeline_boundary:
+                    erased_pipeline = (
+                        pipeline_store_r.erase_user_material(user)
+                    )
+                    recount_pipeline = (
+                        pipeline_store_r.erasure_recount(user)
+                    )
+                    if recount_pipeline["total"] != 0:
+                        pipeline_boundary.mark_rollback_only(
+                            "pipeline recount inside the boundary "
+                            "is not zero after erase_user_material"
+                        )
+                    pipeline_boundary.assert_intact()
+                counts["pipeline_rows"] = sum(erased_pipeline.values())
+                stores_status["pipeline"] = "deleted"
+        except Exception as exc:  # noqa: BLE001
+            failures["pipeline"] = str(exc)
+            stores_status["pipeline"] = "incomplete"
+    if "build_room" in op_stores:
+        # The build-room step (consolidated erasure correction,
+        # /1.10; owner-conditional mechanism, founder's
+        # determinations 2026-12-10 §V): composed like the
+        # activity step — the gate check, the census, the erase,
+        # and the step's own recount, with no SQLite boundary
+        # (the store is a directory of files; a directory of
+        # deletions has no atomic-replace equivalent, so the
+        # erase primitive collects per-file failures, a partial
+        # execution reports incomplete here, and the step's gate
+        # admits the sub-state resumption that completes it on a
+        # later invocation). The step is owner-conditional: when
+        # the erased user is not the owner account the room
+        # operates under, the read set is defined as zero, the
+        # step records the not-applicable outcome in its counts,
+        # and the directory is not touched — the room is not
+        # that account's material in any part.
+        try:
+            from local_ai.build_room import export as br_export
+
+            _br_entries, _br_counts, br_payload = _store_readset(
+                "build_room", user, **readset
+            )
+            if not br_payload.get("applicable"):
+                counts["build_room_files"] = 0
+                counts["build_room_applicable"] = False
+                stores_status["build_room"] = "deleted"
+            else:
+                if new_generation and not _build_room_gate(
+                    user,
+                    bound_portion=bound_fingerprint.get(
+                        "build_room", ""
+                    ),
+                    bound_files=build_room_bound_files,
+                    bound_tables=build_room_bound_tables,
+                    readset=readset,
+                ):
+                    raise RuntimeError(
+                        "build room gate refused: the directory "
+                        "no longer matches the classification and "
+                        "does not stand executed or partially "
+                        "executed under it"
+                    )
+                br_census = br_export.build_room_erasure_census(
+                    build_room_dir_r
+                )
+                build_room_erased_ids.update(br_census["meeting_ids"])
+                br_report = br_export.build_room_erase(build_room_dir_r)
+                if br_report["failures"]:
+                    raise RuntimeError(
+                        "build room erase reported per-file "
+                        f"failures: {br_report['failures']}"
+                    )
+                br_recount = br_export.build_room_erasure_recount(
+                    build_room_dir_r
+                )
+                if br_recount["total"] != 0:
+                    raise RuntimeError(
+                        "build room recount inside the step is "
+                        "not zero after the erase"
+                    )
+                counts["build_room_files"] = br_report["total"]
+                counts["build_room_applicable"] = True
+                stores_status["build_room"] = "deleted"
+        except Exception as exc:  # noqa: BLE001
+            failures["build_room"] = str(exc)
+            stores_status["build_room"] = "incomplete"
     if "provenance" in op_stores:
         # The registry step (Foundation A): composed like the
         # other store steps — the gate check, the step, and the
@@ -4208,6 +5574,120 @@ def run_erasure_flow(
                 failures.setdefault(
                     "isp_docgen", "recount did not converge to zero"
                 )
+    if stores_status.get("palace_layout") == "deleted":
+        # Recount verification, development precedent: the
+        # store's rows are the covered user's own classified
+        # material and its references do not create a
+        # survivor-audit surface in the eligibility module, so
+        # no survivor audit exists for it or is claimed; a zero
+        # recount over every classified table is the erased
+        # state. (The orphan question the step closes is
+        # structural: the rows are gone with the account, so
+        # none can outlive their vision execution projects.)
+        if palace_layout_store_r is None:
+            stores_status["palace_layout"] = "verified"
+        else:
+            recount = palace_layout_store_r.erasure_recount(user)
+            counts["palace_layout_remaining"] = recount["total"]
+            if recount["total"] == 0:
+                stores_status["palace_layout"] = "verified"
+            else:
+                stores_status["palace_layout"] = "incomplete"
+                failures.setdefault(
+                    "palace_layout", "recount did not converge to zero"
+                )
+    if stores_status.get("twigs") == "deleted":
+        # Recount verification, development precedent: no
+        # survivor audit exists for the twigs store or is
+        # claimed; a zero recount over its classified table is
+        # the erased state — the derivative record is gone with
+        # the presence material it derived from.
+        if twigs_store_r is None:
+            stores_status["twigs"] = "verified"
+        else:
+            recount = twigs_store_r.erasure_recount(user)
+            counts["twigs_remaining"] = recount["total"]
+            if recount["total"] == 0:
+                stores_status["twigs"] = "verified"
+            else:
+                stores_status["twigs"] = "incomplete"
+                failures.setdefault(
+                    "twigs", "recount did not converge to zero"
+                )
+    if stores_status.get("you_profile") == "deleted":
+        # Recount verification, development precedent: no
+        # survivor audit exists for the You-profile store or is
+        # claimed; a zero recount over its classified table is
+        # the erased state — no echo row, and with it no
+        # snapshot pointer, survives the personality erasure.
+        if you_profile_store_r is None:
+            stores_status["you_profile"] = "verified"
+        else:
+            recount = you_profile_store_r.erasure_recount(user)
+            counts["you_profile_remaining"] = recount["total"]
+            if recount["total"] == 0:
+                stores_status["you_profile"] = "verified"
+            else:
+                stores_status["you_profile"] = "incomplete"
+                failures.setdefault(
+                    "you_profile", "recount did not converge to zero"
+                )
+    if stores_status.get("pipeline") == "deleted":
+        # Recount verification, development precedent: no
+        # survivor audit exists for the pipeline store in the
+        # eligibility module or is claimed; a zero recount over
+        # its classified tables is the erased state. The
+        # journal's other half — the entries' registry twins —
+        # is the registry step's own verification, over the
+        # consistent post-step state of both stores.
+        if pipeline_store_r is None:
+            stores_status["pipeline"] = "verified"
+        else:
+            recount = pipeline_store_r.erasure_recount(user)
+            counts["pipeline_remaining"] = recount["total"]
+            if recount["total"] == 0:
+                stores_status["pipeline"] = "verified"
+            else:
+                stores_status["pipeline"] = "incomplete"
+                failures.setdefault(
+                    "pipeline", "recount did not converge to zero"
+                )
+    if stores_status.get("build_room") == "deleted":
+        # Recount + survivor-audit verification: when the step
+        # was not applicable (the erased account is not the
+        # room's owner), verification is the applicability
+        # itself, re-resolved — the directory was never this
+        # operation's to touch, and its standing content is the
+        # owner's, not residue. When it applied, the store's
+        # recount must be zero AND the survivor audit clean: no
+        # record-class file remains anywhere under the directory
+        # (migration backups included) and no surviving file
+        # references an erased meeting id.
+        _br_e, _br_c, br_v_payload = _store_readset(
+            "build_room", user, **readset
+        )
+        if not br_v_payload.get("applicable"):
+            stores_status["build_room"] = "verified"
+        else:
+            from local_ai.build_room import export as br_export
+
+            recount = br_export.build_room_erasure_recount(
+                build_room_dir_r
+            )
+            audit = br_export.build_room_audit_survivors(
+                build_room_dir_r, build_room_erased_ids
+            )
+            counts["build_room_remaining"] = recount["total"]
+            counts["build_room_audit_checked"] = audit["checked"]
+            if recount["total"] == 0 and not audit["failures"]:
+                stores_status["build_room"] = "verified"
+            else:
+                stores_status["build_room"] = "incomplete"
+                failures.setdefault(
+                    "build_room",
+                    "recount/survivor audit did not converge to "
+                    f"zero: {audit['failures']}",
+                )
     if stores_status.get("provenance") == "deleted":
         if prov_store is None:
             stores_status["provenance"] = "verified"
@@ -4290,6 +5770,10 @@ def run_erasure_flow(
         (feedback_store_r, "feedback"),
         (pers_store, "personality"),
         (docgen_store_r, "isp_docgen"),
+        (palace_layout_store_r, "palace_layout"),
+        (twigs_store_r, "twigs"),
+        (you_profile_store_r, "you_profile"),
+        (pipeline_store_r, "pipeline"),
     ):
         if store_obj is None or name not in op_stores:
             continue

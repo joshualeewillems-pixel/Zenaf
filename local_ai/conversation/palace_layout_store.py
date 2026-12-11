@@ -27,10 +27,17 @@ The loose-tasks grouping rides under the reserved key
 key is still owner-scoped like any other.
 
 Erasure note, stated plainly (the chalk store's precedent): this
-store is a new record home and is NOT yet enumerated by the
-Scope S erasure operation. A layout record holds no visitor
-words — task ids, weights and coordinates only — and the gap is
-recorded here rather than silently claimed covered.
+store was born (2026-11-27) outside the Scope S erasure
+operation — the gap was recorded here rather than silently
+claimed covered — and joins the manifest under generation
+delete:execute/1.10 (founder's consolidated erasure
+determinations 2026-12-10 §I): a layout record holds no visitor
+words — task ids, weights and coordinates only — but its rows
+key to Vision Execution projects, so an erasure that deleted
+the projects and left the layouts standing would orphan
+derived geometry against records that no longer exist. The
+classification and primitives below close that: the store's
+one table erases with the account, under the same Scope S act.
 
 Threading: one connection guarded by a lock, as with the chalk
 and conversation stores.
@@ -45,6 +52,8 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from local_ai.identity.boundary import BoundaryState
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DATA_DIR = REPO_ROOT / "data" / "palace_layout"
@@ -67,6 +76,36 @@ MAX_ROOMS = 500
 MAX_RECORD_BYTES = 256 * 1024
 
 _UNPLACED_CAUSES = {"PROVEN_INFEASIBLE", "SEARCH_EXHAUSTION"}
+
+#: Erasure classification (founder's consolidated erasure
+#: determinations 2026-12-10 §I — this store joins the Scope S
+#: manifest under generation delete:execute/1.10): every table
+#: in this store's schema, classified for selective erasure
+#: through the generation-manifest mechanism. The store's one
+#: table is ERASE — every row is keyed to one user (``user_id``)
+#: and holds derived layout geometry for that user's own Vision
+#: Execution projects (task ids, weights, coordinates — no
+#: visitor words), so it erases WITH the account whose projects
+#: it describes; left standing, the rows would orphan against
+#: deleted projects. No row class in this store is jointly held
+#: or a third party's.
+PALACE_LAYOUT_ERASURE_USER_TABLES: tuple[str, ...] = ("palace_layouts",)
+
+#: Tables retained as global (non-user) material, with the reason
+#: recorded per table. NONE in this store: the one schema table
+#: is per-user derived geometry, so the retained-global set is
+#: empty by classification, not by omission. The governance test
+#: (tests/test_erasure_generation_1_10.py) fails on any schema
+#: table named in neither this mapping nor
+#: ``PALACE_LAYOUT_ERASURE_USER_TABLES``.
+PALACE_LAYOUT_ERASURE_RETAINED_GLOBAL_TABLES: dict[str, str] = {}
+
+#: The user-key column per ERASE table — one mapping for the
+#: census, the erase primitive, the recount and the takeout
+#: export alike, so the four can never drift apart.
+PALACE_LAYOUT_USER_KEY_COLUMNS: dict[str, str] = {
+    table: "user_id" for table in PALACE_LAYOUT_ERASURE_USER_TABLES
+}
 
 
 def _now_iso() -> str:
@@ -161,6 +200,12 @@ class PalaceLayoutStore:
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        #: Boundary participation for the Scope S erasure flow:
+        #: the flow stands a caller-owned boundary on this state
+        #: for the erasure step; with no boundary standing, the
+        #: state's commit passes through untouched (mirrors the
+        #: chalk and docgen stores).
+        self.boundary_state = BoundaryState("palace_layout")
         with self._lock:
             self._conn.executescript(_SCHEMA)
             self._conn.commit()
@@ -246,3 +291,92 @@ class PalaceLayoutStore:
         if row is None:
             return None
         return json.loads(row["record_json"])
+
+    # -- Scope S erasure primitives (generation delete:execute/1.10) --
+    #
+    # Store-side primitives only (founder's consolidated erasure
+    # determinations 2026-12-10 §I): the generation-manifest
+    # integration calls these; this store does not join any
+    # standing generation here. Every primitive is scoped to
+    # exactly one user; another user's rows are never read for
+    # the census and never touched by erase. The census counts
+    # rows only — it never parses a layout record's geometry.
+
+    def erasure_census(self, user_id: str) -> dict[str, Any]:
+        """Census of one user's material over
+        ``PALACE_LAYOUT_ERASURE_USER_TABLES`` (mirrors the chalk
+        store's census shape): per-table row counts,
+        content-bearing counts, and row ids (SQLite rowids, as
+        strings). Every table here is deleted outright on
+        erasure — there are no tombstone tables in this store —
+        so content == tables for every table and ``actionable``
+        is the total row count. READ-ONLY: counts and rowids
+        only; the stored geometry is never read or parsed."""
+        tables: dict[str, int] = {}
+        content: dict[str, int] = {}
+        ids: dict[str, list[str]] = {}
+        with self._lock:
+            for table in PALACE_LAYOUT_ERASURE_USER_TABLES:
+                key = PALACE_LAYOUT_USER_KEY_COLUMNS[table]
+                rows = self._conn.execute(
+                    f"SELECT rowid AS rid FROM {table} WHERE {key} = ? "
+                    "ORDER BY rid",
+                    (user_id,),
+                ).fetchall()
+                tables[table] = len(rows)
+                content[table] = len(rows)
+                ids[table] = [str(r["rid"]) for r in rows]
+        return {
+            "tables": tables,
+            "content": content,
+            "ids": ids,
+            "actionable": sum(tables.values()),
+        }
+
+    def erase_user_material(self, user_id: str) -> dict[str, int]:
+        """Delete ALL of one user's classified material in this
+        store (founder's determinations 2026-12-10 §I): every
+        table in ``PALACE_LAYOUT_ERASURE_USER_TABLES``. Outright
+        deletion — no tombstones in this store. Returns per-table
+        deleted counts. The closing commit routes through the
+        store's boundary state, so under a caller-owned erasure
+        boundary the commit is suppressed into the flow's
+        transaction; outside it, it commits exactly as the
+        store's other writes do."""
+        counts: dict[str, int] = {}
+        with self._lock:
+            for table in PALACE_LAYOUT_ERASURE_USER_TABLES:
+                key = PALACE_LAYOUT_USER_KEY_COLUMNS[table]
+                cur = self._conn.execute(
+                    f"DELETE FROM {table} WHERE {key} = ?", (user_id,)
+                )
+                counts[table] = cur.rowcount or 0
+            self.boundary_state.commit(self._conn)
+        return counts
+
+    def erasure_recount(self, user_id: str) -> dict[str, int]:
+        """Independent recount of everything the erase covers
+        (mirrors the chalk store's recount shape): per-table
+        counts over ``PALACE_LAYOUT_ERASURE_USER_TABLES`` plus
+        ``total``. A fully executed erase recounts zero
+        everywhere."""
+        counts: dict[str, int] = {}
+        with self._lock:
+            for table in PALACE_LAYOUT_ERASURE_USER_TABLES:
+                key = PALACE_LAYOUT_USER_KEY_COLUMNS[table]
+                counts[table] = int(
+                    self._conn.execute(
+                        f"SELECT COUNT(*) AS n FROM {table} WHERE {key} = ?",
+                        (user_id,),
+                    ).fetchone()["n"]
+                )
+        counts["total"] = sum(counts.values())
+        return counts
+
+    def vacuum(self) -> None:
+        """File hygiene after erasure (mirrors the chalk and
+        docgen stores): reclaimed pages stop carrying deleted
+        bytes in THIS file."""
+        with self._lock:
+            self.boundary_state.commit(self._conn)
+            self._conn.execute("VACUUM")

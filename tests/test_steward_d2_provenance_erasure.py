@@ -49,6 +49,7 @@ from local_ai.identity.erasure import (
     COVERAGE_STATEMENT_V7,
     COVERAGE_STATEMENT_V8,
     COVERAGE_STATEMENT_V9,
+    COVERAGE_STATEMENT_V10,
 
     ErasureRefused,
     run_erasure_flow,
@@ -221,7 +222,7 @@ def test_p01_determinate_core_erased_and_receipt_counts(env):
     receipt = env.delete()
     summary = receipt.summary
     assert summary["stores"] == {name: "verified" for name in TWELVE_STORES}
-    assert summary["coverage"] == COVERAGE_STATEMENT_V9
+    assert summary["coverage"] == COVERAGE_STATEMENT_V10
 
     assert summary["provenance_artifacts"] == 2
     assert summary["provenance_links"] == 1
@@ -889,14 +890,16 @@ def test_p16_tampered_record_refuses_nothing_deleted(env):
 
 
 def test_p17r_coverage_text_and_hold_clause(env):
-    # The current generation's statement (coverage/9 since the
-    # ISP workspace join; every phrase asserted below is
-    # carried verbatim from coverage/8, which coverage/9
-    # extends only in its erased sentence, by the workspace
-    # clause — coverage/8 in turn extended coverage/7 only in
-    # its not-erased sentence, by the amendment's
-    # permission-state clause).
-    text = COVERAGE_STATEMENT_V9
+    # The current generation's statement (coverage/10 since
+    # the consolidated erasure correction; every phrase
+    # asserted below is carried verbatim from coverage/9,
+    # which coverage/10 extends in its erased sentence by the
+    # five store clauses — and whose journal sentence it
+    # REPLACES with the record of the separate-action
+    # commitment's supersession, so the two phrases the older
+    # statements carried about the journal are gone by design
+    # and the supersession language stands in their place).
+    text = COVERAGE_STATEMENT_V10
     assert "this action grants no permission and restores none" in text
 
     assert "provenance registry" in text
@@ -906,8 +909,10 @@ def test_p17r_coverage_text_and_hold_clause(env):
     assert "disputes you have open on another user's work" in text
     assert "recalculated from what remains" in text
     assert "frozen by an open dispute" in text
-    assert "does not reach journal text" in text
-    assert "being prepared" in text
+    assert "superseded" in text
+    assert "no separate journal action remains outstanding" in text
+    assert "does not reach journal text" not in text
+    assert "a separate action for the journal store itself" not in text
     assert "quote cards you downloaded" in text
     assert "backups or snapshots, which this action cannot reach" in text
     assert "everything" not in text.lower()
@@ -1383,7 +1388,7 @@ def test_p26_pre_change_rule_fails_closed_new_reader_accepts(env):
     assert records.conflict is None
     completed = records.completed
     assert completed is not None
-    assert completed.scope == "delete:execute/1.9"
+    assert completed.scope == "delete:execute/1.10"
 
     # The pre-change generation map, bound textually from the
     # pre-amendment reader (narrative/eligibility.py on main

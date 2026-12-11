@@ -46,9 +46,20 @@ Pins:
 - a missing workspace database completes the flow and is
   never created by it;
 - recurrence guard: every durable store module in local_ai is
-  accounted for — covered by the manifest under a named store,
-  or named here as not covered with its reason — so the next
-  store cannot be silently missed the way this one was.
+  accounted for in the contract's durable-storage register —
+  the guard reads the register (no parallel accounting list
+  lives in this suite) — so the next store cannot be silently
+  missed the way this one was.
+
+Landing note (the lineage's discipline, applied at the /1.10
+landing): this suite's pins for the CURRENT generation —
+the fresh-operation binding, the current manifest and
+coverage pointers — track the current generation
+(delete:execute/1.10, coverage/10, twenty-one stores), while
+its /1.9 pins (the sixteen-store manifest preserved as
+SCOPE_S_STORES_V8, the /1.9 generation entry, coverage/9's
+text and dispositions, the standing-operation disciplines)
+are preserved exactly.
 """
 
 from __future__ import annotations
@@ -82,6 +93,7 @@ from local_ai.identity.erasure import (
     COVERAGE_STATEMENT_V7,
     COVERAGE_STATEMENT_V8,
     COVERAGE_STATEMENT_V9,
+    COVERAGE_STATEMENT_V10,
     run_erasure_flow,
 )
 from local_ai.identity.store import IdentityStore
@@ -127,6 +139,15 @@ SIXTEEN_STORES = (
 )
 
 FIFTEEN_STORES = SIXTEEN_STORES[:13] + SIXTEEN_STORES[14:]
+
+#: The current (twenty-one-store) manifest: the sixteen above
+#: with the /1.10 correction stores inserted after isp_docgen
+#: and before provenance.
+TWENTY_ONE_STORES = (
+    SIXTEEN_STORES[:14]
+    + ("palace_layout", "twigs", "you_profile", "pipeline", "build_room")
+    + SIXTEEN_STORES[14:]
+)
 
 # Digests of the preserved coverage texts (coverage/1–/8),
 # computed from the landed statements: a wording change to any
@@ -563,6 +584,9 @@ def test_prior_coverage_texts_byte_preserved():
 
 def test_earlier_manifests_preserved():
     assert erasure_mod.SCOPE_S_STORES_V7 == FIFTEEN_STORES
+    # The sixteen-store manifest is preserved exactly as the
+    # /1.9 generation's binding (SCOPE_S_STORES_V8).
+    assert erasure_mod.SCOPE_S_STORES_V8 == SIXTEEN_STORES
     gens = erasure_mod._GENERATIONS
     assert gens["delete:execute/1.7"] == (
         "1.7",
@@ -576,22 +600,33 @@ def test_earlier_manifests_preserved():
     )
     assert gens["delete:execute/1.9"] == (
         "1.9",
-        erasure_mod.SCOPE_S_STORES,
+        erasure_mod.SCOPE_S_STORES_V8,
         "coverage/9",
     )
-    # The current manifest: sixteen stores, the workspace after
-    # agent_intake and before provenance, identity last.
-    assert erasure_mod.SCOPE_S_STORES == SIXTEEN_STORES
+    assert gens["delete:execute/1.10"] == (
+        "1.10",
+        erasure_mod.SCOPE_S_STORES,
+        "coverage/10",
+    )
+    # The current manifest: twenty-one stores, the workspace
+    # after agent_intake, the five correction stores after the
+    # workspace and before provenance, identity last.
+    assert erasure_mod.SCOPE_S_STORES == TWENTY_ONE_STORES
     names = list(erasure_mod.SCOPE_S_STORES)
     assert names.index("isp_docgen") == names.index("agent_intake") + 1
-    assert names.index("isp_docgen") == names.index("provenance") - 1
+    assert names.index("palace_layout") == names.index("isp_docgen") + 1
+    assert names.index("build_room") == names.index("provenance") - 1
     assert names[-1] == "identity"
-    # Current-generation pointers: fresh operations bind /1.9
-    # under coverage/9.
-    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.9"
-    assert erasure_mod.OPERATION_SCOPE_VERSION == "1.9"
-    assert erasure_mod.COVERAGE_ID == "coverage/9"
-    # The eligibility registry binds the same generation.
+    # Current-generation pointers: fresh operations bind /1.10
+    # under coverage/10.
+    assert erasure_mod.OPERATION_TOKEN == "delete:execute/1.10"
+    assert erasure_mod.OPERATION_SCOPE_VERSION == "1.10"
+    assert erasure_mod.COVERAGE_ID == "coverage/10"
+    # The eligibility registry binds the same generations.
+    assert _GENERATION_TOKENS["delete:execute/1.10"] == {
+        "scope_version": "1.10",
+        "stores": frozenset(TWENTY_ONE_STORES),
+    }
     assert _GENERATION_TOKENS["delete:execute/1.9"] == {
         "scope_version": "1.9",
         "stores": frozenset(SIXTEEN_STORES),
@@ -730,14 +765,18 @@ def test_full_1_9_end_to_end(env):
 
     receipt = env.flow()
     stores = receipt.summary["stores"]
-    assert tuple(stores) == SIXTEEN_STORES
+    # A fresh operation binds the CURRENT generation (the
+    # lineage's landing discipline: /1.10, twenty-one stores,
+    # coverage/10 since the consolidated correction landed);
+    # the workspace assertions below are this suite's own.
+    assert tuple(stores) == TWENTY_ONE_STORES
     assert all(status == "verified" for status in stores.values()), stores
-    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V9
+    assert receipt.summary["coverage"] == COVERAGE_STATEMENT_V10
     records = read_operation_records(env.istore, USER)
     assert records.completed is not None
-    assert records.completed.scope == "delete:execute/1.9"
-    assert records.completed.scope_version == "1.9"
-    assert records.completed.coverage_id == "coverage/9"
+    assert records.completed.scope == "delete:execute/1.10"
+    assert records.completed.scope_version == "1.10"
+    assert records.completed.coverage_id == "coverage/10"
     # The workspace recounts zero for the owner — every record
     # class — and the receipt names the erased row count.
     recount = env.docgen.erasure_recount(USER)
@@ -957,63 +996,24 @@ def test_docgen_empty_store_clean_noop(tmp_path):
 
 # ---------------------------------------------------------------------
 # Recurrence guard: every durable store module is accounted for
+# in the contract's durable-storage register
 # ---------------------------------------------------------------------
 
-#: Store-module accounting (review trap — the workspace store
-#: was missed because the manifest is a hand-kept list). Every
-#: module under local_ai that defines a durable store (a
-#: module-level DEFAULT_DB_PATH or a *Store class) must appear
-#: here exactly once: either COVERED under its manifest store
-#: name, or NOT COVERED with the reason on record. A new store
-#: module fails this test until someone classifies it — covered
-#: or explicitly not — instead of drifting past the manifest
-#: the way isp_docgen did.
-_STORE_MODULE_ACCOUNTING: dict[str, tuple[str, str]] = {
-    "local_ai/presence_ingest/store.py": ("covered", "presence"),
-    "local_ai/narrative/store.py": ("covered", "narrative"),
-    "local_ai/fellowship/observations.py": ("covered", "observations"),
-    "local_ai/conversation/store.py": ("covered", "conversations"),
-    "local_ai/conversation/meeting.py": ("covered", "meetings"),
-    "local_ai/conversation/chalk_store.py": ("covered", "chalk"),
-    "local_ai/followthrough/store.py": ("covered", "followthrough"),
-    "local_ai/feedback/store.py": ("covered", "feedback"),
-    "local_ai/development/store.py": ("covered", "development"),
-    "local_ai/personality/store.py": ("covered", "personality"),
-    "local_ai/agent_intake/store.py": ("covered", "agent_intake"),
-    "local_ai/agent_intake/render_jobs.py": ("covered", "agent_intake"),
-    "local_ai/isp_docgen/store.py": ("covered", "isp_docgen"),
-    "local_ai/provenance/store.py": ("covered", "provenance"),
-    "local_ai/identity/store.py": ("covered", "identity"),
-    # Manifest stores whose mechanism is not a *Store class:
-    "local_ai/vision_execution/storage.py": (
-        "covered",
-        "vision_execution",
-    ),
-    # NOT COVERED — named gaps, on record as of the /1.9
-    # landing; naming them here is a record, not a fix:
-    "local_ai/pipeline/store.py": (
-        "not-covered",
-        "the journal store: every coverage statement names "
-        "journal text as not reached by this action, with a "
-        "separate journal action recorded as being prepared",
-    ),
-    "local_ai/conversation/palace_layout_store.py": (
-        "not-covered",
-        "per-user Palace layout geometry; outside the Scope S "
-        "manifest as of /1.9 — a known gap",
-    ),
-    "local_ai/council/twigs.py": (
-        "not-covered",
-        "per-user council specialization twigs; outside the "
-        "Scope S manifest as of /1.9 — a known gap",
-    ),
-    "local_ai/you_profile/store.py": (
-        "not-covered",
-        "per-(user, seat) You profiles (private names, avatar "
-        "refs); outside the Scope S manifest as of /1.9 — a "
-        "known gap",
-    ),
-}
+#: The guard reads the contract (founder's consolidated
+#: determinations 2026-12-10 §§VI–VII): store classifications
+#: live in ``erasure.DURABLE_STORAGE_REGISTER`` — this suite
+#: keeps NO parallel accounting list (the /1.9 landing kept
+#: one here; the /1.10 register reform moved the accounting
+#: into the contract, where the guard now reads it). Discovery
+#: is by module shape (a *Store class or a DEFAULT_DB_PATH);
+#: every discovered module must be claimed by a register entry,
+#: and the register itself must validate — classifications in
+#: the four classes, covered stores exactly the manifest,
+#: retention exceptions carrying basis/scope/citation, gaps
+#: carrying the §VII fields and none expired. Persistence the
+#: shape cannot see (vision_execution's function-based store,
+#: the activity JSONL, the build-room file store) is claimed
+#: in the register by name, with its shape recorded there.
 
 _STORE_CLASS_RE = re.compile(r"^class\s+(\w+Store)\s*[:(]", re.MULTILINE)
 _DEFAULT_PATH_RE = re.compile(r"^DEFAULT_DB_PATH\s*[:=]", re.MULTILINE)
@@ -1038,28 +1038,36 @@ def _discover_store_modules() -> set[str]:
 
 def test_every_durable_store_module_is_accounted():
     discovered = _discover_store_modules()
-    accounted = set(_STORE_MODULE_ACCOUNTING)
-    # No store module drifts unaccounted (the isp_docgen miss,
-    # mechanized), and no accounting entry is stale.
-    assert discovered <= accounted, (
-        f"unaccounted store modules: {sorted(discovered - accounted)}"
-    )
-    assert accounted <= discovered | {
-        "local_ai/vision_execution/storage.py"
-    }, f"stale accounting entries: {sorted(accounted - discovered)}"
-    # Every manifest store is claimed by a covered entry (the
-    # activity store's mechanism is the JSONL activity log,
-    # which has no store module; it is claimed here by name).
-    claimed = {
-        detail
-        for status, detail in _STORE_MODULE_ACCOUNTING.values()
-        if status == "covered"
+    register = erasure_mod.DURABLE_STORAGE_REGISTER
+    claimed_modules = {
+        module
+        for entry in register.values()
+        for module in entry["modules"]
     }
-    claimed.add("activity")
-    assert claimed == set(erasure_mod.SCOPE_S_STORES)
-    # The workspace store specifically is covered, not named
-    # as a gap.
-    assert _STORE_MODULE_ACCOUNTING["local_ai/isp_docgen/store.py"] == (
-        "covered",
-        "isp_docgen",
+    # No store module drifts unaccounted (the isp_docgen miss,
+    # mechanized): an unclassified discovery fails the guard.
+    assert discovered <= claimed_modules, (
+        f"unaccounted store modules: "
+        f"{sorted(discovered - claimed_modules)}"
     )
+    # The register itself stands under its own rules (§§VI–VII).
+    assert erasure_mod.validate_durable_storage_register() == []
+    # Every manifest store is claimed by a covered entry.
+    covered = {
+        entry["store"]
+        for entry in register.values()
+        if entry["classification"] == "erasure-covered"
+    }
+    assert covered == set(erasure_mod.SCOPE_S_STORES)
+    # The workspace store specifically is covered, not named
+    # as a gap — and so are the /1.10 correction stores and the
+    # build room.
+    for store_name in (
+        "isp_docgen",
+        "palace_layout",
+        "twigs",
+        "you_profile",
+        "pipeline",
+        "build_room",
+    ):
+        assert register[store_name]["classification"] == "erasure-covered"

@@ -23,7 +23,15 @@ boundary harness's pattern):
   withheld exactly as before, and without the clearance the same
   material is withheld from a cloud target exactly as before;
 - the key never appears in the database bytes, a dispatch record,
-  an export, a configuration view, or a prompt.
+  an export, a configuration view, or a prompt;
+- the key resolves in the founder's order (his correction,
+  2026-12-11 — he already had an Anthropic key saved in Zenaf and
+  the generator uses it): a docgen-specific key when one is stored,
+  else the Anthropic key saved in the account's credential store,
+  read at dispatch time and never copied into the docgen store;
+  the configuration is in force on the account key alone, the
+  view reports the key's source, and with no key in either place
+  nothing is configured.
 """
 from __future__ import annotations
 
@@ -112,8 +120,36 @@ def _docgen_settings_key(monkeypatch):
     monkeypatch.setattr(_ve_storage, "_settings_key_cache", None)
 
 
+@pytest.fixture(autouse=True)
+def _isolated_account_store(tmp_path, monkeypatch):
+    """Isolate the account credential store (the VE database) for
+    every test in this file: the account-key fallback reads it, so
+    no test may touch a real one — and the fallback tests seed
+    their own saved credentials into the isolated store (the
+    ve_ctx pattern from the VE suites)."""
+    import threading
+
+    from local_ai.vision_execution import storage as _ve_storage
+
+    monkeypatch.setattr(_ve_storage, "_DB_PATH", tmp_path / "ve.db")
+    monkeypatch.setattr(_ve_storage, "_DB_DIR", tmp_path)
+    monkeypatch.setattr(_ve_storage, "_init_done_paths", set())
+    monkeypatch.setattr(_ve_storage, "_thread_local", threading.local())
+
+
+def _seed_account_key(user=None, key=None):
+    """Save a synthetic Anthropic credential in the (isolated)
+    account credential store, through that store's own writer —
+    the state the founder's account is actually in."""
+    from local_ai.vision_execution import storage as _ve_storage
+
+    _ve_storage.upsert_llm_provider_credential(
+        user or USER, "anthropic", key or ACCOUNT_KEY)
+
+
 USER = "user-scoped"
 SYNTHETIC_KEY = "sk-ant-api03-SYNTHETIC-scoped-config-test-key-0000"
+ACCOUNT_KEY = "sk-ant-api03-SYNTHETIC-account-saved-test-key-1111"
 NOTES_TEXT = (
     "Session notes, October 2026. Daniel Reyes practised kayaking "
     "strokes at the pool and carried his own towel to the bench."
@@ -490,3 +526,170 @@ def test_settings_row_erases_with_the_account(tmp_path):
     assert store.get_scoped_provider_config("user-other") is not None
     raw = (tmp_path / "docgen.db").read_bytes()
     assert SYNTHETIC_KEY.encode() not in raw
+
+
+# -- key resolution: the account's saved key is the fallback source ----------
+#
+# The founder's correction (2026-12-11): he already had an Anthropic
+# key saved in Zenaf (the account credential store) when #667 asked
+# him to paste a second copy into the generator. Resolution order:
+# the docgen-specific key when one is stored, else the account's
+# saved key — read at dispatch time, never copied into the docgen
+# store, never written by this module.
+
+def test_account_key_alone_puts_the_configuration_in_force(tmp_path):
+    _seed_account_key()
+    store = _store(tmp_path)
+    service = DocGenService(store=store)  # no docgen save at all
+
+    config = provider_config.load_scoped_config(store, USER)
+    assert config is not None
+    assert config.api_key == ACCOUNT_KEY
+    assert config.key_source == "account"
+    assert config.provider == "anthropic"
+    assert config.model == provider_config.DEFAULT_SCOPED_MODEL
+    assert config.clearance["ruling"] == "precedent_strip_then_run"
+
+    view = service.get_provider_config(USER)
+    assert view["configured"] is True
+    assert view["key_present"] is True
+    assert view["key_source"] == "account"
+    assert ACCOUNT_KEY not in json.dumps(view)
+
+    # Nothing was copied into the docgen store: no row exists, and
+    # the account key is absent from its bytes.
+    assert store.get_scoped_provider_config(USER) is None
+    raw = (tmp_path / "docgen.db").read_bytes()
+    assert ACCOUNT_KEY.encode() not in raw
+
+    target = dispatch_mod.default_target_resolver(USER, store=store)
+    assert target.provider == "anthropic"
+    assert target.model == provider_config.DEFAULT_SCOPED_MODEL
+    assert target.founder_cleared is True
+
+
+def test_docgen_key_wins_over_the_account_key(tmp_path, stub):
+    _seed_account_key()
+    service, store = _configured_service(tmp_path)
+
+    config = provider_config.load_scoped_config(store, USER)
+    assert config is not None
+    assert config.api_key == SYNTHETIC_KEY
+    assert config.key_source == "docgen"
+    assert service.get_provider_config(USER)["key_source"] == "docgen"
+
+    from local_ai.isp_docgen.service import _default_model_factory
+
+    generate = _default_model_factory(USER, store)
+    assert generate("PROMPT") == "INSUFFICIENT"
+    assert stub.calls[0]["api_key"] == SYNTHETIC_KEY
+
+
+def test_unconfigured_when_no_key_in_either_store(tmp_path, monkeypatch):
+    _account_routing_ollama(monkeypatch)
+    store = _store(tmp_path)
+    service = DocGenService(store=store)
+
+    assert provider_config.load_scoped_config(store, USER) is None
+    view = service.get_provider_config(USER)
+    assert view["configured"] is False
+    assert view["key_present"] is False
+    assert view["key_source"] is None
+    target = dispatch_mod.default_target_resolver(USER, store=store)
+    assert target.provider == "ollama"
+    assert target.founder_cleared is False
+
+
+def test_model_factory_uses_the_account_key(tmp_path, stub):
+    _seed_account_key()
+    store = _store(tmp_path)
+    from local_ai.isp_docgen.service import _default_model_factory
+
+    generate = _default_model_factory(USER, store)
+    assert generate("PROMPT") == "INSUFFICIENT"
+    assert stub.calls[0]["api_key"] == ACCOUNT_KEY
+    assert stub.calls[0]["model"] == provider_config.DEFAULT_SCOPED_MODEL
+
+
+def test_account_key_dispatches_washed_material_end_to_end(
+        tmp_path, stub):
+    _seed_account_key()
+    store = _store(tmp_path)
+    service = DocGenService(store=store)  # NO docgen save at all
+    project = _project(service)
+    _add(service, project, "notes.txt", NOTES_TEXT)  # unknown provenance
+
+    view = service.generate(USER, project["id"], "ILS")
+    assert stub.calls, "the scoped model was never called"
+    assert view["withheld_inputs"] == []
+    for call in stub.calls:
+        assert call["api_key"] == ACCOUNT_KEY
+        assert call["model"] == provider_config.DEFAULT_SCOPED_MODEL
+        assert "Daniel Reyes" not in call["prompt"]
+        assert ACCOUNT_KEY not in call["prompt"]
+    resolutions = store.list_dispatch_resolutions(project["id"])
+    generation = [r for r in resolutions if r["kind"] == "generation"]
+    assert generation
+    record = generation[0]["record"]
+    assert record["provider"] == "anthropic"
+    assert record["founder_cleared"] is True
+    assert ACCOUNT_KEY not in json.dumps(resolutions)
+    # And the account key never entered the docgen store's bytes.
+    raw = (tmp_path / "docgen.db").read_bytes()
+    assert ACCOUNT_KEY.encode() not in raw
+
+
+def test_barred_material_still_withheld_on_the_account_key(
+        tmp_path, stub, no_local_tier):
+    _seed_account_key()
+    store = _store(tmp_path)
+    service = DocGenService(store=store)
+    project = _project(service)
+    _add(service, project, "barred.txt", BARRED_TEXT,
+         restrictions=["no_external"])
+
+    view = service.generate(USER, project["id"], "ILS")
+    assert [w["label"] for w in view["withheld_inputs"]] == ["barred.txt"]
+    assert view["limitation"] and "barred.txt" in view["limitation"]
+    for call in stub.calls:
+        assert "hydrotherapy" not in call["prompt"]
+
+
+def test_save_with_blank_key_records_the_config_on_the_account_key(
+        tmp_path):
+    _seed_account_key()
+    store = _store(tmp_path)
+    service = DocGenService(store=store)
+
+    view = service.set_provider_config(
+        USER, provider="anthropic", api_key="")
+    assert view["configured"] is True
+    assert view["key_source"] == "account"
+    assert view["clearance"]["ruling"] == "precedent_strip_then_run"
+    assert view["clearance"]["recorded_at"]
+    # The saved row holds NO docgen key — the account key was not
+    # copied into the docgen store.
+    row = store.get_scoped_provider_config(USER)
+    assert row is not None and row["key_present"] is False
+    assert store.get_scoped_provider_api_key(USER) is None
+    raw = (tmp_path / "docgen.db").read_bytes()
+    assert ACCOUNT_KEY.encode() not in raw
+    config = provider_config.load_scoped_config(store, USER)
+    assert config is not None and config.key_source == "account"
+
+
+def test_clearing_the_docgen_row_leaves_the_account_source_in_force(
+        tmp_path):
+    _seed_account_key()
+    service, store = _configured_service(tmp_path)
+    assert service.get_provider_config(USER)["key_source"] == "docgen"
+
+    view = service.clear_provider_config(USER)
+    # The docgen row is gone; the account's saved key — a different
+    # record in a different store — keeps the configuration in
+    # force, and the view says so plainly.
+    assert store.get_scoped_provider_config(USER) is None
+    assert view["configured"] is True
+    assert view["key_source"] == "account"
+    config = provider_config.load_scoped_config(store, USER)
+    assert config is not None and config.api_key == ACCOUNT_KEY

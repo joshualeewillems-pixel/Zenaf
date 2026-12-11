@@ -91,8 +91,9 @@ def _default_model_factory(user_id: str, store: Optional[DocGenStore] = None
     docgen-scoped provider configuration is in force (founder
     ruling 2026-12-11 — ``provider_config.py``), the callable is
     built from THAT configuration: this workspace's own drafting
-    provider and the founder's scoped key, never the account-wide
-    profile. Otherwise it is the account's governed LLM adapter
+    provider and the founder's key (the generator's own stored key,
+    or the Anthropic key saved in his account), never the
+    account-wide profile. Otherwise it is the account's governed LLM adapter
     (execution-policy resolver, the same channel the council uses).
     Either way, prompts handed to it are built exclusively from
     washed payloads by this service."""
@@ -331,40 +332,36 @@ class DocGenService:
     # The founder's drafting configuration for THIS workspace
     # (provider_config.py): his act of saving it records the founder
     # clearance his 2026-12-11 ruling established. These methods are
-    # the only write path; the key enters here from his authenticated
-    # session and is stored encrypted by the store — it is never
-    # returned by any view, never logged, and never placed in a
-    # prompt, record, trace or export.
+    # the only write path for the docgen row. The drafting key
+    # resolves at dispatch time — the docgen-specific key when one
+    # is stored here (it enters from his authenticated session and
+    # is stored encrypted by the store), else the Anthropic key
+    # saved in his account, which is read from the account store at
+    # dispatch time and never copied here. No key is ever returned
+    # by any view, logged, or placed in a prompt, record, trace or
+    # export; a view reports only which source a key resolves from.
 
     def get_provider_config(self, user_id: str) -> dict:
         """The configuration as the founder sees it: whether it is
-        configured, the provider and model, whether a key is stored,
-        and the recorded clearance. Never the key."""
+        in force, the provider and model, whether a key resolves
+        and from which source (``key_source``), and the recorded
+        clearance. Never the key."""
         from . import provider_config
 
-        view = self.store.get_scoped_provider_config(user_id)
-        if view is None:
-            return {"configured": False,
-                    "provider": provider_config.SCOPED_PROVIDER,
-                    "model": provider_config.DEFAULT_SCOPED_MODEL,
-                    "key_present": False, "clearance": None,
-                    "updated_at": None}
-        return {"configured": bool(
-                    view["key_present"] and view["clearance"]),
-                "provider": view["provider"], "model": view["model"],
-                "key_present": view["key_present"],
-                "clearance": view["clearance"],
-                "updated_at": view["updated_at"]}
+        return provider_config.describe_scoped_config(self.store, user_id)
 
     def set_provider_config(self, user_id: str, *, provider: str,
                             model: str = "", api_key: str = "") -> dict:
         """Save the scoped configuration and record the founder
         clearance with it. The provider is the one the ruling names;
-        the model defaults to the Sonnet-class drafting model. A
-        blank key keeps the key already stored (so the model can be
-        changed without re-entering it); with no key stored and none
-        given, the save is refused plainly — a configuration without
-        a key configures nothing."""
+        the model defaults to the Sonnet-class drafting model. The
+        key field is OPTIONAL: a key entered here becomes the
+        generator's own; left blank, a docgen key already stored is
+        kept, and with none stored the account's saved Anthropic
+        key carries the configuration (read at dispatch time, never
+        copied). With no key in either place, the save is refused
+        plainly — a configuration without a key configures
+        nothing."""
         from datetime import datetime, timezone
 
         from . import provider_config
@@ -378,29 +375,35 @@ class DocGenService:
         model = (model or "").strip() or provider_config.DEFAULT_SCOPED_MODEL
         api_key = (api_key or "").strip()
         existing = self.store.get_scoped_provider_config(user_id)
-        if not api_key:
-            if existing and existing["key_present"]:
-                # Keep the stored key: re-encrypt nothing, carry the
-                # decrypted key through this save only in memory.
-                api_key = self.store.get_scoped_provider_api_key(user_id) or ""
-            if not api_key:
-                raise DocGenError(
-                    "Enter the Anthropic API key: without it the "
-                    "document generator has no drafting model.")
+        if api_key:
+            key_arg: Optional[str] = api_key  # the generator's own key
+        elif existing and existing["key_present"]:
+            key_arg = None  # keep the docgen key already stored
+        elif provider_config.account_saved_api_key(user_id):
+            key_arg = ""  # no docgen key; the account's saved key serves
+        else:
+            raise DocGenError(
+                "Add an Anthropic key in Model Connections, or enter "
+                "one here: without a key the document generator has "
+                "no drafting model.")
         clearance = dict(provider_config.FOUNDER_CLEARANCE)
         clearance["recorded_at"] = datetime.now(timezone.utc).isoformat()
         try:
             self.store.set_scoped_provider_config(
                 user_id, provider=provider, model=model,
-                api_key_plain=api_key, clearance=clearance)
+                api_key_plain=key_arg, clearance=clearance)
         except ValueError as exc:
             raise DocGenError(str(exc), status=500) from exc
         return self.get_provider_config(user_id)
 
     def clear_provider_config(self, user_id: str) -> dict:
-        """Remove the scoped configuration: the key and the recorded
-        clearance are deleted, and docgen dispatch returns to the
-        account adapter's behaviour exactly as before."""
+        """Remove the docgen-specific row: its key, model and
+        recorded clearance are deleted. The account's saved key is
+        a different record in a different store and is untouched —
+        if one is saved, the configuration remains in force on it
+        (the view returned here says so plainly); with no account
+        key either, docgen dispatch returns to the account
+        adapter's behaviour exactly as before."""
         self.store.clear_scoped_provider_config(user_id)
         return self.get_provider_config(user_id)
 

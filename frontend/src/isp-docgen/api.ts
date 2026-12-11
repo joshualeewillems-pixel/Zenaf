@@ -277,14 +277,19 @@ export function listProjects(): Promise<{ projects: DocGenProject[] }> {
 
 /** The docgen-scoped drafting configuration as the founder sees it.
  * The key is write-only: it is sent on save and NEVER returned —
- * `key_present` is all a view ever learns. `clearance` is the
- * recorded founder ruling under which this workspace's washed
- * material is cleared for dispatch to the configured target. */
+ * `key_present` and `key_source` are all a view ever learns about
+ * it. `key_source` names where the drafting key resolves from:
+ * 'docgen' (a key saved for the generator itself), 'account' (the
+ * Anthropic key saved in the account's model connections), or null
+ * (no key resolves). `clearance` is the recorded founder ruling
+ * under which this workspace's washed material is cleared for
+ * dispatch to the configured target. */
 export interface ProviderConfig {
   configured: boolean
   provider: string
   model: string
   key_present: boolean
+  key_source: 'docgen' | 'account' | null
   clearance: {
     ruling: string
     ruled_on: string

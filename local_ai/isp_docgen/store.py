@@ -680,13 +680,16 @@ class DocGenStore:
     #
     # The account's drafting configuration for THIS workspace only
     # (founder ruling 2026-12-11, "Precedent"): provider + model,
-    # the founder's API key (encrypted at rest through the same
-    # settings-encryption helper as the token maps — never written
-    # unencrypted, never returned by any view), and the recorded
-    # founder clearance under which washed material in his
+    # an OPTIONAL docgen-specific API key (encrypted at rest through
+    # the same settings-encryption helper as the token maps — never
+    # written unencrypted, never returned by any view), and the
+    # recorded founder clearance under which washed material in his
     # workspaces is cleared for dispatch to that configured target.
-    # The account-wide LLM profile is a different record in a
-    # different store and is never read or written here.
+    # The row may hold no docgen key: the key then resolves from
+    # the account's saved credential at dispatch time
+    # (provider_config.resolve_scoped_key) and is never copied
+    # here. The account-wide LLM profile is a different record in a
+    # different store and is never read or written by this store.
 
     def get_scoped_provider_config(self, user_id: str) -> Optional[dict]:
         """The stored docgen-scoped configuration as a VIEW: provider,
@@ -738,26 +741,38 @@ class DocGenStore:
             return None
 
     def set_scoped_provider_config(self, user_id: str, *, provider: str,
-                                   model: str, api_key_plain: str,
+                                   model: str, api_key_plain: Optional[str],
                                    clearance: dict) -> None:
-        """Store the scoped configuration. The key is encrypted via
-        the settings-encryption helper BEFORE it touches the
-        database; fail-closed like the token maps — when no
-        encryption key is available this raises and nothing is
-        written, because the key is never stored unencrypted."""
+        """Store the scoped configuration. ``api_key_plain`` selects
+        the docgen-specific key's fate: a non-empty string stores
+        that key (encrypted via the settings-encryption helper
+        BEFORE it touches the database; fail-closed like the token
+        maps — when no encryption key is available this raises and
+        nothing is written, because the key is never stored
+        unencrypted); an empty string stores NO docgen key (the
+        account's saved key is then the key source — it is never
+        copied here); None keeps the key already stored."""
         from local_ai.vision_execution import storage as _settings_storage
 
-        try:
-            ciphertext = _settings_storage.encrypt_credential_secret(
-                api_key_plain.strip())
-        except ValueError as exc:
-            raise ValueError(
-                "Cannot store the document generator's API key: the "
-                "settings encryption key is unavailable, and API keys "
-                f"are never written unencrypted. ({exc})"
-            ) from exc
+        if api_key_plain is None or api_key_plain == "":
+            ciphertext = api_key_plain  # resolved under the lock below
+        else:
+            try:
+                ciphertext = _settings_storage.encrypt_credential_secret(
+                    api_key_plain.strip())
+            except ValueError as exc:
+                raise ValueError(
+                    "Cannot store the document generator's API key: the "
+                    "settings encryption key is unavailable, and API keys "
+                    f"are never written unencrypted. ({exc})"
+                ) from exc
         now = _iso_now()
         with self._lock:
+            if ciphertext is None:
+                row = self._conn.execute(
+                    "SELECT api_key_ciphertext FROM docgen_settings"
+                    " WHERE user_id = ?", (user_id,)).fetchone()
+                ciphertext = (row["api_key_ciphertext"] or "") if row else ""
             self._conn.execute(
                 "INSERT INTO docgen_settings (user_id, provider, model,"
                 " api_key_ciphertext, clearance_json, updated_at)"

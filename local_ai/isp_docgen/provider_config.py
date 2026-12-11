@@ -6,30 +6,46 @@ strip-then-run practice; the BAA does not gate this. Anthropic
 remains the provider. This module is the configuration that ruling
 authorizes — and its boundary:
 
-- The configuration is DOCGEN-SCOPED. It lives in the docgen store
-  (``docgen_settings``), is consulted ONLY by the docgen dispatch
-  path (``dispatch.default_target_resolver`` and
-  ``service._default_model_factory``), and changes no other path's
-  target resolution: the account LLM profile is neither read nor
-  written here, so Council, Vision Execution, Talk, derivation and
-  every other profile consumer resolve exactly as they did before
-  (the blast-radius establishment,
+- The configuration is DOCGEN-SCOPED. Its provider/model/clearance
+  record lives in the docgen store (``docgen_settings``), it is
+  consulted ONLY by the docgen dispatch path
+  (``dispatch.default_target_resolver`` and
+  ``service._default_model_factory``), and it changes no other
+  path's target resolution: the account LLM profile is neither read
+  nor written here, so Council, Vision Execution, Talk, derivation
+  and every other profile consumer resolve exactly as they did
+  before (the blast-radius establishment,
   ``adapter-defaults-blast-radius-establishment-2026-12-11.md``).
   The narrower separation this implements is the one that
   establishment specified: docgen-scoped provider/model fields
   consulted by the two docgen resolution points, plus one storage
   addition.
 
-- The API key is the founder's own, entered by him in the app,
-  stored encrypted at rest through the app's settings-encryption
-  helper (the Fernet path that protects token maps and BYOK
-  credentials), and decrypted only in-process at dispatch time to
+- The API key is the founder's own Anthropic key, resolved at
+  dispatch time from the FIRST of two sources, in this order:
+  (a) a docgen-specific key he entered for this workspace, stored
+  encrypted in ``docgen_settings`` through the app's
+  settings-encryption helper (the Fernet path that protects token
+  maps and BYOK credentials); else (b) the Anthropic key he
+  already saved in his account (the Model Connections credential
+  store — read here through that store's own decrypted-read, the
+  same read every account cloud path makes; READ-ONLY: this module
+  never writes that store, and the account key is never copied
+  into the docgen store). The correction that added source (b)
+  is the founder's own (2026-12-11): he already had an Anthropic
+  key saved in Zenaf, and the generator uses it — he pastes
+  nothing twice. Environment variables are deliberately NOT a
+  source: the fallback is the saved credential, by name. Either
+  way the key is decrypted only in-process at dispatch time to
   build the adapter. It is never logged, never placed in a prompt,
-  a dispatch record, a trace or an export.
+  a dispatch record, a trace or an export, and no view ever
+  returns it — a view reports only WHICH source a key resolves
+  from (``key_source``: "docgen" | "account" | None).
 
 - THE CLEARANCE is a recorded policy fact, not a silent default:
-  saving the configuration records ``FOUNDER_CLEARANCE`` (below)
-  alongside it, and a configuration without a recorded clearance
+  ``FOUNDER_CLEARANCE`` (below) is the ruling's record in this
+  module, and saving the configuration also records it in the
+  stored row; a STORED row without the recorded clearance
   configures nothing. When the configuration is in force, washed
   material in the founder's ISP workspaces is cleared for dispatch
   to the configured target — within docgen dispatch only. Material
@@ -90,41 +106,126 @@ FOUNDER_CLEARANCE = {
 @dataclass(frozen=True)
 class ScopedProviderConfig:
     """The in-force docgen-scoped configuration. ``api_key`` is the
-    decrypted key, held in memory only, for adapter construction."""
+    decrypted key, held in memory only, for adapter construction;
+    ``key_source`` names where it resolved from ("docgen" — the
+    workspace's own stored key; "account" — the key saved in the
+    account's credential store)."""
 
     provider: str
     model: str
     api_key: str
     clearance: dict
+    key_source: str
+
+
+def account_saved_api_key(user_id: str) -> Optional[str]:
+    """The Anthropic key saved in the account's credential store
+    (Model Connections), decrypted in-process through that store's
+    own read — the same read every account cloud path makes.
+    READ-ONLY: nothing here writes that store, and the key is
+    never copied into the docgen store. None when the account has
+    no saved Anthropic key or the saved key cannot be decrypted
+    (a key that cannot be read configures nothing — that store's
+    own discipline)."""
+    try:
+        from local_ai.vision_execution import storage as _ve_storage
+
+        key = _ve_storage.get_decrypted_llm_api_key(user_id, SCOPED_PROVIDER)
+        if key and str(key).strip():
+            return str(key).strip()
+    except Exception:  # noqa: BLE001 — an unreadable store is no key
+        return None
+    return None
+
+
+def resolve_scoped_key(store, user_id: str) -> tuple[Optional[str], Optional[str]]:
+    """Resolve the drafting key in the founder's order: (a) the
+    docgen-specific key when one is stored and decrypts; else
+    (b) the Anthropic key saved in the account. Returns
+    ``(key, key_source)`` — ``(None, None)`` when neither source
+    yields a key. The key is decrypted in memory only, at dispatch
+    time; it is never copied between stores."""
+    try:
+        key = store.get_scoped_provider_api_key(user_id)
+    except Exception:  # noqa: BLE001 — an unreadable key is no key
+        key = None
+    if key:
+        return key, "docgen"
+    key = account_saved_api_key(user_id)
+    if key:
+        return key, "account"
+    return None, None
 
 
 def load_scoped_config(store, user_id: str) -> Optional[ScopedProviderConfig]:
-    """Load the account's in-force scoped configuration from the
-    docgen store, or None when none is in force. In force requires
-    ALL of: a stored provider (the ruled provider), a stored key
-    that decrypts, and a recorded founder clearance. Any failure
-    while probing reads as "not configured" — the probe discipline
+    """Load the account's in-force scoped configuration, or None
+    when none is in force. In force requires ALL of: the ruled
+    provider, a recorded founder clearance, and a key that resolves
+    from one of the two sources (the docgen store first, then the
+    account's saved credential). The provider/model/clearance of
+    record are the stored row's when the founder saved one; with no
+    stored row they are the ruled constants in this module — the
+    ruling itself is the configuration's authority, and the
+    account's saved key carries it, so the founder pastes nothing.
+    A stored row that names another provider, or that lacks the
+    recorded clearance, configures nothing. Any failure while
+    probing reads as "not configured" — the probe discipline
     ``dispatch.default_local_dispatch`` established: a configuration
     that cannot be read in full authorizes nothing, and the account
     adapter path (today's behaviour) remains the fallback."""
     try:
         view = store.get_scoped_provider_config(user_id)
-        if view is None:
+        if view is not None:
+            provider = (view.get("provider") or "").strip().lower()
+            if provider != SCOPED_PROVIDER:
+                return None
+            clearance = view.get("clearance")
+            if not isinstance(clearance, dict) or not clearance:
+                return None
+            model = (view.get("model") or "").strip() or DEFAULT_SCOPED_MODEL
+        else:
+            provider = SCOPED_PROVIDER
+            model = DEFAULT_SCOPED_MODEL
+            clearance = FOUNDER_CLEARANCE
+        api_key, key_source = resolve_scoped_key(store, user_id)
+        if not api_key or key_source is None:
             return None
-        provider = (view.get("provider") or "").strip().lower()
-        if provider != SCOPED_PROVIDER:
-            return None
-        if not view.get("key_present") or not view.get("clearance"):
-            return None
-        api_key = store.get_scoped_provider_api_key(user_id)
-        if not api_key:
-            return None
-        model = (view.get("model") or "").strip() or DEFAULT_SCOPED_MODEL
         return ScopedProviderConfig(
             provider=provider, model=model, api_key=api_key,
-            clearance=dict(view["clearance"]))
+            clearance=dict(clearance), key_source=key_source)
     except Exception:  # noqa: BLE001 — an unreadable config is no config
         return None
+
+
+def describe_scoped_config(store, user_id: str) -> dict:
+    """The configuration's public facts for the settings view:
+    whether it is in force, the provider and model, whether a key
+    resolves and from which source (``key_source``: "docgen" |
+    "account" | None), the clearance in force, and the stored
+    row's update time. NEVER the key. Built on the same resolution
+    as ``load_scoped_config``, so the view cannot claim a
+    configuration the dispatch path would not use."""
+    view = store.get_scoped_provider_config(user_id)
+    config = load_scoped_config(store, user_id)
+    if config is not None:
+        return {"configured": True,
+                "provider": config.provider, "model": config.model,
+                "key_present": True, "key_source": config.key_source,
+                "clearance": config.clearance,
+                "updated_at": (view or {}).get("updated_at")}
+    _key, key_source = resolve_scoped_key(store, user_id)
+    if view is None:
+        return {"configured": False,
+                "provider": SCOPED_PROVIDER, "model": DEFAULT_SCOPED_MODEL,
+                "key_present": key_source is not None,
+                "key_source": key_source, "clearance": None,
+                "updated_at": None}
+    return {"configured": False,
+            "provider": view["provider"], "model": view["model"],
+            "key_present": key_source is not None,
+            "key_source": key_source,
+            "clearance": view["clearance"],
+            "updated_at": view["updated_at"]}
 
 
 def scoped_dispatch_target(config: ScopedProviderConfig):

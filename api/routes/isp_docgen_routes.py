@@ -59,7 +59,8 @@ class ProviderConfigBody(BaseModel):
 @router.get("/provider-config")
 def get_provider_config(current_user: dict = Depends(get_current_user)):
     """The account's docgen-scoped drafting configuration as a view:
-    configured or not, provider, model, whether a key is stored,
+    configured or not, provider, model, whether a key resolves and
+    from which source (key_source: "docgen" | "account" | null),
     and the recorded founder clearance. Never the key."""
     try:
         return _svc().get_provider_config(_uid(current_user))
@@ -70,11 +71,13 @@ def get_provider_config(current_user: dict = Depends(get_current_user)):
 @router.put("/provider-config")
 def set_provider_config(body: ProviderConfigBody,
                         current_user: dict = Depends(get_current_user)):
-    """Save the docgen-scoped drafting configuration. The founder's
-    API key travels only in this request, is stored encrypted, and
-    is never returned. Saving records the founder clearance (his
-    2026-12-11 ruling) under which this workspace's washed material
-    is cleared for dispatch to the configured target."""
+    """Save the docgen-scoped drafting configuration. An API key
+    entered here travels only in this request, is stored encrypted,
+    and is never returned; the field is optional — with no
+    docgen-specific key, the Anthropic key saved in the account
+    carries the configuration. Saving records the founder clearance
+    (his 2026-12-11 ruling) under which this workspace's washed
+    material is cleared for dispatch to the configured target."""
     try:
         return _svc().set_provider_config(
             _uid(current_user), provider=body.provider,
@@ -85,8 +88,10 @@ def set_provider_config(body: ProviderConfigBody,
 
 @router.delete("/provider-config")
 def clear_provider_config(current_user: dict = Depends(get_current_user)):
-    """Remove the docgen-scoped configuration (key + recorded
-    clearance deleted); docgen dispatch returns to the account
+    """Remove the docgen-specific configuration row (its key +
+    recorded clearance are deleted). The account's saved key is
+    untouched: if one is saved, the configuration remains in force
+    on it; otherwise docgen dispatch returns to the account
     adapter's behaviour."""
     try:
         return _svc().clear_provider_config(_uid(current_user))

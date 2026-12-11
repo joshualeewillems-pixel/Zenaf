@@ -37,6 +37,7 @@ from .washing_glue import (
     restore_across_maps,
     serialize_map,
     wash_capture,
+    wash_capture_document,
 )
 
 MAX_INPUT_CHARS = 200_000
@@ -481,6 +482,8 @@ class DocGenService:
             "refusal_reasons": row["refusal_reasons"],
             "washed_text": row["washed_text"],
             "capture": trace.get("capture"),
+            "capture_gaps": (trace.get("capture_segments") or {}).get(
+                "gaps") or [],
             "substitutions": trace.get("transform_summary", {}),
             "recognizer_available": trace.get("recognizer_available"),
             "identity_version": trace.get("identity_version"),
@@ -522,7 +525,13 @@ class DocGenService:
         except ValueError as exc:
             raise DocGenError(str(exc)) from exc
         restrictions_json = restriction_state.serialize()
-        result = wash_capture(text)
+        # Document capture is segmented (founder direction 2026-12-11):
+        # a document that washes whole is stored exactly as before; on
+        # a whole-document refusal the washed segments are stored and
+        # each refused segment becomes a content-free gap marker in
+        # the trace. Discussion messages and edits keep the whole-unit
+        # wash_capture — a partial message is never silently stored.
+        result = wash_capture_document(text)
         trace = {**result.trace,
                  "restriction_determination": dispatch_mod.determination_record(
                      restriction_state, policy=policy,

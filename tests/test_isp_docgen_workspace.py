@@ -255,7 +255,7 @@ def test_roster_summaries_carry_input_counts(tmp_path, fake, monkeypatch):
             status="refused", payload=None, token_map=None,
             trace={"transform_summary": {}},
             refusal_reasons=("residual_identity:person_name",))
-    monkeypatch.setattr(svc_mod, "wash_capture", refusing_wash)
+    monkeypatch.setattr(svc_mod, "wash_capture_document", refusing_wash)
     refused = service.add_input(USER, project["id"], filename="secret.txt",
                                 input_type="other", period="2026",
                                 source="upload", text="SENTINEL refused.")
@@ -350,7 +350,7 @@ def test_restored_view_refused_input_has_nothing_to_restore(
             status="refused", payload=None, token_map=None,
             trace={"transform_summary": {}},
             refusal_reasons=("residual_identity:person_name",))
-    monkeypatch.setattr(svc_mod, "wash_capture", refusing_wash)
+    monkeypatch.setattr(svc_mod, "wash_capture_document", refusing_wash)
     refused = service.add_input(USER, project["id"], filename="secret.txt",
                                 input_type="other", period="2026",
                                 source="upload", text="SENTINEL refused.")

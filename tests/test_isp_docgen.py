@@ -242,7 +242,7 @@ def test_refused_material_reaches_no_consumer(service, project, monkeypatch):
         return CaptureResult(status="refused", payload=None, token_map=None,
                              trace={"transform_summary": {}},
                              refusal_reasons=("residual_identity:person_name",))
-    monkeypatch.setattr(svc_mod, "wash_capture", refusing_wash)
+    monkeypatch.setattr(svc_mod, "wash_capture_document", refusing_wash)
     refused = service.add_input(
         USER_A, project["id"], filename="secret-notes.txt",
         input_type="other", period="2026", source="upload",
@@ -758,7 +758,7 @@ def test_pdf_wash_refusal_still_records_provenance(service, project, monkeypatch
         return CaptureResult(status="refused", payload=None, token_map=None,
                              trace={"transform_summary": {}},
                              refusal_reasons=("residual_identity:person_name",))
-    monkeypatch.setattr(svc_mod, "wash_capture", refusing_wash)
+    monkeypatch.setattr(svc_mod, "wash_capture_document", refusing_wash)
     view = service.add_input_pdf(
         USER_A, project["id"], filename="secret.pdf",
         input_type="other", period="2026", source="upload",

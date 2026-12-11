@@ -81,6 +81,33 @@ describe('inputStatusText', () => {
     expect(text).toContain('Refused by the washing gate')
     expect(text).toContain('residual_identity:person_name')
   })
+  it('states the gaps of a segmented capture with their total size', () => {
+    const text = inputStatusText(
+      input({
+        substitutions: { 'identity:person_name': 2 },
+        capture_gaps: [
+          { ordinal: 2, chars: 137, reasons: ['remediation_overlap_ambiguity'] },
+        ],
+      }),
+    )
+    expect(text).toContain('Washed at capture')
+    expect(text).toContain('Stored with 1 gap')
+    expect(text).toContain("couldn't be washed and wasn't stored")
+    expect(text).toContain('137 characters in total')
+  })
+  it('pluralizes multiple gaps and sums their characters', () => {
+    const text = inputStatusText(
+      input({
+        capture_gaps: [
+          { ordinal: 2, chars: 100, reasons: ['remediation_overlap_ambiguity'] },
+          { ordinal: 5, chars: 50, reasons: ['remediation_exhausted'] },
+        ],
+      }),
+    )
+    expect(text).toContain('Stored with 2 gaps')
+    expect(text).toContain("weren't stored")
+    expect(text).toContain('150 characters in total')
+  })
 })
 
 describe('isPdfFileName', () => {

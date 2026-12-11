@@ -16,6 +16,21 @@
  *
  * The paintstack CSS transform is the study's own: percentages of
  * the scene box (400×660), origin 0 0.
+ *
+ * v3 PAINTING (2026-12-10): the layers were repainted from the
+ * founder's v3 sprites and the centres below re-measured against
+ * the new painting — seat anchors are the tree sprite's hue-cluster
+ * centroids (green left = mentor, red = champion, amber = guardian,
+ * purple top-centre = maverick, blue = ambassador, lavender right =
+ * conductor, wisteria lower-right = skeptic; conductor/skeptic
+ * nudged within their clusters until the discs clear), YOU sits on
+ * the trunk's stream knot, and the agents stand at the painted
+ * places: Logic at the Strategy Board, Hands at the Bonsai trellis
+ * plaque, Voice at the Rotunda plaque, Eye at the Well, Heart in
+ * the Bamboo Garden, Ear at the Tea table, Compass at the Scrolls
+ * stall plaque. Radii are unchanged. The labelled anchor-check
+ * composite is recorded in the build report
+ * (landing-imagery-v3-report-2026-12-10).
  */
 
 export const PAINTSTACK_TRANSFORM = 'translate(7.65%, 15.31%) scale(0.8469)'
@@ -53,19 +68,19 @@ const YOU_R = 28.8
 const HIT_R = 30
 
 export const HIT_NODES: SkyHitNode[] = [
-  { id: 'arch-mentor', name: 'Mentor', archetypeId: 'mentor', x: 63.5, y: 278.1, discR: SEAT_R, hitR: HIT_R },
-  { id: 'arch-champion', name: 'Champion', archetypeId: 'champion', x: 79.1, y: 204.2, discR: SEAT_R, hitR: HIT_R },
-  { id: 'arch-guardian', name: 'Guardian', archetypeId: 'guardian', x: 138.7, y: 148.3, discR: SEAT_R, hitR: HIT_R },
-  { id: 'arch-maverick', name: 'Maverick', archetypeId: 'maverick', x: 211.4, y: 136.1, discR: SEAT_R, hitR: HIT_R },
-  { id: 'arch-ambassador', name: 'Ambassador', archetypeId: 'ambassador', x: 274.2, y: 155.0, discR: SEAT_R, hitR: HIT_R },
-  { id: 'arch-conductor', name: 'Conductor', archetypeId: 'conductor', x: 319.7, y: 201.5, discR: SEAT_R, hitR: HIT_R },
-  { id: 'arch-skeptic', name: 'Skeptic', archetypeId: 'skeptic', x: 335.5, y: 280.2, discR: SEAT_R, hitR: HIT_R },
-  { id: 'you', name: 'You', x: 200.0, y: 372.0, discR: YOU_R, hitR: HIT_R },
-  { id: 'agent-number', name: 'Logic', x: 57.7, y: 492.3, discR: SEAT_R, hitR: HIT_R },
-  { id: 'agent-body', name: 'Hands', x: 76.4, y: 541.4, discR: SEAT_R, hitR: HIT_R },
-  { id: 'agent-word', name: 'Voice', x: 138.2, y: 576.1, discR: SEAT_R, hitR: HIT_R },
-  { id: 'agent-image', name: 'Eye', x: 200.0, y: 610.9, discR: SEAT_R, hitR: HIT_R },
-  { id: 'agent-people', name: 'Heart', x: 261.8, y: 576.1, discR: SEAT_R, hitR: HIT_R },
-  { id: 'agent-sound', name: 'Ear', x: 323.6, y: 541.4, discR: SEAT_R, hitR: HIT_R },
-  { id: 'agent-self', name: 'Compass', x: 342.3, y: 492.3, discR: SEAT_R, hitR: HIT_R },
+  { id: 'arch-mentor', name: 'Mentor', archetypeId: 'mentor', x: 50.7, y: 221.2, discR: SEAT_R, hitR: HIT_R },
+  { id: 'arch-champion', name: 'Champion', archetypeId: 'champion', x: 95.4, y: 164.9, discR: SEAT_R, hitR: HIT_R },
+  { id: 'arch-guardian', name: 'Guardian', archetypeId: 'guardian', x: 136.0, y: 123.3, discR: SEAT_R, hitR: HIT_R },
+  { id: 'arch-maverick', name: 'Maverick', archetypeId: 'maverick', x: 207.9, y: 117.2, discR: SEAT_R, hitR: HIT_R },
+  { id: 'arch-ambassador', name: 'Ambassador', archetypeId: 'ambassador', x: 293.3, y: 147.2, discR: SEAT_R, hitR: HIT_R },
+  { id: 'arch-conductor', name: 'Conductor', archetypeId: 'conductor', x: 351.7, y: 160.4, discR: SEAT_R, hitR: HIT_R },
+  { id: 'arch-skeptic', name: 'Skeptic', archetypeId: 'skeptic', x: 331.8, y: 223.1, discR: SEAT_R, hitR: HIT_R },
+  { id: 'you', name: 'You', x: 198.1, y: 246.0, discR: YOU_R, hitR: HIT_R },
+  { id: 'agent-number', name: 'Logic', x: 62, y: 487, discR: SEAT_R, hitR: HIT_R },
+  { id: 'agent-body', name: 'Hands', x: 64, y: 372, discR: SEAT_R, hitR: HIT_R },
+  { id: 'agent-word', name: 'Voice', x: 200, y: 390, discR: SEAT_R, hitR: HIT_R },
+  { id: 'agent-image', name: 'Eye', x: 186, y: 572, discR: SEAT_R, hitR: HIT_R },
+  { id: 'agent-people', name: 'Heart', x: 307, y: 478, discR: SEAT_R, hitR: HIT_R },
+  { id: 'agent-sound', name: 'Ear', x: 326, y: 586, discR: SEAT_R, hitR: HIT_R },
+  { id: 'agent-self', name: 'Compass', x: 324, y: 372, discR: SEAT_R, hitR: HIT_R },
 ]

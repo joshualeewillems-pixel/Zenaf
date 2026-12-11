@@ -34,6 +34,7 @@ import {
   canRetrySection,
   captureFormatLabel,
   caseloadIndicators,
+  deletionNoticeText,
   dispatchText,
   inputStatusText,
   isPdfFileName,
@@ -92,6 +93,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
   const [drafts, setDrafts] = useState<Record<string, DocGenDraft | null>>({})
   const [activeService, setActiveService] = useState<string>('ILS')
   const [error, setError] = useState<string | null>(null)
+  const [deleteNotice, setDeleteNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
 
   // forms
@@ -410,6 +412,12 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
         </p>
       )}
 
+      {deleteNotice && (
+        <p className="text-sm text-slate-300 border border-slate-700 bg-slate-900 rounded-lg px-3 py-2">
+          {deleteNotice}
+        </p>
+      )}
+
       <div className="grid gap-6 md:grid-cols-[280px_1fr] items-start">
         {/* Roster */}
         <section className="border border-slate-700 rounded-lg p-4 space-y-3">
@@ -422,7 +430,10 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
               <li key={p.id}>
                 <button
                   type="button"
-                  onClick={() => setSelectedId(p.id)}
+                  onClick={() => {
+                    setDeleteNotice(null)
+                    setSelectedId(p.id)
+                  }}
                   className={`w-full text-left px-3 py-2 rounded-lg text-sm border ${
                     p.id === selectedId
                       ? 'border-amber-500 bg-slate-800 text-slate-100'
@@ -511,8 +522,9 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                 className="text-xs text-slate-400 underline"
                 onClick={() => {
                   if (window.confirm('Delete this document workspace and everything in it?')) {
-                    void deleteProject(detail.id).then(async () => {
+                    void deleteProject(detail.id).then(async (res) => {
                       setSelectedId(null)
+                      setDeleteNotice(deletionNoticeText(res.receipt))
                       await refreshProjects(false)
                     })
                   }

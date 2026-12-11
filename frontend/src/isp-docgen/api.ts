@@ -233,7 +233,29 @@ export function getProject(id: string): Promise<DocGenProjectDetail> {
   return req(`/projects/${id}`)
 }
 
-export function deleteProject(id: string): Promise<void> {
+/** The signed deletion receipt for one deleted workspace: counts
+ * and classes only (store, act, per-table deleted-row counts,
+ * compaction outcome) — it carries no project identifier and
+ * nothing from which a client association can be reconstructed. */
+export interface ProjectDeletionReceipt {
+  receipt_id: string
+  ts: string
+  summary: {
+    store: string
+    act: string
+    projects: number
+    tables: Record<string, number>
+    vacuum: string
+  }
+  signature: string
+}
+
+export interface DeleteProjectResult {
+  deleted: boolean
+  receipt: ProjectDeletionReceipt | null
+}
+
+export function deleteProject(id: string): Promise<DeleteProjectResult> {
   return req(`/projects/${id}`, { method: 'DELETE' })
 }
 

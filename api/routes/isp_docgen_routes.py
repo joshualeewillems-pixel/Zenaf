@@ -107,8 +107,9 @@ def get_project(project_id: str, current_user: dict = Depends(get_current_user))
 def delete_project(project_id: str,
                    current_user: dict = Depends(get_current_user)):
     try:
-        _svc().delete_project(_uid(current_user), project_id)
-        return {"project_id": project_id, "deleted": True}
+        # The service result carries the signed deletion receipt
+        # (counts and classes only — no project identifier in it).
+        return _svc().delete_project(_uid(current_user), project_id)
     except Exception as exc:  # noqa: BLE001
         raise _http(exc) from exc
 

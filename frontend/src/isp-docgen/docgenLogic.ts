@@ -6,6 +6,7 @@ import type {
   DocGenInput,
   DocGenSection,
   DraftSummary,
+  ProjectDeletionReceipt,
   RestrictionEnvelope,
   SelectionOverrides,
   WithheldInput,
@@ -293,4 +294,28 @@ export function selectionStateFor(
     return overrides.include_input_ids.includes(inputId) ? 'only' : 'excluded'
   }
   return 'auto'
+}
+
+/** The factual confirmation shown after a workspace deletion, from
+ * its signed deletion receipt: what was removed, that the receipt
+ * was recorded, and — when the post-deletion compaction did not
+ * complete — the limitation that follows from that. Status at the
+ * moment something happens; no reassurance prose. */
+export function deletionNoticeText(
+  receipt: ProjectDeletionReceipt | null | undefined,
+): string {
+  if (!receipt) return 'Workspace deleted.'
+  const removed = Object.values(receipt.summary.tables).reduce(
+    (sum, n) => sum + n,
+    0,
+  )
+  let text =
+    `Workspace deleted. ${removed} record${removed === 1 ? '' : 's'} removed. ` +
+    `Deletion receipt ${receipt.receipt_id} recorded.`
+  if (receipt.summary.vacuum === 'failed') {
+    text +=
+      ' Database compaction did not complete — deleted content may' +
+      ' remain in the database file until the next compaction.'
+  }
+  return text
 }

@@ -29,7 +29,7 @@ from ..policy.material_restrictions import RestrictionState, inherit
 from . import dispatch as dispatch_mod
 from . import populate
 from .extract import PdfExtractionError, extract_pdf_text
-from .store import INPUT_TYPES, DocGenStore
+from .store import DOCGEN_ERASURE_USER_TABLES, INPUT_TYPES, DocGenStore
 from .templates import SERVICES, load_template, norm_title
 from .washing_glue import (
     deserialize_map,
@@ -103,7 +103,8 @@ class DocGenService:
                  model_factory: Optional[Callable[[str], Callable[[str], str]]] = None,
                  target_resolver: Optional[dispatch_mod.TargetResolver] = None,
                  boundary_policy=None,
-                 local_dispatch_factory=None):
+                 local_dispatch_factory=None,
+                 identity_store=None):
         self.store = store or DocGenStore()
         self._model_factory = model_factory or _default_model_factory
         self._target_resolver = target_resolver
@@ -112,6 +113,11 @@ class DocGenService:
         # account's authorized LOCAL-tier resource, or None when none
         # is configured. Production resolves dispatch.default_local_dispatch.
         self._local_dispatch_factory = local_dispatch_factory
+        # Optional seam: the identity store that receives signed
+        # per-project deletion receipts. Production constructs the
+        # default store lazily, only when a deletion actually
+        # occurs (see _issue_project_deletion_receipt).
+        self._identity_store = identity_store
 
     # -- helpers ---------------------------------------------------------
     def _project(self, user_id: str, project_id: str) -> dict:
@@ -313,9 +319,77 @@ class DocGenService:
         return {**project, "inputs": inputs,
                 "drafts": self._draft_summaries(project_id)}
 
-    def delete_project(self, user_id: str, project_id: str) -> bool:
+    def delete_project(self, user_id: str, project_id: str) -> dict:
+        """Delete one project — the per-client path, with the
+        residual-erasure correction (founder determinations
+        2026-12-10 §IV). The store deletes token maps first,
+        zeroes freed content at write time (secure_delete), and
+        compacts the file (VACUUM) after the delete commits; a
+        signed deletion receipt — counts and classes only — is
+        issued into the identity store and returned. A failed
+        compaction does not undo the deletion; the receipt
+        records it."""
         self._project(user_id, project_id)
-        return self.store.delete_project(user_id, project_id)
+        outcome = self.store.delete_project_with_outcome(user_id, project_id)
+        if outcome is None:  # lost a race with a concurrent delete
+            raise NotFoundError("Unknown document project.")
+        receipt = self._issue_project_deletion_receipt(outcome)
+        return {"deleted": True, "receipt": receipt}
+
+    def _issue_project_deletion_receipt(self, outcome: dict) -> dict:
+        """Issue the signed per-project deletion receipt through
+        the identity store's existing receipt machinery
+        (DeletionReceipt / sign_mapping / save_receipt — the same
+        machinery the account erasure flow signs with).
+
+        The summary carries COUNTS AND CLASSES ONLY: the store
+        name, the act, per-table deleted-row counts over the
+        erasure classification's six tables, the project count,
+        and the compaction outcome. No project label, no project
+        id, no washed text, no token-map material — nothing from
+        which a client association can be reconstructed. The
+        receipt is persisted signed in the identity store, where
+        receipts are retained by design under the existing
+        classification. If the receipt cannot be recorded, the
+        deletion still stands — but the failure is surfaced, not
+        silently dropped: the caller hears that the proof of the
+        deletion could not be recorded."""
+        from uuid import uuid4
+
+        from local_ai.identity.models import DeletionReceipt
+        from local_ai.identity.service import _receipt_payload
+        from local_ai.identity.signing import sign_mapping
+        from local_ai.identity.store import IdentityStore
+
+        counts = outcome["counts"]
+        summary = {
+            "store": "isp_docgen",
+            "act": "project_delete",
+            "projects": int(counts.get("projects", 0)),
+            "tables": {table: int(counts.get(table, 0))
+                       for table in DOCGEN_ERASURE_USER_TABLES},
+            "vacuum": outcome["vacuum"],
+        }
+        try:
+            identity_store = self._identity_store or IdentityStore()
+            lic = identity_store.get_license()
+            receipt = DeletionReceipt(
+                receipt_id=f"del-{uuid4().hex[:12]}",
+                license_id=lic.license_id if lic is not None else "none",
+                summary=summary,
+            )
+            receipt.signature = sign_mapping(_receipt_payload(receipt))
+            identity_store.save_receipt(receipt)
+        except Exception as exc:  # noqa: BLE001 — surfaced, never hidden
+            raise DocGenError(
+                "The workspace was deleted, but its deletion receipt "
+                f"could not be recorded. ({exc})", status=500) from exc
+        return {
+            "receipt_id": receipt.receipt_id,
+            "ts": receipt.ts.isoformat(),
+            "summary": receipt.summary,
+            "signature": receipt.signature,
+        }
 
     # -- inputs ------------------------------------------------------------
     def _input_view(self, row: dict) -> dict:

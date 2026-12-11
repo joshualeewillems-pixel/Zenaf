@@ -54,25 +54,29 @@
  * picture", refined the same evening): the layered rebuilds (v3
  * repaint, blending pass, Fable build) never reduplicated the
  * founder's v3 master painting to his eye, so the painting itself
- * is now the world layer. Per his refinement its painted sky band
- * — wordmark, red ensō sun, cloud swirls — is cut at the mountain
- * line (source row 335 of 1670) and the built sky keeps that
- * region; the cut painting (world-scroll.webp, 941×1335) replaces
- * the plate, the plate-frame tree/place layers and the paint
- * stack's tree layers in this scene only (the Garden keeps
+ * is now the world layer. Per his refinement its painted sky —
+ * wordmark, red ensō sun, cloud swirls — is removed ALONG THE
+ * MOUNTAIN-RIDGE CONTOUR (amendment 2026-12-10: the founder
+ * rejected the first build's straight cut, which took the ridge's
+ * highest tips with the sky): the asset keeps the painting's full
+ * 941×1670 frame with alpha above the ridge silhouette, every tip
+ * preserved, so the built sky shows through and keeps the whole
+ * region above the ridge. The painting (world-scroll.webp)
+ * replaces the plate, the plate-frame tree/place layers and the
+ * paint stack's tree layers in this scene only (the Garden keeps
  * plate.webp). It sits contained in the scene frame — full width,
- * bottom flush with the frame's bottom — so everything below the
- * cut stays visible and the built sky owns the band above it. The
+ * bottom flush with the frame's bottom — so nothing below the
+ * contour is cropped on any side. The
  * seat light pulses did not retire with the layers: the glow stack
  * (glow-colour + the rAF-pulsed glow-white) still renders in the
- * paint stack's frame at the seven seat anchors, and this
+ * paint stack's frame, re-seated on the amended seat anchors, and this
  * component still runs its ambient CSS leaf layer (LEAF_SPEC
  * below) — a few leaves in the canopy's colours drifting to the
  * ground, absent under reduced motion, never in the hit layer.
- * HIT_NODES are unchanged; measured against the painting as
- * placed, its features land near but not on the anchors (the
- * painting's composition is tighter than the layered one) — the
- * anchors move only on the founder's word. See PROVENANCE.md in
+ * The seat anchors were re-measured onto the painting on the
+ * founder's word (amendment 2026-12-10) as an equidistant arc of
+ * the same character as the old arc — see skyGeometry.ts; YOU and
+ * the place nodes did not move. See PROVENANCE.md in
  * the assets folder and the build report
  * (landing-scroll-implementation-report-2026-12-10).
  *
@@ -968,22 +972,27 @@ export function LivingSkyScene({
         </defs>
         <g clipPath="url(#lsky-frame-clip)">
           {/* The founder's v3 painting as the world layer (ruling
-              2026-12-10): its sky band is cut at the mountain line,
-              and the cut painting (941×1335) is placed contained in
-              the 400×660 frame — full width at the painting's own
-              aspect (height 1335 × 400/941 = 567.48), bottom flush
-              with the frame's bottom (y = 660 − 567.48 = 92.52) —
-              so everything below the cut stays visible and the
-              built sky owns the band above it. It replaces the
-              plate, the plate-frame tree/place layers and the
-              stack's tree layers in this scene; the seat glows stay
-              in the paint stack further down. */}
+              2026-12-10, contour amendment the same evening): its
+              sky is removed along the mountain-ridge contour —
+              the asset keeps the full 941×1670 frame with alpha
+              above the ridge silhouette — and it is placed
+              contained in the 400×660 frame: full width at the
+              painting's own aspect (height 1670 × 400/941 =
+              709.88), bottom flush with the frame's bottom
+              (y = 660 − 709.88 = −49.88), the frame clip cropping
+              the transparent band's overflow. Every painting row
+              keeps the scene position the first build's mapping
+              gave it, so nothing below the contour moves; the
+              built sky shows through the alpha above the ridge.
+              It replaces the plate, the plate-frame tree/place
+              layers and the stack's tree layers in this scene;
+              the seat glows stay in the paint stack further down. */}
           <image
             href={worldScrollUrl}
             x={0}
-            y={92.52}
+            y={-49.88}
             width={400}
-            height={567.48}
+            height={709.88}
           />
           {/* Grades paint the PLATE ONLY: the celestial group sits
               above them, so the multiply/tint stack never crushes

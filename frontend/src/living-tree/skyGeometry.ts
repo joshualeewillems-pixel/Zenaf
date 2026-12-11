@@ -31,6 +31,21 @@
  * stall plaque. Radii are unchanged. The labelled anchor-check
  * composite is recorded in the build report
  * (landing-imagery-v3-report-2026-12-10).
+ *
+ * AMENDMENT (2026-12-10, founder ruling): the scene's base is now
+ * the founder's painting itself with its sky removed along the
+ * mountain-ridge contour (see LivingSkyScene), and the seven seat
+ * anchors were re-measured onto it under the founder's condition
+ * that the seats remain an EQUIDISTANT ARC of the same character as
+ * before: a circle of radius 162.6 about (204.8, 307.2), span
+ * 148.5°, the discs equally spaced 24.75° (70.2 units of arc)
+ * apart, fitted jointly to the painting's seven hue-cluster
+ * centroids as placed. Residuals to the centroids run 2.1–23.3
+ * units and every disc centre lands on its own cluster's foliage.
+ * YOU and all seven place nodes are exactly where they were — the
+ * founder has the roots under consideration and no root treatment
+ * is made here. The baked glow pair was re-seated onto these
+ * anchors (same fields, same profile, re-centred).
  */
 
 export const PAINTSTACK_TRANSFORM = 'translate(7.65%, 15.31%) scale(0.8469)'
@@ -68,13 +83,13 @@ const YOU_R = 28.8
 const HIT_R = 30
 
 export const HIT_NODES: SkyHitNode[] = [
-  { id: 'arch-mentor', name: 'Mentor', archetypeId: 'mentor', x: 50.7, y: 221.2, discR: SEAT_R, hitR: HIT_R },
-  { id: 'arch-champion', name: 'Champion', archetypeId: 'champion', x: 95.4, y: 164.9, discR: SEAT_R, hitR: HIT_R },
-  { id: 'arch-guardian', name: 'Guardian', archetypeId: 'guardian', x: 136.0, y: 123.3, discR: SEAT_R, hitR: HIT_R },
-  { id: 'arch-maverick', name: 'Maverick', archetypeId: 'maverick', x: 207.9, y: 117.2, discR: SEAT_R, hitR: HIT_R },
-  { id: 'arch-ambassador', name: 'Ambassador', archetypeId: 'ambassador', x: 293.3, y: 147.2, discR: SEAT_R, hitR: HIT_R },
-  { id: 'arch-conductor', name: 'Conductor', archetypeId: 'conductor', x: 351.7, y: 160.4, discR: SEAT_R, hitR: HIT_R },
-  { id: 'arch-skeptic', name: 'Skeptic', archetypeId: 'skeptic', x: 331.8, y: 223.1, discR: SEAT_R, hitR: HIT_R },
+  { id: 'arch-mentor', name: 'Mentor', archetypeId: 'mentor', x: 49.9, y: 257.6, discR: SEAT_R, hitR: HIT_R },
+  { id: 'arch-champion', name: 'Champion', archetypeId: 'champion', x: 84.9, y: 197.3, discR: SEAT_R, hitR: HIT_R },
+  { id: 'arch-guardian', name: 'Guardian', archetypeId: 'guardian', x: 141.9, y: 157.2, discR: SEAT_R, hitR: HIT_R },
+  { id: 'arch-maverick', name: 'Maverick', archetypeId: 'maverick', x: 210.5, y: 144.7, discR: SEAT_R, hitR: HIT_R },
+  { id: 'arch-ambassador', name: 'Ambassador', archetypeId: 'ambassador', x: 278.0, y: 161.9, discR: SEAT_R, hitR: HIT_R },
+  { id: 'arch-conductor', name: 'Conductor', archetypeId: 'conductor', x: 332.1, y: 205.9, discR: SEAT_R, hitR: HIT_R },
+  { id: 'arch-skeptic', name: 'Skeptic', archetypeId: 'skeptic', x: 362.8, y: 268.5, discR: SEAT_R, hitR: HIT_R },
   { id: 'you', name: 'You', x: 198.1, y: 246.0, discR: YOU_R, hitR: HIT_R },
   { id: 'agent-number', name: 'Logic', x: 62, y: 487, discR: SEAT_R, hitR: HIT_R },
   { id: 'agent-body', name: 'Hands', x: 64, y: 372, discR: SEAT_R, hitR: HIT_R },

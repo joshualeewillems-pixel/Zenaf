@@ -29,6 +29,15 @@ What belongs here (and ONLY here):
 - messages — the discussion thread, stored WASHED (founder messages are
   washed at capture like any other material; system replies are
   generated from washed context and stored as generated).
+- docgen_settings — the account's DOCGEN-SCOPED provider
+  configuration (founder ruling 2026-12-11, "Precedent"): the
+  drafting provider/model this workspace — and only this workspace —
+  dispatches to, the founder's API key for it (stored ENCRYPTED via
+  the same settings-encryption helper as the token maps), and the
+  recorded founder clearance under which washed material in his
+  workspaces is cleared for that dispatch. Account-keyed, not
+  project material: a project deletion never touches it; account
+  erasure does.
 
 What NEVER belongs here: original uploaded text, original discussion
 text, anything from another account.
@@ -111,6 +120,14 @@ CREATE TABLE IF NOT EXISTS dispatch_resolutions (
     record_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS docgen_settings (
+    user_id TEXT PRIMARY KEY,
+    provider TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    api_key_ciphertext TEXT NOT NULL DEFAULT '',
+    clearance_json TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
 """
 
 # Columns added after the first ship (strict dispatch composition,
@@ -157,9 +174,14 @@ INPUT_TYPES = ("prev-isp", "observations", "coach-note", "client-info", "other")
 #: discussion history, and the dispatch-resolution audit), so
 #: they erase under the same Scope S act. No row class in this
 #: store is jointly held or a third party's: rows are
-#: owner-scoped through ``projects`` (the one user-keyed table);
-#: every other table is project-keyed through the owner's own
-#: projects. New columns on these tables (the canonical build's
+#: owner-scoped through ``projects`` (a user-keyed table);
+#: every other project table is project-keyed through the owner's
+#: own projects. ``docgen_settings`` is the second user-keyed
+#: table: the account's own docgen-scoped provider configuration
+#: (provider/model, the founder's encrypted API key, and the
+#: recorded founder clearance) — the account holder's own
+#: credential material, erased with the account like everything
+#: else here. New columns on these tables (the canonical build's
 #: ``reviewed_content_sha256`` / ``archived_sections_json`` on
 #: drafts, and proposal records carried in the existing tables)
 #: are covered by the table classification — erasure here is at
@@ -171,6 +193,7 @@ DOCGEN_ERASURE_USER_TABLES: tuple[str, ...] = (
     "drafts",
     "messages",
     "dispatch_resolutions",
+    "docgen_settings",
 )
 
 #: Tables retained as global (non-user) material, with the reason
@@ -195,6 +218,7 @@ DOCGEN_USER_KEY_COLUMNS: dict[str, str] = {
     "drafts": "project_id",
     "messages": "project_id",
     "dispatch_resolutions": "project_id",
+    "docgen_settings": "user_id",
 }
 
 
@@ -326,7 +350,7 @@ class DocGenStore:
     ) -> Optional[dict]:
         """Delete one project and report the erasure outcome:
         per-table deleted-row counts over the erasure
-        classification's six tables, plus the compaction outcome.
+        classification's project tables, plus the compaction outcome.
 
         Returns None when the project does not exist for this user
         (the no-op shape delete_project's boolean contract rests
@@ -652,6 +676,111 @@ class DocGenStore:
                  "record": json.loads(r["record_json"]),
                  "created_at": r["created_at"]} for r in rows]
 
+    # -- docgen-scoped provider configuration -------------------------
+    #
+    # The account's drafting configuration for THIS workspace only
+    # (founder ruling 2026-12-11, "Precedent"): provider + model,
+    # the founder's API key (encrypted at rest through the same
+    # settings-encryption helper as the token maps — never written
+    # unencrypted, never returned by any view), and the recorded
+    # founder clearance under which washed material in his
+    # workspaces is cleared for dispatch to that configured target.
+    # The account-wide LLM profile is a different record in a
+    # different store and is never read or written here.
+
+    def get_scoped_provider_config(self, user_id: str) -> Optional[dict]:
+        """The stored docgen-scoped configuration as a VIEW: provider,
+        model, whether a key is stored, and the recorded clearance.
+        The key itself is never in this shape — it leaves the store
+        only through ``get_scoped_provider_api_key``, in-process, at
+        dispatch time."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT provider, model, api_key_ciphertext,"
+                " clearance_json, updated_at FROM docgen_settings"
+                " WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+        if row is None or not (row["provider"] or "").strip():
+            return None
+        try:
+            clearance = json.loads(row["clearance_json"] or "")
+        except (ValueError, TypeError):
+            clearance = None
+        return {
+            "provider": row["provider"],
+            "model": row["model"],
+            "key_present": bool((row["api_key_ciphertext"] or "").strip()),
+            "clearance": clearance if isinstance(clearance, dict) else None,
+            "updated_at": row["updated_at"],
+        }
+
+    def get_scoped_provider_api_key(self, user_id: str) -> Optional[str]:
+        """The decrypted scoped API key, for in-process adapter
+        construction at dispatch time only. None when no key is
+        stored or the stored ciphertext cannot be decrypted (a key
+        that cannot be read configures nothing — the VE credential
+        store's discipline)."""
+        from local_ai.vision_execution import storage as _settings_storage
+
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT api_key_ciphertext FROM docgen_settings"
+                " WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+        if row is None or not (row["api_key_ciphertext"] or "").strip():
+            return None
+        try:
+            return _settings_storage.decrypt_credential_secret(
+                row["api_key_ciphertext"])
+        except Exception:  # noqa: BLE001 — unreadable reads as unconfigured
+            return None
+
+    def set_scoped_provider_config(self, user_id: str, *, provider: str,
+                                   model: str, api_key_plain: str,
+                                   clearance: dict) -> None:
+        """Store the scoped configuration. The key is encrypted via
+        the settings-encryption helper BEFORE it touches the
+        database; fail-closed like the token maps — when no
+        encryption key is available this raises and nothing is
+        written, because the key is never stored unencrypted."""
+        from local_ai.vision_execution import storage as _settings_storage
+
+        try:
+            ciphertext = _settings_storage.encrypt_credential_secret(
+                api_key_plain.strip())
+        except ValueError as exc:
+            raise ValueError(
+                "Cannot store the document generator's API key: the "
+                "settings encryption key is unavailable, and API keys "
+                f"are never written unencrypted. ({exc})"
+            ) from exc
+        now = _iso_now()
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO docgen_settings (user_id, provider, model,"
+                " api_key_ciphertext, clearance_json, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(user_id) DO UPDATE SET"
+                " provider = excluded.provider, model = excluded.model,"
+                " api_key_ciphertext = excluded.api_key_ciphertext,"
+                " clearance_json = excluded.clearance_json,"
+                " updated_at = excluded.updated_at",
+                (user_id, provider, model, ciphertext,
+                 json.dumps(clearance), now),
+            )
+            self._conn.commit()
+
+    def clear_scoped_provider_config(self, user_id: str) -> None:
+        """Remove the scoped configuration outright (the key and the
+        recorded clearance die with the row)."""
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM docgen_settings WHERE user_id = ?",
+                (user_id,))
+            self._conn.commit()
+
     # -- Scope S erasure primitives (founder's ruling 2026-12-10 §VII) --
     #
     # Store-side primitives only: the generation-manifest
@@ -709,8 +838,10 @@ class DocGenStore:
         DOCGEN_ERASURE_USER_TABLES — the projects, the source
         material and its washed text, the restoration token maps
         (their ciphertext dies with the rows; no decryption is
-        needed or attempted), the drafts including archived
-        drafts, the discussion history, and the dispatch
+        needed or attempted), the docgen-scoped provider
+        configuration (the founder's encrypted API key and the
+        recorded clearance die with the row), the drafts including
+        archived drafts, the discussion history, and the dispatch
         resolutions. Outright deletion — no tombstones in this
         store. Returns per-table deleted counts. The closing
         commit routes through the store's boundary state, so
@@ -723,7 +854,9 @@ class DocGenStore:
             # artifact in the store (the restoration capability
             # itself — a list of the real identifiers), so in
             # every execution shape the capability to un-wash
-            # dies before anything else. The remaining
+            # dies before anything else. The docgen-scoped
+            # provider configuration (the founder's encrypted
+            # API key) dies with them. The remaining
             # project-keyed children follow, the projects rows
             # last — the order delete_project keeps (the schema
             # declares no foreign keys; the order is discipline,
@@ -733,6 +866,7 @@ class DocGenStore:
             # governs any execution outside that boundary.
             for table in (
                 "token_maps",
+                "docgen_settings",
                 "inputs",
                 "drafts",
                 "messages",

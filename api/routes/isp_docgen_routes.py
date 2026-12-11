@@ -47,6 +47,53 @@ class ProjectBody(BaseModel):
     services: list[str] = Field(default_factory=list)
 
 
+class ProviderConfigBody(BaseModel):
+    # The docgen-scoped drafting configuration. The provider is the
+    # one the founder's ruling names (validated in the service);
+    # api_key is write-only — no response ever carries it back.
+    provider: str = "anthropic"
+    model: str = ""
+    api_key: str = ""
+
+
+@router.get("/provider-config")
+def get_provider_config(current_user: dict = Depends(get_current_user)):
+    """The account's docgen-scoped drafting configuration as a view:
+    configured or not, provider, model, whether a key is stored,
+    and the recorded founder clearance. Never the key."""
+    try:
+        return _svc().get_provider_config(_uid(current_user))
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.put("/provider-config")
+def set_provider_config(body: ProviderConfigBody,
+                        current_user: dict = Depends(get_current_user)):
+    """Save the docgen-scoped drafting configuration. The founder's
+    API key travels only in this request, is stored encrypted, and
+    is never returned. Saving records the founder clearance (his
+    2026-12-11 ruling) under which this workspace's washed material
+    is cleared for dispatch to the configured target."""
+    try:
+        return _svc().set_provider_config(
+            _uid(current_user), provider=body.provider,
+            model=body.model, api_key=body.api_key)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.delete("/provider-config")
+def clear_provider_config(current_user: dict = Depends(get_current_user)):
+    """Remove the docgen-scoped configuration (key + recorded
+    clearance deleted); docgen dispatch returns to the account
+    adapter's behaviour."""
+    try:
+        return _svc().clear_provider_config(_uid(current_user))
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
 class InputBody(BaseModel):
     filename: str = "pasted-text"
     input_type: str

@@ -1,5 +1,13 @@
 """DocGen service — orchestration over the store, the washing glue,
-the population engine and the account's governed LLM adapter.
+the population engine and the workspace's governed model dispatch.
+
+The dispatch target is this workspace's own: when the founder's
+docgen-scoped provider configuration is in force (founder ruling
+2026-12-11, "Precedent" — ``provider_config.py``), dispatch goes to
+that configured Anthropic target under his recorded clearance;
+otherwise it rides the account's governed LLM adapter, exactly as
+before. No other path's resolution is affected by the scoped
+configuration.
 
 Every model-facing string in this module is built from WASHED payloads
 only, and every model dispatch passes the governed release evaluation
@@ -30,7 +38,7 @@ from ..policy.material_restrictions import RestrictionState, inherit
 from . import dispatch as dispatch_mod
 from . import populate
 from .extract import PdfExtractionError, extract_pdf_text
-from .store import DOCGEN_ERASURE_USER_TABLES, INPUT_TYPES, DocGenStore
+from .store import INPUT_TYPES, DocGenStore
 from .templates import SERVICES, load_template, norm_title
 from .washing_glue import (
     deserialize_map,
@@ -77,10 +85,24 @@ def _section_successfully_completed(section: dict) -> bool:
     return section.get("status") in ("complete", "preliminary-only")
 
 
-def _default_model_factory(user_id: str) -> Callable[[str], str]:
-    """The account's governed LLM adapter (execution-policy resolver,
-    the same channel the council uses). Prompts handed to it are built
-    exclusively from washed payloads by this service."""
+def _default_model_factory(user_id: str, store: Optional[DocGenStore] = None
+                           ) -> Callable[[str], str]:
+    """The production model factory. When the account's
+    docgen-scoped provider configuration is in force (founder
+    ruling 2026-12-11 — ``provider_config.py``), the callable is
+    built from THAT configuration: this workspace's own drafting
+    provider and the founder's scoped key, never the account-wide
+    profile. Otherwise it is the account's governed LLM adapter
+    (execution-policy resolver, the same channel the council uses).
+    Either way, prompts handed to it are built exclusively from
+    washed payloads by this service."""
+    if store is not None:
+        from . import provider_config
+
+        config = provider_config.load_scoped_config(store, user_id)
+        if config is not None:
+            return provider_config.build_scoped_generate(config)
+
     from local_ai.llm.adapter import LLMRequest, get_llm_adapter
     from local_ai.llm.execution_principal import authenticated_account_principal
 
@@ -142,7 +164,17 @@ class DocGenService:
                  local_dispatch_factory=None,
                  identity_store=None):
         self.store = store or DocGenStore()
-        self._model_factory = model_factory or _default_model_factory
+        # Production wiring = the caller injected no model factory:
+        # the service then resolves its model and its dispatch target
+        # through the production factories (the docgen-scoped
+        # configuration first, the account adapter behind it). A
+        # caller-supplied factory (tests, embeddings) is in-process
+        # by construction and never consults either.
+        self._production_wiring = model_factory is None
+        if model_factory is None:
+            model_factory = (
+                lambda uid: _default_model_factory(uid, self.store))  # noqa: E731
+        self._model_factory = model_factory
         self._target_resolver = target_resolver
         self._boundary_policy = boundary_policy
         # Optional seam: user_id -> (DispatchTarget, generate) for the
@@ -170,13 +202,16 @@ class DocGenService:
 
     def _dispatch_target(self, user_id: str) -> dispatch_mod.DispatchTarget:
         """Where this account's model calls are actually served from.
-        An injected resolver wins; the production factory describes the
-        real adapter routing; a caller-supplied in-process callable
-        (tests) is local by construction."""
+        An injected resolver wins; under production wiring the
+        production resolver describes it (the docgen-scoped
+        configuration first, the account adapter behind it); a
+        caller-supplied in-process callable (tests) is local by
+        construction."""
         if self._target_resolver is not None:
             return self._target_resolver(user_id)
-        if self._model_factory is _default_model_factory:
-            return dispatch_mod.default_target_resolver(user_id)
+        if self._production_wiring:
+            return dispatch_mod.default_target_resolver(
+                user_id, store=self.store)
         return dispatch_mod.in_process_target()
 
     def _evaluate(self, payload: str, target: dispatch_mod.DispatchTarget,
@@ -201,7 +236,7 @@ class DocGenService:
         primary (tests) configures no separate local resource."""
         if self._local_dispatch_factory is not None:
             return self._local_dispatch_factory(user_id)
-        if self._model_factory is _default_model_factory:
+        if self._production_wiring:
             return dispatch_mod.default_local_dispatch(user_id)
         return None
 
@@ -241,7 +276,8 @@ class DocGenService:
         touches the primary adapter)."""
         target = self._dispatch_target(user_id)
         included, withheld = dispatch_mod.eligibility(
-            records, destination=target.destination)
+            records, destination=target.destination,
+            founder_cleared=target.founder_cleared)
         allocation = None
         limitation = None
         get_generate = lambda: self._model(user_id)  # noqa: E731
@@ -289,6 +325,84 @@ class DocGenService:
     def _washed_inputs(self, project_id: str) -> list[dict]:
         return [i for i in self.store.list_inputs(project_id)
                 if i["status"] == "washed" and i["washed_text"]]
+
+    # -- docgen-scoped provider configuration -------------------------
+    #
+    # The founder's drafting configuration for THIS workspace
+    # (provider_config.py): his act of saving it records the founder
+    # clearance his 2026-12-11 ruling established. These methods are
+    # the only write path; the key enters here from his authenticated
+    # session and is stored encrypted by the store — it is never
+    # returned by any view, never logged, and never placed in a
+    # prompt, record, trace or export.
+
+    def get_provider_config(self, user_id: str) -> dict:
+        """The configuration as the founder sees it: whether it is
+        configured, the provider and model, whether a key is stored,
+        and the recorded clearance. Never the key."""
+        from . import provider_config
+
+        view = self.store.get_scoped_provider_config(user_id)
+        if view is None:
+            return {"configured": False,
+                    "provider": provider_config.SCOPED_PROVIDER,
+                    "model": provider_config.DEFAULT_SCOPED_MODEL,
+                    "key_present": False, "clearance": None,
+                    "updated_at": None}
+        return {"configured": bool(
+                    view["key_present"] and view["clearance"]),
+                "provider": view["provider"], "model": view["model"],
+                "key_present": view["key_present"],
+                "clearance": view["clearance"],
+                "updated_at": view["updated_at"]}
+
+    def set_provider_config(self, user_id: str, *, provider: str,
+                            model: str = "", api_key: str = "") -> dict:
+        """Save the scoped configuration and record the founder
+        clearance with it. The provider is the one the ruling names;
+        the model defaults to the Sonnet-class drafting model. A
+        blank key keeps the key already stored (so the model can be
+        changed without re-entering it); with no key stored and none
+        given, the save is refused plainly — a configuration without
+        a key configures nothing."""
+        from datetime import datetime, timezone
+
+        from . import provider_config
+
+        provider = (provider or "").strip().lower()
+        if provider != provider_config.SCOPED_PROVIDER:
+            raise DocGenError(
+                "The document generator's drafting provider is "
+                f"{provider_config.SCOPED_PROVIDER} (the provider the "
+                "founder's ruling names).")
+        model = (model or "").strip() or provider_config.DEFAULT_SCOPED_MODEL
+        api_key = (api_key or "").strip()
+        existing = self.store.get_scoped_provider_config(user_id)
+        if not api_key:
+            if existing and existing["key_present"]:
+                # Keep the stored key: re-encrypt nothing, carry the
+                # decrypted key through this save only in memory.
+                api_key = self.store.get_scoped_provider_api_key(user_id) or ""
+            if not api_key:
+                raise DocGenError(
+                    "Enter the Anthropic API key: without it the "
+                    "document generator has no drafting model.")
+        clearance = dict(provider_config.FOUNDER_CLEARANCE)
+        clearance["recorded_at"] = datetime.now(timezone.utc).isoformat()
+        try:
+            self.store.set_scoped_provider_config(
+                user_id, provider=provider, model=model,
+                api_key_plain=api_key, clearance=clearance)
+        except ValueError as exc:
+            raise DocGenError(str(exc), status=500) from exc
+        return self.get_provider_config(user_id)
+
+    def clear_provider_config(self, user_id: str) -> dict:
+        """Remove the scoped configuration: the key and the recorded
+        clearance are deleted, and docgen dispatch returns to the
+        account adapter's behaviour exactly as before."""
+        self.store.clear_scoped_provider_config(user_id)
+        return self.get_provider_config(user_id)
 
     # -- projects ----------------------------------------------------------
     def create_project(self, user_id: str, label: str, services: list[str]) -> dict:
@@ -417,7 +531,7 @@ class DocGenService:
 
         The summary carries COUNTS AND CLASSES ONLY: the store
         name, the act, per-table deleted-row counts over the
-        erasure classification's six tables, the project count,
+        erasure outcome's per-table counts, the project count,
         and the compaction outcome. No project label, no project
         id, no washed text, no token-map material — nothing from
         which a client association can be reconstructed. The
@@ -439,8 +553,12 @@ class DocGenService:
             "store": "isp_docgen",
             "act": "project_delete",
             "projects": int(counts.get("projects", 0)),
-            "tables": {table: int(counts.get(table, 0))
-                       for table in DOCGEN_ERASURE_USER_TABLES},
+            # The project deletion's OWN per-table counts — the
+            # tables this act deleted rows from. (The account-level
+            # erasure classification is wider: it also covers the
+            # user-keyed docgen_settings row, which a project
+            # deletion never touches and so never reports.)
+            "tables": {table: int(n) for table, n in counts.items()},
             "vacuum": outcome["vacuum"],
         }
         try:
@@ -943,6 +1061,7 @@ class DocGenService:
                 "destination": target.destination,
                 "provider": target.provider, "model": target.model,
                 "tier": target.tier,
+                "founder_cleared": target.founder_cleared,
                 "restrictions": draft_state.to_envelope(),
                 "withheld": [w.to_dict() for w in ctx["withheld"]],
                 "allocation": plan["allocation"],

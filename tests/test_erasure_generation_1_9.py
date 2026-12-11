@@ -100,6 +100,7 @@ from local_ai.identity.store import IdentityStore
 from local_ai.isp_docgen.store import (
     DOCGEN_ERASURE_RETAINED_GLOBAL_TABLES,
     DOCGEN_ERASURE_USER_TABLES,
+    DOCGEN_USER_KEY_COLUMNS,
     DocGenStore,
 )
 from local_ai.narrative.eligibility import (
@@ -365,6 +366,8 @@ def _seed_feedback(store: FeedbackStore, user: str, tag: str) -> None:
 
 
 #: Rows one seeded docgen project holds, per classified table.
+#: ``docgen_settings`` is account-level configuration, not project
+#: material — a seeded project holds no settings row (0).
 DOCGEN_SEED_ROWS = {
     "projects": 1,
     "token_maps": 1,
@@ -372,6 +375,7 @@ DOCGEN_SEED_ROWS = {
     "drafts": 1,
     "messages": 2,
     "dispatch_resolutions": 1,
+    "docgen_settings": 0,
 }
 DOCGEN_SEED_TOTAL = sum(DOCGEN_SEED_ROWS.values())
 
@@ -835,15 +839,17 @@ def _schema_tables(store) -> set[str]:
 
 
 def _docgen_snapshot(store: DocGenStore, user: str) -> dict[str, list]:
-    """Every row belonging to one user, per classified table
-    (project-scoped, the store's own scoping)."""
+    """Every row belonging to one user, per classified table,
+    scoped by the store's own key-column mapping (user-keyed
+    tables directly, project-keyed tables through the owner's
+    projects)."""
     out: dict[str, list] = {}
     project_ids = [p["id"] for p in store.list_projects(user)]
     with store._lock:
         for table in DOCGEN_ERASURE_USER_TABLES:
-            if table == "projects":
+            if DOCGEN_USER_KEY_COLUMNS[table] == "user_id":
                 rows = store._conn.execute(
-                    "SELECT * FROM projects WHERE user_id = ? "
+                    f"SELECT * FROM {table} WHERE user_id = ? "
                     "ORDER BY rowid",
                     (user,),
                 ).fetchall()

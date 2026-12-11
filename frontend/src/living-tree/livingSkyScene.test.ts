@@ -292,16 +292,31 @@ describe('the painted scene itself', () => {
     expect(Number(roller!.getAttribute('height'))).toBeLessThan(40)
   })
 
-  it('no falling-leaves layer remains (founder directive, 2026-12-11)', () => {
+  it('the falling-leaves layer is restored (founder directive, 2026-12-11)', () => {
+    // The scroll-completion build removed the layer; the
+    // founder's verdict was the opposite of its intent (the
+    // animated leaves went, the painting's static ones stayed),
+    // so scroll3 restores the layer exactly — seven leaves, and
+    // the green leaf's lane at x=24 (the #662 correction that
+    // moved it off the bonsai plaque).
     renderScene()
-    expect(container.querySelector('.lsky-leaves')).toBeNull()
-    expect(container.querySelectorAll('[class*="lsky-leaf"]')).toHaveLength(0)
+    const leaves = container.querySelector('.lsky-leaves')
+    expect(leaves).not.toBeNull()
+    expect(container.querySelectorAll('.lsky-leaf-fall')).toHaveLength(7)
+    expect(leaves!.firstElementChild?.getAttribute('transform')).toBe(
+      'translate(24 0)',
+    )
   })
 
-  it('the falls canvas rides above the sky svg (Aria’s water, 2026-12-11)', () => {
+  it('the water rides on per-channel canvases above the sky svg (Aria’s water, 2026-12-11)', () => {
+    // Scroll3: one small canvas per channel — the two falls and
+    // the Well's spout + pool — instead of one full-frame canvas.
     renderScene()
-    expect(container.querySelector('canvas.lsky-falls')).not.toBeNull()
-    expect(container.querySelectorAll('canvas.lsky-falls')).toHaveLength(1)
+    expect(container.querySelectorAll('canvas.lsky-falls')).toHaveLength(2)
+    expect(container.querySelectorAll('canvas.lsky-well')).toHaveLength(2)
+    for (const c of container.querySelectorAll('canvas.lsky-water')) {
+      expect(c.getAttribute('style')).toContain('left:')
+    }
   })
 
   it('the celestial group rides BELOW the painting, unmasked (scroll2 fix)', () => {
@@ -322,20 +337,37 @@ describe('the painted scene itself', () => {
     // occlusion comes from the painting's alpha alone.
     expect(world.closest('[mask]')).toBeNull()
     expect(sun.closest('[mask]')).toBeNull()
-    // The grades paint twice — backdrop (below the bodies) and
-    // world pass (above the painting, inside the inverse mask):
-    // two rects per grade fill, the later pair under the mask.
+    // The grades paint twice — backdrop rects (below the
+    // bodies, inside the svg) and the world pass above the
+    // painting. Since scroll3 the world pass is HTML divs under
+    // the raster world-grade-mask (the painting's alpha as a
+    // CSS mask-image): the 30-loop vector world mask is gone —
+    // it repainted the full frame on every pinch-zoom frame.
     const rects = Array.from(sky.querySelectorAll('rect'))
-    for (const fill of ['#2b3c66', '#26365e', '#3c4652', '#becbc4']) {
-      const pair = rects.filter((r) => r.getAttribute('fill') === fill)
-      expect(pair).toHaveLength(2)
-      expect(pair[0].closest('[mask]')).toBeNull()
-      expect(before(pair[0], sun)).toBe(true)
-      expect(pair[1].closest('[mask]')?.getAttribute('mask')).toBe(
-        'url(#lsky-world-mask)',
-      )
-      expect(before(world, pair[1])).toBe(true)
+    const gradeDivs = Array.from(
+      container.querySelectorAll('.lsky-grades .lsky-grade'),
+    ) as unknown as HTMLElement[]
+    expect(gradeDivs).toHaveLength(5)
+    const fills: Array<[string, string]> = [
+      ['#2b3c66', 'rgb(43, 60, 102)'],
+      ['#26365e', 'rgb(38, 54, 94)'],
+      ['#3c4652', 'rgb(60, 70, 82)'],
+      ['#becbc4', 'rgb(190, 203, 196)'],
+    ]
+    for (const [fill, rgb] of fills) {
+      const rect = rects.filter((r) => r.getAttribute('fill') === fill)
+      expect(rect).toHaveLength(1)
+      expect(rect[0].closest('[mask]')).toBeNull()
+      expect(before(rect[0], sun)).toBe(true)
+      const div = gradeDivs.find((d) => d.style.backgroundColor === rgb)
+      expect(div).toBeDefined()
+      expect(div!.style.maskImage).toContain('world-grade-mask')
+      expect(before(world, div!)).toBe(true)
     }
+    expect(sky.querySelector('#lsky-world-mask')).toBeNull()
+    expect(
+      container.querySelector('[mask="url(#lsky-world-mask)"]'),
+    ).toBeNull()
     // The wash stays with the sky: below the painting, still
     // scoped by the sky mask (ridge pooling, PR #662).
     const wash = sky.querySelector('image[href*="wash-dawn"]')!

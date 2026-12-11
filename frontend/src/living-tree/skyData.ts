@@ -35,7 +35,20 @@
  *   in front of the foliage through the pockets). The path's two
  *   remaining jobs: scoping the wash to the sky, and — inverted,
  *   as lsky-world-mask — scoping the over-painting grade pass
- *   to the painting's opaque region.
+ *   to the painting's opaque region. SCROLL3 (2026-12-11, the
+ *   zoom-crash fix): the world grade pass no longer uses the
+ *   inverted vector mask — it runs as HTML divs under a raster
+ *   mask derived from the same alpha (world-grade-mask.webp,
+ *   frame coordinates; LivingSkyScene.tsx) — so this path's one
+ *   remaining job is scoping the wash. The path itself is
+ *   REGENERATED from the painting's alpha after the painted
+ *   static leaves were cut from the asset (the founder wanted
+ *   the animated leaves back and the painted ones gone): same
+ *   derivation as above — alpha < 128 on the 400×660 scene
+ *   grid, boundary-edge loops, loops enclosing fewer than 8
+ *   grid cells dropped (the matte's parchment specks), ε=0.7
+ *   for the sky loop, 0.9 for pockets; 30 loops, 636 points,
+ *   raster agreement 99.46%.
  *
  * The sun's clock track is NOT stored data: it is sampled from
  * `sunArcPos` in astro.ts, the same function the study page samples

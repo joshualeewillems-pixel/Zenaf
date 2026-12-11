@@ -14,12 +14,22 @@
  *   (2026-12-11, live-expression fix): the path is no longer the
  *   study plate's traced silhouette (that boundary reached y=242,
  *   deep into the painting's canopy, and let the dawn wash veil
- *   the world). It is regenerated from the shipped painting's own
- *   alpha contour (world-scroll.webp: first alpha≥128 row per
- *   column, median-smoothed, lifted 1.2 units, Douglas-Peucker
- *   ε=0.7, in the painting's placed scene coordinates) — the mask
- *   now ends where the painting's ridge ends, so the wash and the
- *   celestial group paint true sky only.
+ *   the world). It was regenerated from the shipped painting's
+ *   own alpha contour — the mask ended where the painting's
+ *   ridge ends, so the wash and the celestial group paint true
+ *   sky only. EXTENDED the same day (founder directive — cut
+ *   more of the cream behind the tree): the painting's matte now
+ *   also opens the cream scroll-parchment behind and between
+ *   the branches and trunk, and the path is regenerated from
+ *   the painting's FULL transparency (world-scroll.webp alpha
+ *   < 128 on the 400×660 scene grid, chained as boundary-edge
+ *   loops — the ridge sky loop plus every behind-tree pocket,
+ *   Douglas-Peucker ε=0.7 for the sky loop, 0.9 for pockets;
+ *   raster agreement with the asset's alpha 99.6%). The mask is
+ *   now exactly the painting's transparency: the celestial
+ *   group and the sun's glow paint through the pockets as the
+ *   sun crosses, and the wash (re-scoped to the top band) still
+ *   pools at the ridge.
  *
  * The sun's clock track is NOT stored data: it is sampled from
  * `sunArcPos` in astro.ts, the same function the study page samples
@@ -38,5 +48,6 @@ export const STARS: StarDatum[] = starsJson as unknown as StarDatum[]
 export const LINES: ReadonlyArray<ReadonlyArray<readonly [number, number]>> =
   linesJson as unknown as ReadonlyArray<ReadonlyArray<readonly [number, number]>>
 
-/** Mountain silhouette path (evenodd fill), 400×660 scene units. */
+/** The painting's transparency as boundary loops (evenodd fill):
+ *  the ridge sky plus the behind-tree pockets, 400×660 units. */
 export const SKY_PATH_D: string = (skyPathJson as { d: string }).d

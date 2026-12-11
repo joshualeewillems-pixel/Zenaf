@@ -262,3 +262,59 @@ words moved. The "Anchor standing" paragraph above is superseded
 for the place nodes by this section; the seat arc, YOU, and the
 glow pair stand as amended. On-device visual acceptance remains
 the founder's verdict.
+
+## Scroll completion (2026-12-11, founder directives)
+
+Five directives on the shipped painting scene; the build is
+recorded in `landing-scroll-completion-report-2026-12-11.md`.
+
+- `world-scroll.webp` — matte EXTENDED (was 445,848 bytes; now
+  465,262): the cream scroll-parchment behind and between the
+  branches and trunk is cut away so the built sky shows through
+  behind the tree. Method: on the 941×1670 source, a pixel was a
+  cut candidate where it was clean parchment (luminance > 192,
+  R−B > 45, local 9×9 std < 20), inside the region rows
+  250–1010 / cols 24–917, and on an already-transparent-adjacent
+  or ≥350 px component (36 components, 28,879 px kept).
+  Protected spatially, never cut: the rotunda dome and body, the
+  bridge, both waterfalls, the wisteria trellis interior, the
+  scrolls stall, and the grey mountain masses (they fail the
+  warm-cream test in any case). The cut is the candidate mask
+  eroded 3×3 and feathered (gaussian σ 1.2) into the alpha; no
+  colour pixel changed. Mountains, tree, buildings and the
+  ground/sand world stay opaque.
+- `scroll-top-roller.webp` — NEW (27,658 bytes): the source
+  painting's top roller, rows 0–76 of the 941×1670 master —
+  cylinder, end knobs and the centre lotus emblem. Smooth plain
+  parchment keyed out (luminance > 195, R−B > 45, local 7×7
+  std < 10), the cylinder core band (rows 19–61) forced opaque,
+  feather σ 0.9; the wordmark lotus's stray petal tip at the
+  strip's bottom centre (rows 70–76, cols 440–505) cleared. The
+  wordmark and painted ensō do NOT ship. Placed across the
+  scene's top at 400 × 32.31 units.
+- `falls-mask-left.png` (3,491 bytes) / `falls-mask-right.png`
+  (2,205 bytes) — NEW: the two waterfall channels for Aria's
+  water (fallsWater.ts), luminance-encoded like the Garden's
+  channel mask. Left: crop box (100, 428)–(175, 556) of the
+  source — the hand-measured cascade polygon modulated by the
+  water brightness score (L − 1.1·(R−B)), feather σ 1.2. Right:
+  crop box (648, 892)–(758, 975) — the cascade thresholded on
+  the same score (> 158), opened/closed, largest component,
+  holes filled, feather σ 1.2.
+- `sky-data/sky-path.json` — regenerated from the extended
+  matte's FULL alpha (boundary-edge loops on the 400×660 scene
+  grid, Douglas-Peucker ε 0.7 sky / 0.9 pockets): 28 loops,
+  609 points, raster agreement with the asset's alpha 99.58%.
+  The mask is now the painting's transparency itself — the
+  ridge sky plus the behind-tree pockets.
+
+Code-side, same build: the ambient falling-leaves layer is
+removed entirely; the seven plaques are lettered in the hit
+overlay (PLAQUE_LABELS in skyGeometry.ts, measured cartouche
+boxes on the source: bonsai (102–228, 912–962), rotunda
+(386–560, 955–1001), scrolls (725–870, 951–996), board
+(78–182, 1155–1198), bamboo (747–887, 1147–1200), well
+(362–507, 1442–1487), tea (692–850, 1462–1515)); the
+waterfalls run Aria's ResonanceField water downward under the
+Garden's flip law. On-device visual acceptance remains the
+founder's verdict.

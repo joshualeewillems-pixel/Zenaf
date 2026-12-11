@@ -318,3 +318,35 @@ boxes on the source: bonsai (102–228, 912–962), rotunda
 waterfalls run Aria's ResonanceField water downward under the
 Garden's flip law. On-device visual acceptance remains the
 founder's verdict.
+
+## Scroll2 fix (2026-12-11, founder's on-device defect report)
+
+- `falls-mask-left.png` / `falls-mask-right.png` — RETIRED.
+  Their ink sat on the rock beside the left cascade (source
+  x 110–160, where the white channel runs at x 78–125) and
+  covered only the left ~60% of the right fan; the founder's
+  zooms showed both painted falls bare with the field running
+  on bare rock.
+- `falls-channel-left.webp` (2,882 bytes, 94×172) /
+  `falls-channel-right.webp` (3,878 bytes, 166×96) — NEW:
+  the channels re-traced on the white water itself, per-pixel
+  on the placed asset. Left: source box (74, 416)–(168, 588),
+  the ribbon beside the red maples, lip to pool. Right: source
+  box (622, 874)–(788, 970), the full fan under the bridge,
+  lip to the stall canopy. Method (both): a hand polygon
+  around the cascade ∩ a water score (luminance − 1.1·(R−B);
+  measured water ≈170–249 against rock/parchment ≈122–137),
+  soft alpha ramp, closing + hole fill inside the polygon,
+  components < 60 px dropped, purple-canopy pixels excluded
+  (right), feather σ 1.2, shipped as lossless luminance WebP
+  (the loader's maskAlphaFromLuminance contract is unchanged).
+  Ink bounds verified against the cascades visually (overlay
+  renders) and by score sampling. FALL_CHANNELS in
+  fallsWater.ts carries the matching scene rects.
+- No other asset changed. Code-side, same fix: the celestial
+  group rides below the painting (occlusion by the painting's
+  alpha; grades paint as backdrop + world-masked passes; the
+  wash stays with the sky); the plaque words are re-centred on
+  flood-fill-measured INNER cartouches (PLAQUE_LABELS); the
+  plaque hit rects claim their own taps (pointer-events: all,
+  stopPropagation, data-node-id parity with the bottom line).

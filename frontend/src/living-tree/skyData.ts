@@ -26,10 +26,16 @@
  *   loops — the ridge sky loop plus every behind-tree pocket,
  *   Douglas-Peucker ε=0.7 for the sky loop, 0.9 for pockets;
  *   raster agreement with the asset's alpha 99.6%). The mask is
- *   now exactly the painting's transparency: the celestial
- *   group and the sun's glow paint through the pockets as the
- *   sun crosses, and the wash (re-scoped to the top band) still
- *   pools at the ridge.
+ *   now exactly the painting's transparency: the wash (re-scoped
+ *   to the top band) still pools at the ridge under it. SCROLL2
+ *   FIX (2026-12-11): the celestial group no longer rides inside
+ *   this mask above the painting — it sits below the painting,
+ *   unmasked, and the painting's own alpha occludes the sun,
+ *   moon and stars (the mask above the paint admitted the disc
+ *   in front of the foliage through the pockets). The path's two
+ *   remaining jobs: scoping the wash to the sky, and — inverted,
+ *   as lsky-world-mask — scoping the over-painting grade pass
+ *   to the painting's opaque region.
  *
  * The sun's clock track is NOT stored data: it is sampled from
  * `sunArcPos` in astro.ts, the same function the study page samples

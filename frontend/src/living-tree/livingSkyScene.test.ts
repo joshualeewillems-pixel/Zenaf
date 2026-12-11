@@ -18,7 +18,7 @@ import * as React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
 import { LivingSkyScene, type SkyBadge } from './LivingSkyScene'
-import { HIT_NODES } from './skyGeometry'
+import { HIT_NODES, PLAQUE_LABELS } from './skyGeometry'
 import { SKY_PATH_D } from './skyData'
 import { APTOS_LAT, APTOS_LON, projectWide, stateAt, wideX } from './astro'
 import { SKY_PREFS_DEFAULTS, type SkyPrefs } from './skyPrefs'
@@ -303,6 +303,47 @@ describe('the painted scene itself', () => {
     expect(container.querySelector('canvas.lsky-falls')).not.toBeNull()
     expect(container.querySelectorAll('canvas.lsky-falls')).toHaveLength(1)
   })
+
+  it('the celestial group rides BELOW the painting, unmasked (scroll2 fix)', () => {
+    // The sun painted over the tree because the celestial group
+    // sat above the painting inside the sky mask, whose pockets
+    // admitted the disc in front of the foliage. Now the bodies
+    // sit behind the painting and its own alpha occludes them.
+    renderScene()
+    const sky = container.querySelector('svg.lsky-sky')!
+    const world = sky.querySelector('image[href*="world-scroll"]')!
+    const sun = sky.querySelector('image[href*="enso-sun"]')!
+    const moon = sky.querySelector('image[href*="moon-face"]')!
+    const before = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(before(sun, world)).toBe(true)
+    expect(before(moon, world)).toBe(true)
+    // Neither the world image nor the celestial group is masked:
+    // occlusion comes from the painting's alpha alone.
+    expect(world.closest('[mask]')).toBeNull()
+    expect(sun.closest('[mask]')).toBeNull()
+    // The grades paint twice — backdrop (below the bodies) and
+    // world pass (above the painting, inside the inverse mask):
+    // two rects per grade fill, the later pair under the mask.
+    const rects = Array.from(sky.querySelectorAll('rect'))
+    for (const fill of ['#2b3c66', '#26365e', '#3c4652', '#becbc4']) {
+      const pair = rects.filter((r) => r.getAttribute('fill') === fill)
+      expect(pair).toHaveLength(2)
+      expect(pair[0].closest('[mask]')).toBeNull()
+      expect(before(pair[0], sun)).toBe(true)
+      expect(pair[1].closest('[mask]')?.getAttribute('mask')).toBe(
+        'url(#lsky-world-mask)',
+      )
+      expect(before(world, pair[1])).toBe(true)
+    }
+    // The wash stays with the sky: below the painting, still
+    // scoped by the sky mask (ridge pooling, PR #662).
+    const wash = sky.querySelector('image[href*="wash-dawn"]')!
+    expect(before(wash, world)).toBe(true)
+    expect(wash.closest('[mask]')?.getAttribute('mask')).toBe(
+      'url(#lsky-sky-mask)',
+    )
+  })
 })
 
 describe('the lettered plaques (2026-12-11)', () => {
@@ -337,14 +378,38 @@ describe('the lettered plaques (2026-12-11)', () => {
 
   it('each plaque sits at its measured painting position, word fitted to the plaque', () => {
     renderScene()
-    // Rotunda, measured on the source painting (cartouche border
-    // box 386–560 × 955–1001 px → centre (201.1, 365.9) scene).
+    // Rotunda, re-measured 2026-12-11 (scroll2 fix): the word is
+    // centred on the cartouche's INNER panel (flood fill on the
+    // placed painting: 391–544 × 957–1010 px → centre
+    // (198.7, 368.2) scene, panel 65.0 × 22.5 units).
     const rotunda = plaqueGroup('agent-word')
-    expect(rotunda.getAttribute('transform')).toBe('translate(201.1,365.9)')
+    expect(rotunda.getAttribute('transform')).toBe('translate(198.7,368.2)')
     const text = rotunda.querySelector('text')!
-    // The word is fitted inside the plaque's border via textLength.
-    expect(Number(text.getAttribute('textLength'))).toBeGreaterThan(0)
-    expect(Number(text.getAttribute('textLength'))).toBeLessThan(74)
+    // The word is fitted inside the INNER panel via textLength:
+    // 88% of the panel's 65.0 units, never the panel's full width.
+    expect(Number(text.getAttribute('textLength'))).toBeCloseTo(57.2, 1)
+    expect(Number(text.getAttribute('textLength'))).toBeLessThan(65)
+  })
+
+  it('every plaque word is centred in its inner cartouche (scroll2 fix)', () => {
+    renderScene()
+    // The measured inner panels (PLAQUE_LABELS): each group's
+    // transform is the panel centre and the fitted word length
+    // stays inside the panel width with margin on both sides.
+    for (const p of PLAQUE_LABELS) {
+      const g = plaqueGroup(p.nodeId)
+      expect(g.getAttribute('transform')).toBe(
+        `translate(${p.x},${p.y})`,
+      )
+      const text = g.querySelector('text')!
+      expect(Number(text.getAttribute('textLength'))).toBeLessThan(p.iw)
+      expect(Number(text.getAttribute('textLength'))).toBeCloseTo(
+        0.88 * p.iw,
+        0,
+      )
+      // The lettering fits the panel's height too.
+      expect(p.fontSize).toBeLessThan(p.ih)
+    }
   })
 
   it('tapping a plaque dispatches the same datum id as its bottom-line logo', () => {
@@ -360,6 +425,25 @@ describe('the lettered plaques (2026-12-11)', () => {
       )
     })
     expect(taps).toEqual(['agent-word', 'agent-sound'])
+  })
+
+  it('a tap on each plaque’s own hit rect dispatches its place — all seven (scroll2 fix)', () => {
+    renderScene()
+    // The rect is the real tap target on device: it must claim
+    // the tap itself (pointer-events: all, its own click
+    // dispatch), the group must carry the same data-node-id as
+    // the bottom-line group, and tapping it must fire exactly
+    // the place's id — the same destination as its logo.
+    for (const p of PLAQUE_LABELS) {
+      const g = plaqueGroup(p.nodeId)
+      expect(g.getAttribute('data-node-id')).toBe(p.nodeId)
+      const rect = g.querySelector('rect.lplaque-hit')!
+      expect((rect as unknown as HTMLElement).style.pointerEvents).toBe('all')
+      act(() => {
+        rect.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+      })
+    }
+    expect(taps).toEqual(PLAQUE_LABELS.map((p) => p.nodeId))
   })
 })
 

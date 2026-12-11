@@ -47,17 +47,25 @@ export interface FallChannel {
 /**
  * The two waterfall channels, in scene units, measured on the
  * source painting and converted by its scene mapping (see
- * skyGeometry.ts): the left falls beside the red maples
- * (source crop box (100, 428)–(175, 556)) and the falls under
- * the bridge at right (source crop box (648, 892)–(758, 975)).
- * falls-mask-left.png / falls-mask-right.png are exactly those
- * boxes' crops: the left mask is the hand-measured cascade
- * polygon modulated by the water's brightness; the right is
- * the cascade's thresholded fan, filled.
+ * skyGeometry.ts). RE-MEASURED 2026-12-11 (scroll2 fix): the
+ * first build's boxes sat on the rock BESIDE the left channel
+ * (its ink covered source x 110–160 where the cascade runs at
+ * x 78–125) and covered only the left ~60% of the right fan —
+ * the founder's zooms showed both painted falls bare with the
+ * field running on bare rock. The channels are now traced on
+ * the white water itself: left falls beside the red maples,
+ * source box (74, 416)–(168, 588), lip to pool; the falls
+ * under the bridge, source box (622, 874)–(788, 970), the
+ * full fan, lip to the stall canopy. falls-channel-left.webp
+ * / falls-channel-right.webp are exactly those boxes' crops:
+ * a hand polygon around each cascade ∩ a water score
+ * (luminance − 1.1·(R−B); measured water ≈170–249 against
+ * rock/parchment ≈122–137), soft alpha, speckles removed,
+ * feathered — the field runs on the water, nowhere else.
  */
 export const FALL_CHANNELS: FallChannel[] = [
-  { x: 42.5, y: 132.1, w: 31.9, h: 54.4 },
-  { x: 275.4, y: 329.3, w: 46.8, h: 35.3 },
+  { x: 31.5, y: 127.0, w: 40.0, h: 73.1 },
+  { x: 264.4, y: 321.5, w: 70.6, h: 40.8 },
 ]
 
 export type CanvasMatrix = [number, number, number, number, number, number]

@@ -157,6 +157,51 @@
  * propagation — the tap is claimed by the plaque itself, with
  * exactly the bottom line's dispatch.
  *
+ * Scroll3 fix (2026-12-11, founder's on-device reports on the
+ * build above — "Getting closer!"): three items. (1) LEAVES,
+ * INVERTED: the scroll-completion build had removed the
+ * animated falling leaves while the painting's own static
+ * mid-air leaves remained; the founder wants the opposite. The
+ * falling-leaves layer is RESTORED exactly as it stood before
+ * that build (LEAF_SPEC/LEAF_PATH_D, the #662 lane correction
+ * included), and the painted static leaves are cut OUT of
+ * world-scroll.webp itself — five isolated leaf+halo motifs
+ * hanging in the sky pockets around the trunk and by the
+ * bridge, severed at their bridges to the parchment wisps
+ * (inventory in PROVENANCE.md; one further purple leaf sits on
+ * opaque parchment right of the trunk and is NOT cut — cutting
+ * it would open a leaf-shaped hole in the parchment field; it
+ * is recorded in the scroll3 report as protected). The sky
+ * path is regenerated from the new alpha (skyData.ts).
+ * (2) THE WELL CARRIES ARIA'S WATER: the ResonanceField now
+ * also runs in the Well — unflipped on the basin's pool
+ * surface, flipped down the spout's falling stream — through
+ * fallsWater.ts's per-channel composite (WELL_POOL_CHANNEL /
+ * WELL_SPOUT_CHANNEL). (3) THE ZOOM CRASH: pinch-zooming the
+ * scene killed the device's WebKit renderer repeatedly. The
+ * scene has no zoom of its own — the zoom is the browser's
+ * visual-viewport zoom, under which every layer rescales and
+ * repaints, so the scene's standing layer cost is the lever.
+ * The scroll2 world grade pass (five full-frame blend rects
+ * inside a 30-loop vector mask, repainted over the whole
+ * frame) now runs as HTML divs above the sky svg, scoped by a
+ * pre-rendered RASTER mask derived from the painting's alpha
+ * (world-grade-mask.webp, a CSS mask-image — not a raster
+ * inside an SVG mask, so the founder's mask law stands: the
+ * only SVG mask left is the wash's, holding vector paths and
+ * one bounded 400×150 image). The water composite runs per
+ * channel on small canvases instead of three full-frame
+ * surfaces; the precip canvas hides outside precipitation
+ * (it was cleared full-frame every frame in every state); the
+ * fog's backdrop-filter and the clouds'/shadows' filters and
+ * layer promotion now exist only while their weather is
+ * actually showing. What a visitor sees at rest is unchanged:
+ * same grades at the same strengths over the same painting,
+ * same wash, same falls. The crash itself is a device WebKit
+ * behaviour this environment cannot reproduce — the fix is a
+ * cost reduction aimed at its established causes, and its
+ * confirmation is the founder's zoom on device.
+ *
  * Animation discipline (the study's): the SVG is built once and
  * mutated via refs from one rAF loop — astronomy recomputed at 1 Hz,
  * the ensō rotations (pure functions of the minute) every frame, and
@@ -190,13 +235,24 @@ import {
 import { useSkyWeather, type SkyWeatherState } from './skyWeather'
 import { SKY_PATH_D, STARS } from './skyData'
 import { HIT_NODES, PAINTSTACK_TRANSFORM, PLAQUE_LABELS } from './skyGeometry'
-import { createFallsWater, type FallsWater } from './fallsWater'
+import {
+  createSceneWater,
+  FALL_CHANNELS,
+  WELL_POOL_CHANNEL,
+  WELL_SPOUT_CHANNEL,
+  type FallChannel,
+  type FallsWater,
+  type SceneWaterEntry,
+} from './fallsWater'
 import { resolveStrandLogo, type StrandKey } from './strands'
 import { USER_WEAVE_COLOR } from '../council/colors'
 import worldScrollUrl from '../assets/living-sky/world-scroll.webp'
 import scrollTopRollerUrl from '../assets/living-sky/scroll-top-roller.webp'
 import fallsMaskLeftUrl from '../assets/living-sky/falls-channel-left.webp'
 import fallsMaskRightUrl from '../assets/living-sky/falls-channel-right.webp'
+import wellPoolMaskUrl from '../assets/living-sky/well-pool-mask.webp'
+import wellSpoutMaskUrl from '../assets/living-sky/well-spout-mask.webp'
+import worldGradeMaskUrl from '../assets/living-sky/world-grade-mask.webp'
 import washUrl from '../assets/living-sky/wash-dawn.webp'
 import glowColourUrl from '../assets/living-sky/glow-colour.webp'
 import glowWhiteUrl from '../assets/living-sky/glow-white.webp'
@@ -293,10 +349,27 @@ const CLOUD_SPEC = [
  * the founder's dawn screenshot as a stray Hands logo on the
  * plaque; x=24 clears that plaque and the board's (x≈40–104).
  *
- * REMOVED 2026-12-11 (founder directive): the layer this
- * comment described is gone entirely — rendering and code
- * path. See the scroll-completion paragraph in the header.
+ * REMOVED 2026-12-11 (founder directive, scroll-completion
+ * build) and RESTORED the same day (scroll3 fix): the removal
+ * took the animated leaves while the painting's static ones
+ * stayed — the opposite of the founder's intent. The layer
+ * returns exactly as it stood, and the painted leaves are cut
+ * from the asset instead (see the header's scroll3 note).
  */
+const LEAF_SPEC = [
+  { x: 24, color: '#74913a', fall: 16, sway: 2.6, delay: -3, s: 1.0 },
+  { x: 120, color: '#ad1f26', fall: 19, sway: 3.1, delay: -11, s: 1.15 },
+  { x: 165, color: '#f09a48', fall: 14.5, sway: 2.4, delay: -6.5, s: 0.9 },
+  { x: 215, color: '#cf5cd0', fall: 17.5, sway: 2.9, delay: -14, s: 1.05 },
+  { x: 265, color: '#5b9cf5', fall: 15.5, sway: 2.7, delay: -8.5, s: 0.95 },
+  { x: 315, color: '#a3a8e0', fall: 18.5, sway: 3.3, delay: -1.5, s: 1.1 },
+  { x: 345, color: '#9a5fb8', fall: 13.5, sway: 2.2, delay: -10, s: 0.85 },
+] as const
+
+/* One leaf silhouette, centred on its origin (the sway rotation
+ * turns about the leaf's own centre). */
+const LEAF_PATH_D =
+  'M0,-8 C4.6,-4.6 6.2,0.8 0,8.6 C-6.2,0.8 -4.6,-4.6 0,-8 Z'
 /* The study's shared wind (gen-page.py:768): clouds and shadows
  * ride the same drift function of the frame timestamp. */
 function driftX(cd: { sp: number; ph: number }, ts: number): number {
@@ -397,6 +470,28 @@ function stationSeg(st: Station, len: number): string {
   )
 }
 
+/* The world grade pass's mask (scroll3): the painting's alpha
+ * as a pre-rendered raster in frame coordinates, carried as a
+ * CSS mask-image on each grade div — gray AND alpha both encode
+ * the painting's alpha, so the mask reads the same in the
+ * alpha and luminance mask modes. A CSS mask is not a raster
+ * inside an SVG mask; the founder's on-device law stands. */
+const WORLD_GRADE_MASK_STYLE = {
+  maskImage: `url(${worldGradeMaskUrl})`,
+  WebkitMaskImage: `url(${worldGradeMaskUrl})`,
+  maskSize: '100% 100%',
+  WebkitMaskSize: '100% 100%',
+} as const
+
+/* One water channel's canvas placement: its channel rect as
+ * percentages of the 400×660 frame. */
+const waterCanvasStyle = (ch: FallChannel) => ({
+  left: `${((ch.x / 400) * 100).toFixed(3)}%`,
+  top: `${((ch.y / 660) * 100).toFixed(3)}%`,
+  width: `${((ch.w / 400) * 100).toFixed(3)}%`,
+  height: `${((ch.h / 660) * 100).toFixed(3)}%`,
+})
+
 export function LivingSkyScene({
   badges,
   seatLogos,
@@ -418,24 +513,36 @@ export function LivingSkyScene({
    * backdrop under the celestial group — the sky seen through the
    * painting's transparency must carry the time-of-day grade, or
    * the openings would glow cream at midnight — and once over the
-   * painting itself, clipped to the painting's opaque region, so
+   * painting itself, scoped to the painting's opaque region, so
    * the world darkens exactly as before while the multiply stack
    * never sits on the sun, moon or stars (they ride ABOVE the
    * backdrop grades and BELOW the painting, whose own alpha
-   * occludes them). Both copies register here; the frame loop
-   * sets every registered element. */
-  const gradeNightEls = useRef<SVGRectElement[]>([])
-  const gradeTintEls = useRef<SVGRectElement[]>([])
+   * occludes them). SCROLL3 (the zoom-crash fix): the backdrop
+   * copy is still SVG rects inside the sky svg, but the world
+   * pass is now HTML divs above the svg, scoped by the raster
+   * world-grade-mask (a CSS mask-image derived from the
+   * painting's alpha) instead of five full-frame rects inside
+   * the 30-loop vector world mask — the vector mask's repaint
+   * over the whole frame was the scene's largest standing cost
+   * under pinch zoom. Both copies register here — rects and
+   * divs in the same lists; the frame loop sets every
+   * registered element (attribute on rects, style on divs). */
+  type GradeEl = SVGRectElement | HTMLDivElement
+  const gradeNightEls = useRef<GradeEl[]>([])
+  const gradeTintEls = useRef<GradeEl[]>([])
   const gradeReg =
-    (list: { current: SVGRectElement[] }) =>
-    (el: SVGRectElement | null) => {
+    (list: { current: GradeEl[] }) =>
+    (el: GradeEl | null) => {
       if (el && !list.current.includes(el)) list.current.push(el)
     }
   const setGradeOpacity = (
-    list: { current: SVGRectElement[] },
+    list: { current: GradeEl[] },
     v: string,
   ) => {
-    for (const el of list.current) el.setAttribute('opacity', v)
+    for (const el of list.current) {
+      if (el instanceof SVGElement) el.setAttribute('opacity', v)
+      else el.style.opacity = v
+    }
   }
   const sunClockRef = useRef<SVGGElement | null>(null)
   const moonClockRef = useRef<SVGGElement | null>(null)
@@ -460,18 +567,23 @@ export function LivingSkyScene({
   /* Weather layers (Increment 2): the rain/snow grades and the
    * lightning rects in the sky svg, the cloud + shadow divs, the
    * fog div and the shared precip canvas. */
-  const gradeRainEls = useRef<SVGRectElement[]>([])
-  const gradeSnowEls = useRef<SVGRectElement[]>([])
-  const gradeSnowBandEls = useRef<SVGRectElement[]>([])
+  const gradeRainEls = useRef<GradeEl[]>([])
+  const gradeSnowEls = useRef<GradeEl[]>([])
+  const gradeSnowBandEls = useRef<GradeEl[]>([])
   const boltSkyRef = useRef<SVGRectElement | null>(null)
   const boltAllRef = useRef<SVGRectElement | null>(null)
   const cloudElsRef = useRef<Array<HTMLDivElement | null>>([])
   const shadowElsRef = useRef<Array<HTMLDivElement | null>>([])
   const fogRef = useRef<HTMLDivElement | null>(null)
   const precipRef = useRef<HTMLCanvasElement | null>(null)
-  /* The waterfalls' canvas (2026-12-11): Aria's water over the
-   * painted falls, composited by fallsWater.ts. */
-  const fallsRef = useRef<HTMLCanvasElement | null>(null)
+  /* The water canvases (2026-12-11): Aria's water over the
+   * painted falls and in the Well — one small canvas per
+   * channel since the scroll3 fix, composited by fallsWater.ts
+   * from ONE shared field. */
+  const fallsLeftRef = useRef<HTMLCanvasElement | null>(null)
+  const fallsRightRef = useRef<HTMLCanvasElement | null>(null)
+  const wellSpoutRef = useRef<HTMLCanvasElement | null>(null)
+  const wellPoolRef = useRef<HTMLCanvasElement | null>(null)
   /* The animation loop below is built once (empty deps); the
    * Increment 3 preferences reach it through these refs, and a
    * change repaints immediately through repaintRef rather than
@@ -645,13 +757,24 @@ export function LivingSkyScene({
     const paintWeather = (st: ReturnType<typeof stateAt>) => {
       const w = weatherRef.current
       const nightDim = 1 - 0.5 * st.grades.nightF
+      /* SCROLL3 (the zoom-crash fix): the clouds', shadows' and
+       * fog's filters, backdrop-filter and layer promotion exist
+       * only while their weather is actually showing. Before,
+       * every cloud carried a live blur filter and a will-change
+       * layer in every state (invisible but composited), the
+       * shadows carried a permanent 14px blur, and the fog's
+       * full-frame backdrop-filter was always in the tree — all
+       * of it repainted on every pinch-zoom frame. */
+      const cloudsShown = w === 'Cloud' || w === 'Storm'
       cloudElsRef.current.forEach((el) => {
         if (!el) return
         el.style.opacity = w === 'Cloud' ? '0.88' : w === 'Storm' ? '0.6' : '0'
-        el.style.filter =
-          'blur(9px) brightness(' +
-          (nightDim * (w === 'Storm' ? 0.8 : 1)).toFixed(2) +
-          ')'
+        el.style.filter = cloudsShown
+          ? 'blur(9px) brightness(' +
+            (nightDim * (w === 'Storm' ? 0.8 : 1)).toFixed(2) +
+            ')'
+          : 'none'
+        el.style.willChange = cloudsShown ? 'transform' : 'auto'
       })
       const shadowMaster =
         w === 'Cloud'
@@ -660,10 +783,33 @@ export function LivingSkyScene({
             ? 0.38 * (1 - st.grades.nightF)
             : 0
       shadowElsRef.current.forEach((el) => {
-        if (el) el.style.opacity = shadowMaster.toFixed(3)
+        if (!el) return
+        el.style.opacity = shadowMaster.toFixed(3)
+        el.style.filter = shadowMaster > 0 ? 'blur(14px)' : 'none'
+        el.style.willChange = shadowMaster > 0 ? 'transform' : 'auto'
       })
-      if (fogRef.current)
+      if (fogRef.current) {
         fogRef.current.style.opacity = w === 'Fog' ? '0.95' : '0'
+        const bd = w === 'Fog' ? 'blur(1.6px)' : 'none'
+        fogRef.current.style.backdropFilter = bd
+        fogRef.current.style.setProperty('-webkit-backdrop-filter', bd)
+      }
+      /* The precip canvas likewise leaves the compositor
+       * outside precipitation — before, the frame loop cleared
+       * it full-frame every frame in every state. Becoming
+       * visible re-sizes it first (a hidden canvas measures
+       * 0×0). */
+      const pc = precipRef.current
+      if (pc) {
+        const wantShown = w === 'Rain' || w === 'Storm' || w === 'Snow'
+        const shown = pc.style.display !== 'none'
+        if (wantShown && !shown) {
+          pc.style.display = ''
+          sizePrecip?.()
+        } else if (!wantShown && shown) {
+          pc.style.display = 'none'
+        }
+      }
       setGradeOpacity(
         gradeRainEls,
         w === 'Rain' ? '0.16' : w === 'Storm' ? '0.34' : '0',
@@ -912,6 +1058,9 @@ export function LivingSkyScene({
       }
       const canvas = precipRef.current
       if (!precipCtx || !canvas) return
+      /* Hidden outside precipitation (paintWeather gates the
+       * display): no full-frame clear on a canvas nobody sees. */
+      if (canvas.style.display === 'none') return
       const dt = lastTs === null ? 0 : Math.min(100, ts - lastTs)
       if (!reduced && (w === 'Rain' || w === 'Storm')) {
         const W = canvas.width
@@ -1013,26 +1162,43 @@ export function LivingSkyScene({
     repaintRef.current?.()
   }, [weather])
 
-  /* The waterfalls (2026-12-11): Aria's water over the painted
-   * falls. The channel masks load as images; when both have
-   * settled, the falls water starts on its canvas (fail-soft —
-   * where a 2d canvas is unavailable, createFallsWater reports
-   * unavailable and the painted falls simply stand). Reduced
+  /* The scene's water (2026-12-11; per-channel since the
+   * scroll3 fix): Aria's water over the painted falls and in
+   * the Well, from ONE shared ResonanceField (fallsWater.ts).
+   * The channel masks load as images; when all have settled,
+   * the water starts on its four small canvases (fail-soft —
+   * where a 2d canvas is unavailable, createSceneWater reports
+   * unavailable and the painted water simply stands). Reduced
    * motion is read inside fallsWater (the field's still). */
   useEffect(() => {
-    const canvas = fallsRef.current
-    if (!canvas) return
+    const specs: Array<{
+      canvas: HTMLCanvasElement | null
+      url: string
+      channel: FallChannel
+      flip: boolean
+    }> = [
+      { canvas: fallsLeftRef.current, url: fallsMaskLeftUrl, channel: FALL_CHANNELS[0], flip: true },
+      { canvas: fallsRightRef.current, url: fallsMaskRightUrl, channel: FALL_CHANNELS[1], flip: true },
+      { canvas: wellSpoutRef.current, url: wellSpoutMaskUrl, channel: WELL_SPOUT_CHANNEL, flip: true },
+      { canvas: wellPoolRef.current, url: wellPoolMaskUrl, channel: WELL_POOL_CHANNEL, flip: false },
+    ]
+    if (specs.some((s) => !s.canvas)) return
     let water: FallsWater | null = null
     let cancelled = false
-    const urls = [fallsMaskLeftUrl, fallsMaskRightUrl]
-    const masks: HTMLImageElement[] = []
+    const masks: Array<HTMLImageElement | null> = specs.map(() => null)
     let settled = 0
     const maybeStart = () => {
-      if (cancelled || settled < urls.length) return
-      water = createFallsWater(canvas, masks)
+      if (cancelled || settled < specs.length) return
+      const entries: SceneWaterEntry[] = specs.map((s, i) => ({
+        canvas: s.canvas!,
+        mask: masks[i],
+        channel: s.channel,
+        flip: s.flip,
+      }))
+      water = createSceneWater(entries)
       water.start()
     }
-    urls.forEach((u, i) => {
+    specs.forEach((s, i) => {
       const img = new Image()
       img.onload = () => {
         masks[i] = img
@@ -1043,7 +1209,7 @@ export function LivingSkyScene({
         settled += 1
         maybeStart()
       }
-      img.src = u
+      img.src = s.url
     })
     return () => {
       cancelled = true
@@ -1056,17 +1222,24 @@ export function LivingSkyScene({
   return (
     <div className="lsky">
       <style>{`
-.lsky{position:relative;width:100%;aspect-ratio:400/660;border-radius:6px;overflow:hidden;background:#e7d9b8}
+.lsky{position:relative;width:100%;aspect-ratio:400/660;border-radius:6px;overflow:hidden;background:#e7d9b8;isolation:isolate}
 .lsky svg.lsky-sky{position:absolute;inset:0;width:100%;height:100%;display:block}
 .lsky-paint{position:absolute;inset:0;pointer-events:none;transform-origin:0 0}
 .lsky-paint img{position:absolute;inset:0;width:100%;height:100%}
 .lsky svg.lsky-hit{position:absolute;inset:0;width:100%;height:100%;display:block}
 .lsky-clouds,.lsky-shadows{position:absolute;inset:0;pointer-events:none}
-.lsky-cloud{position:absolute;border-radius:50%;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 32%, rgba(243,203,148,.95) 0%, rgba(233,183,122,.62) 45%, rgba(233,183,122,0) 72%),radial-gradient(ellipse at 50% 82%, rgba(178,138,92,.45) 0%, rgba(178,138,92,0) 62%);transition:opacity 1.2s ease;will-change:transform}
-.lsky-shadow{position:absolute;border-radius:50%;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center, rgba(43,29,18,.42) 0%, rgba(43,29,18,.20) 52%, rgba(43,29,18,0) 74%);filter:blur(14px);-webkit-filter:blur(14px);transition:opacity 1.1s ease;will-change:transform}
-.lsky-fog{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 1.4s ease;background:linear-gradient(to bottom, rgba(233,183,122,0) 28%, rgba(233,183,122,.46) 50%, rgba(218,164,102,.70) 66%, rgba(199,150,95,.32) 84%, rgba(199,150,95,0) 98%);backdrop-filter:blur(1.6px);-webkit-backdrop-filter:blur(1.6px)}
+.lsky-cloud{position:absolute;border-radius:50%;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 32%, rgba(243,203,148,.95) 0%, rgba(233,183,122,.62) 45%, rgba(233,183,122,0) 72%),radial-gradient(ellipse at 50% 82%, rgba(178,138,92,.45) 0%, rgba(178,138,92,0) 62%);transition:opacity 1.2s ease}
+.lsky-shadow{position:absolute;border-radius:50%;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center, rgba(43,29,18,.42) 0%, rgba(43,29,18,.20) 52%, rgba(43,29,18,0) 74%);transition:opacity 1.1s ease}
+.lsky-fog{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 1.4s ease;background:linear-gradient(to bottom, rgba(233,183,122,0) 28%, rgba(233,183,122,.46) 50%, rgba(218,164,102,.70) 66%, rgba(199,150,95,.32) 84%, rgba(199,150,95,0) 98%)}
 .lsky-precip{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.lsky-falls{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.lsky-grades{position:absolute;inset:0;pointer-events:none}
+.lsky-grade{position:absolute;inset:0}
+.lsky-water{position:absolute;pointer-events:none}
+.lsky svg.lsky-leaves{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+.lsky-leaf-fall{animation-name:lskyLeafFall;animation-timing-function:linear;animation-iteration-count:infinite;will-change:transform}
+.lsky-leaf-sway{animation-name:lskyLeafSway;animation-timing-function:ease-in-out;animation-iteration-count:infinite;animation-direction:alternate;will-change:transform}
+@keyframes lskyLeafFall{0%{transform:translateY(64px);opacity:0}7%{opacity:.92}88%{opacity:.92}100%{transform:translateY(632px);opacity:0}}
+@keyframes lskyLeafSway{from{transform:translateX(-9px) rotate(-26deg)}to{transform:translateX(9px) rotate(24deg)}}
 .lsky .lnode{cursor:pointer}
 .lsky .lnode text{fill:#f5f0e8;text-anchor:middle;pointer-events:none}
 .lsky .lplaque{cursor:pointer}
@@ -1090,25 +1263,17 @@ export function LivingSkyScene({
             <rect x="0" y="0" width="400" height="660" fill="#000" />
             <path d={SKY_PATH_D} fill="#fff" fillRule="evenodd" />
           </mask>
-          {/* The world mask (2026-12-11, scroll2 fix): the exact
-              inverse of the sky mask — white where the painting is
-              opaque, black over its transparency. It scopes the
-              OVER-PAINTING grade pass to the painted world only, so
-              the grades keep their strength on the world while the
-              celestial bodies, riding below the painting, are never
-              graded. A vector mask over vector rects — no raster
-              sits inside it (the founder's on-device law). */}
-          <mask
-            id="lsky-world-mask"
-            maskUnits="userSpaceOnUse"
-            x="0"
-            y="0"
-            width="400"
-            height="660"
-          >
-            <rect x="0" y="0" width="400" height="660" fill="#fff" />
-            <path d={SKY_PATH_D} fill="#000" fillRule="evenodd" />
-          </mask>
+          {/* The world mask that used to sit here (the sky path's
+              inverse, scoping the over-painting grade pass) is
+              GONE (scroll3, the zoom-crash fix): the world grade
+              pass now runs as HTML divs above this svg, scoped by
+              the raster world-grade-mask.webp as a CSS mask-image
+              — a pre-rendered bitmap where the 30-loop vector mask
+              repainted the full frame on every zoom frame. No
+              raster sits inside THIS svg's masks: the one mask
+              left (the sky mask above) holds only the vector sky
+              path and scopes the bounded wash image, per the
+              founder's on-device law. */}
           <radialGradient id="lsky-sun-glow">
             <stop offset="0%" stopColor="#f4a58c" stopOpacity=".5" />
             <stop offset="55%" stopColor="#ee9a7d" stopOpacity=".16" />
@@ -1167,12 +1332,18 @@ export function LivingSkyScene({
                    from the painting's alpha, never from a mask
                    drawn above the paint;
                 4. the painting itself;
-                5. the world grades — the same five rects again,
-                   scoped by the inverse world mask to the
-                   painting's opaque region, so the world keeps
-                   the exact grade strength it always had;
+                5. the world grades — the same five grades again,
+                   over the painting, scoped to its opaque region:
+                   since the scroll3 fix they ride ABOVE this svg
+                   as HTML divs under the raster world-grade-mask
+                   (see the grade stack after the svg), at the
+                   exact strengths they always had;
                 6. the full-frame lightning pass and the top
-                   scroll roller, as before.
+                   scroll roller, as before. (The bolt pass now
+                   sits below the world grade divs — inside a
+                   storm bolt the world's flash is graded with the
+                   world for its ~100 ms; at rest nothing
+                   differs.)
               The multiply/tint stack therefore never sits on the
               sun, moon or stars from either side (the settled
               study law), and no raster image sits inside any
@@ -1424,62 +1595,15 @@ export function LivingSkyScene({
             width={400}
             height={709.88}
           />
-          {/* The world grades: the same five rects as the backdrop
-              pass, scoped by the inverse world mask to the
-              painting's opaque region — the world darkens at night
-              and weathers exactly as before, and the grade stack
-              never touches the celestial bodies showing through
-              the openings. */}
-          <g mask="url(#lsky-world-mask)">
-            <rect
-              ref={gradeReg(gradeNightEls)}
-              x={0}
-              y={0}
-              width={400}
-              height={660}
-              fill="#2b3c66"
-              opacity={0}
-              style={{ mixBlendMode: 'multiply' }}
-            />
-            <rect
-              ref={gradeReg(gradeTintEls)}
-              x={0}
-              y={0}
-              width={400}
-              height={660}
-              fill="#26365e"
-              opacity={0}
-            />
-            <rect
-              ref={gradeReg(gradeRainEls)}
-              x={0}
-              y={0}
-              width={400}
-              height={660}
-              fill="#3c4652"
-              opacity={0}
-              style={{ mixBlendMode: 'multiply' }}
-            />
-            <rect
-              ref={gradeReg(gradeSnowEls)}
-              x={0}
-              y={0}
-              width={400}
-              height={660}
-              fill="#becbc4"
-              opacity={0}
-              style={{ mixBlendMode: 'multiply' }}
-            />
-            <rect
-              ref={gradeReg(gradeSnowBandEls)}
-              x={0}
-              y={476}
-              width={400}
-              height={32}
-              fill="url(#lsky-snow-band)"
-              opacity={0}
-            />
-          </g>
+          {/* The world grades used to paint here, as five rects
+              inside the inverse world mask (scroll2). They now
+              ride above this svg as HTML divs under the raster
+              world-grade-mask (scroll3, the zoom-crash fix — see
+              the grade stack after the svg). The world darkens
+              at night and weathers exactly as before, and the
+              grade stack still never touches the celestial
+              bodies showing through the openings: the mask is
+              the painting's own alpha, opaque region only. */}
           {/* Lightning, full-frame pass: the study's boltAll, a
               ninth of the sky pass's strength. */}
           <rect
@@ -1511,11 +1635,102 @@ export function LivingSkyScene({
           />
         </g>
       </svg>
-      {/* The waterfalls' canvas (2026-12-11): Aria's water over
-          the painted falls, above the sky svg, below the weather
-          layers; pointer-events none — the hit overlay takes
-          every tap. */}
-      <canvas ref={fallsRef} className="lsky-falls" aria-hidden="true" />
+      {/* The world grade pass (scroll3): the same five grades as
+          the backdrop pass, over the painting, as HTML divs
+          scoped by the raster world-grade-mask (the painting's
+          alpha in frame coordinates) — they replace five
+          full-frame blend rects inside the 30-loop vector world
+          mask, the scene's largest standing repaint cost under
+          pinch zoom. Strengths, fills and blend modes are the
+          rects' own; the snow band's gradient is the svg
+          gradient's stops restated as a CSS gradient in the
+          same 476–508 band. Above the sky svg, below the water
+          and weather layers, exactly where the masked group
+          rode relative to them. */}
+      <div className="lsky-grades" aria-hidden="true">
+        <div
+          ref={gradeReg(gradeNightEls)}
+          className="lsky-grade"
+          style={{
+            background: '#2b3c66',
+            mixBlendMode: 'multiply',
+            opacity: 0,
+            ...WORLD_GRADE_MASK_STYLE,
+          }}
+        />
+        <div
+          ref={gradeReg(gradeTintEls)}
+          className="lsky-grade"
+          style={{
+            background: '#26365e',
+            opacity: 0,
+            ...WORLD_GRADE_MASK_STYLE,
+          }}
+        />
+        <div
+          ref={gradeReg(gradeRainEls)}
+          className="lsky-grade"
+          style={{
+            background: '#3c4652',
+            mixBlendMode: 'multiply',
+            opacity: 0,
+            ...WORLD_GRADE_MASK_STYLE,
+          }}
+        />
+        <div
+          ref={gradeReg(gradeSnowEls)}
+          className="lsky-grade"
+          style={{
+            background: '#becbc4',
+            mixBlendMode: 'multiply',
+            opacity: 0,
+            ...WORLD_GRADE_MASK_STYLE,
+          }}
+        />
+        <div
+          ref={gradeReg(gradeSnowBandEls)}
+          className="lsky-grade"
+          style={{
+            background:
+              'linear-gradient(to bottom, rgba(243,203,148,0) 0%, rgba(243,203,148,0.8) 50%, rgba(243,203,148,0) 100%)',
+            backgroundSize: '100% 4.848%',
+            backgroundPosition: '0 75.8%',
+            backgroundRepeat: 'no-repeat',
+            opacity: 0,
+            ...WORLD_GRADE_MASK_STYLE,
+          }}
+        />
+      </div>
+      {/* The water canvases (2026-12-11; per-channel since the
+          scroll3 fix): Aria's water over the painted falls and
+          in the Well — one small canvas per channel, above the
+          sky svg and the grades, below the weather layers;
+          pointer-events none — the hit overlay takes every
+          tap. */}
+      <canvas
+        ref={fallsLeftRef}
+        className="lsky-falls lsky-water"
+        style={waterCanvasStyle(FALL_CHANNELS[0])}
+        aria-hidden="true"
+      />
+      <canvas
+        ref={fallsRightRef}
+        className="lsky-falls lsky-water"
+        style={waterCanvasStyle(FALL_CHANNELS[1])}
+        aria-hidden="true"
+      />
+      <canvas
+        ref={wellSpoutRef}
+        className="lsky-well lsky-water"
+        style={waterCanvasStyle(WELL_SPOUT_CHANNEL)}
+        aria-hidden="true"
+      />
+      <canvas
+        ref={wellPoolRef}
+        className="lsky-well lsky-water"
+        style={waterCanvasStyle(WELL_POOL_CHANNEL)}
+        aria-hidden="true"
+      />
       {/* Weather HTML layers (Increment 2), in the study's order:
           the clouds' terrain shadows and the clouds themselves
           drift between the sky and the painting; fog and the
@@ -1564,6 +1779,53 @@ export function LivingSkyScene({
         <img ref={glowWhiteRef} src={glowWhiteUrl} alt="" />
       </div>
       <div ref={fogRef} className="lsky-fog" aria-hidden="true" />
+      {/* Falling leaves (2026-12-10; removed by the
+          scroll-completion build and restored by scroll3 the
+          same day — see the LEAF_SPEC note): above the paint,
+          below the precip and the hit overlay; pointer-events
+          none and aria-hidden — pure ambience, never a tap
+          target. Absent under reduced motion. */}
+      {!reducedMotion && (
+        <svg
+          className="lsky-leaves"
+          viewBox="0 0 400 660"
+          preserveAspectRatio="xMidYMid meet"
+          aria-hidden="true"
+        >
+          {LEAF_SPEC.map((leaf, i) => (
+            <g key={i} transform={`translate(${leaf.x} 0)`}>
+              <g
+                className="lsky-leaf-fall"
+                style={{
+                  animationDuration: `${leaf.fall}s`,
+                  animationDelay: `${leaf.delay}s`,
+                }}
+              >
+                <g
+                  className="lsky-leaf-sway"
+                  style={{
+                    animationDuration: `${leaf.sway}s`,
+                    animationDelay: `${leaf.delay}s`,
+                  }}
+                >
+                  <path
+                    d={LEAF_PATH_D}
+                    fill={leaf.color}
+                    opacity={0.92}
+                    transform={`scale(${leaf.s})`}
+                  />
+                  <path
+                    d="M0,-6.4 L0,7"
+                    stroke="rgba(60,40,20,0.35)"
+                    strokeWidth={0.9}
+                    transform={`scale(${leaf.s})`}
+                  />
+                </g>
+              </g>
+            </g>
+          ))}
+        </svg>
+      )}
       <canvas ref={precipRef} className="lsky-precip" aria-hidden="true" />
       <svg
         className="lsky-hit"

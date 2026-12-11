@@ -350,3 +350,71 @@ founder's verdict.
   flood-fill-measured INNER cartouches (PLAQUE_LABELS); the
   plaque hit rects claim their own taps (pointer-events: all,
   stopPropagation, data-node-id parity with the bottom line).
+
+## Scroll3 fix (2026-12-11, founder's on-device defect report)
+
+- `world-scroll.webp` — the painting's painted static leaves
+  REMOVED (was 465,262 bytes; now 458,216 bytes, re-encoded
+  once at the established q85). Five isolated leaf+halo
+  motifs hanging in the sky pockets were cut to transparency
+  (they sat over regions the extended matte had already made
+  transparent, so the cuts open onto the built sky; no
+  inpainting). Inventory (source px, 941×1670 frame; scene
+  rect = ×0.42508, y −49.88): P1 red leaf, left trunk pocket,
+  final cut 1,256 px, bbox x[301,341] y[715,762] (scene
+  (128.0, 254.0)–(145.0, 274.0)); P2 orange leaf, same pocket
+  upper right, 862 px, x[335,367] y[712,748]; P3 orange leaf,
+  same pocket lower, 1,590 px, x[252,313] y[754,812]; P4 red
+  leaf, same pocket lower left, 1,819 px, x[239,294]
+  y[784,841]; B1 blue leaf, pocket right of the trunk above
+  the bridge, 1,361 px, x[596,645] y[705,754]. Method: each
+  motif taken as its leaf+stem+halo body (the alpha≥128
+  component where the matte had isolated it; an
+  erosion-severed core dilated back inside painted pixels
+  where a thin wisp bridge joined it; a hand polygon ∩
+  painted pixels ∩ a distance cap where the halo merges with
+  the pocket's parchment rim), then extended twice over the
+  motif's own faint painted outline strokes (alpha 25–200,
+  then 6–200, within a few px) so no contour ghost survives;
+  dark form pixels (bark/stone) were excluded throughout
+  except at each leaf's own stem. One further candidate was
+  PROTECTED, not cut: a purple leaf at source (578–620,
+  765–800), right of the trunk — it hangs on OPAQUE parchment,
+  not over a pocket, so cutting it would have opened a
+  leaf-shaped hole in the parchment field. The animated
+  falling-leaves layer is restored in code the same build
+  (LivingSkyScene.tsx, LEAF_SPEC).
+- `sky-data/sky-path.json` — regenerated from the new alpha
+  by the documented derivation (see skyData.ts): 30 loops,
+  636 points, 99.46% raster agreement (was 28 loops, 609
+  points).
+- `world-grade-mask.webp` — NEW (28,500 bytes, 800×1320,
+  lossless): the painting's alpha rendered in FRAME
+  coordinates (the painting's placed footprint: full 800
+  width, height 709.88×2, top at −49.88×2), stored with the
+  alpha value in both the RGB channels and the alpha channel
+  so it reads identically as an alpha-mode or luminance-mode
+  CSS mask. It scopes the scene's world grade pass
+  (LivingSkyScene.tsx's grade divs), replacing the 30-loop
+  vector `lsky-world-mask` in the zoom-crash fix.
+- `well-pool-mask.webp` — NEW (1,026 bytes, 199×44, lossless
+  luminance): the Well basin's water surface. Source box
+  (344, 1365)–(543, 1409); an ellipse fitted to the measured
+  violet water surface (source (352, 1373)–(535, 1401),
+  inset inside the stone rim), feathered σ1.6. Scene rect
+  WELL_POOL_CHANNEL (146.2, 530.4, 84.6×18.7) in
+  fallsWater.ts.
+- `well-spout-mask.webp` — NEW (2,144 bytes, 70×106, lossless
+  luminance): the Well spout's falling stream. Source box
+  (420, 1298)–(490, 1404); the stream's bright water (min
+  RGB > 165, saturation < 55) inside a tapering hand polygon
+  from the pipe mouth to the splash, components < 6 px
+  dropped, feathered σ1.4. Scene rect WELL_SPOUT_CHANNEL
+  (178.5, 501.9, 29.8×45.1).
+- Code-side, same fix: the water composite runs per channel
+  on small canvases from one shared field (fallsWater.ts);
+  the precip canvas hides outside precipitation; the fog's
+  backdrop-filter and the clouds'/shadows' filters exist only
+  while their weather shows. On-device visual acceptance
+  remains the founder's verdict — for the zoom crash,
+  explicitly unconfirmed until he zooms.

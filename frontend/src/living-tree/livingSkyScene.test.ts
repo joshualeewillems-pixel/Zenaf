@@ -252,22 +252,114 @@ describe('the painted scene itself', () => {
     expect(sky!.textContent).toContain('XII')
   })
 
-  it('the sky mask ends at the painting ridge; the wash spans the sky band only', () => {
-    // Live-expression fix (2026-12-11): the mask path is derived
-    // from world-scroll.webp's own alpha contour — its boundary
-    // (every y in the path) must stay within the painting's ridge
-    // band (measured y ≈ 67–129). The retired study-plate trace
-    // reached y=242 and let the dawn wash veil the canopy.
+  it('the sky mask is the painting transparency: ridge sky plus behind-tree pockets', () => {
+    // The mask path is derived from world-scroll.webp's own alpha
+    // (2026-12-11): first the ridge contour (live-expression fix —
+    // the retired study-plate trace reached y=242 and let the
+    // dawn wash veil the canopy), then extended the same day by
+    // the founder's directive to cut the cream behind the tree:
+    // the path now carries the ridge sky loop AND the pocket
+    // loops behind the branches and trunk. Pins: the sky still
+    // starts at the frame top (min y = 0); the pockets reach into
+    // the trunk zone (max y in the 300–400 band) but never into
+    // the ground world below it; and the path is several loops,
+    // not one band. (The earlier pin — every y ≤ 135 — was the
+    // ridge-only mask; the directive itself supersedes it.)
     const nums = SKY_PATH_D.match(/-?\d+(?:\.\d+)?/g)!.map(Number)
     const ys = nums.filter((_, i) => i % 2 === 1)
-    expect(Math.max(...ys)).toBeLessThanOrEqual(135)
     expect(Math.min(...ys)).toBe(0)
+    expect(Math.max(...ys)).toBeGreaterThanOrEqual(300)
+    expect(Math.max(...ys)).toBeLessThanOrEqual(400)
+    expect((SKY_PATH_D.match(/M/g) ?? []).length).toBeGreaterThanOrEqual(5)
     // The wash raster is re-scoped to the sky band (height 150),
     // so its horizon blaze pools at the ridge under the mask.
     renderScene()
     const wash = container.querySelector('svg.lsky-sky image[href*="wash-dawn"]')
     expect(wash?.getAttribute('height')).toBe('150')
     expect(wash?.getAttribute('width')).toBe('400')
+  })
+
+  it('the top scroll roller spans the scene top (2026-12-11)', () => {
+    renderScene()
+    const sky = container.querySelector('svg.lsky-sky')
+    const roller = sky!.querySelector('image[href*="scroll-top-roller"]')
+    expect(roller).not.toBeNull()
+    expect(roller!.getAttribute('x')).toBe('0')
+    expect(roller!.getAttribute('y')).toBe('0')
+    expect(roller!.getAttribute('width')).toBe('400')
+    // The band (32.31 units) clears the XII station and the
+    // canopy top — it is a frame edge, not a sky element.
+    expect(Number(roller!.getAttribute('height'))).toBeLessThan(40)
+  })
+
+  it('no falling-leaves layer remains (founder directive, 2026-12-11)', () => {
+    renderScene()
+    expect(container.querySelector('.lsky-leaves')).toBeNull()
+    expect(container.querySelectorAll('[class*="lsky-leaf"]')).toHaveLength(0)
+  })
+
+  it('the falls canvas rides above the sky svg (Aria’s water, 2026-12-11)', () => {
+    renderScene()
+    expect(container.querySelector('canvas.lsky-falls')).not.toBeNull()
+    expect(container.querySelectorAll('canvas.lsky-falls')).toHaveLength(1)
+  })
+})
+
+describe('the lettered plaques (2026-12-11)', () => {
+  const PLAQUES: Array<[string, string]> = [
+    ['agent-body', 'discernment'],
+    ['agent-word', 'security'],
+    ['agent-self', 'creativity'],
+    ['agent-number', 'strategy'],
+    ['agent-people', 'growth'],
+    ['agent-image', 'coordinating'],
+    ['agent-sound', 'relationships'],
+  ]
+
+  function plaqueGroup(id: string): Element {
+    const g = container.querySelector(`g.lplaque[data-plaque-for="${id}"]`)
+    if (!g) throw new Error(`plaque group "${id}" not found`)
+    return g
+  }
+
+  it('letters all seven plaques with the founder’s words — and adds no lnode groups', () => {
+    renderScene()
+    const groups = Array.from(container.querySelectorAll('g.lplaque'))
+    expect(groups).toHaveLength(7)
+    // The bottom line's fifteen groups are untouched.
+    expect(container.querySelectorAll('g.lnode')).toHaveLength(15)
+    for (const [id, word] of PLAQUES) {
+      const g = plaqueGroup(id)
+      expect(g.getAttribute('aria-label')).toBe(word)
+      expect(g.querySelector('text')?.textContent).toBe(word)
+    }
+  })
+
+  it('each plaque sits at its measured painting position, word fitted to the plaque', () => {
+    renderScene()
+    // Rotunda, measured on the source painting (cartouche border
+    // box 386–560 × 955–1001 px → centre (201.1, 365.9) scene).
+    const rotunda = plaqueGroup('agent-word')
+    expect(rotunda.getAttribute('transform')).toBe('translate(201.1,365.9)')
+    const text = rotunda.querySelector('text')!
+    // The word is fitted inside the plaque's border via textLength.
+    expect(Number(text.getAttribute('textLength'))).toBeGreaterThan(0)
+    expect(Number(text.getAttribute('textLength'))).toBeLessThan(74)
+  })
+
+  it('tapping a plaque dispatches the same datum id as its bottom-line logo', () => {
+    renderScene()
+    act(() => {
+      plaqueGroup('agent-word').dispatchEvent(
+        new window.MouseEvent('click', { bubbles: true }),
+      )
+    })
+    act(() => {
+      plaqueGroup('agent-sound').dispatchEvent(
+        new window.MouseEvent('click', { bubbles: true }),
+      )
+    })
+    expect(taps).toEqual(['agent-word', 'agent-sound'])
   })
 })
 

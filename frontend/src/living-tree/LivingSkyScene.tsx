@@ -69,10 +69,10 @@
  * contour is cropped on any side. The
  * seat light pulses did not retire with the layers: the glow stack
  * (glow-colour + the rAF-pulsed glow-white) still renders in the
- * paint stack's frame, re-seated on the amended seat anchors, and this
- * component still runs its ambient CSS leaf layer (LEAF_SPEC
- * below) — a few leaves in the canopy's colours drifting to the
- * ground, absent under reduced motion, never in the hit layer.
+ * paint stack's frame, re-seated on the amended seat anchors. (An
+ * ambient CSS leaf layer ran here from 2026-12-10 to 2026-12-11;
+ * the founder removed it — see the scroll-completion paragraph
+ * below.)
  * The seat anchors were re-measured onto the painting on the
  * founder's word (amendment 2026-12-10) as an equidistant arc of
  * the same character as the old arc — see skyGeometry.ts; YOU and
@@ -106,6 +106,32 @@
  * board plaques; no place logo has ever rendered at a painting
  * position — the bottom line is their only home.
  *
+ * Scroll completion (2026-12-11, founder directives on his
+ * annotated screenshot): five changes. (1) The ambient falling-
+ * leaves layer is REMOVED entirely — rendering and code path;
+ * in the live scene the leaves read as static floating leaves,
+ * and he wants them gone, not paused (this also retires the
+ * lane fix in the live-expression note above). (2) The
+ * painting's seven plaques are LETTERED with the places' quality
+ * words (PLAQUE_LABELS in skyGeometry.ts, measured on the
+ * painting) and are tappable to the same destinations as the
+ * bottom-line logos, which stand. (3) The two waterfalls carry
+ * ARIA'S WATER — the ResonanceField engine itself, composited
+ * by fallsWater.ts over the painted falls inside their measured
+ * channel masks, flowing DOWNWARD under the Garden's recorded
+ * flip law; reduced motion shows the field's still. (4) The
+ * painting's matte is EXTENDED: the cream scroll-parchment
+ * behind and between the branches and trunk is cut away (the
+ * asset's alpha; the sky mask is regenerated from it — see
+ * skyData.ts), so the built sky, and the sun as it crosses,
+ * show through behind the tree; mountains, tree, buildings and
+ * ground stay opaque. (5) The painting's TOP SCROLL ROLLER is
+ * restored across the scene's top (scroll-top-roller.webp,
+ * extracted from the source painting's top band, parchment
+ * keyed out), so the scene reads as one scroll between its two
+ * rollers; the wordmark and painted ensō do not come back, and
+ * the bar clears the XII station and the canopy top.
+ *
  * Animation discipline (the study's): the SVG is built once and
  * mutated via refs from one rAF loop — astronomy recomputed at 1 Hz,
  * the ensō rotations (pure functions of the minute) every frame, and
@@ -138,10 +164,14 @@ import {
 } from './skyPrefs'
 import { useSkyWeather, type SkyWeatherState } from './skyWeather'
 import { SKY_PATH_D, STARS } from './skyData'
-import { HIT_NODES, PAINTSTACK_TRANSFORM } from './skyGeometry'
+import { HIT_NODES, PAINTSTACK_TRANSFORM, PLAQUE_LABELS } from './skyGeometry'
+import { createFallsWater, type FallsWater } from './fallsWater'
 import { resolveStrandLogo, type StrandKey } from './strands'
 import { USER_WEAVE_COLOR } from '../council/colors'
 import worldScrollUrl from '../assets/living-sky/world-scroll.webp'
+import scrollTopRollerUrl from '../assets/living-sky/scroll-top-roller.webp'
+import fallsMaskLeftUrl from '../assets/living-sky/falls-mask-left.png'
+import fallsMaskRightUrl from '../assets/living-sky/falls-mask-right.png'
 import washUrl from '../assets/living-sky/wash-dawn.webp'
 import glowColourUrl from '../assets/living-sky/glow-colour.webp'
 import glowWhiteUrl from '../assets/living-sky/glow-white.webp'
@@ -236,22 +266,12 @@ const CLOUD_SPEC = [
  * is x=24 (moved 2026-12-11): its original lane (x=70) fell dead
  * through the bonsai plaque (centre x≈67.6, y≈335–359) and read in
  * the founder's dawn screenshot as a stray Hands logo on the
- * plaque; x=24 clears that plaque and the board's (x≈40–104). */
-const LEAF_SPEC = [
-  { x: 24, color: '#74913a', fall: 16, sway: 2.6, delay: -3, s: 1.0 },
-  { x: 120, color: '#ad1f26', fall: 19, sway: 3.1, delay: -11, s: 1.15 },
-  { x: 165, color: '#f09a48', fall: 14.5, sway: 2.4, delay: -6.5, s: 0.9 },
-  { x: 215, color: '#cf5cd0', fall: 17.5, sway: 2.9, delay: -14, s: 1.05 },
-  { x: 265, color: '#5b9cf5', fall: 15.5, sway: 2.7, delay: -8.5, s: 0.95 },
-  { x: 315, color: '#a3a8e0', fall: 18.5, sway: 3.3, delay: -1.5, s: 1.1 },
-  { x: 345, color: '#9a5fb8', fall: 13.5, sway: 2.2, delay: -10, s: 0.85 },
-] as const
-
-/* One leaf silhouette, centred on its origin (the sway rotation
- * turns about the leaf's own centre). */
-const LEAF_PATH_D =
-  'M0,-8 C4.6,-4.6 6.2,0.8 0,8.6 C-6.2,0.8 -4.6,-4.6 0,-8 Z'
-
+ * plaque; x=24 clears that plaque and the board's (x≈40–104).
+ *
+ * REMOVED 2026-12-11 (founder directive): the layer this
+ * comment described is gone entirely — rendering and code
+ * path. See the scroll-completion paragraph in the header.
+ */
 /* The study's shared wind (gen-page.py:768): clouds and shadows
  * ride the same drift function of the frame timestamp. */
 function driftX(cd: { sp: number; ph: number }, ts: number): number {
@@ -403,6 +423,9 @@ export function LivingSkyScene({
   const shadowElsRef = useRef<Array<HTMLDivElement | null>>([])
   const fogRef = useRef<HTMLDivElement | null>(null)
   const precipRef = useRef<HTMLCanvasElement | null>(null)
+  /* The waterfalls' canvas (2026-12-11): Aria's water over the
+   * painted falls, composited by fallsWater.ts. */
+  const fallsRef = useRef<HTMLCanvasElement | null>(null)
   /* The animation loop below is built once (empty deps); the
    * Increment 3 preferences reach it through these refs, and a
    * change repaints immediately through repaintRef rather than
@@ -947,6 +970,44 @@ export function LivingSkyScene({
     repaintRef.current?.()
   }, [weather])
 
+  /* The waterfalls (2026-12-11): Aria's water over the painted
+   * falls. The channel masks load as images; when both have
+   * settled, the falls water starts on its canvas (fail-soft —
+   * where a 2d canvas is unavailable, createFallsWater reports
+   * unavailable and the painted falls simply stand). Reduced
+   * motion is read inside fallsWater (the field's still). */
+  useEffect(() => {
+    const canvas = fallsRef.current
+    if (!canvas) return
+    let water: FallsWater | null = null
+    let cancelled = false
+    const urls = [fallsMaskLeftUrl, fallsMaskRightUrl]
+    const masks: HTMLImageElement[] = []
+    let settled = 0
+    const maybeStart = () => {
+      if (cancelled || settled < urls.length) return
+      water = createFallsWater(canvas, masks)
+      water.start()
+    }
+    urls.forEach((u, i) => {
+      const img = new Image()
+      img.onload = () => {
+        masks[i] = img
+        settled += 1
+        maybeStart()
+      }
+      img.onerror = () => {
+        settled += 1
+        maybeStart()
+      }
+      img.src = u
+    })
+    return () => {
+      cancelled = true
+      water?.stop()
+    }
+  }, [])
+
   const youPhoto = userAvatarUrl && !youImgBroken ? userAvatarUrl : null
 
   return (
@@ -962,13 +1023,11 @@ export function LivingSkyScene({
 .lsky-shadow{position:absolute;border-radius:50%;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center, rgba(43,29,18,.42) 0%, rgba(43,29,18,.20) 52%, rgba(43,29,18,0) 74%);filter:blur(14px);-webkit-filter:blur(14px);transition:opacity 1.1s ease;will-change:transform}
 .lsky-fog{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 1.4s ease;background:linear-gradient(to bottom, rgba(233,183,122,0) 28%, rgba(233,183,122,.46) 50%, rgba(218,164,102,.70) 66%, rgba(199,150,95,.32) 84%, rgba(199,150,95,0) 98%);backdrop-filter:blur(1.6px);-webkit-backdrop-filter:blur(1.6px)}
 .lsky-precip{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.lsky svg.lsky-leaves{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
-.lsky-leaf-fall{animation-name:lskyLeafFall;animation-timing-function:linear;animation-iteration-count:infinite;will-change:transform}
-.lsky-leaf-sway{animation-name:lskyLeafSway;animation-timing-function:ease-in-out;animation-iteration-count:infinite;animation-direction:alternate;will-change:transform}
-@keyframes lskyLeafFall{0%{transform:translateY(64px);opacity:0}7%{opacity:.92}88%{opacity:.92}100%{transform:translateY(632px);opacity:0}}
-@keyframes lskyLeafSway{from{transform:translateX(-9px) rotate(-26deg)}to{transform:translateX(9px) rotate(24deg)}}
+.lsky-falls{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .lsky .lnode{cursor:pointer}
 .lsky .lnode text{fill:#f5f0e8;text-anchor:middle;pointer-events:none}
+.lsky .lplaque{cursor:pointer}
+.lsky .lplaque text{fill:#4a2f18;font-family:Georgia,'Times New Roman',serif;font-weight:600;text-anchor:middle;pointer-events:none}
       `}</style>
       <svg
         className="lsky-sky"
@@ -1272,8 +1331,30 @@ export function LivingSkyScene({
             opacity={0}
             style={{ mixBlendMode: 'screen' }}
           />
+          {/* The top scroll roller (2026-12-11): the source
+              painting's own top band — cylinder, end knobs and
+              lotus emblem, its parchment keyed out — laid across
+              the scene's top inside the frame clip, so the scene
+              reads as one scroll between this bar and the
+              painting's bottom roller. It renders above the sky
+              group (the noon sun passes behind the bar) and its
+              band (scene y 0–32.3; the cylinder at ≈8–26) clears
+              the XII station (≈58–68) and the canopy top (≈111).
+              The wordmark and painted ensō do not come back. */}
+          <image
+            href={scrollTopRollerUrl}
+            x={0}
+            y={0}
+            width={400}
+            height={32.31}
+          />
         </g>
       </svg>
+      {/* The waterfalls' canvas (2026-12-11): Aria's water over
+          the painted falls, above the sky svg, below the weather
+          layers; pointer-events none — the hit overlay takes
+          every tap. */}
+      <canvas ref={fallsRef} className="lsky-falls" aria-hidden="true" />
       {/* Weather HTML layers (Increment 2), in the study's order:
           the clouds' terrain shadows and the clouds themselves
           drift between the sky and the painting; fog and the
@@ -1322,51 +1403,6 @@ export function LivingSkyScene({
         <img ref={glowWhiteRef} src={glowWhiteUrl} alt="" />
       </div>
       <div ref={fogRef} className="lsky-fog" aria-hidden="true" />
-      {/* Falling leaves (2026-12-10): above the paint, below the
-          precip and the hit overlay; pointer-events none and
-          aria-hidden — pure ambience, never a tap target. Absent
-          under reduced motion. */}
-      {!reducedMotion && (
-        <svg
-          className="lsky-leaves"
-          viewBox="0 0 400 660"
-          preserveAspectRatio="xMidYMid meet"
-          aria-hidden="true"
-        >
-          {LEAF_SPEC.map((leaf, i) => (
-            <g key={i} transform={`translate(${leaf.x} 0)`}>
-              <g
-                className="lsky-leaf-fall"
-                style={{
-                  animationDuration: `${leaf.fall}s`,
-                  animationDelay: `${leaf.delay}s`,
-                }}
-              >
-                <g
-                  className="lsky-leaf-sway"
-                  style={{
-                    animationDuration: `${leaf.sway}s`,
-                    animationDelay: `${leaf.delay}s`,
-                  }}
-                >
-                  <path
-                    d={LEAF_PATH_D}
-                    fill={leaf.color}
-                    opacity={0.92}
-                    transform={`scale(${leaf.s})`}
-                  />
-                  <path
-                    d="M0,-6.4 L0,7"
-                    stroke="rgba(60,40,20,0.35)"
-                    strokeWidth={0.9}
-                    transform={`scale(${leaf.s})`}
-                  />
-                </g>
-              </g>
-            </g>
-          ))}
-        </svg>
-      )}
       <canvas ref={precipRef} className="lsky-precip" aria-hidden="true" />
       <svg
         className="lsky-hit"
@@ -1521,6 +1557,43 @@ export function LivingSkyScene({
             </g>
           )
         })}
+        {/* The lettered plaques (2026-12-11): each place's quality
+            word set on its painted cartouche at the painting
+            position (PLAQUE_LABELS, measured), in the painting's
+            own lettering register — a dark umber serif, fitted to
+            the plaque with textLength. Each plaque is a tap
+            target dispatching the same node id as the place's
+            bottom-line logo; the line stands — the plaques are
+            an additional, visible, working expression of the
+            places. These groups are NOT lnode groups: the node
+            count and the bottom line are untouched. */}
+        {PLAQUE_LABELS.map((p) => (
+          <g
+            key={p.nodeId}
+            className="lplaque"
+            data-plaque-for={p.nodeId}
+            transform={`translate(${p.x},${p.y})`}
+            onClick={() => onTap(p.nodeId)}
+            role="button"
+            aria-label={p.word}
+          >
+            <rect
+              x={-p.w / 2}
+              y={-p.hitH / 2}
+              width={p.w}
+              height={p.hitH}
+              fill="transparent"
+            />
+            <text
+              style={{ fontSize: `${p.fontSize}px` }}
+              textLength={p.textW}
+              lengthAdjust="spacingAndGlyphs"
+              dominantBaseline="central"
+            >
+              {p.word}
+            </text>
+          </g>
+        ))}
       </svg>
     </div>
   )

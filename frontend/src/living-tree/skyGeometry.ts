@@ -66,6 +66,13 @@
  * OVERRIDING the record's "architecture" (the Guardian's domain
  * in jurisdictions.py) — his word stands. Seat circles, their
  * arc, YOU, and the glow pair are untouched by this ruling.
+ *
+ * PLAQUES LETTERED (2026-12-11, founder directive): the painting's
+ * seven places each carry a painted cartouche plaque; the founder
+ * ruled the plaques themselves be lettered with the same quality
+ * words — an additional, visible, working expression of the
+ * places (the bottom line stands). PLAQUE_LABELS below is
+ * measured on the placed painting (see its own note).
  */
 
 export const PAINTSTACK_TRANSFORM = 'translate(7.65%, 15.31%) scale(0.8469)'
@@ -124,4 +131,44 @@ export const HIT_NODES: SkyHitNode[] = [
   { id: 'agent-people', name: 'growth', x: 257.1, y: PLACE_LINE_Y, discR: PLACE_R, hitR: PLACE_HIT_R },
   { id: 'agent-sound', name: 'relationships', x: 314.3, y: PLACE_LINE_Y, discR: PLACE_R, hitR: PLACE_HIT_R },
   { id: 'agent-self', name: 'creativity', x: 371.4, y: PLACE_LINE_Y, discR: PLACE_R, hitR: PLACE_HIT_R },
+]
+
+export interface PlaqueLabel {
+  /** The place node id — the same id (and destination) the
+   *  bottom-line logo dispatches. */
+  nodeId: string
+  /** The founder's quality word, lettered on the plaque. */
+  word: string
+  /** Plaque centre, scene units. */
+  x: number
+  y: number
+  /** Plaque border-box width/height, scene units. */
+  w: number
+  h: number
+  /** Lettering size (≈0.54 × the plaque height). */
+  fontSize: number
+  /** The word's fitted length (84% of the plaque width), applied
+   *  with SVG textLength so every word sits inside its border. */
+  textW: number
+  /** Tap-target height (the plaque box, at least 26 units). */
+  hitH: number
+}
+
+/**
+ * The seven plaques, measured on the source painting (941×1670):
+ * each cartouche's outer border box, converted by the painting's
+ * scene mapping (sx = px × 0.42508, sy = py × 0.42508 − 49.88).
+ * Source boxes (px): bonsai (102–228, 912–962), rotunda (386–560,
+ * 955–1001), scrolls (725–870, 951–996), board (78–182,
+ * 1155–1198), bamboo (747–887, 1147–1200), well (362–507,
+ * 1442–1487), tea (692–850, 1462–1515).
+ */
+export const PLAQUE_LABELS: PlaqueLabel[] = [
+  { nodeId: 'agent-body', word: 'discernment', x: 70.1, y: 348.4, w: 53.6, h: 21.3, fontSize: 11.5, textW: 45.0, hitH: 26 },
+  { nodeId: 'agent-word', word: 'security', x: 201.1, y: 365.9, w: 74.0, h: 19.6, fontSize: 10.6, textW: 62.2, hitH: 26 },
+  { nodeId: 'agent-self', word: 'creativity', x: 339.0, y: 363.9, w: 61.6, h: 19.1, fontSize: 10.3, textW: 51.7, hitH: 26 },
+  { nodeId: 'agent-number', word: 'strategy', x: 55.3, y: 450.2, w: 44.2, h: 18.3, fontSize: 9.9, textW: 37.1, hitH: 26 },
+  { nodeId: 'agent-people', word: 'growth', x: 347.3, y: 448.9, w: 59.5, h: 22.5, fontSize: 12.2, textW: 50.0, hitH: 26 },
+  { nodeId: 'agent-image', word: 'coordinating', x: 184.7, y: 572.6, w: 61.6, h: 19.1, fontSize: 10.3, textW: 51.7, hitH: 26 },
+  { nodeId: 'agent-sound', word: 'relationships', x: 327.7, y: 582.8, w: 67.2, h: 22.5, fontSize: 12.2, textW: 56.4, hitH: 26 },
 ]

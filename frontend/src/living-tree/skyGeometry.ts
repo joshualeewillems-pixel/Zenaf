@@ -46,6 +46,26 @@
  * founder has the roots under consideration and no root treatment
  * is made here. The baked glow pair was re-seated onto these
  * anchors (same fields, same profile, re-centred).
+ *
+ * BOTTOM LINE (2026-12-10, founder ruling 21:18 PT): the root
+ * circles are taken out — the seven place nodes no longer sit at
+ * their ground positions in the painting. Their logos stand in
+ * one line across the bottom of the scene, just above the
+ * painting's bottom scroll roller, at 0.625× their root-disc size
+ * (disc 25.4 → 15.9, hit 30 → 18.8), evenly spaced on the
+ * (i + ½)·400/7 grid, in the painting's own left-to-right place
+ * order: Bonsai, Strategy Board, Rotunda, Well, Bamboo Garden,
+ * Tea & Kintsugi, Scrolls. The line's centre is y = 604: the
+ * roller's highest paint (its end-knob tops, source row ≈1585)
+ * sits at scene y ≈ 623.9 and the cylinder's top at ≈ 628.6, so
+ * the discs' lower edge (619.9) clears the roller by ~4 units and
+ * the line stays inside the frame. The places' labels are the
+ * founder's quality words, not names (same ruling): strategy,
+ * discernment, security, coordinating, growth, relationships,
+ * creativity. Rotunda's "security" is the founder's own word,
+ * OVERRIDING the record's "architecture" (the Guardian's domain
+ * in jurisdictions.py) — his word stands. Seat circles, their
+ * arc, YOU, and the glow pair are untouched by this ruling.
  */
 
 export const PAINTSTACK_TRANSFORM = 'translate(7.65%, 15.31%) scale(0.8469)'
@@ -81,6 +101,12 @@ export interface SkyHitNode {
 const SEAT_R = 25.4
 const YOU_R = 28.8
 const HIT_R = 30
+/** Bottom-line place logos: 0.625× the root-disc size (founder
+ *  ruling 2026-12-10) — disc 25.4 → 15.9, hit 30 → 18.8. */
+const PLACE_R = 15.9
+const PLACE_HIT_R = 18.8
+/** The bottom line's centre height (see the header note). */
+const PLACE_LINE_Y = 604
 
 export const HIT_NODES: SkyHitNode[] = [
   { id: 'arch-mentor', name: 'Mentor', archetypeId: 'mentor', x: 49.9, y: 257.6, discR: SEAT_R, hitR: HIT_R },
@@ -91,11 +117,11 @@ export const HIT_NODES: SkyHitNode[] = [
   { id: 'arch-conductor', name: 'Conductor', archetypeId: 'conductor', x: 332.1, y: 205.9, discR: SEAT_R, hitR: HIT_R },
   { id: 'arch-skeptic', name: 'Skeptic', archetypeId: 'skeptic', x: 362.8, y: 268.5, discR: SEAT_R, hitR: HIT_R },
   { id: 'you', name: 'You', x: 198.1, y: 246.0, discR: YOU_R, hitR: HIT_R },
-  { id: 'agent-number', name: 'Logic', x: 62, y: 487, discR: SEAT_R, hitR: HIT_R },
-  { id: 'agent-body', name: 'Hands', x: 64, y: 372, discR: SEAT_R, hitR: HIT_R },
-  { id: 'agent-word', name: 'Voice', x: 200, y: 390, discR: SEAT_R, hitR: HIT_R },
-  { id: 'agent-image', name: 'Eye', x: 186, y: 572, discR: SEAT_R, hitR: HIT_R },
-  { id: 'agent-people', name: 'Heart', x: 307, y: 478, discR: SEAT_R, hitR: HIT_R },
-  { id: 'agent-sound', name: 'Ear', x: 326, y: 586, discR: SEAT_R, hitR: HIT_R },
-  { id: 'agent-self', name: 'Compass', x: 324, y: 372, discR: SEAT_R, hitR: HIT_R },
+  { id: 'agent-number', name: 'strategy', x: 85.7, y: PLACE_LINE_Y, discR: PLACE_R, hitR: PLACE_HIT_R },
+  { id: 'agent-body', name: 'discernment', x: 28.6, y: PLACE_LINE_Y, discR: PLACE_R, hitR: PLACE_HIT_R },
+  { id: 'agent-word', name: 'security', x: 142.9, y: PLACE_LINE_Y, discR: PLACE_R, hitR: PLACE_HIT_R },
+  { id: 'agent-image', name: 'coordinating', x: 200, y: PLACE_LINE_Y, discR: PLACE_R, hitR: PLACE_HIT_R },
+  { id: 'agent-people', name: 'growth', x: 257.1, y: PLACE_LINE_Y, discR: PLACE_R, hitR: PLACE_HIT_R },
+  { id: 'agent-sound', name: 'relationships', x: 314.3, y: PLACE_LINE_Y, discR: PLACE_R, hitR: PLACE_HIT_R },
+  { id: 'agent-self', name: 'creativity', x: 371.4, y: PLACE_LINE_Y, discR: PLACE_R, hitR: PLACE_HIT_R },
 ]

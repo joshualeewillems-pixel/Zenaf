@@ -113,6 +113,7 @@ import {
 import { useSkyWeather, type SkyWeatherState } from './skyWeather'
 import { SKY_PATH_D, STARS } from './skyData'
 import { HIT_NODES, PAINTSTACK_TRANSFORM } from './skyGeometry'
+import { resolveStrandLogo, type StrandKey } from './strands'
 import { USER_WEAVE_COLOR } from '../council/colors'
 import worldScrollUrl from '../assets/living-sky/world-scroll.webp'
 import washUrl from '../assets/living-sky/wash-dawn.webp'
@@ -248,6 +249,16 @@ interface Flake {
 }
 
 const YOU_NODE = HIT_NODES.find((n) => n.id === 'you')!
+
+/* The place nodes (founder ruling 2026-12-10): their strand logos
+ * render in the hit overlay at the bottom line — the only visible
+ * per-node rendering on this surface besides the YOU photo. The
+ * strand key is the node's id minus its `agent-` prefix, the same
+ * key the sheets resolve logos through. All seven place nodes
+ * share one disc radius, so one clip circle serves them all. */
+const PLACE_DISC_R = HIT_NODES.find((n) => n.id.startsWith('agent-'))!.discR
+const strandKeyOf = (id: string): StrandKey | undefined =>
+  id.startsWith('agent-') ? (id.slice('agent-'.length) as StrandKey) : undefined
 
 /* The moon's full dark disc (r = 20, pre-×1.5), drawn through the
  * shared serializer in astro (moonPathD). */
@@ -1319,10 +1330,14 @@ export function LivingSkyScene({
           <clipPath id="lsky-you-clip">
             <circle r={YOU_NODE.discR} />
           </clipPath>
+          <clipPath id="lsky-place-clip">
+            <circle r={PLACE_DISC_R} />
+          </clipPath>
         </defs>
         {HIT_NODES.map((n) => {
           const badge = n.archetypeId ? badges[n.archetypeId] : undefined
           const isYou = n.id === 'you'
+          const strandKey = strandKeyOf(n.id)
           return (
             <g
               key={n.id}
@@ -1345,6 +1360,25 @@ export function LivingSkyScene({
                   preserveAspectRatio="xMidYMid slice"
                   onError={() => onYouImgError()}
                 />
+              ) : null}
+              {strandKey ? (
+                <>
+                  <image
+                    href={resolveStrandLogo(strandKey)}
+                    x={-n.discR}
+                    y={-n.discR}
+                    width={n.discR * 2}
+                    height={n.discR * 2}
+                    clipPath="url(#lsky-place-clip)"
+                    preserveAspectRatio="xMidYMid slice"
+                  />
+                  <circle
+                    r={n.discR}
+                    fill="none"
+                    stroke="rgba(11,10,9,0.55)"
+                    strokeWidth={1.2}
+                  />
+                </>
               ) : null}
               {badge?.attentionTitle && (
                 <g

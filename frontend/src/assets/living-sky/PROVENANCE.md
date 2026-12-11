@@ -222,3 +222,43 @@ Method and full tables are in
 `landing-scroll-implementation-report-2026-12-10.md` (Amendment
 addendum). On-device visual acceptance remains the founder's
 verdict.
+
+## Bottom line (2026-12-10, founder ruling 21:18 PT)
+
+Two rulings on the shipped painting scene; no asset file changes.
+
+**Place labels are quality words, not names.** The seven place
+nodes' `name` fields in `skyGeometry.ts` (the hit overlay's
+aria-labels) are now the founder's own words: Rotunda —
+**security**; Strategy Board — **strategy**; Bonsai —
+**discernment**; Scrolls — **creativity**; Bamboo Garden —
+**growth**; Well — **coordinating**; Tea & Kintsugi —
+**relationships**. Rotunda's "security" is the founder's word
+and OVERRIDES the record's "architecture" (the Guardian's domain
+"Architecture & Stewardship" in `local_ai/council/jurisdictions.py`,
+which the earlier label examination had designated); his word
+stands. Seat-circle labels are untouched.
+
+**The root circles are out; the place logos stand in a line.**
+The seven place nodes no longer sit at their ground positions in
+the painting — the places and the root zone are left clear. Their
+strand logos (the circular emblems resolved by
+`resolveStrandLogo`, until now carried on this surface only as
+paint) render in the hit overlay in ONE horizontal line across
+the bottom of the scene, just above the painting's bottom scroll
+roller, at 0.625× their root-disc size (disc 25.4 → 15.9, hit
+30 → 18.8), evenly spaced on the (i + ½)·400/7 grid (x = 28.6,
+85.7, 142.9, 200, 257.1, 314.3, 371.4), in the painting's own
+left-to-right place order: Bonsai, Strategy Board, Rotunda,
+Well, Bamboo Garden, Tea & Kintsugi, Scrolls. The roller's band,
+measured on the placed asset (x=0, y=−49.88, w=400, h=709.88):
+its end-knob tops stand at scene y ≈ 623.9 (source row ≈1585)
+and the cylinder's top at ≈ 628.6 (row ≈1596), its bottom flush
+with the frame at 660. The line's centre is y = 604, so the
+logos' lower edge (619.9) clears the roller by ~4 units and the
+line sits inside the frame. Node ids, tap behaviour and
+destinations are unchanged — only position, size, and the label
+words moved. The "Anchor standing" paragraph above is superseded
+for the place nodes by this section; the seat arc, YOU, and the
+glow pair stand as amended. On-device visual acceptance remains
+the founder's verdict.

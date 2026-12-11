@@ -23,6 +23,11 @@
  * YOU-letters fallback) tested presentation the founder's ruling
  * replaced; they are retired here, not re-expressed.
  *
+ * BOTTOM LINE (2026-12-10, founder ruling): the seven place nodes
+ * moved to a line across the bottom of the scene and their strand
+ * logos render in the overlay there — so the no-photo case below
+ * now expects exactly those seven logo images and no YOU image.
+ *
  * No JSX (vitest includes *.test.ts only): createElement throughout.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -115,8 +120,10 @@ function renderTree(userAvatarUrl?: string) {
   })
 }
 
-/** The hrefs of every <image> inside a hit group (the overlay's only
- *  image is the YOU photo — emblems and logos are painted, not DOM). */
+/** The hrefs of every <image> inside a hit group. The seats'
+ *  emblems are painted, not DOM; the overlay's images are the YOU
+ *  photo and — since the founder's bottom-line ruling of
+ *  2026-12-10 — the seven place nodes' strand logos. */
 function nodeImageHrefs(): string[] {
   return Array.from(container.querySelectorAll('g.lnode image')).map(
     (el) => el.getAttribute('href') ?? '',
@@ -157,11 +164,21 @@ describe('the YOU-photo overlay on the painted scene', () => {
     expect(container.textContent).not.toContain('TAP FOR OPTIONS')
   })
 
-  it('without a photo the overlay carries no image — the painted YOU disc is the fallback', async () => {
+  it('without a photo the YOU group carries no image — the painted YOU disc is the fallback', async () => {
     renderTree()
     await flush()
     expect(youGroup().querySelector('image')).toBeNull()
-    expect(nodeImageHrefs()).toEqual([])
+    // The only overlay images are the seven place logos on the
+    // bottom line (founder ruling 2026-12-10).
+    expect(nodeImageHrefs().map((h) => h.split('/').pop()).sort()).toEqual([
+      'compass-logo.png',
+      'ear-logo.png',
+      'eye-logo.png',
+      'hands-logo.png',
+      'heart-logo.png',
+      'logic-logo.png',
+      'voice-logo.png',
+    ])
     expect(container.textContent).not.toContain('TAP FOR OPTIONS')
   })
 })

@@ -485,7 +485,9 @@ class DocGenService:
         path as pasted text: its text is extracted in-process (see
         extract.py — no external service, no OCR), then handed to
         add_input, which washes it at capture. The PDF bytes are
-        never retained. A PDF that cannot be read or has no
+        never retained by the application (the framework's
+        request-time handling of the upload is stated precisely in
+        the route's qualified claim). A PDF that cannot be read or has no
         extractable text is refused cleanly and NOTHING is stored
         (not even a refusal record — there is no material to record).
         """

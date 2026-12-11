@@ -122,3 +122,57 @@ bytes against the v3 repaint's 779,180, the cost of the seven
 places shipping as independent full-frame layers instead of art
 baked into a single plate. The build is recorded in
 `landing-imagery-blending-pass-report-2026-12-10.md`.
+
+## Fable build (2026-12-10, founder direction — "have fable build it")
+
+The founder rejected the v3/blending imagery live on device (the
+paint-stack frame clipped the canopy into a visible rectangle at
+the seat anchors, the glows bled past the foliage, and the places
+still read as pasted cards) and directed that Claude Fable 5.2
+build the replacement. Production was **authored by Claude Fable
+5.2** as a single deterministic PIL script — preserved in the repo
+at `tools/fable-build/build_layers.py` — and executed locally,
+unmodified. Fable's diagnosis and script are recorded in
+`landing-imagery-fable-build-report-2026-12-10.md`.
+
+What changed in shape: the tree left the paint stack for the plate
+frame (the stack's 800×1320 frame, placed by PAINTSTACK_TRANSFORM,
+covers only scene x 30.6–369.4 / y ≥ 101.05, while the seat discs
+reach x 25.3–377.1 and y 91.8 — the "rectangle" in the founder's
+screenshot was the stack frame itself). The tree now ships as
+`tree-world.webp`, a cropped plate-frame layer at the same
+placement as before (canopy scene x 10–390, top y 75, knot at
+YOU), and the stack's three tree layers ship fully transparent by
+design (the glows, re-derived below, remain in the stack). The
+seven places ship as cropped silhouette layers in the plate frame
+(exact sub-rects, placed in `LivingSkyScene.tsx` at the scene
+rects the script's audit printed), no longer full-frame. The plate
+is ground + mountains + the places' contact shadows only.
+
+| Shipped file | Fable-build source + method | WebP quality | Bytes |
+|---|---|---:|---:|
+| `plate.webp` | 1024×1536 opaque: parchment (tone sampled from the v3 master `79EC54FD…jpg`); the parts sheet's mountains multiplied in as ink (white vanishes — no rectangle possible), desaturated, set high behind the canopy as in v3; the sheet's raked-sand swirls multiplied into the middle ground and around the well; each place's contact shadow painted in at its footprint | auto (≤84) | 56,322 |
+| `tree-world.webp` | The tree from `D144E402…jpg`: border-referenced density key with a haze gate, un-matting, component filter (the detached painted leaves dropped), zero-alpha frame; cropped 784×548 in the plate frame at plate offset (120, 128) — scene rect (−0.06, 65.33, 400.12, 279.67) | auto (≤84) | 151,800 |
+| `place-bonsai.webp` | Parts sheet `0C224E78…jpg`: soft-keyed off the white (enclosed white transparent, ground shows through), hand-drawn garbage polygon, component filter, un-matted, tone-matched toward the parchment; cropped 246×190 at plate offset (112, 650) — scene rect (−4.14, 331.73, 125.55, 96.97) | auto (≤84) | 24,824 |
+| `place-scrolls.webp` | Same pipeline; cropped 222×174 at plate offset (634, 664) — scene rect (262.26, 338.87, 113.30, 88.80) | auto (≤84) | 15,126 |
+| `place-rotunda.webp` | Same pipeline; the garbage polygon hugs the dome to exclude the tree roots; cropped 384×240 at plate offset (316, 666) — scene rect (99.97, 339.89, 195.98, 122.48) | auto (≤84) | 30,038 |
+| `place-board.webp` | Same pipeline; cropped 256×180 at plate offset (122, 886) — scene rect (0.96, 452.17, 130.65, 91.86) | auto (≤84) | 19,380 |
+| `place-bamboo.webp` | Same pipeline; cropped 196×182 at plate offset (624, 848) — scene rect (257.16, 432.78, 100.03, 92.88) | auto (≤84) | 16,438 |
+| `place-well.webp` | Same pipeline; cropped 314×172 at plate offset (324, 1028) — scene rect (104.05, 524.64, 160.25, 87.78) | auto (≤84) | 22,486 |
+| `place-tea.webp` | Same pipeline; cropped 184×198 at plate offset (668, 1034) — scene rect (279.61, 527.70, 93.90, 101.05) | auto (≤84) | 13,144 |
+| `glow-colour.webp` | Seat-centred glow fields multiplied by the eroded tree matte and a feathered frame guard, so no glow exists outside the foliage or reaches the stack frame; 800×1320 paint-stack frame | auto (≤84) | 70,834 |
+| `glow-white.webp` | Same construction as `glow-colour.webp` | auto (≤84) | 38,668 |
+| `canopy-back.webp` | Fully transparent by design (the tree ships as `tree-world.webp` in the plate frame); the stack slot is kept so the scene's layer order is unchanged | lossless | 86 |
+| `tree-painted.webp` | Fully transparent by design, as above | lossless | 86 |
+| `canopy-fore.webp` | Fully transparent by design, as above | lossless | 86 |
+
+Total shipped image payload after the Fable build: 636,490 bytes
+(the fourteen produced files: 459,318; the four untouched assets —
+`enso-sun`, `enso-moon`, `moon-face`, `wash-dawn`: 177,172). The
+script's audit gate passed before integration: every transparent
+layer reports max alpha 0 in its outer 6-px frame (no rectangular
+residue), and the production was verified in a full-stack dusk
+composite before merge. On-device visual acceptance remains the
+founder's verdict. The other plate consumers (`GardenScene`,
+`gardenPreload`, `palaceCanvas`) still receive the ground plate as
+their backdrop, now with the Fable ground and contact shadows.

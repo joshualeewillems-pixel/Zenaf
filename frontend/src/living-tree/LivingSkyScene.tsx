@@ -51,10 +51,13 @@
  *
  * v3 repaint + falling leaves (2026-12-10, founder commission): the
  * painted layers were rebuilt from the founder's v3 sprites — the
- * plate carries the painted ground and the seven places ride on it
- * as independent keyed layers (blending pass, same day), the tree is
- * the sprite tree with its coloured trunk streams, and the
- * medallions/glows were re-seated at the measured anchors in
+ * plate carries the painted ground, the tree rides on it as the
+ * cropped plate-frame layer tree-world.webp (Fable build, same day:
+ * production authored by Claude Fable 5.2 at the founder's
+ * direction; the paint stack's tree layers ship transparent by
+ * design) with its coloured trunk streams, the seven places ride
+ * as their own cropped silhouette layers in the plate frame, and
+ * the medallions/glows were re-seated at the measured anchors in
  * skyGeometry.ts (see PROVENANCE.md in the assets folder). The
  * sprites' painted falling leaves were removed from the layers;
  * in their place this component runs an ambient CSS leaf layer
@@ -97,6 +100,7 @@ import { SKY_PATH_D, STARS } from './skyData'
 import { HIT_NODES, PAINTSTACK_TRANSFORM, SKY_PLATE_RECT } from './skyGeometry'
 import { USER_WEAVE_COLOR } from '../council/colors'
 import plateUrl from '../assets/living-sky/plate.webp'
+import treeWorldUrl from '../assets/living-sky/tree-world.webp'
 import placeRotundaUrl from '../assets/living-sky/place-rotunda.webp'
 import placeBonsaiUrl from '../assets/living-sky/place-bonsai.webp'
 import placeScrollsUrl from '../assets/living-sky/place-scrolls.webp'
@@ -970,31 +974,42 @@ export function LivingSkyScene({
             width={SKY_PLATE_RECT.w}
             height={SKY_PLATE_RECT.h}
           />
-          {/* The seven places are independent full-frame layers over
-              the ground plate (blending pass, 2026-12-10): each was
-              cut from the founder's parts sheet with its rectangular
-              background keyed away, feathered, and given a painted
-              ground contact, so the band reads as one inhabited
-              landscape. They sit in the plate's own stack position —
-              under the same grades the plate receives — back to
-              front: rotunda, bonsai, scrolls, board, bamboo, well,
-              tea. Separately replaceable; see PROVENANCE.md. */}
+          {/* Fable build (2026-12-10, founder direction — "have fable
+              build it"): the tree and the seven places ship as
+              cropped silhouette layers in the plate's own frame,
+              each an exact sub-rect of the 1024×1536 plate at the
+              scene rect Fable's production audit printed (plate px
+              box ÷ plate px-per-unit, offset by SKY_PLATE_RECT), so
+              the plate's placement maps them undistorted. The tree
+              rides as tree-world directly over the ground — it left
+              the paint stack because the stack's frame clips the
+              canopy at the seat anchors (see PROVENANCE.md); the
+              stack's three tree layers ship transparent by design.
+              Places back to front: bonsai, scrolls, rotunda, board,
+              bamboo, well, tea. Separately replaceable. */}
+          <image
+            href={treeWorldUrl}
+            x={-0.06}
+            y={65.33}
+            width={400.12}
+            height={279.67}
+          />
           {[
-            placeRotundaUrl,
-            placeBonsaiUrl,
-            placeScrollsUrl,
-            placeBoardUrl,
-            placeBambooUrl,
-            placeWellUrl,
-            placeTeaUrl,
-          ].map((href) => (
+            { href: placeBonsaiUrl, x: -4.14, y: 331.73, w: 125.55, h: 96.97 },
+            { href: placeScrollsUrl, x: 262.26, y: 338.87, w: 113.3, h: 88.8 },
+            { href: placeRotundaUrl, x: 99.97, y: 339.89, w: 195.98, h: 122.48 },
+            { href: placeBoardUrl, x: 0.96, y: 452.17, w: 130.65, h: 91.86 },
+            { href: placeBambooUrl, x: 257.16, y: 432.78, w: 100.03, h: 92.88 },
+            { href: placeWellUrl, x: 104.05, y: 524.64, w: 160.25, h: 87.78 },
+            { href: placeTeaUrl, x: 279.61, y: 527.7, w: 93.9, h: 101.05 },
+          ].map((layer) => (
             <image
-              key={href}
-              href={href}
-              x={SKY_PLATE_RECT.x}
-              y={SKY_PLATE_RECT.y}
-              width={SKY_PLATE_RECT.w}
-              height={SKY_PLATE_RECT.h}
+              key={layer.href}
+              href={layer.href}
+              x={layer.x}
+              y={layer.y}
+              width={layer.w}
+              height={layer.h}
             />
           ))}
           {/* Grades paint the PLATE ONLY: the celestial group sits

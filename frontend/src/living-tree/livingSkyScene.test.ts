@@ -19,6 +19,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
 import { LivingSkyScene, type SkyBadge } from './LivingSkyScene'
 import { HIT_NODES } from './skyGeometry'
+import { SKY_PATH_D } from './skyData'
 import { APTOS_LAT, APTOS_LON, projectWide, stateAt, wideX } from './astro'
 import { SKY_PREFS_DEFAULTS, type SkyPrefs } from './skyPrefs'
 import type { SkyWeatherState } from './skyWeather'
@@ -33,6 +34,7 @@ let taps: string[]
 
 function renderScene(opts?: {
   badges?: Record<string, SkyBadge>
+  seatLogos?: Record<string, string | null>
   userAvatarUrl?: string
   prefs?: SkyPrefs
   weather?: SkyWeatherState
@@ -48,6 +50,7 @@ function renderScene(opts?: {
     root.render(
       React.createElement(LivingSkyScene, {
         badges: opts?.badges ?? {},
+        seatLogos: opts?.seatLogos,
         userAvatarUrl: opts?.userAvatarUrl,
         youImgBroken: false,
         onYouImgError: () => {},
@@ -145,11 +148,17 @@ describe('the hit overlay', () => {
     expect(hitGroup('agent-self').getAttribute('aria-label')).toBe('creativity')
   })
 
-  it('the place logos render on the bottom line; seats carry no logo image', () => {
+  it('the place logos render on the bottom line; unpassed seats keep initials', () => {
     renderScene()
     const img = hitGroup('agent-body').querySelector('image')
     expect(img?.getAttribute('href')).toContain('hands-logo')
+    // No seat logos passed in: every seat keeps its initials in
+    // its disc (2026-12-11 live-expression fix — the painting
+    // carries no emblems, so the overlay carries the marks).
     expect(hitGroup('arch-mentor').querySelector('image')).toBeNull()
+    expect(hitGroup('arch-mentor').querySelector('text')?.textContent).toBe(
+      'Me',
+    )
     // The line's ends: Bonsai left, Scrolls right, both at y 604 —
     // just above the painting's bottom scroll roller.
     expect(hitGroup('agent-body').getAttribute('transform')).toBe(
@@ -158,6 +167,18 @@ describe('the hit overlay', () => {
     expect(hitGroup('agent-self').getAttribute('transform')).toBe(
       'translate(371.4,604)',
     )
+  })
+
+  it('a passed seat logo renders in its disc; unmet seats keep initials', () => {
+    renderScene({ seatLogos: { mentor: 'https://example.com/mentor-logo.png' } })
+    const mentor = hitGroup('arch-mentor')
+    expect(mentor.querySelector('image')?.getAttribute('href')).toBe(
+      'https://example.com/mentor-logo.png',
+    )
+    expect(mentor.querySelector('text')).toBeNull()
+    const champion = hitGroup('arch-champion')
+    expect(champion.querySelector('image')).toBeNull()
+    expect(champion.querySelector('text')?.textContent).toBe('Ch')
   })
 })
 
@@ -229,6 +250,24 @@ describe('the painted scene itself', () => {
     expect(paint).not.toBeNull()
     expect(paint!.querySelectorAll('img')).toHaveLength(2)
     expect(sky!.textContent).toContain('XII')
+  })
+
+  it('the sky mask ends at the painting ridge; the wash spans the sky band only', () => {
+    // Live-expression fix (2026-12-11): the mask path is derived
+    // from world-scroll.webp's own alpha contour — its boundary
+    // (every y in the path) must stay within the painting's ridge
+    // band (measured y ≈ 67–129). The retired study-plate trace
+    // reached y=242 and let the dawn wash veil the canopy.
+    const nums = SKY_PATH_D.match(/-?\d+(?:\.\d+)?/g)!.map(Number)
+    const ys = nums.filter((_, i) => i % 2 === 1)
+    expect(Math.max(...ys)).toBeLessThanOrEqual(135)
+    expect(Math.min(...ys)).toBe(0)
+    // The wash raster is re-scoped to the sky band (height 150),
+    // so its horizon blaze pools at the ridge under the mask.
+    renderScene()
+    const wash = container.querySelector('svg.lsky-sky image[href*="wash-dawn"]')
+    expect(wash?.getAttribute('height')).toBe('150')
+    expect(wash?.getAttribute('width')).toBe('400')
   })
 })
 

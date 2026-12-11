@@ -2374,6 +2374,18 @@ export function LivingTreeView({
     }
   }
 
+  // Seat marks for the scene's overlay (2026-12-11 live-expression
+  // fix): the same resolveSeatLogo the sheets use, keyed by
+  // archetype id — a met seat's logo, null for an unmet seat (the
+  // scene then keeps the seat's initials in its disc). Without
+  // this the arc rendered nothing at all: the overlay carried only
+  // hit circles for the seats, on the retired assumption that the
+  // paint held their emblems — the founder's painting holds none.
+  const skySeatLogos: Record<string, string | null> = {}
+  for (const a of archetypes) {
+    skySeatLogos[a.id] = resolveSeatLogo(a)
+  }
+
   // Home composition (founder, 2026-11-29): the conversation stands
   // below the tree — signing in lands in a conversation, no tap, no
   // sheet. The mount is the you-node talk surface with home
@@ -2503,6 +2515,7 @@ export function LivingTreeView({
       <div className="ltree-scene">
         <LivingSkyScene
           badges={skyBadges}
+          seatLogos={skySeatLogos}
           userAvatarUrl={userAvatarUrl}
           youImgBroken={youImgBroken}
           onYouImgError={() => setYouImgBroken(true)}

@@ -80,6 +80,32 @@
  * the assets folder and the build report
  * (landing-scroll-implementation-report-2026-12-10).
  *
+ * Live-expression fix (2026-12-11, founder's dawn screenshot): the
+ * accepted composition did not express live in three ways. (1) The
+ * dawn wash veiled the painting's mountains and canopy: the sky
+ * mask was still the study plate's traced silhouette, whose
+ * boundary reached y=242 — deep into the canopy — so the wash
+ * (opacity up to 0.88 across the blaze window) painted over the
+ * world. The mask is regenerated from the painting's own ridge
+ * contour (see skyData.ts; boundary y ≈ 67–129) and the wash
+ * raster is re-scoped to the painting's sky band (height 150, so
+ * its horizon blaze pools at the ridge instead of ending at the
+ * old plate's y=250 horizon). The night/tint grades are unchanged
+ * — at dawn they are ≈0, and their night state is the accepted
+ * one. (2) The seat medallions never rendered: the overlay drew
+ * only hit circles for seat nodes, on the retired assumption that
+ * the paint carried the emblems — the founder's painting carries
+ * none. The overlay now renders each seat's mark like the place
+ * logos: the seat's logo (resolveSeatLogo, passed in by the view)
+ * once the seat is met, and its initials in a dark disc until
+ * then — the computational tree's own logo-or-letters law. (3)
+ * The "stray logo" on the bonsai plaque was this component's
+ * falling-leaf ambience: the green leaf's lane (x=70) fell dead
+ * through the plaque (centre x≈67.6) and read as a misplaced
+ * Hands mark. Its lane moves to x=24, clear of the bonsai and
+ * board plaques; no place logo has ever rendered at a painting
+ * position — the bottom line is their only home.
+ *
  * Animation discipline (the study's): the SVG is built once and
  * mutated via refs from one rAF loop — astronomy recomputed at 1 Hz,
  * the ensō rotations (pure functions of the minute) every frame, and
@@ -141,6 +167,13 @@ export interface SkyBadge {
 export interface LivingSkySceneProps {
   /** Badges keyed by archetype id (seats only). */
   badges: Record<string, SkyBadge>
+  /** Seat logos keyed by archetype id, resolved by the view with
+   *  the same reveal gate the computational tree used
+   *  (resolveSeatLogo): a met seat's logo URL, null/absent for an
+   *  unmet seat — the overlay then keeps the seat's initials.
+   *  Optional: absent = every seat keeps its initials (tests that
+   *  mount the scene directly are untouched). */
+  seatLogos?: Record<string, string | null>
   /** The signed-in user's profile photo for the YOU disc overlay. */
   userAvatarUrl?: string | null
   /** The photo failed to load — the painted YOU disc shows instead. */
@@ -199,9 +232,13 @@ const CLOUD_SPEC = [
  * leaf per cluster, staggered so only a few are ever mid-fall. Pure
  * CSS transforms (no rAF work); the browser stills CSS animation in
  * a hidden tab on its own. Reduced motion removes the layer
- * entirely — no leaves hang frozen mid-air. */
+ * entirely — no leaves hang frozen mid-air. The green leaf's lane
+ * is x=24 (moved 2026-12-11): its original lane (x=70) fell dead
+ * through the bonsai plaque (centre x≈67.6, y≈335–359) and read in
+ * the founder's dawn screenshot as a stray Hands logo on the
+ * plaque; x=24 clears that plaque and the board's (x≈40–104). */
 const LEAF_SPEC = [
-  { x: 70, color: '#74913a', fall: 16, sway: 2.6, delay: -3, s: 1.0 },
+  { x: 24, color: '#74913a', fall: 16, sway: 2.6, delay: -3, s: 1.0 },
   { x: 120, color: '#ad1f26', fall: 19, sway: 3.1, delay: -11, s: 1.15 },
   { x: 165, color: '#f09a48', fall: 14.5, sway: 2.4, delay: -6.5, s: 0.9 },
   { x: 215, color: '#cf5cd0', fall: 17.5, sway: 2.9, delay: -14, s: 1.05 },
@@ -257,6 +294,9 @@ const YOU_NODE = HIT_NODES.find((n) => n.id === 'you')!
  * key the sheets resolve logos through. All seven place nodes
  * share one disc radius, so one clip circle serves them all. */
 const PLACE_DISC_R = HIT_NODES.find((n) => n.id.startsWith('agent-'))!.discR
+/* All seven seat nodes share one disc radius too (the arc's
+ * discs), so one clip circle serves the seat logos as well. */
+const SEAT_DISC_R = HIT_NODES.find((n) => n.archetypeId)!.discR
 const strandKeyOf = (id: string): StrandKey | undefined =>
   id.startsWith('agent-') ? (id.slice('agent-'.length) as StrandKey) : undefined
 
@@ -314,6 +354,7 @@ function stationSeg(st: Station, len: number): string {
 
 export function LivingSkyScene({
   badges,
+  seatLogos,
   userAvatarUrl,
   youImgBroken,
   onYouImgError,
@@ -1009,13 +1050,21 @@ export function LivingSkyScene({
               above them, so the multiply/tint stack never crushes
               the sun, moon and stars (settled layer order). */}
           <g mask="url(#lsky-sky-mask)">
+            {/* The wash raster is re-scoped to the painting's sky
+                band (2026-12-11): at its old height (250) its
+                horizon blaze ended at the study plate's horizon,
+                far below the painting's ridge; at 150 the gradient
+                spans the true sky (ridge y ≈ 67–129) and the blaze
+                pools at the ridge, where the mask — now the
+                painting's own contour — feathers it. Strength is
+                unchanged: washF · 0.88 in the sky only. */}
             <image
               ref={washRef}
               href={washUrl}
               x={0}
               y={0}
               width={400}
-              height={250}
+              height={150}
               opacity={0}
             />
           </g>
@@ -1333,11 +1382,19 @@ export function LivingSkyScene({
           <clipPath id="lsky-place-clip">
             <circle r={PLACE_DISC_R} />
           </clipPath>
+          <clipPath id="lsky-seat-clip">
+            <circle r={SEAT_DISC_R} />
+          </clipPath>
         </defs>
         {HIT_NODES.map((n) => {
           const badge = n.archetypeId ? badges[n.archetypeId] : undefined
           const isYou = n.id === 'you'
           const strandKey = strandKeyOf(n.id)
+          /* A seat's mark (2026-12-11): its logo once met, its
+           * initials until then — see the header note. */
+          const seatLogo = n.archetypeId
+            ? (seatLogos?.[n.archetypeId] ?? null)
+            : null
           return (
             <g
               key={n.id}
@@ -1360,6 +1417,39 @@ export function LivingSkyScene({
                   preserveAspectRatio="xMidYMid slice"
                   onError={() => onYouImgError()}
                 />
+              ) : null}
+              {n.archetypeId ? (
+                seatLogo ? (
+                  <>
+                    <image
+                      href={seatLogo}
+                      x={-n.discR}
+                      y={-n.discR}
+                      width={n.discR * 2}
+                      height={n.discR * 2}
+                      clipPath="url(#lsky-seat-clip)"
+                      preserveAspectRatio="xMidYMid slice"
+                    />
+                    <circle
+                      r={n.discR}
+                      fill="none"
+                      stroke="rgba(11,10,9,0.55)"
+                      strokeWidth={1.2}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <circle
+                      r={n.discR}
+                      fill="#141210"
+                      stroke="rgba(245,240,232,0.35)"
+                      strokeWidth={1.2}
+                    />
+                    <text y={5.5} style={{ fontSize: '15px', fontWeight: 700 }}>
+                      {n.name.slice(0, 2)}
+                    </text>
+                  </>
+                )
               ) : null}
               {strandKey ? (
                 <>

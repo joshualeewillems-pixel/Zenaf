@@ -36,6 +36,7 @@ text, anything from another account.
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 import uuid
@@ -44,6 +45,8 @@ from pathlib import Path
 from typing import Any, Optional
 
 from local_ai.identity.boundary import BoundaryState
+
+logger = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DATA_DIR = REPO_ROOT / "data" / "isp_docgen"
@@ -249,6 +252,13 @@ class DocGenStore:
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        # Per-client residual erasure (founder determinations
+        # 2026-12-10 §IV): freed content is zeroed at write time,
+        # from this connection forward. secure_delete alone cannot
+        # reach pages freed before it was set — those are reclaimed
+        # by the VACUUM delete_project composes after each deletion
+        # (and by the account erasure flow's vacuum).
+        self._conn.execute("PRAGMA secure_delete=ON")
         #: Boundary participation for the Scope S erasure flow:
         #: the flow stands a caller-owned boundary on this state
         #: for the erasure step; with no boundary standing, the
@@ -298,17 +308,54 @@ class DocGenStore:
             ).fetchall()
         return [_project_row(r) for r in rows]
 
-    def delete_project(self, user_id: str, project_id: str) -> bool:
+    def delete_project_with_outcome(
+        self, user_id: str, project_id: str
+    ) -> Optional[dict]:
+        """Delete one project and report the erasure outcome:
+        per-table deleted-row counts over the erasure
+        classification's six tables, plus the compaction outcome.
+
+        Returns None when the project does not exist for this user
+        (the no-op shape delete_project's boolean contract rests
+        on). Token maps are deleted FIRST — they are the
+        restoration capability itself, so in every execution shape
+        the capability to un-wash dies before anything else (the
+        account path's discipline, erase_user_material; the schema
+        declares no foreign keys, so the order is discipline, not
+        enforcement). After the delete commits, the file is
+        compacted with VACUUM so freed pages stop carrying the
+        deleted bytes in this file — including pages freed before
+        secure_delete existed. A failed compaction never undoes
+        the deletion: the outcome records ``vacuum: "failed"``
+        (the account flow's downgrade pattern)."""
         if self.get_project(user_id, project_id) is None:
-            return False
+            return None
+        counts: dict[str, int] = {}
         with self._lock:
-            for table in ("inputs", "drafts", "messages", "token_maps",
+            for table in ("token_maps", "inputs", "drafts", "messages",
                           "dispatch_resolutions"):
-                self._conn.execute(f"DELETE FROM {table} WHERE project_id = ?",
-                                   (project_id,))
-            self._conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
+                cur = self._conn.execute(
+                    f"DELETE FROM {table} WHERE project_id = ?",
+                    (project_id,))
+                counts[table] = cur.rowcount or 0
+            cur = self._conn.execute(
+                "DELETE FROM projects WHERE id = ?", (project_id,))
+            counts["projects"] = cur.rowcount or 0
             self._conn.commit()
-        return True
+        vacuum_outcome = "completed"
+        try:
+            self.vacuum()
+        except Exception:  # noqa: BLE001 — the deletion stands;
+            # compaction is downgraded, never the erasure undone.
+            logger.warning(
+                "isp_docgen: VACUUM after project deletion failed; "
+                "the deletion stands and the outcome records it.",
+                exc_info=True)
+            vacuum_outcome = "failed"
+        return {"counts": counts, "vacuum": vacuum_outcome}
+
+    def delete_project(self, user_id: str, project_id: str) -> bool:
+        return self.delete_project_with_outcome(user_id, project_id) is not None
 
     def touch_project(self, project_id: str) -> None:
         with self._lock:

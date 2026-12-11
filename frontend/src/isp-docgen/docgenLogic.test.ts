@@ -3,6 +3,7 @@ import {
   canRetrySection,
   captureFormatLabel,
   caseloadIndicators,
+  deletionNoticeText,
   dispatchText,
   formatSubstitutions,
   inputStatusText,
@@ -374,5 +375,49 @@ describe('selectionStateFor', () => {
     const ov = { exclude_input_ids: [], include_input_ids: ['i2'] }
     expect(selectionStateFor('i2', ov)).toBe('only')
     expect(selectionStateFor('i1', ov)).toBe('excluded')
+  })
+})
+
+describe('deletionNoticeText', () => {
+  const receipt = {
+    receipt_id: 'del-abc123def456',
+    ts: '2026-12-10T00:00:00Z',
+    summary: {
+      store: 'isp_docgen',
+      act: 'project_delete',
+      projects: 1,
+      tables: {
+        projects: 1,
+        token_maps: 2,
+        inputs: 2,
+        drafts: 1,
+        messages: 2,
+        dispatch_resolutions: 1,
+      },
+      vacuum: 'completed',
+    },
+    signature: 'sig',
+  }
+
+  it('states the removal count and the recorded receipt', () => {
+    expect(deletionNoticeText(receipt)).toBe(
+      'Workspace deleted. 9 records removed. ' +
+        'Deletion receipt del-abc123def456 recorded.',
+    )
+  })
+
+  it('adds the compaction limitation when the vacuum failed', () => {
+    const failed = {
+      ...receipt,
+      summary: { ...receipt.summary, vacuum: 'failed' },
+    }
+    expect(deletionNoticeText(failed)).toContain(
+      'Database compaction did not complete',
+    )
+  })
+
+  it('falls back to the bare confirmation without a receipt', () => {
+    expect(deletionNoticeText(null)).toBe('Workspace deleted.')
+    expect(deletionNoticeText(undefined)).toBe('Workspace deleted.')
   })
 })

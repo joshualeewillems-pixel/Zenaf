@@ -336,4 +336,71 @@ describe('DocumentGeneratorView', () => {
     // The discussion dispatch resolution is surfaced, not silent.
     expect(container.textContent).toContain('governed release evaluation passed')
   })
+
+  it('deletes the workspace and shows the receipt confirmation', async () => {
+    let deleted = false
+    const calls: { url: string; method: string }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const method = init?.method ?? 'GET'
+        calls.push({ url: String(url), method })
+        const u = String(url)
+        if (u === '/isp-docgen/projects' && method === 'GET')
+          return json({ projects: deleted ? [] : [project] })
+        if (u === '/isp-docgen/projects/p1' && method === 'GET') return json(detail)
+        if (u === '/isp-docgen/projects/p1/messages') return json({ messages: [] })
+        if (u === '/isp-docgen/projects/p1/draft/ILS') return json(draft)
+        if (u === '/isp-docgen/projects/p1' && method === 'DELETE') {
+          deleted = true
+          return json({
+            deleted: true,
+            receipt: {
+              receipt_id: 'del-abc123def456',
+              ts: '2026-12-10T00:00:00Z',
+              summary: {
+                store: 'isp_docgen',
+                act: 'project_delete',
+                projects: 1,
+                tables: {
+                  projects: 1,
+                  token_maps: 2,
+                  inputs: 2,
+                  drafts: 1,
+                  messages: 2,
+                  dispatch_resolutions: 1,
+                },
+                vacuum: 'completed',
+              },
+              signature: 'sig',
+            },
+          })
+        }
+        return json({ detail: `unstubbed ${method} ${u}` }, 404)
+      }),
+    )
+    vi.stubGlobal('confirm', () => true)
+    await mount()
+    const del = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Delete workspace',
+    )
+    expect(del).toBeTruthy()
+    await act(async () => {
+      del!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(
+      calls.some(
+        (c) => c.url === '/isp-docgen/projects/p1' && c.method === 'DELETE',
+      ),
+    ).toBe(true)
+    const text = container.textContent ?? ''
+    expect(text).toContain(
+      'Workspace deleted. 9 records removed. ' +
+        'Deletion receipt del-abc123def456 recorded.',
+    )
+    expect(text).toContain('No documents yet.')
+  })
 })

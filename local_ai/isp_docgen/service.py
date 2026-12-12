@@ -864,10 +864,21 @@ class DocGenService:
                         "token": e["token"], "form": e["original"]})
         return entries
 
-    #: How many restored header-block lines the subject
-    #: determination reads per plan document. An IPP/ISP header
-    #: block is a handful of lines; the cap only bounds the scan.
-    _SUBJECT_HEADER_LINE_CAP = 20
+    #: How much of a plan document's opening the subject
+    #: determination reads: the header block (the washed text up
+    #: to the first blank line), at most this many washed lines.
+    #: A real IPP header is a form grid that text extraction
+    #: flattens into dozens of short lines — the consumer
+    #: identification section, name field included, can sit well
+    #: past the twentieth line — while a document with no blank
+    #: lines at all must not turn a name field deep in its body
+    #: into a subject declaration, so the span stays bounded to
+    #: the opening either way.
+    _SUBJECT_HEADER_WASHED_LINE_CAP = 48
+    #: Restored lines scanned per plan document. Restoration can
+    #: expand a washed line (a token whose original spans lines);
+    #: the cap only bounds that expansion.
+    _SUBJECT_HEADER_LINE_CAP = 200
 
     def _subject_key(self, project_id: str):
         """The project's subject as a (given_key, surname_key)
@@ -877,16 +888,16 @@ class DocGenService:
         plan document — this workspace's prev-isp inputs (the
         previous ISP/IPP the new document succeeds). Each such
         input's header block (its washed text up to the first
-        blank line) is restored SERVER-SIDE through the project's
-        own token maps — the maps are already server-side
-        material, nothing leaves the store, and the restored
-        lines are used for this determination and discarded —
-        because the washer may fold the "Name" label itself into
-        a neighbouring token, so the label is only legible in the
-        restored text. Determination itself is
-        identity_links.determine_subject_key: exactly one person
-        named across all the plan documents' name fields, or
-        nobody. Supporting documents (coach notes, client-info
+        blank line, bounded as above) is restored SERVER-SIDE
+        through the project's own token maps — the maps are
+        already server-side material, nothing leaves the store,
+        and the restored lines are used for this determination
+        and discarded — because the washer may fold the "Name"
+        label itself into a neighbouring token, so the label is
+        only legible in the restored text. Determination itself
+        is identity_links.determine_subject_key: exactly one
+        person named across all the plan documents' name fields,
+        or nobody. Supporting documents (coach notes, client-info
         summaries) are never subject sources: a contact summary
         naming the mother in its own header does not make her the
         subject of this document."""
@@ -896,6 +907,8 @@ class DocGenService:
                 continue
             block = re.split(r"\n\s*\n", row["washed_text"] or "",
                              maxsplit=1)[0]
+            block = "\n".join(
+                block.split("\n")[:self._SUBJECT_HEADER_WASHED_LINE_CAP])
             restored, _leftover = self._restore(project_id, block)
             line_groups.append(
                 restored.split("\n")[:self._SUBJECT_HEADER_LINE_CAP])

@@ -365,9 +365,27 @@ def discuss(project_id: str, body: DiscussBody,
     states the specific limitation with reply null — capture is never
     held hostage to inference availability. On a completed turn the
     model has seen washed material only and the reply is restored
-    into the founder's own view."""
+    into the founder's own view. A model reply that comes back EMPTY
+    (its thinking consumed the whole output budget) is a failed turn,
+    not a message: nothing empty is stored, the response carries
+    reply null with reply_failed true and the limitation, and the
+    dispatch resolution is recorded marked as an empty reply."""
     try:
         return _svc().discuss(_uid(current_user), project_id, body.message)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.post("/projects/{project_id}/discuss/retry")
+def retry_discussion(project_id: str,
+                     current_user: dict = Depends(get_current_user)):
+    """Re-run the reply for the founder's latest message when it
+    stands unanswered (the retry behind the empty-reply failure
+    surface). The message is NOT captured again — it already stands
+    in the working packet; only the governed model turn runs again
+    over the same history and material."""
+    try:
+        return _svc().retry_discussion(_uid(current_user), project_id)
     except Exception as exc:  # noqa: BLE001
         raise _http(exc) from exc
 

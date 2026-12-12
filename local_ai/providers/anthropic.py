@@ -43,7 +43,15 @@ def test_connection(api_key: str, model: str | None = None) -> tuple[bool, str]:
         return False, str(e)
 
 
-def _post_message(key: str, prompt: str, model: str | None, timeout: int) -> dict:
+#: The output-token cap when a caller names none. The cap covers
+#: thinking AND visible text together (the Messages API has one
+#: output budget), so a caller whose replies must survive heavy
+#: thinking — the docgen discussion path — names a larger one.
+DEFAULT_MAX_TOKENS = 4096
+
+
+def _post_message(key: str, prompt: str, model: str | None, timeout: int,
+                  max_tokens: int | None = None) -> dict:
     """POST one Messages API call; return the parsed response body."""
     r = requests.post(
         f"{BASE}/messages",
@@ -54,7 +62,7 @@ def _post_message(key: str, prompt: str, model: str | None, timeout: int) -> dic
         },
         json={
             "model": _effective_model(model),
-            "max_tokens": 4096,
+            "max_tokens": max_tokens if max_tokens else DEFAULT_MAX_TOKENS,
             "messages": [{"role": "user", "content": prompt}],
         },
         timeout=timeout,
@@ -69,14 +77,16 @@ def _reply_text(data: dict) -> str:
     return "\n".join(parts).strip()
 
 
-def generate(api_key: str, prompt: str, *, model: str | None = None, timeout: int = 120) -> str:
+def generate(api_key: str, prompt: str, *, model: str | None = None, timeout: int = 120,
+             max_tokens: int | None = None) -> str:
     key = (api_key or "").strip()
-    data = _post_message(key, prompt, model, timeout)
+    data = _post_message(key, prompt, model, timeout, max_tokens)
     return _reply_text(data)
 
 
 def generate_with_usage(
-    api_key: str, prompt: str, *, model: str | None = None, timeout: int = 120
+    api_key: str, prompt: str, *, model: str | None = None, timeout: int = 120,
+    max_tokens: int | None = None
 ) -> tuple[str, dict | None]:
     """Parallel to generate(): identical POST, plus the usage block.
 
@@ -87,6 +97,6 @@ def generate_with_usage(
     None when the response carries no usage block.
     """
     key = (api_key or "").strip()
-    data = _post_message(key, prompt, model, timeout)
+    data = _post_message(key, prompt, model, timeout, max_tokens)
     usage = data.get("usage")
     return _reply_text(data), usage if isinstance(usage, dict) else None

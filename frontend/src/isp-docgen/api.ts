@@ -480,10 +480,9 @@ export function listMessages(projectId: string): Promise<{ messages: DocGenMessa
   return req(`/projects/${projectId}/messages`)
 }
 
-export function discuss(
-  projectId: string,
-  message: string,
-): Promise<{
+/** One discussion turn's result, from either a fresh message or a
+ * retried reply. */
+export interface DiscussResult {
   /** Null when the message was captured into the working packet but
    * no reply could be produced (governed dispatch refused or no
    * eligible resource): `captured` is then true and `limitation`
@@ -491,16 +490,35 @@ export function discuss(
    * completed discussion turn. */
   reply: string | null
   captured?: boolean
+  /** True when the model WAS called and its reply came back empty
+   * (thinking consumed the whole output budget): a failed turn, not
+   * a message — nothing empty is stored, and the view offers a
+   * retry of the reply. */
+  reply_failed?: boolean
   messages: DocGenMessage[]
   dispatch: DispatchResolution
   withheld_inputs: WithheldInput[]
   allocation?: AllocationInfo | null
   limitation?: string | null
   proposals?: DocGenProposal[]
-}> {
+}
+
+export function discuss(
+  projectId: string,
+  message: string,
+): Promise<DiscussResult> {
   return req(`/projects/${projectId}/discuss`, {
     method: 'POST',
     body: JSON.stringify({ message }),
+  })
+}
+
+/** Re-run the reply for the founder's latest message when it stands
+ * unanswered (after an empty reply). The message is not sent again —
+ * it already stands in the working packet. */
+export function retryDiscuss(projectId: string): Promise<DiscussResult> {
+  return req(`/projects/${projectId}/discuss/retry`, {
+    method: 'POST',
   })
 }
 

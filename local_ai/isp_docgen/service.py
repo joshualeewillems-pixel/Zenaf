@@ -87,7 +87,26 @@ def _section_successfully_completed(section: dict) -> bool:
     return section.get("status") in ("complete", "preliminary-only")
 
 
-def _default_model_factory(user_id: str, store: Optional[DocGenStore] = None
+#: The discussion path's output budget. The Messages API gives a
+#: call ONE output budget shared by thinking and visible text, and
+#: the provider default (4096) starves discussion replies: the
+#: synthetic end-to-end verification (2026-12-11, Finding 5)
+#: measured a discussion reply whose thinking consumed the entire
+#: 4096, and on the founder's live multi-turn session the pattern
+#: repeated — after one long reply (4,556 chars) entered the
+#: context, three consecutive replies came back EMPTY because the
+#: thinking outgrew the cap entirely (thinking grows with context;
+#: the e2e's short exchanges understated it). 16384 is 4x the old
+#: cap: even if thinking triples its worst observed size (~12k),
+#: ~4k visible tokens remain — several times the longest reply
+#: observed (~1.3k visible tokens). Population calls keep the
+#: provider default: their replies are short structured lines, and
+#: the cap does not bite there.
+DISCUSSION_MAX_OUTPUT_TOKENS = 16384
+
+
+def _default_model_factory(user_id: str, store: Optional[DocGenStore] = None,
+                           max_tokens: Optional[int] = None
                            ) -> Callable[[str], str]:
     """The production model factory. When the account's
     docgen-scoped provider configuration is in force (founder
@@ -98,22 +117,28 @@ def _default_model_factory(user_id: str, store: Optional[DocGenStore] = None
     account-wide profile. Otherwise it is the account's governed LLM adapter
     (execution-policy resolver, the same channel the council uses).
     Either way, prompts handed to it are built exclusively from
-    washed payloads by this service."""
+    washed payloads by this service. ``max_tokens`` names a larger
+    output budget for the built callable's requests (the discussion
+    path passes DISCUSSION_MAX_OUTPUT_TOKENS); None keeps each
+    provider's own default."""
     if store is not None:
         from . import provider_config
 
         config = provider_config.load_scoped_config(store, user_id)
         if config is not None:
-            return provider_config.build_scoped_generate(config)
+            return provider_config.build_scoped_generate(
+                config, max_tokens=max_tokens)
 
     from local_ai.llm.adapter import LLMRequest, get_llm_adapter
     from local_ai.llm.execution_principal import authenticated_account_principal
 
     adapter = get_llm_adapter(authenticated_account_principal(user_id))
+    metadata = {"max_tokens": max_tokens} if max_tokens else {}
 
     def generate(prompt: str) -> str:
         return adapter.generate_text(
-            LLMRequest(task="isp_docgen", prompt=prompt, timeout=300))
+            LLMRequest(task="isp_docgen", prompt=prompt, timeout=300,
+                       metadata=metadata))
 
     return generate
 
@@ -177,7 +202,20 @@ class DocGenService:
         if model_factory is None:
             model_factory = (
                 lambda uid: _default_model_factory(uid, self.store))  # noqa: E731
+            # The discussion path gets the same production factory
+            # with its larger output budget (thinking and visible
+            # text share one cap — see DISCUSSION_MAX_OUTPUT_TOKENS).
+            # An injected factory (tests, embeddings) serves both
+            # paths as-is: the budget is a production-adapter concern,
+            # and a stubbed callable has no cap to starve against.
+            discussion_model_factory = (
+                lambda uid: _default_model_factory(  # noqa: E731
+                    uid, self.store,
+                    max_tokens=DISCUSSION_MAX_OUTPUT_TOKENS))
+        else:
+            discussion_model_factory = model_factory
         self._model_factory = model_factory
+        self._discussion_model_factory = discussion_model_factory
         self._target_resolver = target_resolver
         self._boundary_policy = boundary_policy
         # Optional seam: user_id -> (DispatchTarget, generate) for the
@@ -200,6 +238,16 @@ class DocGenService:
     def _model(self, user_id: str) -> Callable[[str], str]:
         try:
             return self._model_factory(user_id)
+        except Exception as exc:  # noqa: BLE001 — surfaced as 503, never faked
+            raise ModelUnavailableError(f"Model unavailable: {exc}") from exc
+
+    def _discussion_model(self, user_id: str) -> Callable[[str], str]:
+        """The model callable for a discussion turn: the production
+        factory's discussion-budget variant under production wiring
+        (see DISCUSSION_MAX_OUTPUT_TOKENS), the injected callable
+        otherwise."""
+        try:
+            return self._discussion_model_factory(user_id)
         except Exception as exc:  # noqa: BLE001 — surfaced as 503, never faked
             raise ModelUnavailableError(f"Model unavailable: {exc}") from exc
 
@@ -258,7 +306,8 @@ class DocGenService:
             "not include it in this work. It was not sent to the "
             "external model.")
 
-    def _plan_dispatch(self, user_id: str, records: list[dict]) -> dict:
+    def _plan_dispatch(self, user_id: str, records: list[dict], *,
+                       discussion: bool = False) -> dict:
         """Allocate one operation (discussion turn or generation) to a
         destination, automatically:
 
@@ -276,14 +325,21 @@ class DocGenService:
         Returns {target, get_generate, included, withheld, allocation,
         limitation}. ``get_generate`` resolves the model callable for
         the allocated destination (lazily, so a local allocation never
-        touches the primary adapter)."""
+        touches the primary adapter). A discussion turn resolves the
+        discussion-budget callable instead (``discussion=True``); a
+        local-tier allocation overrides either — the local resource
+        has no such budget knob, and the empty-reply failure surface
+        governs its replies the same way."""
         target = self._dispatch_target(user_id)
         included, withheld = dispatch_mod.eligibility(
             records, destination=target.destination,
             founder_cleared=target.founder_cleared)
         allocation = None
         limitation = None
-        get_generate = lambda: self._model(user_id)  # noqa: E731
+        if discussion:
+            get_generate = lambda: self._discussion_model(user_id)  # noqa: E731
+        else:
+            get_generate = lambda: self._model(user_id)  # noqa: E731
         if withheld and target.destination == dispatch_mod.DESTINATION_EXTERNAL:
             local = self._local_dispatch(user_id)
             if local is not None:
@@ -1108,21 +1164,55 @@ class DocGenService:
             project_id, role="founder", washed_text=result.payload,
             map_id=map_id,
             restrictions_json=dispatch_mod.founder_authored_state().serialize())
+        return self._run_discussion_turn(
+            user_id, project, founder_payload=result.payload,
+            history=history)
+
+    def retry_discussion(self, user_id: str, project_id: str) -> dict:
+        """Re-run the reply for the founder's latest message when it
+        stands unanswered — the retry behind the empty-reply failure
+        surface. The message itself is NOT captured again (it already
+        stands in the working packet from its original turn); only
+        the model turn runs, over the same history and material, with
+        the same governed dispatch. An answered discussion has
+        nothing to retry."""
+        project = self._project(user_id, project_id)
+        messages = self.store.list_messages(project_id)
+        if not messages or messages[-1]["role"] != "founder":
+            raise DocGenError(
+                "There is no unanswered message to retry a reply for.")
+        last = messages[-1]
+        history = messages[:-1][-11:]
+        return self._run_discussion_turn(
+            user_id, project, founder_payload=last["washed_text"],
+            history=history)
+
+    def _run_discussion_turn(self, user_id: str, project: dict, *,
+                             founder_payload: str,
+                             history: list) -> dict:
+        """One governed discussion turn over an already-captured
+        founder message: allocate the dispatch, pass the EXACT prompt
+        through the release evaluation, call the model, and store the
+        reply. The founder's contribution is captured by the caller
+        BEFORE this runs (independent contribution capture), so every
+        outcome here — refusal, failure, success — leaves it standing
+        in the working packet."""
+        project_id = project["id"]
         # Governed, automatically allocated dispatch: the plan picks
         # the destination the material is eligible for (an authorized
         # local tier takes the whole turn when material cannot leave
         # the protected environment), and the EXACT prompt passes the
         # release evaluation before anything is sent. A refusal stores
         # the resolution (audit) and dispatches nothing — but the
-        # contribution captured above stands.
+        # contribution captured by the caller stands.
         records = self._input_records(project_id)
-        plan = self._plan_dispatch(user_id, records)
+        plan = self._plan_dispatch(user_id, records, discussion=True)
         target = plan["target"]
         included, withheld = plan["included"], plan["withheld"]
         convo = "\n".join(
             [f"{'Professional' if m['role'] == 'founder' else 'Assistant'}: "
              f"{m['washed_text']}" for m in history]
-            + [f"Professional: {result.payload}"])
+            + [f"Professional: {founder_payload}"])
         prompt = (
             f"{DISCUSSION_INSTRUCTIONS}\n\n"
             f"WASHED MATERIAL AND DRAFT STATE:\n"
@@ -1132,7 +1222,7 @@ class DocGenService:
         material_reasons = dispatch_mod.verify_materials(
             [r["row"]["washed_text"] for r in included]
             + [m["washed_text"] for m in history if m["role"] == "founder"]
-            + [result.payload])
+            + [founder_payload])
         evaluation = self._evaluate(prompt, target, material_reasons)
         composed_state = inherit(
             [r["restriction_state"] for r in included]
@@ -1171,9 +1261,42 @@ class DocGenService:
         # it enters the document only through the founder's explicit
         # acceptance in apply_proposal.
         clean_reply, proposals = _parse_proposals(reply or "")
-        self.store.add_message(
-            project_id, role="system", washed_text=clean_reply,
-            restrictions_json=composed_state.serialize())
+        if not clean_reply and not proposals:
+            # AN EMPTY REPLY IS A FAILED CALL, not a message
+            # (founder-hit live 2026-12-11): the model's thinking
+            # consumed the whole output budget and no visible text
+            # survived, and storing that as a successful assistant
+            # message rendered an empty bubble the founder could not
+            # distinguish from a stuck UI. Nothing is stored as a
+            # message; the dispatch resolution IS recorded (marked
+            # reply_outcome "empty" — the dispatch was allowed and
+            # made, and produced no reply), and the surface states
+            # the failure with a working retry (retry_discussion
+            # re-runs this turn over the captured message).
+            resolution = evaluation.record(
+                kind="discussion", restrictions=composed_state,
+                withheld=withheld,
+                extra={"allocation": plan["allocation"],
+                       "limitation": plan["limitation"],
+                       "reply_outcome": "empty"})
+            self.store.add_dispatch_resolution(
+                project_id, kind="discussion", service="",
+                record=resolution)
+            limitation = (
+                "Your message was saved to the working packet. The "
+                "model's reply came back empty — nothing was added "
+                "to the discussion. Retry the reply; your message "
+                "does not need to be sent again.")
+            return {"reply": None, "captured": True, "reply_failed": True,
+                    "messages": self.list_messages(user_id, project_id),
+                    "dispatch": resolution,
+                    "withheld_inputs": [w.to_dict() for w in withheld],
+                    "allocation": plan["allocation"],
+                    "limitation": limitation}
+        if clean_reply:
+            self.store.add_message(
+                project_id, role="system", washed_text=clean_reply,
+                restrictions_json=composed_state.serialize())
         self.store.add_dispatch_resolution(
             project_id, kind="discussion", service="", record=resolution)
         restored, _ = self._restore(project_id, clean_reply)

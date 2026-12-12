@@ -82,7 +82,18 @@ class _CloudLLMAdapter:
         if self._provider == "anthropic":
             from local_ai.providers import anthropic as p
 
-            return p.generate(self._api_key, request.prompt, model=self._model, timeout=to)
+            # A caller may name a larger output budget in the request
+            # metadata (the docgen discussion path does: thinking and
+            # visible text share the one Messages API cap, and a
+            # thinking-heavy reply starves to empty at the default).
+            # The kwarg is passed ONLY when a budget is named, so an
+            # unnamed budget leaves the call — and the provider
+            # default — exactly as before.
+            kwargs: dict = {}
+            if request.metadata.get("max_tokens"):
+                kwargs["max_tokens"] = request.metadata["max_tokens"]
+            return p.generate(self._api_key, request.prompt, model=self._model,
+                              timeout=to, **kwargs)
         if self._provider == "google":
             from local_ai.providers import google_genai as p
 

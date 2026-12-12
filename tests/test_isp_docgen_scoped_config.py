@@ -262,10 +262,10 @@ def test_save_refuses_wrong_provider_and_missing_key(tmp_path):
 def test_blank_key_keeps_the_stored_key_and_updates_the_model(tmp_path):
     service, _store_ = _configured_service(tmp_path)
     view = service.set_provider_config(
-        USER, provider="anthropic", model="claude-sonnet-4-20250514",
+        USER, provider="anthropic", model="claude-sonnet-5",
         api_key="")
     assert view["configured"] is True
-    assert view["model"] == "claude-sonnet-4-20250514"
+    assert view["model"] == "claude-sonnet-5"
     assert _store_.get_scoped_provider_api_key(USER) == SYNTHETIC_KEY
 
 

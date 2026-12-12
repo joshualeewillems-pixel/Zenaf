@@ -137,11 +137,45 @@ export interface DocGenInput {
   created_at: string
 }
 
+/** One person-name form a project's identity layer is reasoning
+ * about: the token's original form, and the input it came from.
+ * (The token itself rides along for identity, never for display.) */
+export interface IdentityFormRef {
+  input_id: string
+  filename: string
+  token: string
+  form: string
+}
+
+/** A proposed identity link: name forms in the material that may
+ * be one person, awaiting the founder's decision. Proposing one
+ * changes nothing; only his confirmation links them. */
+export interface IdentityCandidate {
+  key: string
+  canonical_name: string
+  forms: IdentityFormRef[]
+}
+
+/** A founder-confirmed identity link: the forms are one person,
+ * shown under the canonical name. */
+export interface IdentityLink {
+  id: string
+  canonical_name: string
+  forms: IdentityFormRef[]
+  confirmed_at: string | null
+}
+
+export interface IdentityView {
+  candidates: IdentityCandidate[]
+  links: IdentityLink[]
+}
+
 /** The detail payload's `inputs` is the input list itself; the list
  * payload's `inputs` is the washed/refused counts. Same key, two
  * shapes — the detail type omits the counts field it replaces. */
 export interface DocGenProjectDetail extends Omit<DocGenProject, 'inputs'> {
   inputs: DocGenInput[]
+  identity?: IdentityView
 }
 
 /** One input's contribution to a section's SELECTED material. This
@@ -408,6 +442,38 @@ export async function addInputPdf(
 
 export function deleteInput(projectId: string, inputId: string): Promise<void> {
   return req(`/projects/${projectId}/inputs/${inputId}`, { method: 'DELETE' })
+}
+
+/** The project's identity state (proposed candidates + confirmed
+ * links). Detection is deterministic and local — fetching this runs
+ * no model call. The project detail payload also carries it. */
+export function getIdentity(projectId: string): Promise<IdentityView> {
+  return req(`/projects/${projectId}/identity`)
+}
+
+/** Confirm one identity candidate: the named forms are one person.
+ * The link is recorded, and the canonical header's name field — if
+ * still empty — is populated with the canonical name. */
+export function confirmIdentityLink(
+  projectId: string,
+  candidateKey: string,
+): Promise<IdentityView> {
+  return req(`/projects/${projectId}/identity/confirm`, {
+    method: 'POST',
+    body: JSON.stringify({ candidate_key: candidateKey }),
+  })
+}
+
+/** Keep one candidate's forms separate, permanently for this
+ * project: the candidate is never proposed again. */
+export function dismissIdentityCandidate(
+  projectId: string,
+  candidateKey: string,
+): Promise<IdentityView> {
+  return req(`/projects/${projectId}/identity/dismiss`, {
+    method: 'POST',
+    body: JSON.stringify({ candidate_key: candidateKey }),
+  })
 }
 
 export function listMessages(projectId: string): Promise<{ messages: DocGenMessage[] }> {

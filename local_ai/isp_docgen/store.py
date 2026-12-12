@@ -38,6 +38,14 @@ What belongs here (and ONLY here):
   workspaces is cleared for that dispatch. Account-keyed, not
   project material: a project deletion never touches it; account
   erasure does.
+- identity_links — the founder-confirmed identity links inside one
+  project (founder direction 2026-12-11): one row per confirmation
+  or dismissal, holding ONLY the input-scoped token references it
+  joins (or the candidate it dismisses), the candidate key, and the
+  provenance of the founder's act. No name is stored here — the
+  canonical name is derived from the joined tokens' own map
+  originals at read time, so this table carries no identifier the
+  token maps do not already hold (encrypted).
 
 What NEVER belongs here: original uploaded text, original discussion
 text, anything from another account.
@@ -128,6 +136,15 @@ CREATE TABLE IF NOT EXISTS docgen_settings (
     clearance_json TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS identity_links (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    kind TEXT NOT NULL,               -- 'link' | 'dismissal'
+    candidate_key TEXT NOT NULL DEFAULT '',
+    refs_json TEXT NOT NULL DEFAULT '[]',
+    provenance_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
 """
 
 # Columns added after the first ship (strict dispatch composition,
@@ -185,7 +202,13 @@ INPUT_TYPES = ("prev-isp", "observations", "coach-note", "client-info", "other")
 #: ``reviewed_content_sha256`` / ``archived_sections_json`` on
 #: drafts, and proposal records carried in the existing tables)
 #: are covered by the table classification — erasure here is at
-#: table grain, never column grain.
+#: table grain, never column grain. The identity_links table
+#: (founder direction 2026-12-11) is covered the same way: a
+#: project's identity-link records are the project's own working
+#: papers (token references + the provenance of the founder's
+#: confirmation or dismissal — no identifier beyond what the
+#: encrypted token maps already hold), project-keyed through the
+#: owner's projects like every other project table here.
 DOCGEN_ERASURE_USER_TABLES: tuple[str, ...] = (
     "projects",
     "token_maps",
@@ -193,6 +216,7 @@ DOCGEN_ERASURE_USER_TABLES: tuple[str, ...] = (
     "drafts",
     "messages",
     "dispatch_resolutions",
+    "identity_links",
     "docgen_settings",
 )
 
@@ -218,6 +242,7 @@ DOCGEN_USER_KEY_COLUMNS: dict[str, str] = {
     "drafts": "project_id",
     "messages": "project_id",
     "dispatch_resolutions": "project_id",
+    "identity_links": "project_id",
     "docgen_settings": "user_id",
 }
 
@@ -370,7 +395,7 @@ class DocGenStore:
         counts: dict[str, int] = {}
         with self._lock:
             for table in ("token_maps", "inputs", "drafts", "messages",
-                          "dispatch_resolutions"):
+                          "dispatch_resolutions", "identity_links"):
                 cur = self._conn.execute(
                     f"DELETE FROM {table} WHERE project_id = ?",
                     (project_id,))
@@ -676,6 +701,75 @@ class DocGenStore:
                  "record": json.loads(r["record_json"]),
                  "created_at": r["created_at"]} for r in rows]
 
+    # -- identity links (founder-confirmed, project-scoped) -------------
+    #
+    # The durable record of the founder's identity decisions inside
+    # one project (identity_links.py): a 'link' row joins the
+    # input-scoped token references the founder confirmed are one
+    # person; a 'dismissal' row records a candidate he kept
+    # separate, keyed by its candidate key so it is never proposed
+    # again. A row holds NO name: the canonical name is derived at
+    # read time from the joined tokens' own map originals, so this
+    # table carries no identifier the (encrypted) token maps do not
+    # already hold. Project data in full: per-project deletion and
+    # the account erasure classification cover it like every other
+    # project table (see DOCGEN_ERASURE_USER_TABLES).
+
+    def add_identity_record(self, project_id: str, *, kind: str,
+                            candidate_key: str, refs: list,
+                            provenance: dict) -> dict:
+        rid = _new_id()
+        now = _iso_now()
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO identity_links (id, project_id, kind,"
+                " candidate_key, refs_json, provenance_json, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (rid, project_id, kind, candidate_key, json.dumps(refs),
+                 json.dumps(provenance), now),
+            )
+            self._conn.commit()
+        self.touch_project(project_id)
+        return {"id": rid, "project_id": project_id, "kind": kind,
+                "candidate_key": candidate_key, "refs": refs,
+                "provenance": provenance, "created_at": now}
+
+    def list_identity_records(self, project_id: str) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM identity_links WHERE project_id = ?"
+                " ORDER BY created_at, rowid",
+                (project_id,),
+            ).fetchall()
+        return [{"id": r["id"], "project_id": r["project_id"],
+                 "kind": r["kind"], "candidate_key": r["candidate_key"],
+                 "refs": json.loads(r["refs_json"]),
+                 "provenance": json.loads(r["provenance_json"]),
+                 "created_at": r["created_at"]} for r in rows]
+
+    def delete_identity_records_for_input(self, project_id: str,
+                                          input_id: str) -> int:
+        """Drop every identity record (link or dismissal) that
+        references a token of one input — the record's references
+        die with the material they referenced, so a link can never
+        outlive the maps that give its tokens meaning. Returns the
+        number of records removed."""
+        removed = 0
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, refs_json FROM identity_links"
+                " WHERE project_id = ?", (project_id,)).fetchall()
+            for r in rows:
+                refs = json.loads(r["refs_json"])
+                if any(ref.get("input_id") == input_id for ref in refs):
+                    self._conn.execute(
+                        "DELETE FROM identity_links WHERE id = ?",
+                        (r["id"],))
+                    removed += 1
+            if removed:
+                self._conn.commit()
+        return removed
+
     # -- docgen-scoped provider configuration -------------------------
     #
     # The account's drafting configuration for THIS workspace only
@@ -886,6 +980,7 @@ class DocGenStore:
                 "drafts",
                 "messages",
                 "dispatch_resolutions",
+                "identity_links",
                 "projects",
             ):
                 scope = self._erasure_scope_sql(table)

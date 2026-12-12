@@ -147,9 +147,13 @@ export interface IdentityFormRef {
   form: string
 }
 
-/** A proposed identity link: name forms in the material that may
- * be one person, awaiting the founder's decision. Proposing one
- * changes nothing; only his confirmation links them. */
+/** A proposed identity link: name forms of the document's
+ * SUBJECT that may be one person, awaiting the founder's
+ * decision. The identity layer only ever proposes the subject —
+ * the person a plan document's header name field declares; every
+ * other person in the material stays washed tokens and is never
+ * proposed or named here. Proposing changes nothing; only his
+ * confirmation links the forms. */
 export interface IdentityCandidate {
   key: string
   canonical_name: string

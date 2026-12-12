@@ -954,10 +954,13 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
               </div>
             </section>
 
-            {/* Identity links: name forms in the material that may
-                be one person. The system proposes; only the
-                founder's confirmation links them. Rendered only
-                when there is something to decide or a link stands. */}
+            {/* Identity links: name forms of the document's
+                subject that may be one person. The system proposes
+                the subject only — other people in the material are
+                never proposed or named here — and only the
+                founder's confirmation links the forms. Rendered
+                only when there is something to decide or a link
+                stands. */}
             {detail.identity &&
               (detail.identity.candidates.length > 0 ||
                 detail.identity.links.length > 0) && (

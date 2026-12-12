@@ -13,6 +13,20 @@ canonical header cannot be populated.
 
 This module is the missing layer, and it is deliberately small:
 
+- SUBJECT SCOPING (founder ruling 2026-12-11 16:48 PT: "The
+  system should still be washing out the other names and not
+  publicizing them but it shouldn't attribute who it's about to
+  every name on there."): subject attribution belongs to ONE
+  person only — the person the document is ABOUT, determined
+  deterministically as the person whose full form appears in a
+  plan document's header name field (the IPP/ISP header block's
+  "Name: ROVEGNO, JACOB" line). Candidate generation is scoped
+  to that person's fragment forms only. Every other person's
+  forms produce no candidate, no card and no link record: they
+  remain independent washed tokens exactly as the washer left
+  them, and their restored names never render in the names
+  surface. If no header name field can be determined for a
+  project, no candidate is proposed at all.
 - CANDIDATE DETECTION is deterministic and local (no model call;
   rendering it triggers no inference). Within one project it
   compares the person-name token forms across the project's washed
@@ -23,17 +37,20 @@ This module is the missing layer, and it is deliberately small:
   when exactly one full form in the project bears that given name
   or surname. Two people sharing a given name make the bare given
   name match two groups, so it attaches to neither and nothing is
-  proposed for it.
+  proposed for it. Of the groups this forms, only the SUBJECT's
+  group is ever proposed (see above).
 - A candidate changes NOTHING until the founder confirms it. The
   confirmation is a durable, project-scoped record in the docgen
   store (store.py's identity_links table); a dismissal is recorded
   the same way and the candidate is never proposed again.
-- Only a CONFIRMED link has effects (service.py): the canonical
-  header's name field may be populated with the canonical name,
-  the discussion context states the equivalence in token terms,
-  and the restored view renders the canonical name in the header.
-  Wire payloads stay token-only — the equivalence fact names
-  tokens, never identifiers.
+- Only a CONFIRMED link has effects (service.py), and only the
+  SUBJECT's link has them: the canonical header's name field may
+  be populated from the subject link (the fill can only ever use
+  the subject link), the discussion context states the subject
+  link's equivalence in token terms, and the restored view
+  renders the canonical name in the header. Wire payloads stay
+  token-only — the equivalence fact names tokens, never
+  identifiers.
 """
 from __future__ import annotations
 
@@ -126,6 +143,72 @@ def canonical_name_for(forms: list[str]) -> str:
     return ""
 
 
+def parse_header_name_field(line: str):
+    """The (given_key, surname_key) a header name-field line
+    declares, or None.
+
+    A name-field line is a labelled field whose label ends with
+    the word "Name" ("Name:", "Consumer Name:", "Client Name:")
+    and whose value parses as a FULL name form. Anything else —
+    no colon, a different label, a value that is not a full form —
+    is not a name field and declares nobody. This is the one place
+    subject attribution is read from: the header block of a plan
+    document (see determine_subject_key)."""
+    if not line or ":" not in line:
+        return None
+    label, _, value = line.partition(":")
+    label = " ".join(label.split()).casefold()
+    if not label or len(label) > 40:
+        return None
+    if label != "name" and not label.endswith(" name"):
+        return None
+    parsed = parse_name_form(value)
+    if parsed is not None and parsed[0] == "full":
+        return (parsed[1], parsed[2])
+    return None
+
+
+def determine_subject_key(header_line_groups) -> tuple | None:
+    """Determine the one person a project's documents are ABOUT.
+
+    ``header_line_groups`` is one list of restored header-block
+    lines per plan-document input of the project (the service
+    reads them from the prev-isp inputs' header blocks — the
+    IPP/ISP header block is where the subject is declared). The
+    subject is determined only when every name field found across
+    those header blocks names the SAME person: exactly one
+    distinct full-form key. No name field anywhere, or name
+    fields naming different people, determines nobody — and with
+    no determined subject, no identity candidate is proposed for
+    the project at all."""
+    keys = set()
+    for lines in header_line_groups:
+        for line in lines:
+            key = parse_header_name_field(line)
+            if key is not None:
+                keys.add(key)
+    if len(keys) == 1:
+        return next(iter(keys))
+    return None
+
+
+def key_of_forms(forms: list):
+    """The (given_key, surname_key) group key a set of forms of
+    one person belongs to, or None when the forms carry no single
+    full form. A confirmed link's refs all belong to one group by
+    construction, so this identifies WHICH person a stored link
+    joins — the check every effect path applies to admit only the
+    subject's link."""
+    keys = set()
+    for form in forms:
+        parsed = parse_name_form(form)
+        if parsed is not None and parsed[0] == "full":
+            keys.add((parsed[1], parsed[2]))
+    if len(keys) == 1:
+        return next(iter(keys))
+    return None
+
+
 @dataclass
 class Candidate:
     """One proposed identity link: the token references it would
@@ -135,6 +218,8 @@ class Candidate:
     key: str
     canonical_name: str
     refs: list = field(default_factory=list)  # [{input_id, filename, token, form}]
+    given: str = ""
+    surname: str = ""
 
     def to_view(self) -> dict:
         return {"key": self.key, "canonical_name": self.canonical_name,
@@ -150,21 +235,31 @@ def _candidate_key(given: str, surname: str, refs: list) -> str:
 
 
 def detect_candidates(entries: list, linked_refs=frozenset(),
-                      dismissed_keys=frozenset()) -> list:
+                      dismissed_keys=frozenset(), subject=None) -> list:
     """Propose identity-link candidates over one project's
-    person-name token entries.
+    person-name token entries — for the project's SUBJECT only.
 
     ``entries`` is a list of ``{input_id, filename, token, form}``
     (one per person token in the project's washed inputs).
     ``linked_refs`` is the set of ``(input_id, token)`` pairs a
     confirmed link already joins — a resolved token is never
     proposed again. ``dismissed_keys`` is the set of candidate keys
-    the founder has dismissed for this project.
+    the founder has dismissed for this project. ``subject`` is the
+    project's determined subject key (see determine_subject_key):
+    only the subject's group can be proposed. With no determined
+    subject (None), NOTHING is proposed — subject attribution is
+    the licence for this surface to exist at all.
 
-    The rule (see the module docstring): full forms group by
-    normalized (given, surname); a single-word form joins the one
-    group it unambiguously matches on either axis; a group with at
-    least two token references is a candidate. Nothing else is."""
+    The grouping rule (see the module docstring): full forms
+    group by normalized (given, surname); a single-word form
+    joins the one group it unambiguously matches on either axis
+    (ambiguity is judged against EVERY full form in the project,
+    bystanders included — a bare given name two people share
+    attaches to neither); a group with at least two token
+    references is a candidate. Bystander groups are formed only
+    to judge that ambiguity; they are never returned."""
+    if subject is None:
+        return []
     groups: dict = {}
     singles: list = []
     for entry in entries:
@@ -185,6 +280,8 @@ def detect_candidates(entries: list, linked_refs=frozenset(),
             groups[matches[0]].append(entry)
     candidates = []
     for (given, surname), refs in groups.items():
+        if (given, surname) != subject:
+            continue
         if len(refs) < 2:
             continue
         refs = sorted(refs, key=lambda r: (r["filename"], r["form"],
@@ -195,6 +292,6 @@ def detect_candidates(entries: list, linked_refs=frozenset(),
         candidates.append(Candidate(
             key=key,
             canonical_name=canonical_name_for([r["form"] for r in refs]),
-            refs=refs))
+            refs=refs, given=given, surname=surname))
     candidates.sort(key=lambda c: c.canonical_name)
     return candidates

@@ -187,3 +187,40 @@ export const PLAQUE_LABELS: PlaqueLabel[] = [
   { nodeId: 'agent-image', word: 'coordinating', x: 192.1, y: 572.9, iw: 74.8, ih: 25.5, w: 79.1, h: 29.8, fontSize: 13.3, textW: 65.8, hitH: 29.8 },
   { nodeId: 'agent-sound', word: 'relationships', x: 328.4, y: 580.9, iw: 74.4, ih: 25.5, w: 78.7, h: 29.8, fontSize: 13.3, textW: 65.5, hitH: 29.8 },
 ]
+
+export interface StructureRegion {
+  /** The place node id — the same id its logo and plaque dispatch. */
+  nodeId: string
+  /** The painted structure's bounds, scene units (top-left + size). */
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/**
+ * The painted structures' tap regions (founder ruling, 2026-12-11:
+ * on the landing scroll the LOGOS open conversations; the
+ * STRUCTURES and their plaques open the places' interfaces).
+ * Measured on the placed painting against a 25-unit grid overlay
+ * of the rendered scene: the bonsai bench under its wisteria
+ * trellis, the rotunda (dome top y≈325 to the steps' base), the
+ * scroll stall under its purple canopy, the strategy board under
+ * its red canopy, the bamboo grove, the well (spout + basin), the
+ * tea table. The regions render FIRST in the hit overlay, so the
+ * node discs and the plaques — rendered after — win every overlap
+ * (the #664 rule: a logo sitting on its structure keeps its own
+ * tap; each plaque claims its own rect). The gaps between
+ * structures (sand garden, paths, the bridge) stay inert, as
+ * before. Bounds stop above the bottom line (logos' hit circles
+ * reach y≈585) and below the seat discs (lowest hit edge y≈299).
+ */
+export const STRUCTURE_REGIONS: StructureRegion[] = [
+  { nodeId: 'agent-body', x: 5, y: 325, w: 120, h: 120 },
+  { nodeId: 'agent-word', x: 145, y: 325, w: 115, h: 155 },
+  { nodeId: 'agent-self', x: 265, y: 330, w: 133, h: 120 },
+  { nodeId: 'agent-number', x: 5, y: 425, w: 130, h: 125 },
+  { nodeId: 'agent-people', x: 240, y: 410, w: 125, h: 135 },
+  { nodeId: 'agent-image', x: 130, y: 490, w: 135, h: 100 },
+  { nodeId: 'agent-sound', x: 262, y: 535, w: 133, h: 57 },
+]

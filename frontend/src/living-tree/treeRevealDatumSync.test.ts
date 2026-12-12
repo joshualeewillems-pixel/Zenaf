@@ -173,46 +173,13 @@ describe('tree datum sync on a data-only status update', () => {
     // Every seat's sheet identity carries its logo — the reveal in the
     // data-only payload reached the sheets. Under the fallback datum
     // each identity circle would keep the ??? placeholder instead.
-    // The Champion, the Conductor, the Maverick, and the Skeptic are excluded
-    // from the sheet loop since 2026-11-24: their taps land on
-    // their home surfaces (the Campaign Board, the Atelier, the
-    // Scroll, the Bench), so their sheets no longer open from the tree —
-    // their hit groups below still prove the datum reached their
-    // nodes. The Guardian joined them 2026-11-25: her tap lands on
-    // the Living Palace. The Mentor and the Ambassador joined them
-    // 2026-11-30: their taps land on the Garden and the Workshop.
-    expect(hitGroup('arch-champion')).toBeTruthy()
-    expect(hitGroup('arch-conductor')).toBeTruthy()
-    expect(hitGroup('arch-maverick')).toBeTruthy()
-    // The skeptic's tap lands on the Bench — no sheet opens for her.
-    clickHitGroup('arch-skeptic')
-    await flush()
-    expect(navigations).toContain('bench')
-    expect(dialog()).toBeNull()
-    // The guardian's tap lands on the Living Palace — no sheet opens for her.
-    clickHitGroup('arch-guardian')
-    await flush()
-    expect(navigations).toContain('living_palace')
-    expect(dialog()).toBeNull()
-    // The mentor's tap lands on the Garden — no sheet opens for him.
-    clickHitGroup('arch-mentor')
-    await flush()
-    expect(navigations).toContain('rumi_garden')
-    // The ambassador's tap lands on the Workshop — no sheet opens for him.
-    clickHitGroup('arch-ambassador')
-    await flush()
-    expect(navigations).toContain('lucian_workshop')
-    expect(dialog()).toBeNull()
-    for (const seat of SEATS.filter(
-      (s) =>
-        s.id !== 'champion' &&
-        s.id !== 'conductor' &&
-        s.id !== 'maverick' &&
-        s.id !== 'skeptic' &&
-        s.id !== 'guardian' &&
-        s.id !== 'mentor' &&
-        s.id !== 'ambassador',
-    )) {
+    // From 2026-11-24 to 2026-12-11 every seat was excluded from
+    // this loop in turn as its tap landed on its home surface; the
+    // founder's tap-map ruling (2026-12-11) restored logo →
+    // conversation, so every seat's sheet opens from its medallion
+    // again and the loop covers all seven. No tap here navigates:
+    // the interfaces are reached through the places now.
+    for (const seat of SEATS) {
       clickHitGroup(seat.nodeId)
       await flush()
       const row = head()?.querySelector('.lavatar-head')

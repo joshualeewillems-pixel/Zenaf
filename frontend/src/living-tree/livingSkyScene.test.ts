@@ -18,7 +18,7 @@ import * as React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
 import { LivingSkyScene, type SkyBadge } from './LivingSkyScene'
-import { HIT_NODES, PLAQUE_LABELS } from './skyGeometry'
+import { HIT_NODES, PLAQUE_LABELS, STRUCTURE_REGIONS } from './skyGeometry'
 import { SKY_PATH_D } from './skyData'
 import { APTOS_LAT, APTOS_LON, projectWide, stateAt, wideX } from './astro'
 import { SKY_PREFS_DEFAULTS, type SkyPrefs } from './skyPrefs'
@@ -31,6 +31,7 @@ const YOU_PHOTO = 'https://example.com/you.jpg'
 let container: HTMLDivElement
 let root: Root
 let taps: string[]
+let tapTargets: string[]
 
 function renderScene(opts?: {
   badges?: Record<string, SkyBadge>
@@ -42,6 +43,7 @@ function renderScene(opts?: {
   fakeNow?: Date
 }) {
   taps = []
+  tapTargets = []
   if (opts?.fakeNow) {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(opts.fakeNow)
@@ -54,8 +56,9 @@ function renderScene(opts?: {
         userAvatarUrl: opts?.userAvatarUrl,
         youImgBroken: false,
         onYouImgError: () => {},
-        onTap: (id: string) => {
+        onTap: (id: string, target: string) => {
           taps.push(id)
+          tapTargets.push(target)
         },
         prefs: opts?.prefs,
         weather: opts?.weather,
@@ -130,6 +133,9 @@ describe('the hit overlay', () => {
     clickGroup('agent-image')
     clickGroup('arch-skeptic')
     expect(taps).toEqual(['arch-mentor', 'you', 'agent-image', 'arch-skeptic'])
+    // Every medallion dispatches with the 'logo' target class
+    // (founder ruling, 2026-12-11: logos open conversations).
+    expect(tapTargets).toEqual(['logo', 'logo', 'logo', 'logo'])
   })
 
   it('hit groups carry accessible names', () => {
@@ -233,6 +239,34 @@ describe('the YOU photo overlay', () => {
     renderScene()
     expect(hitGroup('you').querySelector('image')).toBeNull()
   })
+
+  it('the photo wears the golden ring the seat emblems carry (founder directive, 2026-12-11)', () => {
+    renderScene({ userAvatarUrl: YOU_PHOTO })
+    const you = hitGroup('you')
+    const circles = Array.from(you.querySelectorAll('circle'))
+    // The gold band: 2.0 wide centred on r = discR − 1.0 (the
+    // emblems' ≈0.07R band at the rim, measured on the seat art).
+    const band = circles.find((c) => c.getAttribute('stroke') === '#c9a227')
+    expect(band).not.toBeUndefined()
+    expect(band!.getAttribute('stroke-width')).toBe('2')
+    expect(band!.getAttribute('r')).toBe('27.8')
+    // The finished edge is the seats' own: r = discR, 1.2,
+    // rgba(11,10,9,0.55) — the same circle the seat logos get.
+    const edge = circles.find(
+      (c) => c.getAttribute('stroke') === 'rgba(11,10,9,0.55)',
+    )
+    expect(edge).not.toBeUndefined()
+    expect(edge!.getAttribute('stroke-width')).toBe('1.2')
+    expect(edge!.getAttribute('r')).toBe('28.8')
+  })
+
+  it('no photo, no ring — the ring belongs to the avatar', () => {
+    renderScene()
+    const circles = Array.from(hitGroup('you').querySelectorAll('circle'))
+    expect(
+      circles.some((c) => c.getAttribute('stroke') === '#c9a227'),
+    ).toBe(false)
+  })
 })
 
 describe('the painted scene itself', () => {
@@ -277,6 +311,13 @@ describe('the painted scene itself', () => {
     const wash = container.querySelector('svg.lsky-sky image[href*="wash-dawn"]')
     expect(wash?.getAttribute('height')).toBe('150')
     expect(wash?.getAttribute('width')).toBe('400')
+    // The wash must STRETCH to its box (founder find, 2026-12-11):
+    // the asset's aspect (1200×750) ≠ the box's (400×150), so the
+    // SVG default ("xMidYMid meet") letterboxed it to a 240-wide
+    // centred rectangle and the dusk sky showed as a rectangle
+    // flanked by bare parchment. Pin the attribute so the
+    // letterbox can never silently return.
+    expect(wash?.getAttribute('preserveAspectRatio')).toBe('none')
   })
 
   it('the top scroll roller spans the scene top (2026-12-11)', () => {
@@ -457,6 +498,10 @@ describe('the lettered plaques (2026-12-11)', () => {
       )
     })
     expect(taps).toEqual(['agent-word', 'agent-sound'])
+    // …but with the 'plaque' target class (founder ruling,
+    // 2026-12-11: plaques open the place's interface; only the
+    // logos open conversations).
+    expect(tapTargets).toEqual(['plaque', 'plaque'])
   })
 
   it('a tap on each plaque’s own hit rect dispatches its place — all seven (scroll2 fix)', () => {
@@ -476,6 +521,68 @@ describe('the lettered plaques (2026-12-11)', () => {
       })
     }
     expect(taps).toEqual(PLAQUE_LABELS.map((p) => p.nodeId))
+    expect(tapTargets).toEqual(PLAQUE_LABELS.map(() => 'plaque'))
+  })
+})
+
+describe('the painted structures (founder ruling, 2026-12-11)', () => {
+  function structureGroup(id: string): Element {
+    const g = container.querySelector(`g.lstructure[data-structure-for="${id}"]`)
+    if (!g) throw new Error(`structure group "${id}" not found`)
+    return g
+  }
+
+  it('all seven structures are tap targets, rendered under the logos and plaques', () => {
+    renderScene()
+    const groups = Array.from(container.querySelectorAll('g.lstructure'))
+    expect(groups).toHaveLength(7)
+    expect(groups.map((g) => g.getAttribute('data-structure-for'))).toEqual(
+      STRUCTURE_REGIONS.map((r) => r.nodeId),
+    )
+    // Render order is hit priority: structures first, then the
+    // node discs, then the plaques (the #664 rule — a logo or
+    // plaque overlapping a structure keeps its own tap).
+    const hitSvg = container.querySelector('svg.lsky-hit')!
+    const order = Array.from(hitSvg.querySelectorAll('g.lstructure, g.lnode, g.lplaque'))
+    const firstNode = order.findIndex((g) => g.classList.contains('lnode'))
+    const firstPlaque = order.findIndex((g) => g.classList.contains('lplaque'))
+    const lastStructure = order.reduce(
+      (acc, g, i) => (g.classList.contains('lstructure') ? i : acc),
+      -1,
+    )
+    expect(lastStructure).toBeGreaterThanOrEqual(0)
+    expect(lastStructure).toBeLessThan(firstNode)
+    expect(firstNode).toBeLessThan(firstPlaque)
+    // Each rect claims its tap the way the plaques' rects do.
+    for (const g of groups) {
+      const rect = g.querySelector('rect.lstructure-hit')!
+      expect((rect as unknown as HTMLElement).style.pointerEvents).toBe('all')
+    }
+  })
+
+  it('a structure tap dispatches its place id with the structure target class', () => {
+    renderScene()
+    for (const r of STRUCTURE_REGIONS) {
+      const rect = structureGroup(r.nodeId).querySelector('rect.lstructure-hit')!
+      act(() => {
+        rect.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+      })
+    }
+    expect(taps).toEqual(STRUCTURE_REGIONS.map((r) => r.nodeId))
+    expect(tapTargets).toEqual(STRUCTURE_REGIONS.map(() => 'structure'))
+  })
+
+  it('structure bounds stay clear of the seat discs above and the bottom line below', () => {
+    // The seats' lowest hit edge: skeptic (y 268.5 + hitR 30).
+    const seatFloor = Math.max(
+      ...HIT_NODES.filter((n) => n.archetypeId).map((n) => n.y + n.hitR),
+    )
+    // The bottom line's highest hit edge: 604 − 18.8.
+    const lineTop = 604 - 18.8
+    for (const r of STRUCTURE_REGIONS) {
+      expect(r.y).toBeGreaterThanOrEqual(seatFloor)
+      expect(r.y + r.h).toBeLessThanOrEqual(lineTop + 7) // the well/tea bases meet the line's stones; logos still win by render order
+    }
   })
 })
 

@@ -51,7 +51,7 @@ import { TREE_DEFAULT_COLOR, TREE_DEFAULT_RGB, USER_WEAVE_COLOR, voiceColor } fr
 import { NodeSheet } from '../tree/NodeSheet'
 import { YouEchoPanel } from './YouEchoPanel'
 import { MeetingView } from './MeetingView'
-import { LivingSkyScene, type SkyBadge } from './LivingSkyScene'
+import { LivingSkyScene, type SkyBadge, type SkyTapTarget } from './LivingSkyScene'
 import { useSkyPrefs, type SkyPrefs } from './skyPrefs'
 
 /* ------------------------------------------------------------------ */
@@ -418,6 +418,30 @@ export const SEAT_HOME_NAV: Record<string, SheetNavView> = {
   guardian: 'living_palace',
   mentor: 'rumi_garden',
   ambassador: 'lucian_workshop',
+}
+
+/** Which seat each painted place belongs to (founder ruling,
+ *  2026-12-11, the landing scroll's tap map): a place's structure
+ *  or plaque opens ITS seat's interface, and its logo opens its
+ *  seat's conversation. The pairing is the painting's own, and
+ *  SEAT_HOME_NAV's destinations name it back: the strategy board
+ *  is the Champion's Campaign Board; the scroll stall is the
+ *  Maverick's Scroll; the bonsai bench is the Skeptic's Bench;
+ *  the rotunda is the Guardian's Living Palace (security is the
+ *  Guardian's domain — see skyGeometry); the bamboo grove is the
+ *  Mentor's Garden; the well is the Conductor's Atelier (her
+ *  sheet door reads "Cast a stone into the well"); the tea table
+ *  is the Ambassador's — the Bridge's place is relationships.
+ *  Keys are the place datum ids the scene dispatches; values are
+ *  the seat node ids whose datums carry the archetype. */
+export const PLACE_SEAT_NODE_ID: Record<string, string> = {
+  'agent-number': 'arch-champion',
+  'agent-self': 'arch-maverick',
+  'agent-body': 'arch-skeptic',
+  'agent-word': 'arch-guardian',
+  'agent-people': 'arch-mentor',
+  'agent-image': 'arch-conductor',
+  'agent-sound': 'arch-ambassador',
 }
 
 /** Seat-owned sheet items (Maverick only, founder 2026-11-12): Mint —
@@ -1491,7 +1515,28 @@ export function LivingTreeView({
     setMeetingSeat(seat)
   }
 
-  const onTap = (id: string) => {
+  /** Opens a seat's conversation directly — no menu interstitial.
+   *  Any stale invitation override is cleared so it can never
+   *  resurrect. Shared by the seat-logo taps and the place-logo
+   *  taps (founder ruling, 2026-12-11: logos open conversations). */
+  const openSeatConversation = (
+    tappedId: string,
+    seatArch: NonNullable<TreeDatum['archetype']>,
+  ) => {
+    setSel(tappedId)
+    setStrandPanelKey(null)
+    setTalkOverride(null)
+    openSheet({
+      kind: 'seat',
+      seatKey: seatArch.id,
+      fellowshipName: FELLOWSHIP_NAMES[seatArch.id] ?? seatArch.display_name,
+      archetypeName: seatArch.display_name,
+      avatarUrl: seatArch.avatar_url,
+    })
+    setSheetItem('talk')
+  }
+
+  const onTap = (id: string, target?: SkyTapTarget) => {
     if (id === 'you') {
       setSel(null)
       setStrandPanelKey(null)
@@ -1510,40 +1555,55 @@ export function LivingTreeView({
     const datum = live?.datum ?? findDatum(id, up)
     const arch = datum?.archetype
     if (arch) {
-      // Seat home surface (founder, 2026-11-24): a seat with a
-      // built interface lands on that interface's split view — the
-      // world first, its conversation beside it — not on the talk
-      // sheet. A pending first meeting does not preempt the landing
-      // (founder ruling, 2026-11-24, voice).
-      const homeNav = SEAT_HOME_NAV[arch.id]
-      if (homeNav) {
-        setSel(id)
-        setStrandPanelKey(null)
-        setTalkOverride(null)
-        onNavigate(homeNav)
+      // Landing-scroll tap map (founder ruling, 2026-12-11): a
+      // seat's LOGO opens its conversation only. The seat's
+      // interface — its home surface, the 2026-11-24 landing —
+      // is now reached through its painted place: the structure
+      // and the plaque (the place branch below). This supersedes
+      // the 2026-11-24 seat-tap landing FOR SCENE TAPS; the home
+      // surfaces themselves, and every other door to them (the
+      // sheet head menu, the YOU directory), are unchanged.
+      openSeatConversation(id, arch)
+      return
+    }
+    // The painted places (founder ruling, 2026-12-11): a place's
+    // logo opens its seat's conversation; its structure and its
+    // lettered plaque open its seat's interface (the home
+    // surface). The strand roots panel is no longer reached from
+    // the painting — the strand icon row beneath the scene keeps
+    // that entry, unchanged. Where the paired seat's datum is
+    // absent (a partial tree), the place keeps its legacy strand
+    // behaviour below rather than dead-ending the tap.
+    if (id.startsWith('agent-')) {
+      const seatNodeId = PLACE_SEAT_NODE_ID[id]
+      const seatDatum = seatNodeId
+        ? (nodesRef.current.find((n) => n.datum.id === seatNodeId)?.datum ??
+          findDatum(seatNodeId, up))
+        : null
+      const seatArch = seatDatum?.archetype
+      if (seatArch) {
+        if (target === 'structure' || target === 'plaque') {
+          const homeNav = SEAT_HOME_NAV[seatArch.id]
+          if (homeNav) {
+            setSel(id)
+            setStrandPanelKey(null)
+            setTalkOverride(null)
+            onNavigate(homeNav)
+            return
+          }
+        }
+        openSeatConversation(id, seatArch)
         return
       }
-      // Navigation correction: a seat tap opens the seat's ongoing
-      // conversation directly — no menu interstitial. Any stale
-      // invitation override is cleared so it can never resurrect.
-      setSel(id)
-      setStrandPanelKey(null)
-      setTalkOverride(null)
-      openSheet({
-        kind: 'seat',
-        seatKey: arch.id,
-        fellowshipName: FELLOWSHIP_NAMES[arch.id] ?? arch.display_name,
-        archetypeName: arch.display_name,
-        avatarUrl: arch.avatar_url,
-      })
-      setSheetItem('talk')
-      return
     }
     // Strand roots (rev2): a root tap opens the Weaver strand
     // conversation in the bottom panel — conversation-first, no
     // upload prerequisite. A re-tap closes it back to the narrative
     // panel. Twig datums share a dominant strand but are not roots
     // (their ids start with 'twig-'), so they keep the inline panel.
+    // From the scene this branch now serves only places whose
+    // paired seat datum is absent; the strand row beneath the
+    // scene reaches the strand panels as before.
     if (id.startsWith('agent-') && datum?.strand) {
       const key = designStrandKeyForTaxonomy(datum.strand)
       setSel(id)

@@ -819,17 +819,23 @@ class DocGenService:
     #
     # The washer never resolves identity (settled law): each name
     # form is its own token. This layer is where the FOUNDER resolves
-    # it, inside one project (founder direction 2026-12-11):
-    # deterministic candidate detection over the project's person
-    # tokens (identity_links.py — local, no model call, and merely
-    # viewing candidates triggers no inference), his one-tap
-    # confirmation or dismissal as the durable record, and the three
-    # effects a CONFIRMED link — and only a confirmed link — has:
-    # the canonical header's name field may be populated with the
-    # canonical name; the discussion context states the equivalence
-    # in token terms; the restored views render the canonical name
-    # in the header (the ordinary restoration of the value the
-    # confirmation stored). Unconfirmed candidates change nothing.
+    # it, inside one project (founder direction 2026-12-11) — for the
+    # document's SUBJECT only (founder ruling 2026-12-11 16:48 PT):
+    # the subject is the one person a plan document's header name
+    # field declares, and only that person's fragment forms are ever
+    # proposed for linking. Every other person in the material stays
+    # washed tokens — no card, no link, no restored name in the
+    # names surface. Deterministic candidate detection over the
+    # subject's person tokens (identity_links.py — local, no model
+    # call, and merely viewing candidates triggers no inference),
+    # his one-tap confirmation or dismissal as the durable record,
+    # and the three effects a CONFIRMED SUBJECT link — and only that
+    # link — has: the canonical header's name field may be populated
+    # from the subject link; the discussion context states the
+    # subject link's equivalence in token terms; the restored views
+    # render the canonical name in the header (the ordinary
+    # restoration of the value the confirmation stored).
+    # Unconfirmed candidates change nothing.
 
     def _person_form_entries(self, project_id: str) -> list[dict]:
         """Every person-name token in the project's washed inputs,
@@ -845,6 +851,43 @@ class DocGenService:
                         "input_id": row["id"], "filename": row["filename"],
                         "token": e["token"], "form": e["original"]})
         return entries
+
+    #: How many restored header-block lines the subject
+    #: determination reads per plan document. An IPP/ISP header
+    #: block is a handful of lines; the cap only bounds the scan.
+    _SUBJECT_HEADER_LINE_CAP = 20
+
+    def _subject_key(self, project_id: str):
+        """The project's subject as a (given_key, surname_key)
+        pair, or None when no subject can be determined.
+
+        The subject is declared by the header name field of a
+        plan document — this workspace's prev-isp inputs (the
+        previous ISP/IPP the new document succeeds). Each such
+        input's header block (its washed text up to the first
+        blank line) is restored SERVER-SIDE through the project's
+        own token maps — the maps are already server-side
+        material, nothing leaves the store, and the restored
+        lines are used for this determination and discarded —
+        because the washer may fold the "Name" label itself into
+        a neighbouring token, so the label is only legible in the
+        restored text. Determination itself is
+        identity_links.determine_subject_key: exactly one person
+        named across all the plan documents' name fields, or
+        nobody. Supporting documents (coach notes, client-info
+        summaries) are never subject sources: a contact summary
+        naming the mother in its own header does not make her the
+        subject of this document."""
+        line_groups = []
+        for row in self._washed_inputs(project_id):
+            if row["input_type"] != "prev-isp":
+                continue
+            block = re.split(r"\n\s*\n", row["washed_text"] or "",
+                             maxsplit=1)[0]
+            restored, _leftover = self._restore(project_id, block)
+            line_groups.append(
+                restored.split("\n")[:self._SUBJECT_HEADER_LINE_CAP])
+        return idlinks.determine_subject_key(line_groups)
 
     def _identity_records(self, project_id: str):
         """(link records, dismissed candidate keys, linked ref set)
@@ -862,34 +905,46 @@ class DocGenService:
         the founder addressed, or None. Confirmation and dismissal
         NEVER trust client-supplied references: the candidate is
         re-derived from the project's current material, so what he
-        confirms is exactly what the system proposed."""
+        confirms is exactly what the system proposed. Only the
+        subject's candidate can be found this way — a bystander's
+        forms were never proposed, so there is nothing to confirm
+        or dismiss for them."""
         entries = self._person_form_entries(project_id)
         _links, dismissed, linked_refs = self._identity_records(project_id)
         for candidate in idlinks.detect_candidates(
-                entries, linked_refs, dismissed):
+                entries, linked_refs, dismissed,
+                subject=self._subject_key(project_id)):
             if candidate.key == candidate_key:
                 return candidate
         return None
 
     def identity_view(self, user_id: str, project_id: str) -> dict:
         """The identity state of one project as the founder sees
-        it: the candidates awaiting his decision (forms side by
-        side, the proposed canonical name) and the confirmed links
-        (canonical name + the forms it joins). A link whose tokens
-        no longer resolve — its material was removed — is not
-        shown and has no effects."""
+        it: the SUBJECT's candidate awaiting his decision (forms
+        side by side, the proposed canonical name) and the
+        confirmed subject link (canonical name + the forms it
+        joins). No other person appears here: bystander forms are
+        not proposed, and a stored link that is not the subject's
+        (none can be created under the subject scoping) is not
+        shown — its restored names never render in this surface.
+        A link whose tokens no longer resolve — its material was
+        removed — is not shown and has no effects."""
         self._project(user_id, project_id)
         entries = self._person_form_entries(project_id)
         by_ref = {(e["input_id"], e["token"]): e for e in entries}
         links, dismissed, linked_refs = self._identity_records(project_id)
+        subject = self._subject_key(project_id)
         candidates = idlinks.detect_candidates(
-            entries, linked_refs, dismissed)
+            entries, linked_refs, dismissed, subject=subject)
         link_views = []
         for record in links:
             forms = [by_ref[(ref["input_id"], ref["token"])]
                      for ref in record["refs"]
                      if (ref["input_id"], ref["token"]) in by_ref]
             if len(forms) < 2:
+                continue
+            if idlinks.key_of_forms(
+                    [f["form"] for f in forms]) != subject:
                 continue
             link_views.append({
                 "id": record["id"],
@@ -904,15 +959,20 @@ class DocGenService:
 
     def _confirmed_link_token_groups(self, project_id: str,
                                      input_ids=None) -> list:
-        """The confirmed links as groups of TOKEN strings (only
-        links whose references still resolve) — the token-level
-        equivalence the discussion context states. Tokens only:
-        no identifier ever enters a wire payload through this.
-        When ``input_ids`` is given (a discussion turn's included
-        material), a link is stated only when every one of its
-        references belongs to an included input — the equivalence
-        is never stated about material that was withheld from the
-        destination."""
+        """The confirmed SUBJECT link as a group of TOKEN strings
+        (only when its references still resolve) — the token-level
+        equivalence the discussion context states. Subject only
+        (founder ruling 2026-12-11 16:48 PT): the equivalence is
+        stated for the document's subject, never for any other
+        person in the material. Tokens only: no identifier ever
+        enters a wire payload through this. When ``input_ids`` is
+        given (a discussion turn's included material), the link
+        is stated only when every one of its references belongs
+        to an included input — the equivalence is never stated
+        about material that was withheld from the destination."""
+        subject = self._subject_key(project_id)
+        if subject is None:
+            return []
         entries = self._person_form_entries(project_id)
         by_ref = {(e["input_id"], e["token"]): e for e in entries}
         links, _dismissed, _linked = self._identity_records(project_id)
@@ -922,6 +982,10 @@ class DocGenService:
                     if (ref["input_id"], ref["token"]) in by_ref]
             if len(refs) < 2:
                 continue
+            if idlinks.key_of_forms(
+                    [by_ref[(ref["input_id"], ref["token"])]["form"]
+                     for ref in refs]) != subject:
+                continue
             if input_ids is not None and any(
                     ref["input_id"] not in input_ids for ref in refs):
                 continue
@@ -930,42 +994,44 @@ class DocGenService:
 
     def _confirmed_canonical_name(self, project_id: str) -> str:
         """The canonical name a header may be filled with, or ""
-        — ONLY when attribution to the document's subject is
-        unambiguous: exactly one confirmed link resolves in the
-        project AND no candidate is still pending. A project's
-        material can link several people (the consumer, a parent,
-        a coach); the header names the subject, and while more
-        than one person is in play the system does not guess which
-        one that is — the founder can always type the name
-        directly, and the discussion equivalence (which names no
-        header) applies to every confirmed link regardless."""
+        — the confirmed SUBJECT link's canonical name, and no
+        other link's. Subject attribution is determined from the
+        plan documents' header name fields (see _subject_key),
+        and the fill can only ever use the subject link: the
+        header names the person the document is about, and no
+        other person's link — pending, confirmed or proposed —
+        can supply it. (This supersedes the earlier multi-link
+        gate, which withheld the fill while any second person's
+        candidate was pending; under subject scoping a bystander
+        has no candidate and no say in the header at all.) The
+        founder can always type the name directly."""
+        subject = self._subject_key(project_id)
+        if subject is None:
+            return ""
         entries = self._person_form_entries(project_id)
         by_ref = {(e["input_id"], e["token"]): e for e in entries}
-        links, dismissed, linked_refs = self._identity_records(project_id)
-        if idlinks.detect_candidates(entries, linked_refs, dismissed):
-            return ""
-        resolving = []
+        links, _dismissed, _linked = self._identity_records(project_id)
         for record in links:
             forms = [by_ref[(ref["input_id"], ref["token"])]["form"]
                      for ref in record["refs"]
                      if (ref["input_id"], ref["token"]) in by_ref]
-            if len(forms) >= 2:
-                resolving.append(forms)
-        if len(resolving) != 1:
-            return ""
-        return idlinks.canonical_name_for(resolving[0])
+            if len(forms) < 2:
+                continue
+            if idlinks.key_of_forms(forms) == subject:
+                return idlinks.canonical_name_for(forms)
+        return ""
 
     def confirm_identity_link(self, user_id: str, project_id: str,
                               candidate_key: str) -> dict:
         """Confirm one candidate: the durable link record is
         written (token references + provenance — no name is stored;
         the canonical name derives from the tokens' own forms).
-        Where the confirmed link is the project's one link with no
-        candidate still pending, every canonical draft whose header
-        name field is still empty gains the canonical name, stored
-        washed through the same discipline as the founder's own
-        header edit; a header he has already filled is never
-        overwritten."""
+        Only the subject's candidate can be confirmed (candidates
+        exist for nobody else). On the subject's confirmation,
+        every canonical draft whose header name field is still
+        empty gains the canonical name, stored washed through the
+        same discipline as the founder's own header edit; a header
+        he has already filled is never overwritten."""
         self._project(user_id, project_id)
         candidate = self._find_candidate(project_id, candidate_key)
         if candidate is None:
@@ -986,24 +1052,24 @@ class DocGenService:
             provenance={
                 "source": "founder_confirmation",
                 "confirmed_at": datetime.now(timezone.utc).isoformat()})
-        # The header fill goes through the same unambiguity gate
-        # as every other fill path: this link fills the header
-        # only when it is the project's one confirmed link with no
-        # candidate still pending.
+        # The header fill goes through the same subject-only
+        # invariant as every other fill path: the fill can only
+        # ever use the subject link, which is the link just
+        # confirmed.
         self._apply_confirmed_link_to_headers(user_id, project_id)
         return self.identity_view(user_id, project_id)
 
     def dismiss_identity_candidate(self, user_id: str, project_id: str,
                                    candidate_key: str) -> dict:
-        """Keep a candidate's forms separate, permanently for this
-        project: the dismissal is recorded under the candidate's
-        key and the candidate is never proposed again. The forms
-        stay distinct tokens, exactly as the washer left them. The
-        one indirect effect a dismissal can have: resolving the
-        last pending candidate can complete the conditions under
-        which an ALREADY-confirmed link fills a still-empty header
-        (see _confirmed_canonical_name), so the fill is
-        re-attempted here."""
+        """Keep the subject candidate's forms separate, permanently
+        for this project: the dismissal is recorded under the
+        candidate's key and the candidate is never proposed again.
+        The forms stay distinct tokens, exactly as the washer left
+        them. A dismissal has no header effect of its own — the
+        fill can only ever use a CONFIRMED subject link — but the
+        fill is re-attempted here for symmetry with the other
+        identity acts, and remains a no-op unless such a link
+        already stands."""
         self._project(user_id, project_id)
         candidate = self._find_candidate(project_id, candidate_key)
         if candidate is None:

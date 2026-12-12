@@ -357,10 +357,12 @@ def test_parse_goal_elements_bare_refusal_reply_yields_no_content():
     # are a refusal, not content — exactly as INSUFFICIENT is.
     parsed = populate.parse_goal_elements(
         "[GOAL] NO\n[BASELINE] NO\n[INDICATOR] NO")
-    assert parsed == {"goal": [], "baseline": [], "indicators": []}
+    assert parsed == {"title": [], "goal": [], "baseline": [],
+                      "indicators": []}
     parsed = populate.parse_goal_elements(
         "[BASELINE] None\n[INDICATOR] N/A\n[GOAL] No.")
-    assert parsed == {"goal": [], "baseline": [], "indicators": []}
+    assert parsed == {"title": [], "goal": [], "baseline": [],
+                      "indicators": []}
 
 
 def test_parse_goal_elements_mixed_reply_keeps_real_elements():
@@ -478,7 +480,7 @@ def test_canonical_export_is_the_professional_document_only(
     _name, content, _mt = service.export_document(
         USER, project["id"], "ILS", "canonical-md")
     assert content.startswith("Program ILS\nUCI # 1234567")
-    assert "Name Daniel Reyes — D.O.B 03/04/1995 — Age 31" in content
+    assert "Name Daniel Reyes  D.O.B 03/04/1995  Age 31" in content
     assert "Service Coordinator Sam Ortiz" in content
     assert "ILS Goals" in content
     assert "### Goal 3: Library Group Visits" in content

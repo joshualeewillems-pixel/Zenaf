@@ -2133,6 +2133,9 @@ class DocGenService:
         if len(category) > 200 or len(goal_title) > 300:
             raise DocGenError("Category or goal title is too long.")
         block = populate.new_goal_block(category, goal_title)
+        # The founder supplied this title himself: it is authored,
+        # and population never proposes over it.
+        block["authored"]["title"] = True
         records = self._generation_records(project_id)
         entries = [r["entry"] for r in records]
         chunks, prev_sections, prev_sources = \
@@ -2156,6 +2159,12 @@ class DocGenService:
         if goal_title is not None:
             block["goal_title"] = goal_title.strip()
             block["title"] = block["goal_title"]
+            # A title the founder sets (or clears) is his act: mark
+            # it authored so population treats it as his, exactly as
+            # an element edit does.
+            block.setdefault("authored", {el: False for el in
+                                          populate.GOAL_ELEMENTS})
+            block["authored"]["title"] = True
         populate.refresh_canonical_block(block)
         return self._save_blocks_for(user_id, project_id, service,
                                      draft, draft["sections"])
@@ -2347,6 +2356,9 @@ class DocGenService:
                 str(proposal.get("title") or "").strip())
             if not block["goal_title"]:
                 raise DocGenError("The proposed goal has no title.")
+            # The accepted proposal supplied the title: it is
+            # proposal-applied, protected like its elements.
+            block["proposal_applied"]["title"] = True
             records = self._generation_records(project_id)
             entries = [r["entry"] for r in records]
             chunks, prev_sections, prev_sources = \

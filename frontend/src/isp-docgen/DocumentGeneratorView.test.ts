@@ -461,6 +461,123 @@ describe('DocumentGeneratorView', () => {
     expect(container.textContent).toContain('governed release evaluation passed')
   })
 
+  it('renders an empty discussion reply as a failure with a working retry', async () => {
+    const discussionDispatch = {
+      kind: 'discussion',
+      outcome: 'dispatched',
+      destination: 'external',
+      provider: 'openai',
+      model: 'gpt-test',
+      tier: 'cloud',
+      detector_identity: 'identity_wash_v5',
+      assurance_version: 'coverage_assurance_v1',
+      assertion_count: 0,
+      gate_reasons: [],
+      refusal_reasons: [],
+      restrictions: { v: 1, provenance: 'established', constraints: [], via: null },
+      withheld: [],
+    }
+    const founderMessage = {
+      id: 'm1',
+      role: 'founder',
+      text: 'What is missing?',
+      created_at: '',
+    }
+    const calls: { url: string; method: string }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const method = init?.method ?? 'GET'
+        calls.push({ url: String(url), method })
+        const u = String(url)
+        if (u === '/isp-docgen/projects' && method === 'GET') return json({ projects: [project] })
+        if (u === '/isp-docgen/projects/p1' && method === 'GET') return json(detail)
+        if (u === '/isp-docgen/projects/p1/messages') return json({ messages: [] })
+        if (u === '/isp-docgen/projects/p1/draft/ILS') return json(draft)
+        if (u === '/isp-docgen/projects/p1/discuss' && method === 'POST')
+          // The failed turn: the message was captured, the model's
+          // reply came back empty, and NO empty assistant message
+          // was stored — the messages list holds the founder's alone.
+          return json({
+            reply: null,
+            captured: true,
+            reply_failed: true,
+            limitation:
+              "Your message was saved to the working packet. The model's reply came back empty — nothing was added to the discussion. Retry the reply; your message does not need to be sent again.",
+            dispatch: { ...discussionDispatch, reply_outcome: 'empty' },
+            withheld_inputs: [],
+            messages: [founderMessage],
+          })
+        if (u === '/isp-docgen/projects/p1/discuss/retry' && method === 'POST')
+          return json({
+            reply: 'The Diagnosis section still has no supplied basis.',
+            dispatch: discussionDispatch,
+            withheld_inputs: [],
+            messages: [
+              founderMessage,
+              {
+                id: 'm2',
+                role: 'system',
+                text: 'The Diagnosis section still has no supplied basis.',
+                created_at: '',
+              },
+            ],
+          })
+        return json({ detail: `unstubbed ${method} ${u}` }, 404)
+      }),
+    )
+    await mount()
+    const textarea = Array.from(container.querySelectorAll('textarea')).find(
+      (t) => t.placeholder.includes('Ask about the material'),
+    )
+    expect(textarea).toBeTruthy()
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )?.set
+      setter?.call(textarea, 'What is missing?')
+      textarea!.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const send = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Send',
+    )
+    await act(async () => {
+      send!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    // The failure is stated plainly, with the retry offered — and
+    // the founder is not left staring at an empty bubble.
+    expect(container.textContent).toContain('came back empty')
+    const retry = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Retry reply',
+    )
+    expect(retry).toBeTruthy()
+    await act(async () => {
+      retry!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(
+      calls.some(
+        (c) =>
+          c.url === '/isp-docgen/projects/p1/discuss/retry' && c.method === 'POST',
+      ),
+    ).toBe(true)
+    expect(container.textContent).toContain(
+      'The Diagnosis section still has no supplied basis.',
+    )
+    expect(container.textContent).not.toContain('came back empty')
+    expect(
+      Array.from(container.querySelectorAll('button')).some(
+        (b) => b.textContent === 'Retry reply',
+      ),
+    ).toBe(false)
+  })
+
   it('deletes the workspace and shows the receipt confirmation', async () => {
     let deleted = false
     const calls: { url: string; method: string }[] = []

@@ -245,20 +245,27 @@ def scoped_dispatch_target(config: ScopedProviderConfig):
     )
 
 
-def build_scoped_generate(config: ScopedProviderConfig) -> Callable[[str], str]:
+def build_scoped_generate(config: ScopedProviderConfig,
+                          max_tokens: Optional[int] = None
+                          ) -> Callable[[str], str]:
     """Build the model callable for the scoped target, through the
     resolver's own cloud-adapter building block — the same adapter
     class the account path constructs, bound to the scoped
     provider, the founder's scoped key, and the scoped model. The
     adapter's Anthropic leg is a single Messages API call
-    (``local_ai.providers.anthropic.generate``)."""
+    (``local_ai.providers.anthropic.generate``). ``max_tokens``
+    names a larger output budget for the request when the caller
+    needs one (the discussion path — see service.DISCUSSION_MAX_
+    OUTPUT_TOKENS); None keeps the provider default."""
     from local_ai.llm.adapter import LLMRequest
     from local_ai.llm.resolver import _CloudLLMAdapter
 
     adapter = _CloudLLMAdapter(config.provider, config.api_key, config.model)
+    metadata = {"max_tokens": max_tokens} if max_tokens else {}
 
     def generate(prompt: str) -> str:
         return adapter.generate_text(
-            LLMRequest(task="isp_docgen", prompt=prompt, timeout=300))
+            LLMRequest(task="isp_docgen", prompt=prompt, timeout=300,
+                       metadata=metadata))
 
     return generate

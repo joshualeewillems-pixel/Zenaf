@@ -27,11 +27,13 @@ import {
   removeCategory,
   removeGoal,
   renameCategory,
+  retryDiscuss,
   retrySection,
   scaffoldDraft,
   setSelectionOverrides,
   supersedeDraft,
   updateGoal,
+  type DiscussResult,
   type DocGenDraft,
   type DocGenMessage,
   type DocGenProject,
@@ -129,6 +131,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
   const [discussDispatch, setDiscussDispatch] = useState<DispatchResolution | null>(null)
   const [discussWithheld, setDiscussWithheld] = useState<WithheldInput[]>([])
   const [discussLimitation, setDiscussLimitation] = useState<string | null>(null)
+  const [discussReplyFailed, setDiscussReplyFailed] = useState(false)
   const [discussProposals, setDiscussProposals] = useState<DocGenProposal[]>([])
   const [pdfFile, setPdfFile] = useState<File | null>(null)
   const [chatText, setChatText] = useState('')
@@ -181,6 +184,7 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
       setDiscussDispatch(null)
       setDiscussWithheld([])
       setDiscussLimitation(null)
+      setDiscussReplyFailed(false)
       setDiscussProposals([])
       setHeaderEditing(false)
       setElementEdit(null)
@@ -291,18 +295,40 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
     }
   }
 
+  function applyDiscussResult(out: DiscussResult) {
+    setMessages(out.messages)
+    setDiscussDispatch(out.dispatch)
+    setDiscussWithheld(out.withheld_inputs)
+    setDiscussLimitation(out.limitation ?? null)
+    setDiscussReplyFailed(Boolean(out.reply_failed))
+    setDiscussProposals(out.proposals ?? [])
+  }
+
   async function onDiscuss() {
     if (!detail || !chatText.trim()) return
     setError(null)
     setBusy('discuss')
     try {
       const out = await discuss(detail.id, chatText.trim())
-      setMessages(out.messages)
-      setDiscussDispatch(out.dispatch)
-      setDiscussWithheld(out.withheld_inputs)
-      setDiscussLimitation(out.limitation ?? null)
-      setDiscussProposals(out.proposals ?? [])
+      applyDiscussResult(out)
       setChatText('')
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /** Re-run the reply for the latest message after an empty reply.
+   * The message already stands in the working packet — nothing is
+   * re-sent; only the model turn runs again. */
+  async function onRetryDiscuss() {
+    if (!detail) return
+    setError(null)
+    setBusy('discuss')
+    try {
+      const out = await retryDiscuss(detail.id)
+      applyDiscussResult(out)
     } catch (e) {
       fail(e)
     } finally {
@@ -1031,8 +1057,23 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
               {withheldText(discussWithheld) && (
                 <p className="text-xs text-amber-300">{withheldText(discussWithheld)}</p>
               )}
-              {discussLimitation && (
+              {discussLimitation && !discussReplyFailed && (
                 <p className="text-xs text-amber-300">{discussLimitation}</p>
+              )}
+              {discussReplyFailed && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-xs text-amber-300">
+                    {discussLimitation ?? 'The reply came back empty.'}
+                  </p>
+                  <button
+                    type="button"
+                    className={ghostBtnCls}
+                    disabled={busy === 'discuss'}
+                    onClick={() => void onRetryDiscuss()}
+                  >
+                    {busy === 'discuss' ? 'Thinking…' : 'Retry reply'}
+                  </button>
+                </div>
               )}
               {discussProposals.length > 0 && (
                 <div className="border border-slate-700 rounded-lg p-3 space-y-2">

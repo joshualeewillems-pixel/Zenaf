@@ -169,9 +169,11 @@ class AnthropicStub:
     def __init__(self):
         self.calls: list[dict] = []
 
-    def generate(self, api_key, prompt, *, model=None, timeout=120):
+    def generate(self, api_key, prompt, *, model=None, timeout=120,
+                 max_tokens=None):
         self.calls.append(
-            {"api_key": api_key, "prompt": prompt, "model": model})
+            {"api_key": api_key, "prompt": prompt, "model": model,
+             "max_tokens": max_tokens})
         if "document-preparation assistant" in prompt:
             return "The material is noted; the remaining gaps are listed."
         return "INSUFFICIENT"
@@ -449,6 +451,10 @@ def test_unknown_provenance_material_dispatches_under_the_clearance(
         assert SYNTHETIC_KEY not in call["prompt"]
         assert call["api_key"] == SYNTHETIC_KEY
         assert call["model"] == provider_config.DEFAULT_SCOPED_MODEL
+        # Population calls keep the provider default output budget:
+        # no budget is named for them (the discussion path alone
+        # carries DISCUSSION_MAX_OUTPUT_TOKENS).
+        assert call["max_tokens"] is None
     # The recorded resolution names the scoped target and the clearance.
     resolutions = store.list_dispatch_resolutions(project["id"])
     generation = [r for r in resolutions if r["kind"] == "generation"]
@@ -472,6 +478,13 @@ def test_discussion_dispatches_under_the_clearance(tmp_path, stub):
     assert out["dispatch"]["provider"] == "anthropic"
     assert out["dispatch"]["founder_cleared"] is True
     assert stub.calls
+    # The discussion turn carries the discussion output budget
+    # through the production wiring (thinking and visible text
+    # share one cap; the provider default starved replies to
+    # empty — the 2026-12-11 empty-reply fix).
+    from local_ai.isp_docgen.service import DISCUSSION_MAX_OUTPUT_TOKENS
+    assert all(call["max_tokens"] == DISCUSSION_MAX_OUTPUT_TOKENS
+               for call in stub.calls)
 
 
 def test_barred_material_still_withheld_under_the_clearance(

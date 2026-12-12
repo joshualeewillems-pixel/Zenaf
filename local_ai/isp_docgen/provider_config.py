@@ -73,14 +73,15 @@ from typing import Callable, Optional
 SCOPED_PROVIDER = "anthropic"
 
 #: The drafting model: Sonnet-class, per the ruling's direction
-#: (capable, eligible). The model id is the one the codebase's
-#: execution-policy documents reference for Anthropic Sonnet
-#: (``docs/02_ACTIVE_DESIGN/AI_EXECUTION_POLICY_ROUTING.md``); the
-#: adapter's own default (claude-haiku-4-5) is a test/utility
-#: default, NOT the drafting model. The founder may name another
-#: model when saving the configuration; this is the default the
-#: settings surface pre-fills.
-DEFAULT_SCOPED_MODEL = "claude-sonnet-4-20250514"
+#: (capable, eligible). The model id is the current Sonnet-class
+#: id, verified live against the founder's account 2026-12-11;
+#: the dated id the execution-policy documents reference
+#: (claude-sonnet-4-20250514) has been retired at Anthropic and
+#: answers 404. The adapter's own default (claude-haiku-4-5) is a
+#: test/utility default, NOT the drafting model. The founder may
+#: name another model when saving the configuration; this is the
+#: default the settings surface pre-fills.
+DEFAULT_SCOPED_MODEL = "claude-sonnet-5"
 
 #: The founder clearance, recorded verbatim in the configuration
 #: when the founder saves it. ``recorded_at`` is added at save time

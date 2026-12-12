@@ -115,7 +115,7 @@ export function DocumentGeneratorSection({ onOpen }: Props) {
           <label className="text-sm text-slate-400">Model</label>
           <input
             className="bg-slate-800 border border-slate-600 rounded px-3 py-2 text-slate-100 text-sm"
-            placeholder="claude-sonnet-4-20250514"
+            placeholder="claude-sonnet-5"
             value={model}
             onChange={(e) => setModel(e.target.value)}
           />

@@ -935,16 +935,42 @@ _GOAL_TAG_RE = re.compile(
     r"^\s*(?:[-*•]\s*)?\[(GOAL|BASELINE|INDICATOR)\]\s*[:\-]?\s*(.+)$")
 
 
+#: Bare refusal values: an element line whose entire value is a
+#: negation token is the model declining to fill that element — the
+#: degenerate form of the INSUFFICIENT reply the population prompt
+#: demands when the material establishes nothing (observed live
+#: 2026-12-11: tagged lines whose values were the bare word "NO"
+#: were stored as a baseline of "NO"). Such a line carries no
+#: content and is dropped at parse, so a reply made entirely of
+#: them yields no elements, exactly as an INSUFFICIENT reply does.
+#: Scoped to this parse path, where the INSUFFICIENT contract
+#: applies: a value with any substance beyond the token itself
+#: (e.g. the sentence "None observed") is content and is kept.
+_BARE_REFUSAL_VALUES = frozenset({
+    "no", "none", "n/a", "na", "insufficient", "not applicable",
+    "nothing",
+})
+
+
+def _is_bare_refusal(value: str) -> bool:
+    return value.strip().strip(".!").strip().lower() in _BARE_REFUSAL_VALUES
+
+
 def parse_goal_elements(text: str) -> dict:
     """Parse a canonical population reply into its three elements:
     goal lines, baseline lines, indicator lines. Untagged lines are
-    ignored — only the three governed element tags carry content."""
+    ignored — only the three governed element tags carry content.
+    Element lines whose entire value is a bare refusal token (see
+    _BARE_REFUSAL_VALUES) are dropped as no-content."""
     out = {"goal": [], "baseline": [], "indicators": []}
     key = {"GOAL": "goal", "BASELINE": "baseline", "INDICATOR": "indicators"}
     for line in (text or "").splitlines():
         m = _GOAL_TAG_RE.match(line)
         if m and m.group(2).strip():
-            out[key[m.group(1)]].append(m.group(2).strip())
+            value = m.group(2).strip()
+            if _is_bare_refusal(value):
+                continue
+            out[key[m.group(1)]].append(value)
     return out
 
 

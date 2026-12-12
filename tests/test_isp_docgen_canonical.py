@@ -351,6 +351,54 @@ def test_canonical_population_invents_nothing_without_basis(
     assert block["to_establish"]
 
 
+def test_parse_goal_elements_bare_refusal_reply_yields_no_content():
+    # The degenerate reply observed live 2026-12-11 (verification
+    # Finding 3): tagged lines whose values are the bare word "NO"
+    # are a refusal, not content — exactly as INSUFFICIENT is.
+    parsed = populate.parse_goal_elements(
+        "[GOAL] NO\n[BASELINE] NO\n[INDICATOR] NO")
+    assert parsed == {"goal": [], "baseline": [], "indicators": []}
+    parsed = populate.parse_goal_elements(
+        "[BASELINE] None\n[INDICATOR] N/A\n[GOAL] No.")
+    assert parsed == {"goal": [], "baseline": [], "indicators": []}
+
+
+def test_parse_goal_elements_mixed_reply_keeps_real_elements():
+    parsed = populate.parse_goal_elements(
+        "[GOAL] Ride the bus to the library twice a week.\n"
+        "[BASELINE] NO\n"
+        "[BASELINE] Rides with a travel card unprompted.\n"
+        "[INDICATOR] NONE\n"
+        "[INDICATOR] Taps the travel card without prompting.")
+    assert parsed["goal"] == ["Ride the bus to the library twice a week."]
+    assert parsed["baseline"] == ["Rides with a travel card unprompted."]
+    assert parsed["indicators"] == ["Taps the travel card without prompting."]
+
+
+def test_parse_goal_elements_short_factual_sentence_is_kept():
+    # A sentence that merely contains a negation word is content:
+    # only a value that is nothing but the bare token is dropped.
+    parsed = populate.parse_goal_elements("[BASELINE] None observed")
+    assert parsed["baseline"] == ["None observed"]
+
+
+def test_canonical_population_bare_refusal_reply_invents_nothing(
+        tmp_path, fake):
+    refusal = GoalModel(
+        goal_reply="[GOAL] NO\n[BASELINE] NO\n[INDICATOR] NO")
+    service = _service(tmp_path, refusal, resolver=local_resolver)
+    project = _project(service)
+    _add_material(service, project)
+    _canonical_with_goals(service, project)
+    view = service.generate(USER, project["id"], "ILS")
+    block = next(b for b in view["sections"]
+                 if b.get("goal_title") == "Independent Bus Travel")
+    assert block["goal_text"] == "" and block["baseline_text"] == ""
+    assert block["indicators"] == []
+    assert block["status"] == "incomplete"
+    assert block["to_establish"]
+
+
 def test_completed_block_preserved_on_regeneration(tmp_path, fake):
     service = _service(tmp_path, fake, resolver=local_resolver)
     project = _project(service)

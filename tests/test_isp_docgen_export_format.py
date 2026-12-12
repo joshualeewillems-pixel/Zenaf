@@ -197,6 +197,10 @@ def _build_document(service, project, svc):
 
 def _expected_lines(svc):
     lines = [
+        # The letterhead logo opens the delivered document
+        # (founder direction 2026-12-11 20:52 PT); this header
+        # carries no Conserved / Date written values.
+        populate.cali_project_logo_line(),
         f"Program {svc}",
         "UCI # 1234567",
         "Name Daniel Reyes  D.O.B 03/04/1995  Age 31",
@@ -250,6 +254,7 @@ def test_export_header_absent_fields_render_nothing(tmp_path):
     _name, content, _mt = service.export_document(
         USER, project["id"], "TDS", "canonical-md")
     assert _nonblank(content) == [
+        populate.cali_project_logo_line(),
         "Program TDS", "UCI # 1234567", "Name Daniel Reyes",
         "TDS Goals"]
     for absent in ("D.O.B", "Age", "Mother and Father", "Address:",

@@ -28,11 +28,13 @@ founder's own metadata and is applied at render time only.
 """
 from __future__ import annotations
 
+import base64
 import datetime
 import hashlib
 import html
 import json
 import re
+from pathlib import Path
 from typing import Callable, Optional
 
 from .templates import norm_title
@@ -718,6 +720,13 @@ def scaffold_document(template_sections: list, inputs: list
 # blocks), never stored, so it cannot go stale under reorder.
 
 HEADER_FIELDS = [
+    # The letterhead facts sit at the very top of the delivered
+    # document, above the Program line (founder exemplar 2026-12-11):
+    # whether the person is conserved, and the date the plan was
+    # written. They are header facts like every other field here —
+    # captured, edited, proposed and fingerprinted the same way.
+    ("conserved", "Conserved"),
+    ("date_written", "Date written"),
     ("uci", "UCI #"),
     ("name", "Name"),
     ("dob", "D.O.B"),
@@ -1182,6 +1191,41 @@ def render_draft(label: str, service: str, sections: list, questions: dict,
     return "\n".join(lines)
 
 
+# --- the delivered document's letterhead --------------------------------------
+#
+# The Cali Project logo is a constant of the DELIVERED document
+# (founder direction 2026-12-11 20:52 PT: "make sure the header and
+# logo are also on it"): program branding, not per-client data. It
+# is never washed, tokenized or stored per project, and it is no
+# part of the substantive document — the review-standing fingerprint
+# never sees it. It renders from the bundled asset at export time,
+# embedded as a data URI so the standalone delivered files (the
+# markdown and the HTML alike) carry the image itself and display
+# it wherever they are opened.
+
+_ASSET_DIR = Path(__file__).resolve().parent / "assets"
+CALI_PROJECT_LOGO_PATH = _ASSET_DIR / "cali_project_logo.jpg"
+_LOGO_DATA_URI: Optional[str] = None
+
+
+def cali_project_logo_data_uri() -> str:
+    """The bundled Cali Project logo as a data URI (read once)."""
+    global _LOGO_DATA_URI
+    if _LOGO_DATA_URI is None:
+        raw = CALI_PROJECT_LOGO_PATH.read_bytes()
+        _LOGO_DATA_URI = ("data:image/jpeg;base64,"
+                          + base64.b64encode(raw).decode("ascii"))
+    return _LOGO_DATA_URI
+
+
+def cali_project_logo_line() -> str:
+    """The logo as a markdown image line — the one image line the
+    canonical renderer emits, and the one md_to_html turns into a
+    right-aligned <img>: the letterhead position in the founder's
+    original (right side at the top, above the Program line)."""
+    return f"![The Cali Project]({cali_project_logo_data_uri()})"
+
+
 def render_canonical(service: str, sections: list) -> str:
     """Render the canonical ISP document — the professional artifact
     ONLY (founder direction 2026-12-10 §VI): the supplied example's
@@ -1189,21 +1233,31 @@ def render_canonical(service: str, sections: list) -> str:
     environment's apparatus (no banner, no legend, no inputs list, no
     provenance groupings, no to-establish lists, no questions).
 
-    Header lines render only when they carry a value; goal numbering
-    is derived here from position among goal blocks, continuous
-    across category boundaries; a category heading renders when the
-    category changes in document order. An element with no content
-    renders nothing — incompleteness lives in the working
-    environment, not in the exported document. Text is whatever the
-    caller passes (washed for storage; restored for the founder's
-    export)."""
-    lines = [f"Program {service}"]
+    The document opens with its letterhead: the Conserved line and
+    the Date written line (header facts, rendered only when they
+    carry a value, like every header line), then the Cali Project
+    logo, then the Program line. Header lines render only when they
+    carry a value; goal numbering is derived here from position
+    among goal blocks, continuous across category boundaries; a
+    category heading renders when the category changes in document
+    order. An element with no content renders nothing —
+    incompleteness lives in the working environment, not in the
+    exported document. Text is whatever the caller passes (washed
+    for storage; restored for the founder's export)."""
     header = next((b for b in sections if b.get("kind") == "header"), None)
     fields = (header or {}).get("header_fields") or {}
 
     def val(key: str) -> str:
         return (fields.get(key) or "").strip()
 
+    lines = []
+    if val("conserved"):
+        lines.append(f"Conserved {val('conserved')}")
+    if val("date_written"):
+        # Indented under the Conserved line, as in the original.
+        lines.append(f"  Date written {val('date_written')}")
+    lines.append(cali_project_logo_line())
+    lines.append(f"Program {service}")
     if val("uci"):
         lines.append(f"UCI # {val('uci')}")
     lines.append("")
@@ -1273,6 +1327,18 @@ def render_canonical(service: str, sections: list) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+#: A markdown image line carrying an embedded data URI — the only
+#: image shape the canonical renderer emits (the letterhead logo).
+#: The character classes exclude quotes and angle brackets, so a
+#: match is safe to place in an attribute unescaped. An image line
+#: pointing anywhere else (an external reference in washed draft
+#: text) does NOT match and stays literal text: the converter never
+#: fetches, and no new load behaviour appears in the legacy draft.
+_MD_IMAGE_RE = re.compile(
+    r"^!\[([^\]]*)\]\((data:image/[A-Za-z0-9.+-]+;base64,"
+    r"[A-Za-z0-9+/=]+)\)$")
+
+
 def md_to_html(md: str, title: str) -> str:
     out, in_list = [], False
     for raw in md.splitlines():
@@ -1289,6 +1355,16 @@ def md_to_html(md: str, title: str) -> str:
             out.append("</ul>")
             in_list = False
         if not line:
+            continue
+        img = _MD_IMAGE_RE.match(line)
+        if img:
+            # The letterhead position: right side at the top of the
+            # page, above the Program line that follows it.
+            out.append(
+                '<p style="text-align: right;">'
+                f'<img src="{img.group(2)}" '
+                f'alt="{html.escape(img.group(1))}" '
+                'style="max-width: 180px; height: auto;"></p>')
             continue
         esc = html.escape(line)
         esc = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", esc)

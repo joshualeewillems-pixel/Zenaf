@@ -303,6 +303,8 @@ export function caseloadIndicators(
 /** Canonical header fields, mirroring the backend's field order and
  * labels exactly — the header block is edited field by field. */
 export const HEADER_FIELD_DEFS: { key: string; label: string }[] = [
+  { key: 'conserved', label: 'Conserved' },
+  { key: 'date_written', label: 'Date written' },
   { key: 'uci', label: 'UCI #' },
   { key: 'name', label: 'Name' },
   { key: 'dob', label: 'D.O.B' },

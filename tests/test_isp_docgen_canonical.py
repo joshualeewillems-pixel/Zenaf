@@ -479,7 +479,12 @@ def test_canonical_export_is_the_professional_document_only(
         _populate_goal_by_hand(service, project, idx)
     _name, content, _mt = service.export_document(
         USER, project["id"], "ILS", "canonical-md")
-    assert content.startswith("Program ILS\nUCI # 1234567")
+    # The letterhead opens the document (founder direction
+    # 2026-12-11 20:52 PT): this header carries no Conserved / Date
+    # written values, so the logo line stands first, above Program.
+    assert content.startswith(
+        populate.cali_project_logo_line()
+        + "\nProgram ILS\nUCI # 1234567")
     assert "Name Daniel Reyes  D.O.B 03/04/1995  Age 31" in content
     assert "Service Coordinator Sam Ortiz" in content
     assert "ILS Goals" in content
@@ -689,7 +694,8 @@ def test_supersede_archives_legacy_byte_identical(tmp_path, fake):
     # The canonical export now serves the working document.
     _n3, content, _m3 = service.export_document(
         USER, project["id"], "ILS", "canonical-md")
-    assert content.startswith("Program ILS")
+    assert content.startswith(
+        populate.cali_project_logo_line() + "\nProgram ILS")
 
 
 # -- Item 0 clarification: identifier corrections + supersession standing --------

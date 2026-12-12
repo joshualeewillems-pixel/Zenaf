@@ -873,29 +873,42 @@ class DocGenService:
         return groups
 
     def _confirmed_canonical_name(self, project_id: str) -> str:
-        """The canonical name of the project's first confirmed link
-        (derived from its tokens' own forms), or "" when no link is
-        confirmed and resolving."""
+        """The canonical name a header may be filled with, or ""
+        — ONLY when attribution to the document's subject is
+        unambiguous: exactly one confirmed link resolves in the
+        project AND no candidate is still pending. A project's
+        material can link several people (the consumer, a parent,
+        a coach); the header names the subject, and while more
+        than one person is in play the system does not guess which
+        one that is — the founder can always type the name
+        directly, and the discussion equivalence (which names no
+        header) applies to every confirmed link regardless."""
         entries = self._person_form_entries(project_id)
         by_ref = {(e["input_id"], e["token"]): e for e in entries}
-        links, _d, _l = self._identity_records(project_id)
+        links, dismissed, linked_refs = self._identity_records(project_id)
+        if idlinks.detect_candidates(entries, linked_refs, dismissed):
+            return ""
+        resolving = []
         for record in links:
             forms = [by_ref[(ref["input_id"], ref["token"])]["form"]
                      for ref in record["refs"]
                      if (ref["input_id"], ref["token"]) in by_ref]
             if len(forms) >= 2:
-                return idlinks.canonical_name_for(forms)
-        return ""
+                resolving.append(forms)
+        if len(resolving) != 1:
+            return ""
+        return idlinks.canonical_name_for(resolving[0])
 
     def confirm_identity_link(self, user_id: str, project_id: str,
                               candidate_key: str) -> dict:
         """Confirm one candidate: the durable link record is
         written (token references + provenance — no name is stored;
-        the canonical name derives from the tokens' own forms), and
-        every canonical draft of the project whose header name
-        field is still empty gains the canonical name, stored
+        the canonical name derives from the tokens' own forms).
+        Where the confirmed link is the project's one link with no
+        candidate still pending, every canonical draft whose header
+        name field is still empty gains the canonical name, stored
         washed through the same discipline as the founder's own
-        header edit. A header he has already filled is never
+        header edit; a header he has already filled is never
         overwritten."""
         self._project(user_id, project_id)
         candidate = self._find_candidate(project_id, candidate_key)
@@ -904,8 +917,10 @@ class DocGenService:
                 "That identity candidate is no longer present in "
                 "this project's material.")
         # Wash the canonical name FIRST: if the wash refuses, the
-        # confirmation is not recorded and nothing changes.
-        name_token = self._wash_value(
+        # confirmation is not recorded and nothing changes. (The
+        # fill path washes again for its own write; this call is
+        # the gate, so its return value is not used here.)
+        self._wash_value(
             project_id, candidate.canonical_name, "canonical name",
             label="Name")
         self.store.add_identity_record(
@@ -915,17 +930,24 @@ class DocGenService:
             provenance={
                 "source": "founder_confirmation",
                 "confirmed_at": datetime.now(timezone.utc).isoformat()})
-        self._fill_canonical_headers(
-            user_id, project_id, name_token)
+        # The header fill goes through the same unambiguity gate
+        # as every other fill path: this link fills the header
+        # only when it is the project's one confirmed link with no
+        # candidate still pending.
+        self._apply_confirmed_link_to_headers(user_id, project_id)
         return self.identity_view(user_id, project_id)
 
     def dismiss_identity_candidate(self, user_id: str, project_id: str,
                                    candidate_key: str) -> dict:
         """Keep a candidate's forms separate, permanently for this
         project: the dismissal is recorded under the candidate's
-        key and the candidate is never proposed again. Nothing else
-        changes — the forms stay distinct tokens, exactly as the
-        washer left them."""
+        key and the candidate is never proposed again. The forms
+        stay distinct tokens, exactly as the washer left them. The
+        one indirect effect a dismissal can have: resolving the
+        last pending candidate can complete the conditions under
+        which an ALREADY-confirmed link fills a still-empty header
+        (see _confirmed_canonical_name), so the fill is
+        re-attempted here."""
         self._project(user_id, project_id)
         candidate = self._find_candidate(project_id, candidate_key)
         if candidate is None:
@@ -939,6 +961,7 @@ class DocGenService:
             provenance={
                 "source": "founder_dismissal",
                 "dismissed_at": datetime.now(timezone.utc).isoformat()})
+        self._apply_confirmed_link_to_headers(user_id, project_id)
         return self.identity_view(user_id, project_id)
 
     def _fill_canonical_headers(self, user_id: str, project_id: str,

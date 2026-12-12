@@ -136,6 +136,14 @@ Birth: 5/2/1990
 
 Jacob attends the day program on weekdays and rides the bus home."""
 
+MOTHER_TEXT = """Family contact summary, October 2026.
+Name: GUERRERO, JASMIN
+Relationship: Mother
+
+Staff report that Jasmin prepares refreshments for the family
+meetings. Jasmin visits on Sundays and brings his favorite foods.
+Jasmin said she will attend the next planning meeting."""
+
 
 class CountingModel:
     """Records every prompt; answers plainly for discussion and
@@ -249,6 +257,16 @@ def test_canonical_name_composed_from_caps_header_form():
     assert idlinks.canonical_name_for(["ROVEGNO, JACOB"]) == "Jacob Rovegno"
     assert idlinks.canonical_name_for(
         ["ROVEGNO, JACOB", "Jacob"]) == "Jacob Rovegno"
+
+
+def test_canonical_name_display_cases_caps_spaced_form():
+    # A person whose fullest form the material writes in capitals
+    # (a header-style spaced form) is proposed display-cased, the
+    # same rendering the composed comma path produces.
+    assert idlinks.canonical_name_for(
+        ["JASMIN GUERRERO", "Jasmin"]) == "Jasmin Guerrero"
+    assert idlinks.canonical_name_for(
+        ["Jacob Rovegno", "Jacob"]) == "Jacob Rovegno"
 
 
 # --- service behaviour ---------------------------------------------------------
@@ -381,6 +399,65 @@ def test_ambiguous_project_proposes_nothing(tmp_path, fake):
     view = service.identity_view(USER, project["id"])
     assert view["candidates"] == []
     assert view["links"] == []
+
+
+def test_two_people_header_waits_for_unambiguous_attribution(
+        tmp_path, fake):
+    """The live Jacob shape, generalized: the material links TWO
+    people (the consumer and his mother). Confirming the consumer's
+    link states the discussion equivalence at once, but the header
+    — which names the document's subject — is filled only once no
+    other candidate is pending and the confirmed link is the
+    project's only one. The system never guesses which linked
+    person the document is about."""
+    service = _service(tmp_path, fake)
+    project, _ipp, _coach = _project_with_material(service)
+    mother = service.add_input(
+        USER, project["id"], filename="family.txt",
+        input_type="client-info", period="October 2026",
+        source="family summary", text=MOTHER_TEXT)
+    assert mother["status"] == "washed"
+    view = service.identity_view(USER, project["id"])
+    by_name = {c["canonical_name"]: c for c in view["candidates"]}
+    assert set(by_name) == {"Jacob Rovegno", "Jasmin Guerrero"}
+
+    service.scaffold_draft(USER, project["id"], "ILS", canonical=True)
+    service.confirm_identity_link(
+        USER, project["id"], by_name["Jacob Rovegno"]["key"])
+    # The discussion equivalence applies immediately...
+    service.discuss(USER, project["id"], "What is missing?")
+    assert "IDENTITY LINKS (FOUNDER-CONFIRMED)" in fake.prompts[-1]
+    # ...but the header is NOT filled while another candidate pends.
+    draft = service.get_draft(USER, project["id"], "ILS")
+    assert draft["sections"][0]["header_fields"]["name"] == ""
+    # Resolving the other candidate (keep separate) completes the
+    # attribution, and the header fills with the consumer's name.
+    view = service.identity_view(USER, project["id"])
+    assert len(view["candidates"]) == 1
+    service.dismiss_identity_candidate(
+        USER, project["id"], view["candidates"][0]["key"])
+    draft = service.get_draft(USER, project["id"], "ILS")
+    assert draft["sections"][0]["header_fields"]["name"] == \
+        "Jacob Rovegno"
+
+
+def test_two_confirmed_links_header_stays_empty(tmp_path, fake):
+    service = _service(tmp_path, fake)
+    project, _ipp, _coach = _project_with_material(service)
+    service.add_input(
+        USER, project["id"], filename="family.txt",
+        input_type="client-info", period="October 2026",
+        source="family summary", text=MOTHER_TEXT)
+    service.scaffold_draft(USER, project["id"], "ILS", canonical=True)
+    for _ in range(2):
+        view = service.identity_view(USER, project["id"])
+        assert view["candidates"]
+        service.confirm_identity_link(
+            USER, project["id"], view["candidates"][0]["key"])
+    view = service.identity_view(USER, project["id"])
+    assert len(view["links"]) == 2
+    draft = service.get_draft(USER, project["id"], "ILS")
+    assert draft["sections"][0]["header_fields"]["name"] == ""
 
 
 def test_input_deletion_drops_link_records(tmp_path, fake):

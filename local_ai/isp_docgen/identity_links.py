@@ -113,7 +113,8 @@ def canonical_name_for(forms: list[str]) -> str:
         if key and key[0] == "full" and "," not in form:
             words = _strip_honorifics(_words(form))
             if len(words) >= 2:
-                return f"{words[0]} {words[-1]}"
+                return (f"{_display_word(words[0])} "
+                        f"{_display_word(words[-1])}")
     for form, key in parsed:
         if key and key[0] == "full":
             surname_part, _, rest = form.partition(",")

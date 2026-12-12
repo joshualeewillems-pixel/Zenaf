@@ -234,7 +234,7 @@ import {
 } from './skyPrefs'
 import { useSkyWeather, type SkyWeatherState } from './skyWeather'
 import { SKY_PATH_D, STARS } from './skyData'
-import { HIT_NODES, PAINTSTACK_TRANSFORM, PLAQUE_LABELS } from './skyGeometry'
+import { HIT_NODES, PAINTSTACK_TRANSFORM, PLAQUE_LABELS, STRUCTURE_REGIONS } from './skyGeometry'
 import {
   createSceneWater,
   FALL_CHANNELS,
@@ -275,6 +275,13 @@ export interface SkyBadge {
   inviteCount?: number
 }
 
+/** Which class of painted target a tap landed on (founder ruling,
+ *  2026-12-11): on this screen the LOGOS — seat emblems and the
+ *  bottom-line place logos — open conversations only; the painted
+ *  STRUCTURES and their lettered PLAQUES open the places'
+ *  interfaces. The scene reports the class; the view routes it. */
+export type SkyTapTarget = 'logo' | 'plaque' | 'structure'
+
 export interface LivingSkySceneProps {
   /** Badges keyed by archetype id (seats only). */
   badges: Record<string, SkyBadge>
@@ -290,8 +297,9 @@ export interface LivingSkySceneProps {
   /** The photo failed to load — the painted YOU disc shows instead. */
   youImgBroken: boolean
   onYouImgError: () => void
-  /** The view's existing tap handler, receiving production datum ids. */
-  onTap: (id: string) => void
+  /** The view's tap handler, receiving the production datum id
+   *  and the class of target tapped (see SkyTapTarget). */
+  onTap: (id: string, target: SkyTapTarget) => void
   /** The study toggles (Increment 3). Optional: absent = the study
    *  defaults, so existing mounts and tests are untouched. */
   prefs?: SkyPrefs
@@ -417,6 +425,21 @@ const PLACE_DISC_R = HIT_NODES.find((n) => n.id.startsWith('agent-'))!.discR
 const SEAT_DISC_R = HIT_NODES.find((n) => n.archetypeId)!.discR
 const strandKeyOf = (id: string): StrandKey | undefined =>
   id.startsWith('agent-') ? (id.slice('agent-'.length) as StrandKey) : undefined
+
+/* The YOU photo's golden ring (founder directive, 2026-12-11):
+ * every seat emblem carries a coloured band inside a thin dark
+ * finished edge; the visitor's photo sat bare. The ring mirrors
+ * the emblems' treatment, measured on the seat logo art: the
+ * band spans ≈0.07 of the disc radius at the disc's rim (the
+ * guardian/maverick/mentor art: band ≈0.905R–0.975R), and the
+ * finished edge is the same dark circle the seat and place
+ * logos get in the overlay below (r = discR, strokeWidth 1.2,
+ * rgba(11,10,9,0.55)). YOU's disc is 28.8, so the band is 2.0
+ * wide centred on r = discR − 1.0. The gold is a clear ring
+ * gold in the painting's own gold family (the clock's #a07c2c,
+ * the guardian band's #b58466). */
+const YOU_RING_GOLD = '#c9a227'
+const YOU_RING_BAND_W = 2.0
 
 /* The moon's full dark disc (r = 20, pre-×1.5), drawn through the
  * shared serializer in astro (moonPathD). */
@@ -1408,6 +1431,19 @@ export function LivingSkyScene({
                 pools at the ridge, where the mask — now the
                 painting's own contour — feathers it. Strength is
                 unchanged: washF · 0.88 in the sky only. */}
+            {/* preserveAspectRatio="none" is LOAD-BEARING (founder
+                find, 2026-12-11): an SVG <image> defaults to
+                "xMidYMid meet", and the wash asset's aspect
+                (1200×750 = 1.6) does not match this box
+                (400×150 = 2.67), so the default letterboxed the
+                wash to a 240-wide centred rectangle (x 80–320)
+                and the dusk sky showed as a rectangle flanked by
+                the scene's bare parchment background. The box is
+                the design (the gradient spans the sky band); the
+                image must stretch to fill it edge-to-edge. Every
+                other <image> in this scene sits in a box whose
+                aspect equals its asset's, so this is the only
+                element that needs the attribute. */}
             <image
               ref={washRef}
               href={washUrl}
@@ -1415,6 +1451,7 @@ export function LivingSkyScene({
               y={0}
               width={400}
               height={150}
+              preserveAspectRatio="none"
               opacity={0}
             />
           </g>
@@ -1845,6 +1882,46 @@ export function LivingSkyScene({
             <circle r={SEAT_DISC_R} />
           </clipPath>
         </defs>
+        {/* The painted structures (founder ruling, 2026-12-11):
+            each place's painted form — rotunda, bonsai bench,
+            scroll stall, strategy board, bamboo grove, well, tea
+            table — is a tap target for that place's INTERFACE,
+            where its logo (below) opens only the conversation.
+            These groups render FIRST in the hit overlay, so the
+            node discs and plaques rendered after them win every
+            overlap (the #664 rule): a logo sitting on its
+            structure keeps its own tap, and each plaque claims
+            its own rect. Each rect claims its tap exactly as the
+            plaques' hit rects do (pointer-events: all + its own
+            stopPropagation handler — the scroll2 hardening). */}
+        {STRUCTURE_REGIONS.map((r) => {
+          const place = HIT_NODES.find((n) => n.id === r.nodeId)
+          return (
+            <g
+              key={r.nodeId}
+              className="lstructure"
+              data-structure-for={r.nodeId}
+              data-node-id={r.nodeId}
+              onClick={() => onTap(r.nodeId, 'structure')}
+              role="button"
+              aria-label={`${place?.name ?? r.nodeId} — open its interface`}
+            >
+              <rect
+                className="lstructure-hit"
+                x={r.x}
+                y={r.y}
+                width={r.w}
+                height={r.h}
+                fill="transparent"
+                style={{ pointerEvents: 'all' }}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onTap(r.nodeId, 'structure')
+                }}
+              />
+            </g>
+          )
+        })}
         {HIT_NODES.map((n) => {
           const badge = n.archetypeId ? badges[n.archetypeId] : undefined
           const isYou = n.id === 'you'
@@ -1860,22 +1937,40 @@ export function LivingSkyScene({
               className="lnode"
               data-node-id={n.id}
               transform={`translate(${n.x},${n.y})`}
-              onClick={() => onTap(n.id)}
+              onClick={() => onTap(n.id, 'logo')}
               role="button"
               aria-label={n.name}
             >
               <circle r={n.hitR} fill="transparent" />
               {isYou && youPhoto ? (
-                <image
-                  href={youPhoto}
-                  x={-n.discR}
-                  y={-n.discR}
-                  width={n.discR * 2}
-                  height={n.discR * 2}
-                  clipPath="url(#lsky-you-clip)"
-                  preserveAspectRatio="xMidYMid slice"
-                  onError={() => onYouImgError()}
-                />
+                <>
+                  <image
+                    href={youPhoto}
+                    x={-n.discR}
+                    y={-n.discR}
+                    width={n.discR * 2}
+                    height={n.discR * 2}
+                    clipPath="url(#lsky-you-clip)"
+                    preserveAspectRatio="xMidYMid slice"
+                    onError={() => onYouImgError()}
+                  />
+                  {/* The golden ring (founder directive,
+                      2026-12-11): the band at the photo's rim
+                      plus the seats' own finished edge — see
+                      YOU_RING_GOLD above. */}
+                  <circle
+                    r={n.discR - YOU_RING_BAND_W / 2}
+                    fill="none"
+                    stroke={YOU_RING_GOLD}
+                    strokeWidth={YOU_RING_BAND_W}
+                  />
+                  <circle
+                    r={n.discR}
+                    fill="none"
+                    stroke="rgba(11,10,9,0.55)"
+                    strokeWidth={1.2}
+                  />
+                </>
               ) : null}
               {n.archetypeId ? (
                 seatLogo ? (
@@ -2000,8 +2095,11 @@ export function LivingSkyScene({
             hit-testable, the group's only painted content being
             the word), and the rect's own click handler stops
             propagation, so within the plaque's bounds the plaque
-            wins over every other handler, exactly as a tap on
-            the bottom-line logo dispatches. The groups render
+            wins over every other handler. A plaque dispatches
+            its place's id with the 'plaque' target class
+            (founder ruling, 2026-12-11: plaques open the
+            place's interface; only the logos open conversations).
+            The groups render
             after the lnode groups, so a plaque also wins the
             small overlaps where a cartouche's tap box crosses a
             bottom-line hit circle's edge. */}
@@ -2012,7 +2110,7 @@ export function LivingSkyScene({
             data-plaque-for={p.nodeId}
             data-node-id={p.nodeId}
             transform={`translate(${p.x},${p.y})`}
-            onClick={() => onTap(p.nodeId)}
+            onClick={() => onTap(p.nodeId, 'plaque')}
             role="button"
             aria-label={p.word}
           >
@@ -2026,7 +2124,7 @@ export function LivingSkyScene({
               style={{ pointerEvents: 'all' }}
               onClick={(e) => {
                 e.stopPropagation()
-                onTap(p.nodeId)
+                onTap(p.nodeId, 'plaque')
               }}
             />
             <text

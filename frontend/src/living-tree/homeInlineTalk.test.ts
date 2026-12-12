@@ -72,6 +72,7 @@ function ok(payload: unknown) {
 let container: HTMLDivElement
 let root: Root
 let calls: string[]
+let navigations: string[]
 let requests: Array<{ url: string; method: string; body: string | null }>
 let listFixture: Talk[]
 let listFails: boolean
@@ -324,10 +325,13 @@ describe('LivingTreeView home composition', () => {
   }
 
   function renderTree() {
+    navigations = []
     act(() => {
       root.render(
         React.createElement(LivingTreeView, {
-          onNavigate: () => {},
+          onNavigate: (view: string) => {
+            navigations.push(view)
+          },
           renderSheetContent: appLikeProvider,
           currentUserId: 'user-1',
         } as never),
@@ -373,7 +377,7 @@ describe('LivingTreeView home composition', () => {
     expect(container.textContent).toContain('home turn reply')
   })
 
-  it('tapping a plaque reaches its place — the strand panel opens, the resting talk unmounts (scroll2 fix)', async () => {
+  it('tapping a plaque reaches its place — the Living Palace navigation fires, no strand panel, no trunk fall-through (scroll2 fix; tap map 2026-12-11)', async () => {
     listFixture = [talk(TALK_CHAMPION, ['champion'], 'champion preview')]
     renderTree()
     await flush()
@@ -393,13 +397,17 @@ describe('LivingTreeView home composition', () => {
       rect.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
     })
     await flush()
-    // The word strand's panel resolved (design key 'voice') —
-    // the same destination the bottom-line security logo opens —
-    // and the resting (root) conversation unmounted: the two
-    // never coexist.
-    expect(calls.some((u) => u.includes('/conversation/strand/voice'))).toBe(true)
-    expect(container.querySelector('.lnarr')).not.toBeNull()
-    expect(container.querySelector('.lhome-talk')).toBeNull()
+    // The tap-map ruling (2026-12-11): the plaque opens its
+    // place's interface — the Guardian's Living Palace — through
+    // the shell navigation this render records. The strand panel
+    // the plaque used to open (the scroll2-era destination) no
+    // longer fires from the painting, and the tap never falls
+    // through to the world/trunk conversation: no strand
+    // conversation was fetched. (The shell owns the view swap
+    // itself; the resting talk's unmount on navigation is the
+    // shell's act, outside this harness.)
+    expect(navigations).toContain('living_palace')
+    expect(calls.some((u) => u.includes('/conversation/strand/'))).toBe(false)
   })
 
   it('opening a sheet unmounts the inline talk — the mounts never coexist', async () => {

@@ -27,12 +27,14 @@
  * until 2026-11-24 (his tap landed on the Campaign Board), the
  * Mentor until 2026-11-30 (his tap landed on the Garden), the
  * Ambassador later that day — until his tap landed on the Workshop
- * and EVERY seat had a home surface. No production tap opens a talk
- * sheet now; the tap handler's fallback branch is the only opener
- * left, serving any seat without a world. The setup below holds the
- * Ambassador in that world-less state (his SEAT_HOME_NAV entry
- * removed per test, restored after), so the sheet tests still reach
- * the sheet through the production fallback itself.
+ * and EVERY seat had a home surface. The founder's tap-map ruling
+ * (2026-12-11) then changed the scene's map: a seat's LOGO opens
+ * its conversation again, and the home surfaces are reached
+ * through the places' structures and plaques. The setup below
+ * still holds the Ambassador world-less (his SEAT_HOME_NAV entry
+ * removed per test, restored after) — his logo tap reaches the
+ * sheet either way, and the place-routing tests can tell the
+ * logo's conversation apart from a home-surface landing.
  *
  * No JSX (vitest includes *.test.ts only): createElement throughout.
  */
@@ -181,6 +183,17 @@ function clickNode(initials: string) {
   })
 }
 
+/** Dispatches a click on a scene element by selector (the tap-map
+ *  tests tap plaques, structures and place logos directly). */
+async function tapScene(selector: string) {
+  const el = container.querySelector(selector)
+  if (!el) throw new Error(`scene element "${selector}" not found`)
+  act(() => {
+    el.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  })
+  await flush()
+}
+
 async function click(el: Element) {
   await act(async () => {
     ;(el as HTMLElement).click()
@@ -284,28 +297,28 @@ describe('direct seat tap (T2)', () => {
   })
 })
 
-describe('seat home surfaces (founder, 2026-11-24)', () => {
-  it('tapping the Champion lands on the Campaign Board split view — no talk sheet opens', async () => {
+describe('seat home surfaces (founder, 2026-11-24; tap map re-ruled 2026-12-11)', () => {
+  it('tapping the Champion’s LOGO opens his conversation — the board is reached through his place', async () => {
     renderTree()
     await flush()
     clickNode('CH')
     await flush()
-    // The board IS his home surface: the tap navigates the shell to
-    // it directly, instead of opening the talk sheet with the board
-    // buried in its Other actions menu.
-    expect(navigations).toContain('campaign_board')
-    expect(dialog()).toBeNull()
-    expect(talkCalls('champion')).toHaveLength(0)
+    // Tap map (2026-12-11): logos open conversations only. The
+    // Campaign Board landing moved to the strategy board's
+    // structure and plaque (see the tap-map suite below).
+    expect(navigations).not.toContain('campaign_board')
+    expect(dialog()).not.toBeNull()
+    expect(talkCalls('champion').length).toBeGreaterThan(0)
   })
 
-  it('tapping the Maverick lands on the Scroll — the shelf of scrolls is their home surface', async () => {
+  it('tapping the Maverick’s LOGO opens their conversation, not the Scroll', async () => {
     renderTree()
     await flush()
     clickNode('MA')
     await flush()
-    expect(navigations).toContain('jynx_scroll')
-    expect(dialog()).toBeNull()
-    expect(talkCalls('maverick')).toHaveLength(0)
+    expect(navigations).not.toContain('jynx_scroll')
+    expect(dialog()).not.toBeNull()
+    expect(talkCalls('maverick').length).toBeGreaterThan(0)
   })
 
   it('a seat without a home surface still opens its talk sheet on tap', async () => {
@@ -320,6 +333,57 @@ describe('seat home surfaces (founder, 2026-11-24)', () => {
     expect(navigations).not.toContain('campaign_board')
     expect(dialog()).not.toBeNull()
     expect(talkCalls('ambassador').length).toBeGreaterThan(0)
+  })
+})
+
+describe('the landing scroll’s tap map (founder ruling, 2026-12-11)', () => {
+  it('the strategy board’s structure lands on the Campaign Board — no talk sheet', async () => {
+    renderTree()
+    await flush()
+    await tapScene('g.lstructure[data-structure-for="agent-number"] rect.lstructure-hit')
+    expect(navigations).toContain('campaign_board')
+    expect(dialog()).toBeNull()
+    expect(talkCalls('champion')).toHaveLength(0)
+  })
+
+  it('the rotunda’s structure lands on the Living Palace', async () => {
+    renderTree()
+    await flush()
+    await tapScene('g.lstructure[data-structure-for="agent-word"] rect.lstructure-hit')
+    expect(navigations).toContain('living_palace')
+    expect(dialog()).toBeNull()
+    expect(talkCalls('guardian')).toHaveLength(0)
+  })
+
+  it('the security plaque lands on the Living Palace — not the strand roots panel', async () => {
+    renderTree()
+    await flush()
+    await tapScene('g.lplaque[data-plaque-for="agent-word"] rect.lplaque-hit')
+    expect(navigations).toContain('living_palace')
+    expect(dialog()).toBeNull()
+    // The strand Conductor panel never opens: no strand panel
+    // state is visible in the narrative area.
+    expect(container.textContent).not.toContain('with the Conductor')
+  })
+
+  it('the well’s bottom-line logo opens the Conductor’s conversation', async () => {
+    renderTree()
+    await flush()
+    await tapScene('g.lnode[data-node-id="agent-image"]')
+    expect(navigations).not.toContain('aria_atelier')
+    expect(dialog()).not.toBeNull()
+    expect(talkCalls('conductor').length).toBeGreaterThan(0)
+  })
+
+  it('the tea table’s structure lands on the Ambassador’s interface when he has one', async () => {
+    // The setup holds the Ambassador world-less; restore his home
+    // surface for this test so the structure tap can land on it.
+    if (AMBASSADOR_HOME) SEAT_HOME_NAV['ambassador'] = AMBASSADOR_HOME
+    renderTree()
+    await flush()
+    await tapScene('g.lstructure[data-structure-for="agent-sound"] rect.lstructure-hit')
+    expect(navigations).toContain('lucian_workshop')
+    expect(dialog()).toBeNull()
   })
 })
 
@@ -348,59 +412,55 @@ describe('compact-head menu (T6 + C1/C2)', () => {
     ).toBe(false)
   })
 
-  it('the mentor tap lands on the Garden, his home surface (seat landing, founder 2026-11-24)', async () => {
+  it('the mentor’s logo opens his conversation (tap map, 2026-12-11)', async () => {
     renderTree()
     await flush()
     clickNode('ME')
     await flush()
-    // Rumi has a built interface, so his tap lands on it — the
-    // split view with his conversation beside the Garden — instead
-    // of opening his sheet. (Founder ruling, 2026-11-24: seats land
-    // on the interface — a pending first meeting does not preempt
-    // it.) His head menu's composition — The Garden, Vision map,
-    // Vision (tables) — is unchanged and covered in
+    // Until 2026-12-11 this tap landed on the Garden (the
+    // 2026-11-24 seat landing). The tap-map ruling moved the
+    // interface landing to his place: the bamboo grove's structure
+    // and plaque. His head menu's composition — The Garden, Vision
+    // map, Vision (tables) — is unchanged and covered in
     // livingTreeHeaderMenu.test.ts.
-    expect(navigations).toContain('rumi_garden')
-    expect(dialog()).toBeNull()
-    expect(talkCalls('mentor')).toHaveLength(0)
+    expect(navigations).not.toContain('rumi_garden')
+    expect(dialog()).not.toBeNull()
+    expect(talkCalls('mentor').length).toBeGreaterThan(0)
   })
 
-  it('the skeptic tap lands on the Bench, her home surface (seat landing, founder 2026-11-24)', async () => {
+  it('the skeptic’s logo opens her conversation (tap map, 2026-12-11)', async () => {
     renderTree()
     await flush()
     clickNode('SK')
     await flush()
-    // Severine has a built interface, so her tap lands on it — the
-    // split view with her conversation beside the Bench — instead of
-    // opening her sheet. (Founder ruling, 2026-11-24: seats land on
-    // the interface — a pending first meeting does not preempt it.)
-    // Her head menu's composition — The Bench, Signal review — is
-    // unchanged and covered in livingTreeHeaderMenu.test.ts.
-    expect(navigations).toContain('bench')
-    expect(dialog()).toBeNull()
-    expect(talkCalls('skeptic')).toHaveLength(0)
+    // The Bench landing moved to the bonsai bench's structure and
+    // plaque. Her head menu's composition — The Bench, Signal
+    // review — is unchanged and covered in
+    // livingTreeHeaderMenu.test.ts.
+    expect(navigations).not.toContain('bench')
+    expect(dialog()).not.toBeNull()
+    expect(talkCalls('skeptic').length).toBeGreaterThan(0)
   })
 
-  it('the conductor tap lands on the Atelier, her home surface (seat landing, founder 2026-11-24)', async () => {
+  it('the conductor’s logo opens her conversation (tap map, 2026-12-11)', async () => {
     renderTree()
     await flush()
     clickNode('CO')
     await flush()
-    // Aria has a built interface, so her tap lands on it — the split
-    // view with her conversation beside the Well — instead of opening
-    // her sheet. (Founder ruling, 2026-11-24: seats land on the
-    // interface — a pending first meeting does not preempt it.) Her head
-    // menu's composition — Workspace Organizer, The Atelier — is
-    // unchanged and covered in livingTreeHeaderMenu.test.ts.
-    expect(navigations).toContain('aria_atelier')
-    expect(dialog()).toBeNull()
-    expect(talkCalls('conductor')).toHaveLength(0)
+    // The Atelier landing moved to the well's structure and
+    // plaque. Her head menu's composition — Workspace Organizer,
+    // The Atelier — is unchanged and covered in
+    // livingTreeHeaderMenu.test.ts.
+    expect(navigations).not.toContain('aria_atelier')
+    expect(dialog()).not.toBeNull()
+    expect(talkCalls('conductor').length).toBeGreaterThan(0)
   })
 
-  it('the conductor tap lands on the Atelier even while her first meeting is still to begin (founder ruling, 2026-11-24)', async () => {
+  it('the well tap lands on the Atelier even while her first meeting is still to begin (founder ruling, 2026-11-24, carried by the 2026-12-11 tap map)', async () => {
     // An 'intro' marker is the fresh-tree invitation — her sheet head
-    // would carry the Begin door. The ruling: seats land ON the
-    // interface; a pending first meeting does not preempt the landing.
+    // would carry the Begin door. The 2026-11-24 ruling (a pending
+    // first meeting does not preempt the interface landing) now
+    // rides the place's targets: the well opens the Atelier.
     extraMarkers = {
       conductor: {
         attention: true,
@@ -411,8 +471,7 @@ describe('compact-head menu (T6 + C1/C2)', () => {
     }
     renderTree()
     await flush()
-    clickNode('CO')
-    await flush()
+    await tapScene('g.lstructure[data-structure-for="agent-image"] rect.lstructure-hit')
     expect(navigations).toContain('aria_atelier')
     expect(dialog()).toBeNull()
     expect(talkCalls('conductor')).toHaveLength(0)
@@ -713,17 +772,26 @@ describe('maverick mint (2026-11-12)', () => {
     }
   })
 
-  it('tapping the Maverick lands on the Scroll — the talk sheet (and its Mint row) no longer opens on tap', async () => {
-    // Founder ruling 2026-11-24: seat taps land on the seat's
-    // interface, interface-first. The Maverick's sheet — Mint
-    // included — is no longer the tap destination; the Mint item
-    // itself is unchanged in the header-menu model (test above).
+  it('tapping the Maverick’s logo opens the talk sheet again — Mint row in its menu (tap map, 2026-12-11)', async () => {
+    // From 2026-11-24 to 2026-12-11 the Maverick's tap landed on
+    // the Scroll and the sheet never opened. The tap-map ruling
+    // restored the logo → conversation map: the sheet opens, and
+    // its Other actions menu carries the Mint row (the header-menu
+    // model itself is unchanged — test above). The Scroll is now
+    // reached through the scroll stall's structure and plaque.
     renderTree()
     await flush()
     clickNode('MA')
     await flush()
-    expect(navigations).toContain('jynx_scroll')
-    expect(dialog()).toBeNull()
+    expect(navigations).not.toContain('jynx_scroll')
+    expect(dialog()).not.toBeNull()
+    expect(talkCalls('maverick').length).toBeGreaterThan(0)
+    await click(buttonByLabel('Other actions'))
+    expect(
+      Array.from(container.querySelectorAll('button.lrow')).some(
+        (b) => b.querySelector('.lrow-t')?.textContent === 'Mint',
+      ),
+    ).toBe(true)
   })
 
   it('other seats show no Mint row', async () => {

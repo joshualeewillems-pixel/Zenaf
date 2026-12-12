@@ -775,12 +775,22 @@ def new_goal_block(category: str = "", goal_title: str = "") -> dict:
     # directly; `proposal_applied` = the reviewer accepted a
     # discussion proposal into the element. Both are founder acts:
     # generation never overwrites an element either flag covers.
+    # The dicts also carry the goal's TITLE (tracked under "title"):
+    # the title is a first-class part of the goal — authored/edited
+    # like the elements, proposed by population like the elements,
+    # and preserved under regeneration like the elements — but it is
+    # a label, not a completeness element, so it stays out of
+    # GOAL_ELEMENTS and out of the status count.
     block["authored"] = {el: False for el in GOAL_ELEMENTS}
+    block["authored"]["title"] = False
     block["proposal_applied"] = {el: False for el in GOAL_ELEMENTS}
+    block["proposal_applied"]["title"] = False
     return block
 
 
 def _element_filled(block: dict, element: str) -> bool:
+    if element == "title":
+        return bool((block.get("goal_title") or "").strip())
     if element == "goal":
         return bool((block.get("goal_text") or "").strip())
     if element == "baseline":
@@ -818,6 +828,10 @@ def canonical_to_establish(block: dict) -> list:
                 if not (fields.get(k) or "").strip()]
     name = block.get("goal_title") or "this goal"
     items = []
+    if not _element_filled(block, "title"):
+        items.append(
+            "A short descriptive title for this goal — the heading "
+            "the delivered document carries for it.")
     if not _element_filled(block, "goal"):
         items.append(f"The goal statement (desired outcome) for “{name}”.")
     if not _element_filled(block, "baseline"):
@@ -924,6 +938,7 @@ CURRENT MATERIAL (recent observations and notes):
 {current}
 
 Write the elements of this goal as tagged lines, one element per line:
+[TITLE] a short descriptive title for this goal — a label drawn from the goal's own content in the material, never a new fact (include this line ONLY if the goal title above is (untitled); a goal that already has a title keeps it)
 [GOAL] the desired developmental or functional outcome, in one line
 [BASELINE] a line describing the person's CURRENT abilities, circumstances, observed limitations or support requirements (repeat the tag for several lines if needed)
 [INDICATOR] one observable or measurable development by which movement toward the goal can be recognised (one line per indicator)
@@ -932,7 +947,7 @@ Rules: a [BASELINE] line must be supported by the CURRENT material — never pre
 
 
 _GOAL_TAG_RE = re.compile(
-    r"^\s*(?:[-*•]\s*)?\[(GOAL|BASELINE|INDICATOR)\]\s*[:\-]?\s*(.+)$")
+    r"^\s*(?:[-*•]\s*)?\[(TITLE|GOAL|BASELINE|INDICATOR)\]\s*[:\-]?\s*(.+)$")
 
 
 #: Bare refusal values: an element line whose entire value is a
@@ -957,13 +972,14 @@ def _is_bare_refusal(value: str) -> bool:
 
 
 def parse_goal_elements(text: str) -> dict:
-    """Parse a canonical population reply into its three elements:
-    goal lines, baseline lines, indicator lines. Untagged lines are
-    ignored — only the three governed element tags carry content.
-    Element lines whose entire value is a bare refusal token (see
-    _BARE_REFUSAL_VALUES) are dropped as no-content."""
-    out = {"goal": [], "baseline": [], "indicators": []}
-    key = {"GOAL": "goal", "BASELINE": "baseline", "INDICATOR": "indicators"}
+    """Parse a canonical population reply into its elements: title
+    lines, goal lines, baseline lines, indicator lines. Untagged
+    lines are ignored — only the governed element tags carry
+    content. Element lines whose entire value is a bare refusal
+    token (see _BARE_REFUSAL_VALUES) are dropped as no-content."""
+    out = {"title": [], "goal": [], "baseline": [], "indicators": []}
+    key = {"TITLE": "title", "GOAL": "goal", "BASELINE": "baseline",
+           "INDICATOR": "indicators"}
     for line in (text or "").splitlines():
         m = _GOAL_TAG_RE.match(line)
         if m and m.group(2).strip():
@@ -1003,9 +1019,10 @@ def goal_block_selection(block: dict, prev_sections: dict, chunks: list,
 def prepare_goal_block(service: str, block: dict, prev_sections: dict,
                        chunks: list, generate: Callable[[str], str],
                        prev_sources: Optional[dict] = None) -> dict:
-    """Populate ONE goal block's empty, unprotected elements from the
-    selected washed material, through the caller's governed generate
-    callable — the canonical analogue of prepare_section.
+    """Populate ONE goal block's empty, unprotected elements — and
+    its title, under the same rule — from the selected washed
+    material, through the caller's governed generate callable — the
+    canonical analogue of prepare_section.
 
     Preservation discipline (the #649 standard, at element
     granularity): an element that already holds content — generated,
@@ -1023,7 +1040,13 @@ def prepare_goal_block(service: str, block: dict, prev_sections: dict,
             and not _element_protected(block, el)]
     if block.get("baseline_pending") and "baseline" in fill:
         fill.remove("baseline")
-    if not fill:
+    # The title is populated under the same discipline as the
+    # elements: only when it is empty and unprotected. A title that
+    # already holds content — founder-authored, proposal-applied or
+    # previously populated — is never re-rolled (the #649 standard).
+    title_fill = (not _element_filled(block, "title")
+                  and not _element_protected(block, "title"))
+    if not fill and not title_fill:
         return refresh_canonical_block(block)
     pseudo = _goal_pseudo_section(block)
     hist_text, cur_text, _meta = select_material(
@@ -1064,6 +1087,9 @@ def prepare_goal_block(service: str, block: dict, prev_sections: dict,
     retagged = provenance_guard(pg, hist_text, cur_text)
     baseline_lines = pg["established"] + [
         f"From the previous plan: {ln}" for ln in pg["historical"]]
+    if title_fill and parsed["title"]:
+        block["goal_title"] = parsed["title"][0]
+        block["title"] = block["goal_title"]
     if "goal" in fill and parsed["goal"]:
         block["goal_text"] = " ".join(parsed["goal"])
     if "baseline" in fill and baseline_lines:
@@ -1181,28 +1207,33 @@ def render_canonical(service: str, sections: list) -> str:
     if val("uci"):
         lines.append(f"UCI # {val('uci')}")
     lines.append("")
-    name_line = ""
+    # The name line carries Name, D.O.B and Age together, in the
+    # exemplar's own arrangement (founder exemplar 2026-12-11,
+    # superseding the Dec-10 direction's dash notation): the three
+    # labelled parts in order, space-separated, each present only
+    # when it carries a value.
+    name_parts = []
     if val("name"):
-        name_line = f"Name {val('name')}"
+        name_parts.append(f"Name {val('name')}")
     if val("dob"):
-        name_line += f" — D.O.B {val('dob')}"
+        name_parts.append(f"D.O.B {val('dob')}")
     if val("age"):
-        name_line += f" — Age {val('age')}"
-    if name_line:
-        lines.append(name_line)
+        name_parts.append(f"Age {val('age')}")
+    if name_parts:
+        lines.append("  ".join(name_parts))
     if val("email"):
         lines.append(f"Email {val('email')}")
     if val("phone"):
         lines.append(f"Phone {val('phone')}")
     lines.append("")
     if val("parents"):
-        lines.append(f"Parent(s)/Guardian(s) {val('parents')}")
+        lines.append(f"Mother and Father {val('parents')}")
     if val("address"):
-        lines.append(f"Address {val('address')}")
+        lines.append(f"Address: {val('address')}")
     if val("service_coordinator"):
         lines.append(f"Service Coordinator {val('service_coordinator')}")
     if val("service_coordinator_email"):
-        lines.append(f"Email {val('service_coordinator_email')}")
+        lines.append(f"Email: {val('service_coordinator_email')}")
     lines.append("")
     lines.append(f"{service} Goals")
     number = 0
@@ -1218,7 +1249,14 @@ def render_canonical(service: str, sections: list) -> str:
             if category:
                 lines.append(f"## {category}")
                 lines.append("")
-        lines.append(f"### Goal {number}: {block.get('goal_title', '')}")
+        goal_title = (block.get("goal_title") or "").strip()
+        if goal_title:
+            lines.append(f"### Goal {number}: {goal_title}")
+        else:
+            # No dangling colon for an untitled goal: the heading is
+            # the number alone, and the missing title is the working
+            # environment's to-establish item, not the artifact's.
+            lines.append(f"### Goal {number}")
         lines.append("")
         if (block.get("goal_text") or "").strip():
             lines.append(f"Goal: {block['goal_text'].strip()}")

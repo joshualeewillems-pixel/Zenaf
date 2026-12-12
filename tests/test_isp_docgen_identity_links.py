@@ -153,6 +153,48 @@ Staff report that Jasmin prepares refreshments for the family
 meetings. Jasmin visits on Sundays and brings his favorite foods.
 Jasmin said she will attend the next planning meeting."""
 
+# A real IPP header shape (modelled on the founder's actual SARC
+# IPP, synthetic values): text extraction flattens the form grid
+# into dozens of short lines, the mother's full form appears early
+# on a non-name-field line, and the Consumer Identification
+# section's name field sits deep in the header block — past the
+# twentieth restored line.
+LONG_HEADER_IPP = """San Andreas Regional Center
+Person/Family Centered Planning
+INDIVIDUAL PROGRAM PLAN (IPP)
+Date of IPP: 8/25/2023 Next IPP: 2/28/2026
+Birth: 3/14/1991 UCI#: 7654321
+Mother: JASMIN GUERRERO Date: 8/25/2023
+Approved: 9/1/2023
+Approved: San Andreas Regional Center
+Distribution: Client; Father; Mother; Emergency Contact
+Address: 123 Main Street
+Phone: (831) 555-0142
+Family email: family@example.com
+Part I - Introductory Statement
+We met to establish a plan to support Jacob.
+Legal Info:
+Legal Status: Conserved
+Comments:
+Service Coordinator: IVETT VAZQUEZ
+Case Manager: Regional Center
+Meeting Type: Annual Review
+Plan Year: 2026
+Review Date: 8/25/2023
+Eligibility: Regional Center Client
+Funding Source: Medicaid Waiver
+Residential Provider: Group Home
+Day Program: Weekdays
+Transportation: Bus Pass
+Consumer Identification
+Name: ROVEGNO, JACOB
+Birth: 3/14/1991
+UCI#: 7654321
+PAGE 1
+
+Jacob lives in a group home with five other residents. Jacob enjoys
+video games and anime. Jacob's mother Jasmin visits on Sundays."""
+
 
 class CountingModel:
     """Records every prompt; answers plainly for discussion and
@@ -576,6 +618,29 @@ def test_stored_nonsubject_link_has_no_effects(tmp_path, fake):
     assert draft["sections"][0]["header_fields"]["name"] == ""
     service.discuss(USER, project["id"], "What is missing?")
     assert "IDENTITY LINKS" not in fake.prompts[-1]
+
+
+def test_subject_found_deep_in_a_long_form_grid_header(
+        tmp_path, fake):
+    """Regression for the founder's real IPP shape: the name field
+    sits past the twentieth restored header line (a flattened
+    form grid), and the mother's full form appears EARLIER in the
+    header on a non-name-field line. The subject is still the
+    person the name field declares — and only his card is
+    proposed."""
+    service = _service(tmp_path, fake)
+    project = service.create_project(USER, "Long header IPP",
+                                     ["ILS", "TDS"])
+    row = service.add_input(
+        USER, project["id"], filename="ipp-long.txt",
+        input_type="prev-isp", period="2023",
+        source="regional center", text=LONG_HEADER_IPP)
+    assert row["status"] == "washed"
+    assert service._subject_key(project["id"]) == SUBJECT
+    view = service.identity_view(USER, project["id"])
+    assert [c["canonical_name"] for c in view["candidates"]] == \
+        ["Jacob Rovegno"]
+    assert "Jasmin" not in str(view) and "Guerrero" not in str(view)
 
 
 def test_no_plan_document_header_no_candidates(tmp_path, fake):

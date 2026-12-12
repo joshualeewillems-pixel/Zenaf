@@ -58,8 +58,22 @@ established around every dispatch:
   coverage assertions — deterministic identifier shapes and token
   structural integrity, independent of the detector — run against
   the EXACT assembled outbound payload, scaffold and all: a
-  surviving phone-shaped string refuses the dispatch wherever it
-  sits. Any refusal means nothing is dispatched — there is no
+  surviving phone-shaped string in CAPTURED material refuses the
+  dispatch wherever it sits. One provenance exception, deliberate
+  (founder-hit wedge, 2026-12-11): a discussion payload also
+  carries the assistant's own previous replies, and generated text
+  is not captured material — it is model output over
+  already-dispatched washed content, which can contain no captured
+  identifier the gate has not already passed on, because the model
+  only ever saw tokens. Asserting coverage over generated turns as
+  if they were captured material wedged a live project permanently
+  (a reply's own digit run / phone-shaped string refused every
+  later turn). The discussion path therefore evaluates the
+  assertions over the payload with generated turns replaced by a
+  provenance placeholder (``assertion_text`` below): every captured
+  segment — inputs, founder turns, draft state, scaffold — is
+  asserted exactly as composed, and the evaluation record states
+  the scope. Any refusal means nothing is dispatched — there is no
   fallback to an unevaluated send.
 
 - RECORDED RESOLUTION: every dispatch outcome (allowed or refused)
@@ -383,7 +397,13 @@ class DispatchEvaluation:
     tier: str
     detector_identity: str
     assurance_version: str
-    assertion_count: int  # assurance findings on the exact payload (0 = clean)
+    assertion_count: int  # assurance findings on the asserted text (0 = clean)
+    #: What the coverage assertions ran over: "exact_payload" (the
+    #: assembled outbound payload, the default everywhere) or
+    #: "provenance_scoped" (the discussion path: the payload with
+    #: generated assistant turns replaced by a provenance placeholder
+    #: — captured material asserted exactly as composed).
+    assertion_scope: str = "exact_payload"
     refusal_reasons: tuple[str, ...] = ()
     gate_reasons: tuple[str, ...] = ()
     #: Whether the target was the founder-cleared docgen-scoped
@@ -405,6 +425,7 @@ class DispatchEvaluation:
             "detector_identity": self.detector_identity,
             "assurance_version": self.assurance_version,
             "assertion_count": self.assertion_count,
+            "assertion_scope": self.assertion_scope,
             "gate_reasons": list(self.gate_reasons),
             "refusal_reasons": list(self.refusal_reasons),
             "restrictions": restrictions.to_envelope() if restrictions else None,
@@ -437,6 +458,7 @@ def evaluate_dispatch(
     target: DispatchTarget,
     policy: Optional[WashingBoundaryPolicy] = None,
     material_reasons: tuple[str, ...] = (),
+    assertion_text: Optional[str] = None,
 ) -> DispatchEvaluation:
     """Run the release evaluation for one dispatch.
 
@@ -449,8 +471,14 @@ def evaluate_dispatch(
     2. material re-verification — ``material_reasons`` from
        ``verify_materials`` over the washed material payloads being
        composed into this dispatch.
-    3. the independent coverage assertions over the EXACT assembled
-       outbound payload, counted for the record.
+    3. the independent coverage assertions, counted for the record —
+       over the EXACT assembled outbound payload, unless the caller
+       supplies ``assertion_text``: the same payload with segments
+       whose provenance is GENERATED (the discussion path's prior
+       assistant turns — model output over already-dispatched washed
+       content, never captured material) replaced by a provenance
+       placeholder. Captured segments are asserted exactly as
+       composed either way; the record states which scope governed.
     """
     pol = policy if policy is not None else load_boundary_policy()
     destination = target.destination
@@ -469,7 +497,12 @@ def evaluate_dispatch(
     gate_reasons = tuple(material_reasons)
     reasons.extend(gate_reasons)
 
-    findings = assurance.assert_payload(payload)
+    if assertion_text is None:
+        findings = assurance.assert_payload(payload)
+        assertion_scope = "exact_payload"
+    else:
+        findings = assurance.assert_payload(assertion_text)
+        assertion_scope = "provenance_scoped"
     assertion_reasons = []
     for f in findings:
         reason = f"coverage_assertion:{f.kind}"
@@ -491,6 +524,7 @@ def evaluate_dispatch(
         detector_identity=identity.IDENTITY_WASH_VERSION,
         assurance_version=assurance.ASSURANCE_VERSION,
         assertion_count=len(findings),
+        assertion_scope=assertion_scope,
         refusal_reasons=tuple(seen),
         gate_reasons=gate_reasons,
         founder_cleared=target.founder_cleared,

@@ -104,6 +104,16 @@ def _section_successfully_completed(section: dict) -> bool:
 #: the cap does not bite there.
 DISCUSSION_MAX_OUTPUT_TOKENS = 16384
 
+#: What replaces a generated (assistant) turn in the assertion
+#: variant of a discussion payload (see _run_discussion_turn): the
+#: coverage assertions evaluate captured material exactly as
+#: composed, and a generated turn's provenance — model output over
+#: already-dispatched washed material — stands in place of its text.
+#: Carries no identifier shapes by construction.
+_GENERATED_TURN_PLACEHOLDER = (
+    "[prior generated reply — model output over already-dispatched "
+    "washed material; coverage assertions scope to captured material]")
+
 
 def _default_model_factory(user_id: str, store: Optional[DocGenStore] = None,
                            max_tokens: Optional[int] = None
@@ -266,10 +276,12 @@ class DocGenService:
         return dispatch_mod.in_process_target()
 
     def _evaluate(self, payload: str, target: dispatch_mod.DispatchTarget,
-                  material_reasons: tuple = ()):
+                  material_reasons: tuple = (),
+                  assertion_text: Optional[str] = None):
         return dispatch_mod.evaluate_dispatch(
             payload, target=target, policy=self._boundary_policy,
-            material_reasons=material_reasons)
+            material_reasons=material_reasons,
+            assertion_text=assertion_text)
 
     def _policy(self):
         """The deployment-pinned boundary policy governing this
@@ -1275,21 +1287,57 @@ class DocGenService:
         plan = self._plan_dispatch(user_id, records, discussion=True)
         target = plan["target"]
         included, withheld = plan["included"], plan["withheld"]
-        convo = "\n".join(
-            [f"{'Professional' if m['role'] == 'founder' else 'Assistant'}: "
-             f"{m['washed_text']}" for m in history]
-            + [f"Professional: {founder_payload}"])
-        prompt = (
-            f"{DISCUSSION_INSTRUCTIONS}\n\n"
-            f"WASHED MATERIAL AND DRAFT STATE:\n"
-            f"{self._discussion_context(project, inputs=[r['row'] for r in included])}\n\n"
-            f"DISCUSSION SO FAR:\n{convo}\n\n"
-            "Reply to the professional's latest message.")
+        # PROVENANCE (founder-hit wedge, 2026-12-11): the history
+        # carries two kinds of turns. FOUNDER turns are captured
+        # material — washed at capture (discuss() runs wash_capture
+        # before storage), so an uncovered identifier shape in one is
+        # a genuine coverage failure and must refuse. ASSISTANT turns
+        # are generated text: model output over already-dispatched
+        # washed material, stored verbatim and never washed, because
+        # there was nothing to wash — the model only ever saw tokens,
+        # so its replies can hold no captured identifier the gate has
+        # not already passed on. Asserting coverage over them as if
+        # they were captured material wedged a live project: one
+        # reply's self-produced digit run and phone-shaped string
+        # refused every later turn. The dispatch therefore carries
+        # an assertion variant of the conversation in which each
+        # generated turn is replaced by a provenance placeholder;
+        # the coverage assertions run over that variant (every
+        # captured segment exactly as composed), while the model
+        # receives the full history. The material re-verification leg
+        # below already scopes the same way (inputs + founder turns).
+        def _convo(for_assertion: bool) -> str:
+            lines = []
+            for m in history:
+                if m["role"] == "founder":
+                    lines.append(f"Professional: {m['washed_text']}")
+                elif for_assertion:
+                    lines.append(
+                        "Assistant: " + _GENERATED_TURN_PLACEHOLDER)
+                else:
+                    lines.append(f"Assistant: {m['washed_text']}")
+            lines.append(f"Professional: {founder_payload}")
+            return "\n".join(lines)
+
+        context = self._discussion_context(
+            project, inputs=[r["row"] for r in included])
+
+        def _prompt(convo: str) -> str:
+            return (
+                f"{DISCUSSION_INSTRUCTIONS}\n\n"
+                f"WASHED MATERIAL AND DRAFT STATE:\n"
+                f"{context}\n\n"
+                f"DISCUSSION SO FAR:\n{convo}\n\n"
+                "Reply to the professional's latest message.")
+
+        prompt = _prompt(_convo(for_assertion=False))
         material_reasons = dispatch_mod.verify_materials(
             [r["row"]["washed_text"] for r in included]
             + [m["washed_text"] for m in history if m["role"] == "founder"]
             + [founder_payload])
-        evaluation = self._evaluate(prompt, target, material_reasons)
+        evaluation = self._evaluate(
+            prompt, target, material_reasons,
+            assertion_text=_prompt(_convo(for_assertion=True)))
         composed_state = inherit(
             [r["restriction_state"] for r in included]
             + [dispatch_mod.founder_authored_state()])

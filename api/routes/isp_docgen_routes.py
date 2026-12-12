@@ -118,6 +118,14 @@ class DiscussBody(BaseModel):
     message: str
 
 
+class IdentityCandidateBody(BaseModel):
+    # The candidate key the founder is deciding on. The service
+    # re-derives the candidate from the project's current material
+    # and matches by key — references are never taken from the
+    # client.
+    candidate_key: str
+
+
 class GenerateBody(BaseModel):
     service: str
 
@@ -293,6 +301,47 @@ def get_input_restored(project_id: str, input_id: str,
     try:
         return _svc().get_input_restored(_uid(current_user), project_id,
                                          input_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.get("/projects/{project_id}/identity")
+def get_identity(project_id: str,
+                 current_user: dict = Depends(get_current_user)):
+    """The project's identity state: candidates the system proposes
+    (name forms that may be one person, awaiting the founder's
+    decision) and the links he has confirmed. Detection is
+    deterministic and local — reading this runs no model call."""
+    try:
+        return _svc().identity_view(_uid(current_user), project_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.post("/projects/{project_id}/identity/confirm")
+def confirm_identity(project_id: str, body: IdentityCandidateBody,
+                     current_user: dict = Depends(get_current_user)):
+    """Confirm one identity candidate: the named forms are one
+    person. The durable link is recorded (token references +
+    provenance, no name stored), and the canonical header's name
+    field — if still empty — is populated with the canonical
+    name. Returns the project's updated identity state."""
+    try:
+        return _svc().confirm_identity_link(
+            _uid(current_user), project_id, body.candidate_key)
+    except Exception as exc:  # noqa: BLE001
+        raise _http(exc) from exc
+
+
+@router.post("/projects/{project_id}/identity/dismiss")
+def dismiss_identity(project_id: str, body: IdentityCandidateBody,
+                     current_user: dict = Depends(get_current_user)):
+    """Keep one candidate's forms separate, permanently for this
+    project: the dismissal is recorded and the candidate is never
+    proposed again. Nothing else changes."""
+    try:
+        return _svc().dismiss_identity_candidate(
+            _uid(current_user), project_id, body.candidate_key)
     except Exception as exc:  # noqa: BLE001
         raise _http(exc) from exc
 

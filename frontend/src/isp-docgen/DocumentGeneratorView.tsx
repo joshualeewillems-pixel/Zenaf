@@ -5,10 +5,12 @@ import {
   addInput,
   addInputPdf,
   applyProposal,
+  confirmIdentityLink,
   createProject,
   deleteInput,
   deleteProject,
   discuss,
+  dismissIdentityCandidate,
   editElement,
   editHeader,
   editSection,
@@ -249,6 +251,39 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
       setInFilename('')
       await loadProject(detail.id)
       await refreshProjects()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /** Identity decisions: confirm a proposed link (the forms are
+   * one person) or keep a candidate's forms separate. Either way
+   * the project reloads — a confirmation can also fill the
+   * canonical header's name field. */
+  async function onConfirmIdentity(candidateKey: string) {
+    if (!detail) return
+    setError(null)
+    setBusy('identity')
+    try {
+      await confirmIdentityLink(detail.id, candidateKey)
+      await loadProject(detail.id)
+      await refreshProjects()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function onDismissIdentity(candidateKey: string) {
+    if (!detail) return
+    setError(null)
+    setBusy('identity')
+    try {
+      await dismissIdentityCandidate(detail.id, candidateKey)
+      await loadProject(detail.id)
     } catch (e) {
       fail(e)
     } finally {
@@ -892,6 +927,74 @@ export function DocumentGeneratorView({ user, onBack }: Props) {
                 </button>
               </div>
             </section>
+
+            {/* Identity links: name forms in the material that may
+                be one person. The system proposes; only the
+                founder's confirmation links them. Rendered only
+                when there is something to decide or a link stands. */}
+            {detail.identity &&
+              (detail.identity.candidates.length > 0 ||
+                detail.identity.links.length > 0) && (
+                <section className="border border-slate-700 rounded-lg p-4 space-y-3">
+                  <h3 className="text-base font-semibold text-slate-100">
+                    Names in the material
+                  </h3>
+                  {detail.identity.candidates.map((cand) => (
+                    <div
+                      key={cand.key}
+                      className="border border-slate-700 rounded-lg px-3 py-2 space-y-2"
+                    >
+                      <p className="text-sm text-slate-200">
+                        These forms may be the same person:
+                      </p>
+                      <ul className="text-sm text-slate-100 space-y-1">
+                        {cand.forms.map((f) => (
+                          <li key={`${f.input_id}-${f.token}`}>
+                            {f.form}
+                            <span className="text-xs text-slate-400">
+                              {' '}
+                              — {f.filename}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="text-xs text-slate-400">
+                        If they are one person, the document will use the
+                        name {cand.canonical_name}.
+                      </p>
+                      <p className="text-sm text-slate-200">Same person?</p>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          className={btnCls}
+                          disabled={busy === 'identity'}
+                          onClick={() => void onConfirmIdentity(cand.key)}
+                        >
+                          Same person
+                        </button>
+                        <button
+                          type="button"
+                          className={ghostBtnCls}
+                          disabled={busy === 'identity'}
+                          onClick={() => void onDismissIdentity(cand.key)}
+                        >
+                          Keep separate
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {detail.identity.links.map((link) => (
+                    <p key={link.id} className="text-sm text-slate-300">
+                      Confirmed as one person:{' '}
+                      <span className="text-slate-100">{link.canonical_name}</span>
+                      <span className="text-xs text-slate-400">
+                        {' '}
+                        — from {link.forms.map((f) => f.form).join(' · ')}
+                      </span>
+                    </p>
+                  ))}
+                </section>
+              )}
 
             {/* Discussion */}
             <section className="border border-slate-700 rounded-lg p-4 space-y-3">

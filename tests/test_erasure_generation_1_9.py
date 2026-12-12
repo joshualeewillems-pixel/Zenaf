@@ -375,6 +375,7 @@ DOCGEN_SEED_ROWS = {
     "drafts": 1,
     "messages": 2,
     "dispatch_resolutions": 1,
+    "identity_links": 0,
     "docgen_settings": 0,
 }
 DOCGEN_SEED_TOTAL = sum(DOCGEN_SEED_ROWS.values())

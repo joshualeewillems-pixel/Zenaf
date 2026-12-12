@@ -32,10 +32,12 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timezone
 from typing import Callable, Optional
 
 from ..policy.material_restrictions import RestrictionState, inherit
 from . import dispatch as dispatch_mod
+from . import identity_links as idlinks
 from . import populate
 from .extract import PdfExtractionError, extract_pdf_text
 from .store import INPUT_TYPES, DocGenStore
@@ -507,7 +509,8 @@ class DocGenService:
         project = self._project(user_id, project_id)
         inputs = [self._input_view(i) for i in self.store.list_inputs(project_id)]
         return {**project, "inputs": inputs,
-                "drafts": self._draft_summaries(project_id)}
+                "drafts": self._draft_summaries(project_id),
+                "identity": self.identity_view(user_id, project_id)}
 
     def delete_project(self, user_id: str, project_id: str) -> dict:
         """Delete one project — the per-client path, with the
@@ -724,6 +727,10 @@ class DocGenService:
         self._project(user_id, project_id)
         if not self.store.delete_input(project_id, input_id):
             raise NotFoundError("Unknown input.")
+        # Identity records referencing this input's tokens die
+        # with it: a link must never outlive the maps that give
+        # its tokens meaning.
+        self.store.delete_identity_records_for_input(project_id, input_id)
         return True
 
     def get_input_restored(self, user_id: str, project_id: str,
@@ -752,6 +759,231 @@ class DocGenService:
         return {"id": row["id"], "text": restored,
                 "unresolved_tokens": list(leftover)}
 
+    # -- identity links (founder-confirmed, project-scoped) --------------
+    #
+    # The washer never resolves identity (settled law): each name
+    # form is its own token. This layer is where the FOUNDER resolves
+    # it, inside one project (founder direction 2026-12-11):
+    # deterministic candidate detection over the project's person
+    # tokens (identity_links.py — local, no model call, and merely
+    # viewing candidates triggers no inference), his one-tap
+    # confirmation or dismissal as the durable record, and the three
+    # effects a CONFIRMED link — and only a confirmed link — has:
+    # the canonical header's name field may be populated with the
+    # canonical name; the discussion context states the equivalence
+    # in token terms; the restored views render the canonical name
+    # in the header (the ordinary restoration of the value the
+    # confirmation stored). Unconfirmed candidates change nothing.
+
+    def _person_form_entries(self, project_id: str) -> list[dict]:
+        """Every person-name token in the project's washed inputs,
+        as {input_id, filename, token, form} — the detection's raw
+        material. Read from the inputs' own token maps (server-side
+        only, as all map reads are)."""
+        entries = []
+        for row in self._washed_inputs(project_id):
+            data = self.store.get_token_map_json(row["map_id"])
+            for e in (data or {}).get("entries", []):
+                if e.get("class") == idlinks.PERSON_CLASS:
+                    entries.append({
+                        "input_id": row["id"], "filename": row["filename"],
+                        "token": e["token"], "form": e["original"]})
+        return entries
+
+    def _identity_records(self, project_id: str):
+        """(link records, dismissed candidate keys, linked ref set)
+        from the project's stored identity records."""
+        records = self.store.list_identity_records(project_id)
+        links = [r for r in records if r["kind"] == "link"]
+        dismissed = {r["candidate_key"] for r in records
+                     if r["kind"] == "dismissal"}
+        linked_refs = {(ref["input_id"], ref["token"])
+                       for r in links for ref in r["refs"]}
+        return links, dismissed, linked_refs
+
+    def _find_candidate(self, project_id: str, candidate_key: str):
+        """Recompute the project's candidates and return the one
+        the founder addressed, or None. Confirmation and dismissal
+        NEVER trust client-supplied references: the candidate is
+        re-derived from the project's current material, so what he
+        confirms is exactly what the system proposed."""
+        entries = self._person_form_entries(project_id)
+        _links, dismissed, linked_refs = self._identity_records(project_id)
+        for candidate in idlinks.detect_candidates(
+                entries, linked_refs, dismissed):
+            if candidate.key == candidate_key:
+                return candidate
+        return None
+
+    def identity_view(self, user_id: str, project_id: str) -> dict:
+        """The identity state of one project as the founder sees
+        it: the candidates awaiting his decision (forms side by
+        side, the proposed canonical name) and the confirmed links
+        (canonical name + the forms it joins). A link whose tokens
+        no longer resolve — its material was removed — is not
+        shown and has no effects."""
+        self._project(user_id, project_id)
+        entries = self._person_form_entries(project_id)
+        by_ref = {(e["input_id"], e["token"]): e for e in entries}
+        links, dismissed, linked_refs = self._identity_records(project_id)
+        candidates = idlinks.detect_candidates(
+            entries, linked_refs, dismissed)
+        link_views = []
+        for record in links:
+            forms = [by_ref[(ref["input_id"], ref["token"])]
+                     for ref in record["refs"]
+                     if (ref["input_id"], ref["token"]) in by_ref]
+            if len(forms) < 2:
+                continue
+            link_views.append({
+                "id": record["id"],
+                "canonical_name": idlinks.canonical_name_for(
+                    [f["form"] for f in forms]),
+                "forms": forms,
+                "confirmed_at": (record["provenance"] or {}).get(
+                    "confirmed_at") or record["created_at"],
+            })
+        return {"candidates": [c.to_view() for c in candidates],
+                "links": link_views}
+
+    def _confirmed_link_token_groups(self, project_id: str,
+                                     input_ids=None) -> list:
+        """The confirmed links as groups of TOKEN strings (only
+        links whose references still resolve) — the token-level
+        equivalence the discussion context states. Tokens only:
+        no identifier ever enters a wire payload through this.
+        When ``input_ids`` is given (a discussion turn's included
+        material), a link is stated only when every one of its
+        references belongs to an included input — the equivalence
+        is never stated about material that was withheld from the
+        destination."""
+        entries = self._person_form_entries(project_id)
+        by_ref = {(e["input_id"], e["token"]): e for e in entries}
+        links, _dismissed, _linked = self._identity_records(project_id)
+        groups = []
+        for record in links:
+            refs = [ref for ref in record["refs"]
+                    if (ref["input_id"], ref["token"]) in by_ref]
+            if len(refs) < 2:
+                continue
+            if input_ids is not None and any(
+                    ref["input_id"] not in input_ids for ref in refs):
+                continue
+            groups.append([ref["token"] for ref in refs])
+        return groups
+
+    def _confirmed_canonical_name(self, project_id: str) -> str:
+        """The canonical name of the project's first confirmed link
+        (derived from its tokens' own forms), or "" when no link is
+        confirmed and resolving."""
+        entries = self._person_form_entries(project_id)
+        by_ref = {(e["input_id"], e["token"]): e for e in entries}
+        links, _d, _l = self._identity_records(project_id)
+        for record in links:
+            forms = [by_ref[(ref["input_id"], ref["token"])]["form"]
+                     for ref in record["refs"]
+                     if (ref["input_id"], ref["token"]) in by_ref]
+            if len(forms) >= 2:
+                return idlinks.canonical_name_for(forms)
+        return ""
+
+    def confirm_identity_link(self, user_id: str, project_id: str,
+                              candidate_key: str) -> dict:
+        """Confirm one candidate: the durable link record is
+        written (token references + provenance — no name is stored;
+        the canonical name derives from the tokens' own forms), and
+        every canonical draft of the project whose header name
+        field is still empty gains the canonical name, stored
+        washed through the same discipline as the founder's own
+        header edit. A header he has already filled is never
+        overwritten."""
+        self._project(user_id, project_id)
+        candidate = self._find_candidate(project_id, candidate_key)
+        if candidate is None:
+            raise NotFoundError(
+                "That identity candidate is no longer present in "
+                "this project's material.")
+        # Wash the canonical name FIRST: if the wash refuses, the
+        # confirmation is not recorded and nothing changes.
+        name_token = self._wash_value(
+            project_id, candidate.canonical_name, "canonical name",
+            label="Name")
+        self.store.add_identity_record(
+            project_id, kind="link", candidate_key=candidate.key,
+            refs=[{"input_id": r["input_id"], "token": r["token"]}
+                  for r in candidate.refs],
+            provenance={
+                "source": "founder_confirmation",
+                "confirmed_at": datetime.now(timezone.utc).isoformat()})
+        self._fill_canonical_headers(
+            user_id, project_id, name_token)
+        return self.identity_view(user_id, project_id)
+
+    def dismiss_identity_candidate(self, user_id: str, project_id: str,
+                                   candidate_key: str) -> dict:
+        """Keep a candidate's forms separate, permanently for this
+        project: the dismissal is recorded under the candidate's
+        key and the candidate is never proposed again. Nothing else
+        changes — the forms stay distinct tokens, exactly as the
+        washer left them."""
+        self._project(user_id, project_id)
+        candidate = self._find_candidate(project_id, candidate_key)
+        if candidate is None:
+            raise NotFoundError(
+                "That identity candidate is no longer present in "
+                "this project's material.")
+        self.store.add_identity_record(
+            project_id, kind="dismissal", candidate_key=candidate.key,
+            refs=[{"input_id": r["input_id"], "token": r["token"]}
+                  for r in candidate.refs],
+            provenance={
+                "source": "founder_dismissal",
+                "dismissed_at": datetime.now(timezone.utc).isoformat()})
+        return self.identity_view(user_id, project_id)
+
+    def _fill_canonical_headers(self, user_id: str, project_id: str,
+                                name_token: str) -> None:
+        """Write an already-washed canonical-name token into the
+        name field of every canonical draft of the project whose
+        header name is still empty. Never overwrites a filled
+        field; legacy drafts have no header block and are
+        untouched."""
+        project = self.store.get_project(user_id, project_id)
+        if project is None:
+            return
+        for service in project["services"]:
+            draft = self.store.get_draft(project_id, service)
+            if draft is None or not populate.is_canonical(
+                    draft["sections"]):
+                continue
+            header = draft["sections"][0]
+            if header.get("kind") != "header":
+                continue
+            if (header["header_fields"].get("name") or "").strip():
+                continue
+            header["header_fields"]["name"] = name_token
+            populate.refresh_canonical_block(header)
+            self._save_blocks_for(
+                user_id, project_id, service, draft, draft["sections"])
+
+    def _apply_confirmed_link_to_headers(self, user_id: str,
+                                         project_id: str) -> None:
+        """The scaffold/supersede-time counterpart of the
+        confirmation effect: a canonical document that comes into
+        existence AFTER a link was confirmed starts with the
+        canonical name already in its (empty) header. A wash
+        refusal here never blocks the scaffold — the header simply
+        stays empty for the founder's hand."""
+        canonical = self._confirmed_canonical_name(project_id)
+        if not canonical:
+            return
+        try:
+            name_token = self._wash_value(
+                project_id, canonical, "canonical name", label="Name")
+        except DocGenError:
+            return
+        self._fill_canonical_headers(user_id, project_id, name_token)
+
     # -- discussion ----------------------------------------------------------
     def _discussion_context(self, project: dict,
                             inputs: Optional[list] = None) -> str:
@@ -763,6 +995,24 @@ class DocGenService:
                 f"--- INPUT [{i['input_type']} · {i['period'] or 'undated'} · "
                 f"{'historical' if i['historical'] else 'current'}] ---\n"
                 f"{(i['washed_text'] or '')[:12000]}")
+        # Founder-confirmed identity links, stated in TOKEN terms
+        # only (identity_links.py): the equivalence is an
+        # established fact of this workspace, so the assistant
+        # neither blocks on it nor has to re-derive it. No
+        # identifier is added — the line names the tokens the
+        # included material already carries, and a link touching
+        # withheld material is not stated.
+        link_groups = self._confirmed_link_token_groups(
+            project["id"],
+            input_ids={i["id"] for i in washed})
+        if link_groups:
+            lines = ["--- IDENTITY LINKS (FOUNDER-CONFIRMED) ---"]
+            for tokens in link_groups:
+                lines.append(
+                    "The professional has confirmed that these tokens "
+                    "are the same person: " + ", ".join(tokens)
+                    + ". Treat them as one person.")
+            parts.append("\n".join(lines))
         for service in project["services"]:
             draft = self.store.get_draft(project["id"], service)
             if draft is None:
@@ -1140,6 +1390,11 @@ class DocGenService:
             origin="manual-scaffold",
             restrictions_json=draft_state.serialize(),
             resolution_json="")
+        if canonical:
+            # A link confirmed before this document existed still
+            # has its header effect: the canonical name opens the
+            # header (an unfilled field only).
+            self._apply_confirmed_link_to_headers(user_id, project_id)
         view = self.get_draft(user_id, project_id, service)
         view["scaffolded"] = True
         view["already_existed"] = False
@@ -1902,6 +2157,10 @@ class DocGenService:
             origin="canonical-supersede",
             restrictions_json=draft_state.serialize(),
             resolution_json="")
+        # The superseded-to canonical document is a new canonical
+        # document: a confirmed link's header effect applies to it
+        # as it does to a fresh scaffold.
+        self._apply_confirmed_link_to_headers(user_id, project_id)
         return self.get_draft(user_id, project_id, service)
 
     def set_selection_overrides(self, user_id: str, project_id: str,

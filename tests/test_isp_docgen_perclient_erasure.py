@@ -228,7 +228,7 @@ def test_deleted_markers_absent_from_file_bytes(store):
     assert outcome["vacuum"] == "completed"
     assert outcome["counts"] == {
         "token_maps": 2, "inputs": 2, "drafts": 1, "messages": 2,
-        "dispatch_resolutions": 1, "projects": 1,
+        "dispatch_resolutions": 1, "identity_links": 0, "projects": 1,
     }
 
     after = _file_bytes(store)
@@ -448,6 +448,7 @@ def test_receipt_contents_counts_and_classes_only(service, identity_store):
             "drafts": 1,
             "messages": 2,
             "dispatch_resolutions": 1,
+            "identity_links": 0,
         },
         "vacuum": "completed",
     }
